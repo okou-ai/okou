@@ -377,15 +377,15 @@ describe("Telegram and WhatsApp public runs", () => {
       const secondExec = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(secondExec.runId, secondExec.sandboxToken);
 
-      expect(secondExec.prompt).toBe(queuedText);
-      const sys = secondExec.appendSystemPrompt ?? "";
+      expect(secondExec.prompt.endsWith(queuedText)).toBeTruthy();
+      const sys = secondExec.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       expect(sys).toContain("987654");
       expect(sys).toContain("@official_okou_bot");
       expect(sys).toContain(String(chatId));
       expect(sys).toContain("private");
       expect(sys).toContain("2202");
       expect(sys).toContain("direct-message:main");
-      expect(sys).toContain("hold the Telegram queue");
+      expect(secondExec.prompt).toContain("hold the Telegram queue");
     },
   );
 

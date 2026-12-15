@@ -19,7 +19,11 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
-import com.google.firebase.messaging.RemoteMessage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -303,26 +307,87 @@ class OkouFirebaseMessagingServiceTest {
             app.pushForeground.clearOwner(owner)
         }
 
+    private fun delivery(runId: String, messageId: String = runId, body: String = "Done") =
+        Intent("com.google.android.c2dm.intent.RECEIVE")
+            .putExtra("google.message_id", messageId)
+            .putExtra(
+                AndroidPushPayloadParser.DATA_KEY,
+                """{"version":1,"userId":"user-a","workspaceId":"org-a","threadId":"thread-1","runId":"$runId","status":"completed","notificationId":"$runId:completed","title":"Okou","body":"$body"}""",
+            )
+
+    @Test
+    fun overlappingServicesDeliverDistinctMessagesWithoutRevivingDismissedDuplicates() {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val nm = grantNotifications(app)
+        (app.authentication as TestAuthentication).state.value =
+            testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val services =
+            List(2) { Robolectric.buildService(OkouFirebaseMessagingService::class.java).create() }
+        val workers = Executors.newFixedThreadPool(2)
+        val start = CyclicBarrier(2)
+        val warming = CountDownLatch(2)
+        val resume = CompletableDeferred<Unit>()
+        val owner = Any()
+        app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a") {
+            warming.countDown()
+            try {
+                resume.await()
+            } finally {
+                assertTrue("Prefetch timed out before both workers entered", resume.isCompleted)
+            }
+        }
+        try {
+            val deliveries = services.mapIndexed { index, service ->
+                workers.submit {
+                    // Cross the ten-ID eviction boundary with both service workers active.
+                    repeat(6) { round ->
+                        start.await(5, TimeUnit.SECONDS)
+                        service.get().handleIntent(delivery("burst-$index-$round"))
+                    }
+                }
+            }
+            // Both workers must reach prefetch without waiting for the other callback to finish.
+            assertTrue(warming.await(5, TimeUnit.SECONDS))
+            assertEquals(2, shadowOf(nm).allNotifications.size)
+            resume.complete(Unit)
+            deliveries.forEach { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(12, shadowOf(nm).allNotifications.size)
+
+            nm.cancelAll()
+            workers
+                .submit { services[1].get().handleIntent(delivery("burst-0-5")) }
+                .get(5, TimeUnit.SECONDS)
+            workers
+                .submit { services[0].get().handleIntent(delivery("new-run")) }
+                .get(5, TimeUnit.SECONDS)
+            val remaining = shadowOf(nm).allNotifications.single()
+            assertEquals(
+                "new-run",
+                remaining.extras.getString(PushNotificationRenderer.EXTRA_RUN_ID),
+            )
+        } finally {
+            resume.complete(Unit)
+            workers.shutdownNow()
+            workers.awaitTermination(5, TimeUnit.SECONDS)
+            app.pushForeground.clearOwner(owner)
+            services.forEach { it.destroy() }
+        }
+    }
+
     @Test
     fun deduplicatesByNotificationIdTagKeepsDistinctRunsAndAttachesMetadataExtras() {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val nm = grantNotifications(app)
         (app.authentication as TestAuthentication).state.value =
             testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
-        val service =
-            Robolectric.buildService(OkouFirebaseMessagingService::class.java).create().get()
-
-        fun message(runId: String, body: String) =
-            RemoteMessage.Builder("sender@fcm.googleapis.com")
-                .addData(
-                    AndroidPushPayloadParser.DATA_KEY,
-                    """{"version":1,"userId":"user-a","workspaceId":"org-a","threadId":"thread-1","runId":"$runId","status":"completed","notificationId":"$runId:completed","title":"Okou","body":"$body"}""",
-                )
-                .build()
-
-        service.onMessageReceived(message("run-1", "First body"))
-        service.onMessageReceived(message("run-1", "Updated body"))
-        service.onMessageReceived(message("run-2", "Second run"))
+        val service = Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
+        try {
+            service.get().handleIntent(delivery("run-1", "first", "First body"))
+            service.get().handleIntent(delivery("run-1", "update", "Updated body"))
+            service.get().handleIntent(delivery("run-2", "second", "Second run"))
+        } finally {
+            service.destroy()
+        }
 
         val shadowNm = shadowOf(nm)
         assertEquals(2, shadowNm.allNotifications.size)
@@ -440,8 +505,17 @@ class OkouFirebaseMessagingServiceTest {
                 )
 
             val service =
-                Robolectric.buildService(OkouFirebaseMessagingService::class.java).create().get()
-            service.onNewToken("rotated-fcm-token")
+                Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
+            try {
+                service
+                    .get()
+                    .handleIntent(
+                        Intent("com.google.firebase.messaging.NEW_TOKEN")
+                            .putExtra("token", "rotated-fcm-token"),
+                    )
+            } finally {
+                service.destroy()
+            }
             assertEquals(1, uploaded.size)
             assertEquals("rotated-fcm-token", uploaded[0].fcmToken)
             assertEquals("install-rot", uploaded[0].installationId)

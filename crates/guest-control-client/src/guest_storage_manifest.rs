@@ -50,7 +50,15 @@ pub struct GuestStorageManifestPipelineRequest<'a> {
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout in milliseconds.
     pub process_timeout_ms: u32,
-    /// Host end-to-end budget covering frame write and terminal response wait.
+    /// Host timeout, separate from the Guest helper's [`Self::process_timeout_ms`].
+    /// A primary request (`0x18`) shares one budget across the frame write and
+    /// the wait for the terminal response.
+    ///
+    /// For a prefetched successor, this timeout bounds the frame write. After
+    /// the predecessor succeeds, the host promotes a serial (`0x2A`) or
+    /// still-pending concurrent (`0x2B`) successor. At promotion the host
+    /// starts a fresh response wait with the full budget, so the response
+    /// can arrive more than `request_timeout` after the write began.
     pub request_timeout: Duration,
     /// Transmit this batch via `0x2B` so Guest may execute it concurrently with
     /// its immediate predecessor after verifying mount disjointness. Ignored at
@@ -260,9 +268,16 @@ impl GuestControlClient {
         result
     }
 
-    /// Apply a sequence of bounded storage manifests in order using bounded
-    /// 1-deep pipelining (`0x18` for the first batch, `0x2A` for serial
-    /// successors, and `0x2B` for successors opting into concurrent execution).
+    /// Apply bounded storage manifests using 1-deep pipelining.
+    ///
+    /// The first batch uses `0x18`. A serial successor (`0x2A`) runs only after
+    /// its predecessor succeeds in Guest. With `allow_concurrent_with_predecessor`
+    /// (`0x2B`), Guest may run an eligible successor concurrently after verifying
+    /// that the batches have disjoint mounts, or fall back to serial execution.
+    ///
+    /// Returns outcomes in request order through the first failed batch,
+    /// regardless of reply order. An omitted concurrent successor may already
+    /// have run. The pipeline does not roll back its effects.
     ///
     /// At most two batches are in flight at any time (`active = i`,
     /// `followup = i + 1`). Each returned outcome anchors `duration` right
@@ -270,11 +285,20 @@ impl GuestControlClient {
     /// `duration >= guest_duration_ms`.
     ///
     /// Stops at the first transport/protocol error or non-zero helper exit.
-    /// If a predecessor receives a terminal failure reply while its successor
-    /// was already sent, the successor's terminal reply is drained so the
-    /// normal-operation tracker returns to `Idle` and the connection remains
-    /// parkable. If writing a successor fails, the already-transmitted
-    /// predecessor is still awaited before returning.
+    /// If writing a successor fails, the already-transmitted predecessor is
+    /// still awaited before returning.
+    ///
+    /// If the predecessor's reply reports failure while a sent successor is
+    /// still pending, the pipeline tries to drain the successor's terminal
+    /// reply. It waits up to the successor's `request_timeout`, capped at five
+    /// seconds for a serial successor. A concurrent successor gets the full
+    /// timeout because its helper may already be running.
+    ///
+    /// A terminal reply lets the tracker return to `Idle` if no other operations
+    /// remain. Abandoning the sent successor without that reply can leave the
+    /// connection `NotParkable`. Either way, the outcomes end with the
+    /// predecessor's failure. Before parking, use
+    /// [`Self::try_fence_normal_operations`] to check readiness.
     pub async fn guest_storage_manifest_pipeline(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
@@ -285,8 +309,11 @@ impl GuestControlClient {
             .outcomes
     }
 
-    /// Apply a sequence of bounded storage manifests with an optional
-    /// readiness gate before transmitting `gate.batch_index`.
+    /// Apply storage manifests with an optional gate. No batch at or beyond
+    /// `gate.batch_index` is transmitted until `gate.ready` resolves to `true`.
+    ///
+    /// Once admitted, the suffix follows the same execution and reporting
+    /// rules as [`Self::guest_storage_manifest_pipeline`].
     ///
     /// When `gate.ready` resolves to `true` while batch `gate.batch_index - 1`
     /// is still in flight, batch `gate.batch_index` is transmitted immediately
@@ -297,6 +324,9 @@ impl GuestControlClient {
     /// predecessor finishes before `gate.ready`, a failed predecessor returns
     /// immediately while a succeeded predecessor awaits `gate.ready` and starts
     /// batch `gate.batch_index` with a fresh `0x18` frame on `Ok(true)`.
+    ///
+    /// See [`Self::guest_storage_manifest_pipeline`] for drain limits and
+    /// parking rules when a predecessor fails after its successor was sent.
     pub async fn guest_storage_manifest_pipeline_with_gate(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
@@ -1002,9 +1032,9 @@ async fn drain_concurrent_after_primary_failure(
 fn promote_prefetched_batch(
     mut next: InFlightStorageBatch,
 ) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
-    // Batch `next` only starts its Guest execution timer when predecessor
-    // `current` finishes, so give `next` its full response-wait budget from
-    // promotion rather than prefetch time.
+    // Give both modes a full host response budget at promotion. A serial
+    // 0x2A waits for its predecessor, but an eligible 0x2B helper may already
+    // be running in the Guest.
     match RequestBudget::new(next.request_timeout) {
         Ok(promoted_budget) => {
             next.budget = promoted_budget;

@@ -1,9 +1,11 @@
 """Response streaming setup and parser state for the mitmproxy addon.
 
 Lifecycle:
-- ``mitm_addon.responseheaders()`` calls ``configure_response_stream()`` to
-  install the streaming callback, exact byte accounting, optional capped body
-  buffer, and incremental or bounded terminal response inspectors.
+- On the general streaming path, ``mitm_addon.responseheaders()`` calls
+  ``configure_response_stream()``. The pass-through callback counts bytes
+  and feeds optional buffering and inspection. If inspection rejects the
+  response during setup, the addon returns an empty 502 and discards the
+  upstream body without counting it.
 - ``mitm_addon.response()`` finalizes HTTP model and connector usage before
   reporting it.
 - ``mitm_addon.error()`` may finalize partial SSE or opted-in connector usage
@@ -19,6 +21,7 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import body_decoding
+import codex_subscription_usage
 import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
@@ -626,6 +629,7 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
 
 def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
     """Replace the response with an empty 502 and discard the upstream body."""
+    codex_subscription_usage.release_flow(flow)
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
@@ -639,10 +643,14 @@ def configure_response_stream(
     *,
     websocket_header_work_limit: int,
 ) -> None:
-    """Enable pass-through response streaming and body consumers.
+    """Set up response streaming and body consumers.
 
-    Every configured response records exact streamed bytes. A capped raw-wire
-    body prefix is retained only for network capture or bounded terminal
+    If inspection rejects the response, replace it with an empty 502, install
+    a callback that discards upstream chunks and return before publishing
+    the byte counter.
+
+    The pass-through callback counts every byte it receives. It retains a
+    capped raw-wire body prefix only for network capture or bounded terminal
     inspection that cannot use incremental decoding.
     """
     if not flow.response:
@@ -662,6 +670,7 @@ def configure_response_stream(
         return
 
     response_parser = setup.parser
+    subscription_usage_observer = codex_subscription_usage.response_stream_observer(flow)
     needs_buffered_fallback = setup.needs_buffered_fallback
     retain_body = flow_metadata.should_capture_body(flow.metadata) or needs_buffered_fallback
     capture = stream_capture.StreamCapture() if retain_body else None
@@ -673,6 +682,8 @@ def configure_response_stream(
         if response_parser is not None:
             response_parser(chunk)
             run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
+        if subscription_usage_observer is not None:
+            subscription_usage_observer(chunk)
         return chunk
 
     flow.response.stream = stream_and_observe
@@ -722,11 +733,13 @@ def abandon_response_inspection(flow: http.HTTPFlow) -> None:
 
 
 def streamed_response_size(flow: http.HTTPFlow) -> int | None:
-    """Return total bytes observed by the response streaming callback.
+    """Return the pass-through byte count, including zero, or ``None`` if absent.
 
-    Read-only helper used by ``response()`` network logging. Reads
-    ``metadata_keys.RESPONSE_STREAM_STATE`` and returns ``None`` when
-    ``responseheaders()`` did not configure streaming for this flow.
+    A callable ``flow.response.stream`` can exist without
+    ``metadata_keys.RESPONSE_STREAM_STATE``. After inspection rejects a
+    response during setup, the discard callback leaves no counter. Network
+    logging then uses the empty 502's Content-Length, so it can log zero
+    even when the upstream sent body bytes.
     """
     return stream_capture.streamed_byte_count(
         flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)

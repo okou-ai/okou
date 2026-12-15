@@ -992,7 +992,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
             input.performTextReplacement(draft)
             val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val text = layouts.single()
             assertEquals(draft, text.layoutInput.text.text)
             assertEquals(draft, 2, text.lineCount)
@@ -1270,7 +1272,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             awaitConversation {
                 val state = editor?.uiState?.value
                 state?.entry(ComposerTarget())?.createdThreadId == pending.threadId &&
-                    state?.persistence == ComposerPersistence.Durable
+                    state.persistence == ComposerPersistence.Durable
             }
             compose.activityRule.scenario.close()
             compose.waitUntil(10_000) {
@@ -1340,6 +1342,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @Test
     fun firstInputKeepsItsEditorWhenTheChatRowAndHistoryArriveBeforeTheReceipt() {
         val app = compose.activity.application as ComposerRootApplication
+        // An in-flight list refresh can expose the row and confirm the input through history
+        // even while the send response is held. Let the user edit the pending chat first.
+        val releaseList = CountDownLatch(1)
+        app.fixture.beforeListReturn = { containsCreatedChat ->
+            if (containsCreatedChat) check(releaseList.await(10, TimeUnit.SECONDS))
+        }
         app.contextGate.countDown()
         try {
             compose.onNodeWithText("New chat").performClick()
@@ -1359,8 +1367,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+            compose.waitUntil("first input is visible before list confirmation", 10_000) {
+                messageText(pending.eventId, prompt).isDisplayed()
+            }
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             compose.onNodeWithTag("message_input").performTextInput("Keep this newer draft")
+            releaseList.countDown()
             compose.runOnIdle { chats.refreshList() }
             awaitConversation {
                 pending.eventId in chats.history.uiState.value.transcript?.persistedIds.orEmpty()
@@ -1381,6 +1393,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
+            releaseList.countDown()
             app.sendGate.countDown()
         }
     }

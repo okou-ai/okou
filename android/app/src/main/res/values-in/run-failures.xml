@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">Periksa paket atau saldo kredit ruang kerja Anda.</string>
     <string name="run_failure_account_verification_required_title">Verifikasi akun Claude diperlukan</string>
     <string name="run_failure_account_verification_required_description">Akun Claude Anda saat ini tidak dapat menerima balasan. Periksa langkah berikutnya di Portal Verifikasi Anthropic.</string>
+    <string name="run_failure_google_account_verification_required_title">Akun Google perlu diverifikasi</string>
+    <string name="run_failure_google_account_verification_required_description">Buka Antigravity dengan akun Google yang sama, selesaikan verifikasi, lalu coba lagi.</string>
     <string name="run_failure_provider_bad_request_title">Penyedia model mengembalikan kesalahan</string>
     <string name="run_failure_provider_bad_request_description">Coba lagi atau beralih ke model lain untuk melanjutkan.</string>
     <string name="run_failure_provider_model_restricted_title">Model yang dipilih tidak tersedia</string>

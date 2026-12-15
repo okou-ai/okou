@@ -10,6 +10,7 @@ import {
   url,
   uuid,
   enum as zEnum,
+  type RefinementCtx,
   type infer as zInfer,
 } from "zod";
 
@@ -77,9 +78,53 @@ export const browserUserActionFieldKindSchema = zEnum([
 const boundedNonblank = (maximum: number) => {
   return string().trim().min(1).max(maximum);
 };
+const fieldKeySchema = boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH);
+const sha256HexSchema = string().regex(/^[0-9a-f]{64}$/u);
+const opaqueColorSchema = string().regex(/^#[0-9a-f]{6}$/u);
+const numberConstraintSchema = string().max(
+  BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH,
+);
+const nonEmptyNumberConstraintSchema = string()
+  .min(1)
+  .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH);
+const radioIndexSchema = number()
+  .int()
+  .min(-1)
+  .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS - 1);
+const textLengthLimitSchema = number()
+  .int()
+  .min(0)
+  .max(BROWSER_USER_ACTION_MAX_VALUE_LENGTH);
+const fileMetadataSchema = (maxSize: number) => {
+  return object({
+    name: string().min(1).max(BROWSER_USER_ACTION_MAX_FILE_NAME_LENGTH),
+    type: string().max(BROWSER_USER_ACTION_MAX_FILE_TYPE_LENGTH),
+    size: number().int().min(0).max(maxSize),
+  }).strict();
+};
+
+function rejectDuplicates<T, K extends keyof T>(
+  items: readonly T[],
+  listKey: string,
+  prop: K,
+  message: string,
+  context: RefinementCtx,
+) {
+  const seen = new Set<T[K]>();
+  for (const [index, item] of items.entries()) {
+    if (seen.has(item[prop])) {
+      context.addIssue({
+        code: "custom",
+        message,
+        path: [listKey, index, String(prop)],
+      });
+    }
+    seen.add(item[prop]);
+  }
+}
 
 export const browserUserActionInputFieldCreateSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   label: boundedNonblank(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
   description: string()
     .trim()
@@ -104,32 +149,26 @@ const inputCreateSchema = object({
 })
   .strict()
   .superRefine((value, context) => {
-    const keys = new Set<string>();
-    const backendNodeIds = new Set<number>();
-    for (const [index, field] of value.fields.entries()) {
-      if (keys.has(field.key)) {
-        context.addIssue({
-          code: "custom",
-          message: "Input field keys must be unique",
-          path: ["fields", index, "key"],
-        });
-      }
-      keys.add(field.key);
-      if (backendNodeIds.has(field.backendNodeId)) {
-        context.addIssue({
-          code: "custom",
-          message: "Input field backend node IDs must be unique",
-          path: ["fields", index, "backendNodeId"],
-        });
-      }
-      backendNodeIds.add(field.backendNodeId);
-    }
+    rejectDuplicates(
+      value.fields,
+      "fields",
+      "key",
+      "Input field keys must be unique",
+      context,
+    );
+    rejectDuplicates(
+      value.fields,
+      "fields",
+      "backendNodeId",
+      "Input field backend node IDs must be unique",
+      context,
+    );
   });
 
 export const browserUserActionCreateRequestSchema = inputCreateSchema;
 
 const browserUserActionScalarValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   value: string().max(BROWSER_USER_ACTION_MAX_VALUE_LENGTH),
 }).strict();
 const selectOptionIndexSchema = number()
@@ -137,11 +176,11 @@ const selectOptionIndexSchema = number()
   .min(0)
   .max(BROWSER_USER_ACTION_MAX_OPTIONS - 1);
 const browserUserActionSelectValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   optionIndexes: array(selectOptionIndexSchema).max(
     BROWSER_USER_ACTION_MAX_OPTIONS,
   ),
-  optionSetFingerprint: string().regex(/^[0-9a-f]{64}$/u),
+  optionSetFingerprint: sha256HexSchema,
 })
   .strict()
   .superRefine((value, context) => {
@@ -153,54 +192,36 @@ const browserUserActionSelectValueSchema = object({
     }
   });
 const browserUserActionRangeValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
-  observedValue: string()
-    .min(1)
-    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH),
-  observedMin: string()
-    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-    .optional(),
-  observedMax: string()
-    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-    .optional(),
-  observedStep: string()
-    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-    .optional(),
-  value: string().min(1).max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH),
+  key: fieldKeySchema,
+  observedValue: nonEmptyNumberConstraintSchema,
+  observedMin: numberConstraintSchema.optional(),
+  observedMax: numberConstraintSchema.optional(),
+  observedStep: numberConstraintSchema.optional(),
+  value: nonEmptyNumberConstraintSchema,
 }).strict();
 const browserUserActionColorValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
-  observedColor: string().regex(/^#[0-9a-f]{6}$/u),
-  value: string().regex(/^#[0-9a-f]{6}$/u),
+  key: fieldKeySchema,
+  observedColor: opaqueColorSchema,
+  value: opaqueColorSchema,
 }).strict();
 const browserUserActionCheckboxValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   checked: boolean(),
   observedChecked: boolean(),
 }).strict();
 const browserUserActionRadioValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
-  memberIndex: number()
-    .int()
-    .min(-1)
-    .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS - 1),
-  observedSelectedIndex: number()
-    .int()
-    .min(-1)
-    .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS - 1),
-  groupFingerprint: string().regex(/^[0-9a-f]{64}$/u),
+  key: fieldKeySchema,
+  memberIndex: radioIndexSchema,
+  observedSelectedIndex: radioIndexSchema,
+  groupFingerprint: sha256HexSchema,
 }).strict();
 const browserUserActionFileValueSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
-  observedFingerprint: string().regex(/^[0-9a-f]{64}$/u),
+  key: fieldKeySchema,
+  observedFingerprint: sha256HexSchema,
   operation: zEnum(["keep", "replace", "clear"]),
-  files: array(
-    object({
-      name: string().min(1).max(BROWSER_USER_ACTION_MAX_FILE_NAME_LENGTH),
-      type: string().max(BROWSER_USER_ACTION_MAX_FILE_TYPE_LENGTH),
-      size: number().int().min(0).max(BROWSER_USER_ACTION_MAX_FILE_BYTES),
-    }).strict(),
-  ).max(BROWSER_USER_ACTION_MAX_FILES),
+  files: array(fileMetadataSchema(BROWSER_USER_ACTION_MAX_FILE_BYTES)).max(
+    BROWSER_USER_ACTION_MAX_FILES,
+  ),
 })
   .strict()
   .superRefine((value, context) => {
@@ -235,21 +256,17 @@ export const browserUserActionApplyRequestSchema = object({
 })
   .strict()
   .superRefine((value, context) => {
-    const keys = new Set<string>();
-    for (const [index, entry] of value.values.entries()) {
-      if (keys.has(entry.key)) {
-        context.addIssue({
-          code: "custom",
-          message: "Submitted value keys must be unique",
-          path: ["values", index, "key"],
-        });
-      }
-      keys.add(entry.key);
-    }
+    rejectDuplicates(
+      value.values,
+      "values",
+      "key",
+      "Submitted value keys must be unique",
+      context,
+    );
   });
 
 export const browserUserActionDisplayFieldSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   label: boundedNonblank(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
   description: string()
     .max(BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH)
@@ -282,25 +299,14 @@ export const browserUserActionDisplayFieldSchema = object({
     ]),
     siteRequired: boolean().optional(),
     accept: string().max(BROWSER_USER_ACTION_MAX_ACCEPT_LENGTH).optional(),
-    fileSetFingerprint: string()
-      .regex(/^[0-9a-f]{64}$/u)
-      .optional(),
+    fileSetFingerprint: sha256HexSchema.optional(),
     files: array(
-      object({
-        name: string().min(1).max(BROWSER_USER_ACTION_MAX_FILE_NAME_LENGTH),
-        type: string().max(BROWSER_USER_ACTION_MAX_FILE_TYPE_LENGTH),
-        size: number()
-          .int()
-          .min(0)
-          .max(BROWSER_USER_ACTION_MAX_OBSERVED_FILE_BYTES),
-      }).strict(),
+      fileMetadataSchema(BROWSER_USER_ACTION_MAX_OBSERVED_FILE_BYTES),
     )
       .max(BROWSER_USER_ACTION_MAX_FILES)
       .optional(),
     checked: boolean().optional(),
-    radioGroupFingerprint: string()
-      .regex(/^[0-9a-f]{64}$/u)
-      .optional(),
+    radioGroupFingerprint: sha256HexSchema.optional(),
     radioOptions: array(
       object({
         index: number()
@@ -316,9 +322,7 @@ export const browserUserActionDisplayFieldSchema = object({
       .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS)
       .optional(),
     multiple: boolean().optional(),
-    optionSetFingerprint: string()
-      .regex(/^[0-9a-f]{64}$/u)
-      .optional(),
+    optionSetFingerprint: sha256HexSchema.optional(),
     options: array(
       object({
         index: selectOptionIndexSchema,
@@ -330,46 +334,26 @@ export const browserUserActionDisplayFieldSchema = object({
     )
       .max(BROWSER_USER_ACTION_MAX_OPTIONS)
       .optional(),
-    minLength: number()
-      .int()
-      .min(0)
-      .max(BROWSER_USER_ACTION_MAX_VALUE_LENGTH)
-      .optional(),
-    maxLength: number()
-      .int()
-      .min(0)
-      .max(BROWSER_USER_ACTION_MAX_VALUE_LENGTH)
-      .optional(),
+    minLength: textLengthLimitSchema.optional(),
+    maxLength: textLengthLimitSchema.optional(),
     pattern: string().max(512).optional(),
-    rangeValue: string()
-      .min(1)
-      .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-      .optional(),
-    colorValue: string()
-      .regex(/^#[0-9a-f]{6}$/u)
-      .optional(),
+    rangeValue: nonEmptyNumberConstraintSchema.optional(),
+    colorValue: opaqueColorSchema.optional(),
     colorMode: literal("opaque-srgb").optional(),
-    min: string()
-      .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-      .optional(),
-    max: string()
-      .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-      .optional(),
-    step: string()
-      .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-      .optional(),
+    min: numberConstraintSchema.optional(),
+    max: numberConstraintSchema.optional(),
+    step: numberConstraintSchema.optional(),
   }).strict(),
 }).strict();
 
+const callbackIdentitySchema = object({
+  clientEventId: uuid(),
+  chatThreadSortEventId: uuid(),
+}).strict();
+
 const callbackIdsSchema = object({
-  success: object({
-    clientEventId: uuid(),
-    chatThreadSortEventId: uuid(),
-  }).strict(),
-  cancellation: object({
-    clientEventId: uuid(),
-    chatThreadSortEventId: uuid(),
-  }).strict(),
+  success: callbackIdentitySchema,
+  cancellation: callbackIdentitySchema,
 }).strict();
 
 const responseBaseSchema = object({
@@ -403,7 +387,7 @@ const requestTokenParamsSchema = object({
   requestToken: string().min(1).max(512),
 }).strict();
 const browserFileUploadPrepareSchema = object({
-  key: boundedNonblank(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  key: fieldKeySchema,
   index: number()
     .int()
     .min(0)

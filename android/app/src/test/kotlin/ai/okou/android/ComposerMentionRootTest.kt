@@ -38,6 +38,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -187,7 +188,9 @@ internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
         compose.onNode(research).performClick()
         input.assertIsDisplayed().assertTextContains("@Research ")
         val layouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val text = layouts.single().layoutInput.text
         val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark)

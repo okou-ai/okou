@@ -267,4 +267,7 @@
     <string name="elicitation_min_length">Minimal %1$s karakter.</string>
     <string name="elicitation_min_number">Minimal %1$s.</string>
     <string name="elicitation_select_at_least_one">Pilih setidaknya satu opsi.</string>
+    <string name="verification_email">Kode verifikasi email</string>
+    <string name="verification_sms">Kode verifikasi SMS</string>
+    <string name="verification_authenticator">Kode aplikasi autentikator</string>
 </resources>

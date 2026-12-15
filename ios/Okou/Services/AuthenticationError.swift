@@ -1,6 +1,7 @@
 import Foundation
 
 enum AuthenticationError: LocalizedError {
+  case verificationUnavailable
   case notConfigured
   case signedOut
   case workspaceChanged
@@ -8,6 +9,8 @@ enum AuthenticationError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
+    case .verificationUnavailable:
+      String(localized: "Use the web app to verify your identity and continue.")
     case .notConfigured:
       String(localized: "Sign-in is not configured for this build.")
     case .signedOut:

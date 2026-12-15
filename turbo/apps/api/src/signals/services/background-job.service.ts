@@ -16,7 +16,7 @@ export type ClaimedBackgroundJob = BackgroundJob & {
   readonly leaseExpiresAt: Date;
 };
 
-interface ClaimBackgroundJobArgs {
+export interface ClaimBackgroundJobArgs {
   readonly jobId?: string;
   readonly kind: string;
   readonly handlerVersion: number;
@@ -25,6 +25,44 @@ interface ClaimBackgroundJobArgs {
 // Persisted timestamps are UTC wall-clock values. Using the database clock
 // prevents a stale process clock from extending authority after lease expiry.
 export const backgroundJobDatabaseNow = sql`timezone('UTC', clock_timestamp())`;
+
+export function backgroundJobClaimableWhere(args: ClaimBackgroundJobArgs) {
+  return and(
+    eq(backgroundJobs.kind, args.kind),
+    eq(backgroundJobs.handlerVersion, args.handlerVersion),
+    args.jobId === undefined ? undefined : eq(backgroundJobs.id, args.jobId),
+    lte(backgroundJobs.availableAt, backgroundJobDatabaseNow),
+    or(
+      eq(backgroundJobs.status, "pending"),
+      and(
+        eq(backgroundJobs.status, "running"),
+        lte(backgroundJobs.leaseExpiresAt, backgroundJobDatabaseNow),
+      ),
+    ),
+  );
+}
+
+export function backgroundJobClaimSet(leaseId: string) {
+  return {
+    status: "running" as const,
+    leaseId,
+    leaseExpiresAt: sql`${backgroundJobDatabaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
+    updatedAt: backgroundJobDatabaseNow,
+  };
+}
+
+export function requireClaimedBackgroundJob(
+  claimed: BackgroundJob | undefined,
+  leaseId: string,
+): ClaimedBackgroundJob | null {
+  if (!claimed) {
+    return null;
+  }
+  if (!claimed.leaseExpiresAt) {
+    throw new Error("Background job claim did not retain its lease");
+  }
+  return { ...claimed, leaseId, leaseExpiresAt: claimed.leaseExpiresAt };
+}
 
 /** Claim exactly one compatible job without waiting on another claimant. */
 export const claimBackgroundJob$ = command(
@@ -35,41 +73,22 @@ export const claimBackgroundJob$ = command(
   ): Promise<ClaimedBackgroundJob | null> => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const candidate = db.$with("background_job_candidate").as(
-      db
-        .select({ id: backgroundJobs.id })
-        .from(backgroundJobs)
-        .where(
-          and(
-            eq(backgroundJobs.kind, args.kind),
-            eq(backgroundJobs.handlerVersion, args.handlerVersion),
-            args.jobId === undefined
-              ? undefined
-              : eq(backgroundJobs.id, args.jobId),
-            lte(backgroundJobs.availableAt, backgroundJobDatabaseNow),
-            or(
-              eq(backgroundJobs.status, "pending"),
-              and(
-                eq(backgroundJobs.status, "running"),
-                lte(backgroundJobs.leaseExpiresAt, backgroundJobDatabaseNow),
-              ),
-            ),
-          ),
-        )
-        .orderBy(asc(backgroundJobs.availableAt), asc(backgroundJobs.id))
-        .limit(1)
-        .for("update", { skipLocked: true }),
-    );
+    const candidate = db
+      .$with("background_job_candidate")
+      .as(
+        db
+          .select({ id: backgroundJobs.id })
+          .from(backgroundJobs)
+          .where(backgroundJobClaimableWhere(args))
+          .orderBy(asc(backgroundJobs.availableAt), asc(backgroundJobs.id))
+          .limit(1)
+          .for("update", { skipLocked: true }),
+      );
     const leaseId = randomUUID();
     const [claimed] = await db
       .with(candidate)
       .update(backgroundJobs)
-      .set({
-        status: "running",
-        leaseId,
-        leaseExpiresAt: sql`${backgroundJobDatabaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
-        updatedAt: backgroundJobDatabaseNow,
-      })
+      .set(backgroundJobClaimSet(leaseId))
       .where(
         inArray(
           backgroundJobs.id,
@@ -78,13 +97,7 @@ export const claimBackgroundJob$ = command(
       )
       .returning();
     signal.throwIfAborted();
-    if (!claimed) {
-      return null;
-    }
-    if (!claimed.leaseExpiresAt) {
-      throw new Error("Background job claim did not retain its lease");
-    }
-    return { ...claimed, leaseId, leaseExpiresAt: claimed.leaseExpiresAt };
+    return requireClaimedBackgroundJob(claimed, leaseId);
   },
 );
 

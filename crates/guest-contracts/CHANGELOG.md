@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.2...guest-contracts-v0.42.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
+## [0.42.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.1...guest-contracts-v0.42.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.42.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.0...guest-contracts-v0.42.1) (2026-12-14)
 
 ## [0.42.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.41.0...guest-contracts-v0.42.0) (2026-12-13)

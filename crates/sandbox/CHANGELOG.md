@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.30.18](https://github.com/okou-ai/okou/compare/sandbox-v0.30.17...sandbox-v0.30.18) (2026-12-15)
+
+
+### Documentation
+
+* **rust:** clarify gated storage pipeline execution and failure reporting ([#56538](https://github.com/okou-ai/okou/issues/56538)) ([0aee6dc](https://github.com/okou-ai/okou/commit/0aee6dcd8e52ff8893013ed7ca636866c16ccd3c))
+
+## [0.30.17](https://github.com/okou-ai/okou/compare/sandbox-v0.30.16...sandbox-v0.30.17) (2026-12-15)
+
 ## [0.30.16](https://github.com/okou-ai/okou/compare/sandbox-v0.30.15...sandbox-v0.30.16) (2026-12-14)
 
 ## [0.30.15](https://github.com/okou-ai/okou/compare/sandbox-v0.30.14...sandbox-v0.30.15) (2026-12-14)

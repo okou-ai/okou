@@ -20,7 +20,6 @@ import android.graphics.Bitmap
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -44,13 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -362,10 +357,12 @@ private fun ArtifactPreviewSequenceContent(
     LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
-        model.select(
+        model.selectForVisit(
+            visit,
             selected,
             selectedEntry.item,
             sourceChatId = visit.threadId ?: visit.query?.chatThreadId,
+            overlay = !allowDocumentOverlay,
         )
     }
     LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
@@ -615,7 +612,6 @@ private fun ArtifactPreviewSequenceContent(
                             else null
                         val paging =
                             if (active && visit.hasPaging) {
-                                val viewportFocus = remember { FocusRequester() }
                                 val activated = rememberDestinationActivated()
                                 val restoringDocument =
                                     actions?.restoring == true ||
@@ -630,20 +626,14 @@ private fun ArtifactPreviewSequenceContent(
                                         (((!focusOnEntry || restoreSourceFocus) &&
                                             preview?.problem.isImageUnavailable) ||
                                             (restoreSourceFocus && preview?.info != null))
-                                if (focusOnEntry) {
-                                    LaunchedWhenInteractive(viewportFocus) {
-                                        viewportFocus.requestFocus()
-                                    }
-                                }
-                                if (focusForMissingSource) {
-                                    LaunchedWhenInteractive(viewportFocus) {
-                                        if (viewportFocus.requestFocus()) finishSourceReturn()
-                                    }
-                                }
-                                Modifier.focusRequester(viewportFocus).focusable().semantics {
-                                    contentDescription = label
-                                    customActions = pagingActions
-                                }
+                                Modifier.viewportPagingFocus(
+                                    enabled = true,
+                                    contentDescription = label,
+                                    pagingActions = pagingActions,
+                                    focusOnEntry = if (focusOnEntry) ({ true }) else null,
+                                    onFocusRestored =
+                                        if (focusForMissingSource) finishSourceReturn else null,
+                                )
                             } else Modifier
                         val audioMediaState =
                             remember(visit, entry.source) { visit.mediaState(entry.source) }

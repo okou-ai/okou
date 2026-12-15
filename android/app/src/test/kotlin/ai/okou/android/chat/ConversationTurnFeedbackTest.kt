@@ -527,7 +527,7 @@ class ConversationTurnFeedbackTest {
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult,
                 ) {
-                    it(layouts)
+                    assertTrue(it(layouts))
                 }
                 val layout = layouts.single()
                 assertEquals(lines, layout.lineCount)
@@ -557,7 +557,7 @@ class ConversationTurnFeedbackTest {
         compose.onNodeWithText(prompt, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         val layout = layouts.single()
         assertEquals(2, layout.lineCount)
@@ -580,7 +580,7 @@ class ConversationTurnFeedbackTest {
         compose.onNodeWithText(summary).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)

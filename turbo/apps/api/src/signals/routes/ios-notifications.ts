@@ -11,22 +11,15 @@ import { unreadIosNotificationThreadCondition } from "../services/ios-notificati
 import { recordIosNotificationFact } from "../services/ios-notification-telemetry";
 import { reconcileDeliveredNotifications$ } from "../services/native-notification-reconciliation";
 import { nowDateSql } from "../../lib/time";
+import { activeAppSessionOrForbidden } from "./ios-push-registrations";
 import type { RouteEntry } from "../route-entry";
 
 const reconciliationBody$ = bodyResultOf(iosNotificationsContract.reconcile);
 
 const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(authContext$);
-  if (auth.tokenType !== "session" || !auth.sessionId) {
-    return {
-      status: 403 as const,
-      body: {
-        error: {
-          code: "FORBIDDEN",
-          message: "An active app session is required",
-        },
-      },
-    };
+  const session = activeAppSessionOrForbidden(get(authContext$));
+  if (!session.ok) {
+    return session.response;
   }
   const body = await get(reconciliationBody$);
   signal.throwIfAborted();
@@ -63,8 +56,8 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
       .where(
         and(
           eq(iosPushRegistrations.installationId, installationId),
-          eq(iosPushRegistrations.userId, auth.userId),
-          eq(iosPushRegistrations.sessionId, auth.sessionId),
+          eq(iosPushRegistrations.userId, session.userId),
+          eq(iosPushRegistrations.sessionId, session.sessionId),
           eq(iosPushRegistrations.revision, registrationRevision),
           eq(iosPushRegistrations.enabled, true),
           badgeClearSequence === undefined
@@ -84,18 +77,24 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const db = get(db$);
   const [unreadCount, badgeCount, removeIdentifiers] = await Promise.all([
-    db.$count(chatThreads, unreadIosNotificationThreadCondition(auth.userId)),
+    db.$count(
+      chatThreads,
+      unreadIosNotificationThreadCondition(session.userId),
+    ),
     badgeClearSequence === undefined
       ? Promise.resolve(undefined)
       : badgeClearedAt === null
         ? Promise.resolve(0)
         : db.$count(
             chatThreads,
-            unreadIosNotificationThreadCondition(auth.userId, badgeClearedAt),
+            unreadIosNotificationThreadCondition(
+              session.userId,
+              badgeClearedAt,
+            ),
           ),
     set(
       reconcileDeliveredNotifications$,
-      { userId: auth.userId, notifications: body.data.notifications },
+      { userId: session.userId, notifications: body.data.notifications },
       signal,
     ),
   ]);

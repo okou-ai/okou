@@ -280,6 +280,54 @@ class ConversationSharingTest {
     }
 
     @Test
+    fun anExternalAccessChangeRequiresAnotherSaveToApplyTheDraft() = runTest {
+        val service = ShareService()
+        val history = transcript(message(1, HistoryRole.User))
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        visit.settled()
+        visit.toggleAll()
+        visit.review()
+        visit.create()
+        val created = checkNotNull(visit.settled().link)
+        assertEquals(ConversationShareVisibilityAudience.PRIVATE, created.audience)
+
+        visit.manageAccess()
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        service.changeAccessElsewhere(
+            ConversationShareVisibilityAudience.ORGANIZATION,
+            "revision-2",
+        )
+        visit.saveAccess()
+        val changed = visit.settled()
+        assertTrue(service.updates.isEmpty())
+        val organizationLink = checkNotNull(changed.link)
+        assertEquals(created.id, organizationLink.id)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, organizationLink.audience)
+        assertTrue(organizationLink.accessConfirmed)
+        assertEquals(ConversationShareVisibilityAudience.PUBLIC, changed.audience)
+        assertEquals(ConversationShareProblem.AccessChanged, changed.problem)
+        assertEquals(ConversationSharePanel.Access, changed.panel)
+        assertTrue(changed.canSaveAccess)
+
+        visit.saveAccess()
+        val saved = visit.settled()
+        assertEquals(
+            UpdateConversationShareVisibilityRequest(
+                UpdateConversationShareVisibilityRequestAudience.PUBLIC,
+                "revision-2",
+            ),
+            service.updates.single(),
+        )
+        val publicLink = checkNotNull(saved.link)
+        assertEquals(created.id, publicLink.id)
+        assertEquals(ConversationShareVisibilityAudience.PUBLIC, publicLink.audience)
+        assertTrue(publicLink.accessConfirmed)
+        assertEquals(ConversationSharePanel.Link, saved.panel)
+        assertNull(saved.problem)
+    }
+
+    @Test
     fun rejectedAccessSaveKeepsTheOriginalAudienceAndTheDraft() = runTest {
         val service = ShareService().apply { accessError = 400 }
         val history = transcript(message(1, HistoryRole.User))
@@ -350,6 +398,10 @@ class ConversationSharingTest {
                 )
             if (loseResponse) throw ApiFailure.Network(SocketTimeoutException())
             return ConversationShareCreated(id)
+        }
+
+        fun changeAccessElsewhere(audience: ConversationShareVisibilityAudience, revision: String) {
+            created = checkNotNull(created).copy(audience = audience, revision = revision)
         }
 
         override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {

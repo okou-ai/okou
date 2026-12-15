@@ -125,6 +125,7 @@ class _Flow:
     flow_id: str
     websocket: bool
     partitioned_input: bool
+    pending_response_id: str | None = None
     response_key: tuple[str, str] | None = None
     finished: bool = False
     started: int = 0
@@ -319,7 +320,10 @@ def observe(
         if not state.websocket and state.response_key is not None and key != state.response_key:
             _mark(run, "ambiguous_response")
             return
-        state.response_key = key
+        # A late snapshot can update its own totals without supplying usage
+        # for the response that is still pending on this socket.
+        if state.pending_response_id is None or state.pending_response_id == candidate:
+            state.response_key = key
         previous = run.responses.get(key)
         if previous is None:
             if len(run.responses) >= MAX_RESPONSES_PER_RUN or _response_count >= MAX_RESPONSES:
@@ -351,7 +355,7 @@ def observe(
             run.revision += 1
 
 
-def mark_websocket_pending(flow: http.HTTPFlow) -> None:
+def mark_websocket_pending(flow: http.HTTPFlow, *, response_id: str | None = None) -> None:
     with _lock:
         state = _state(flow)
         if state is None:
@@ -366,13 +370,23 @@ def mark_websocket_pending(flow: http.HTTPFlow) -> None:
                 state.first = state.calls = state.deltas = 0
             run.pending.add(state.flow_id)
             run.revision += 1
+        if response_id is not None and response_id != state.pending_response_id:
+            # Keep the created ID even if prewarm correlation becomes ambiguous.
+            state.pending_response_id = response_id
+            state.response_key = None
 
 
-def terminal_response(flow: http.HTTPFlow) -> None:
+def terminal_response(flow: http.HTTPFlow, *, response_id: str | None = None) -> None:
     """Settle one response without turning absent usage into provider zero."""
     with _lock:
         state = _state(flow)
         if state is None:
+            return
+        if (
+            response_id is not None
+            and state.pending_response_id is not None
+            and response_id != state.pending_response_id
+        ):
             return
         quantities = state.run.responses.get(state.response_key) if state.response_key else None
         if quantities is None:
@@ -400,6 +414,7 @@ def terminal_response(flow: http.HTTPFlow) -> None:
                     run.calibrated_tokens += output
                     run.measured_deltas += state.deltas
         if state.websocket:
+            state.pending_response_id = None
             state.response_key = None
         else:
             state.finished = True

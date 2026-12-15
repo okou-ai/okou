@@ -274,4 +274,7 @@
     <string name="elicitation_min_length">Must be at least %1$s characters.</string>
     <string name="elicitation_min_number">Must be at least %1$s.</string>
     <string name="elicitation_select_at_least_one">Select at least one option.</string>
+    <string name="verification_email">Email verification code</string>
+    <string name="verification_sms">SMS verification code</string>
+    <string name="verification_authenticator">Authenticator app code</string>
 </resources>

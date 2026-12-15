@@ -547,7 +547,7 @@ test(
       action: "typing",
     });
     expect(continued.threadId).toBe(first.threadId);
-    expect(continued.execution.prompt).toBe("continue");
+    expect(continued.execution.prompt.endsWith("continue")).toBeTruthy();
     telegram.phone.session();
     const headers = { authorization: "Bearer clerk-session" };
     const [thread, preference, firstOutcome, continuedOutcome] =
@@ -579,7 +579,11 @@ test(
       failureReason: "account_verification_required",
     });
     expect(continuedOutcome).toMatchObject({ status: "running" });
-    expect(first.execution.appendSystemPrompt).toContain(String(chatId));
-    expect(continued.execution.appendSystemPrompt).toContain(String(chatId));
+    expect(first.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+      String(chatId),
+    );
+    expect(continued.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+      String(chatId),
+    );
   },
 );

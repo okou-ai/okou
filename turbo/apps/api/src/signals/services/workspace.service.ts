@@ -68,6 +68,34 @@ export function mergeWorkspaceSkills(
   });
 }
 
+function activeOwnedHostWhere(params: {
+  readonly hostId: string;
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return and(
+    eq(computerUseHosts.id, params.hostId),
+    eq(computerUseHosts.orgId, params.orgId),
+    eq(computerUseHosts.userId, params.userId),
+    isNull(computerUseHosts.revokedAt),
+  );
+}
+
+function publishHostWorkspacesChangedIfConnected(
+  params: { readonly orgId: string; readonly userId: string },
+  host:
+    { readonly id: string; readonly connectionGeneration: number } | undefined,
+): void {
+  if (host && host.connectionGeneration > 0) {
+    publishComputerUseWorkspacesChangedSafely({
+      userId: params.userId,
+      orgId: params.orgId,
+      hostId: host.id,
+      connectionGeneration: host.connectionGeneration,
+    });
+  }
+}
+
 export const upsertWorkspace$ = command(
   async (
     { get, set },
@@ -92,12 +120,11 @@ export const upsertWorkspace$ = command(
       })
       .from(computerUseHosts)
       .where(
-        and(
-          eq(computerUseHosts.id, params.connectionId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
+        activeOwnedHostWhere({
+          hostId: params.connectionId,
+          orgId: params.orgId,
+          userId: params.userId,
+        }),
       )
       .limit(1);
     signal.throwIfAborted();
@@ -162,13 +189,8 @@ export const upsertWorkspace$ = command(
     }
 
     const activated = existing === undefined || existing.archivedAt !== null;
-    if (activated && host.connectionGeneration > 0) {
-      publishComputerUseWorkspacesChangedSafely({
-        userId: params.userId,
-        orgId: params.orgId,
-        hostId: host.id,
-        connectionGeneration: host.connectionGeneration,
-      });
+    if (activated) {
+      publishHostWorkspacesChangedIfConnected(params, host);
     }
     await publishWorkspacesChangedSafely({
       userId: params.userId,
@@ -277,14 +299,7 @@ export const updateWorkspace$ = command(
         )
         .limit(1);
       signal.throwIfAborted();
-      if (host && host.connectionGeneration > 0) {
-        publishComputerUseWorkspacesChangedSafely({
-          userId: params.userId,
-          orgId: params.orgId,
-          hostId: host.id,
-          connectionGeneration: host.connectionGeneration,
-        });
-      }
+      publishHostWorkspacesChangedIfConnected(params, host);
     }
 
     await publishWorkspacesChangedSafely({
@@ -315,23 +330,15 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
       })
       .from(computerUseHosts)
       .where(
-        and(
-          eq(computerUseHosts.id, params.connectionId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
+        activeOwnedHostWhere({
+          hostId: params.connectionId,
+          orgId: params.orgId,
+          userId: params.userId,
+        }),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (host && host.connectionGeneration > 0) {
-      publishComputerUseWorkspacesChangedSafely({
-        userId: params.userId,
-        orgId: params.orgId,
-        hostId: host.id,
-        connectionGeneration: host.connectionGeneration,
-      });
-    }
+    publishHostWorkspacesChangedIfConnected(params, host);
   },
 );
 
@@ -460,14 +467,7 @@ export const listHostWorkspaceTargets$ = command(
         personalSkillsHash: computerUseHosts.personalSkillsHash,
       })
       .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.hostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     if (!host) {
@@ -513,6 +513,105 @@ export const listHostWorkspaceTargets$ = command(
   },
 );
 
+type SyncSkillsResult =
+  | {
+      readonly status: "ok";
+      readonly changed: boolean;
+      readonly revision: number;
+    }
+  | { readonly status: "not_found" };
+
+const syncOwnedSkills$ = command(
+  async (
+    { set },
+    args: {
+      readonly hostId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly workspaceId?: string;
+      readonly skillsHash: string;
+      readonly skills: readonly WorkspaceSkill[];
+    },
+    signal: AbortSignal,
+  ): Promise<SyncSkillsResult> => {
+    signal.throwIfAborted();
+    const db = set(writeDb$);
+    const isWorkspace = args.workspaceId !== undefined;
+    const [existing] = isWorkspace
+      ? await db
+          .select({
+            id: projects.id,
+            hash: projects.skillsHash,
+            revision: projects.skillsRevision,
+          })
+          .from(projects)
+          .where(
+            and(
+              eq(projects.id, args.workspaceId),
+              eq(projects.connectionId, args.hostId),
+              eq(projects.orgId, args.orgId),
+              eq(projects.userId, args.userId),
+            ),
+          )
+          .limit(1)
+      : await db
+          .select({
+            id: computerUseHosts.id,
+            hash: computerUseHosts.personalSkillsHash,
+            revision: computerUseHosts.personalSkillsRevision,
+          })
+          .from(computerUseHosts)
+          .where(activeOwnedHostWhere(args))
+          .limit(1);
+    signal.throwIfAborted();
+    if (!existing) {
+      return { status: "not_found" };
+    }
+    if (existing.hash === args.skillsHash) {
+      return { status: "ok", changed: false, revision: existing.revision };
+    }
+    const scope = isWorkspace ? "workspace" : "personal";
+    const normalizedSkills: WorkspaceSkill[] = args.skills.map((skill) => {
+      return { ...skill, scope };
+    });
+    const now = nowDate();
+    const [updated] = isWorkspace
+      ? await db
+          .update(projects)
+          .set({
+            skills: normalizedSkills,
+            skillsHash: args.skillsHash,
+            skillsRevision: sql`${projects.skillsRevision} + 1`,
+            skillsSyncedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(projects.id, existing.id))
+          .returning({ revision: projects.skillsRevision })
+      : await db
+          .update(computerUseHosts)
+          .set({
+            personalSkills: normalizedSkills,
+            personalSkillsHash: args.skillsHash,
+            personalSkillsRevision: sql`${computerUseHosts.personalSkillsRevision} + 1`,
+            personalSkillsSyncedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(computerUseHosts.id, existing.id))
+          .returning({ revision: computerUseHosts.personalSkillsRevision });
+    signal.throwIfAborted();
+    await publishWorkspaceSkillsChangedSafely(
+      { userId: args.userId, orgId: args.orgId },
+      isWorkspace ? existing.id : undefined,
+    );
+    signal.throwIfAborted();
+    return {
+      status: "ok",
+      changed: true,
+      revision: updated?.revision ?? existing.revision + 1,
+    };
+  },
+);
+
 export const syncHostPersonalSkills$ = command(
   async (
     { set },
@@ -524,72 +623,8 @@ export const syncHostPersonalSkills$ = command(
       readonly skills: readonly WorkspaceSkill[];
     },
     signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly status: "ok";
-        readonly changed: boolean;
-        readonly revision: number;
-      }
-    | { readonly status: "not_found" }
-  > => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    const [existing] = await db
-      .select({
-        id: computerUseHosts.id,
-        personalSkillsHash: computerUseHosts.personalSkillsHash,
-        personalSkillsRevision: computerUseHosts.personalSkillsRevision,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.hostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return { status: "not_found" };
-    }
-    if (existing.personalSkillsHash === params.skillsHash) {
-      return {
-        status: "ok",
-        changed: false,
-        revision: existing.personalSkillsRevision,
-      };
-    }
-
-    const now = nowDate();
-    const normalizedSkills: WorkspaceSkill[] = params.skills.map((skill) => {
-      return { ...skill, scope: "personal" };
-    });
-    const [updated] = await db
-      .update(computerUseHosts)
-      .set({
-        personalSkills: normalizedSkills,
-        personalSkillsHash: params.skillsHash,
-        personalSkillsRevision: sql`${computerUseHosts.personalSkillsRevision} + 1`,
-        personalSkillsSyncedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(computerUseHosts.id, existing.id))
-      .returning({ revision: computerUseHosts.personalSkillsRevision });
-    signal.throwIfAborted();
-
-    await publishWorkspaceSkillsChangedSafely({
-      userId: params.userId,
-      orgId: params.orgId,
-    });
-    signal.throwIfAborted();
-
-    return {
-      status: "ok",
-      changed: true,
-      revision: updated?.revision ?? existing.personalSkillsRevision + 1,
-    };
+  ): Promise<SyncSkillsResult> => {
+    return await set(syncOwnedSkills$, params, signal);
   },
 );
 
@@ -605,71 +640,7 @@ export const syncWorkspaceSkills$ = command(
       readonly skills: readonly WorkspaceSkill[];
     },
     signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly status: "ok";
-        readonly changed: boolean;
-        readonly revision: number;
-      }
-    | { readonly status: "not_found" }
-  > => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    const [existing] = await db
-      .select({
-        id: projects.id,
-        skillsHash: projects.skillsHash,
-        skillsRevision: projects.skillsRevision,
-      })
-      .from(projects)
-      .where(
-        and(
-          eq(projects.id, params.workspaceId),
-          eq(projects.connectionId, params.hostId),
-          eq(projects.orgId, params.orgId),
-          eq(projects.userId, params.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return { status: "not_found" };
-    }
-    if (existing.skillsHash === params.skillsHash) {
-      return {
-        status: "ok",
-        changed: false,
-        revision: existing.skillsRevision,
-      };
-    }
-
-    const now = nowDate();
-    const normalizedSkills: WorkspaceSkill[] = params.skills.map((skill) => {
-      return { ...skill, scope: "workspace" };
-    });
-    const [updated] = await db
-      .update(projects)
-      .set({
-        skills: normalizedSkills,
-        skillsHash: params.skillsHash,
-        skillsRevision: sql`${projects.skillsRevision} + 1`,
-        skillsSyncedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(projects.id, existing.id))
-      .returning({ revision: projects.skillsRevision });
-    signal.throwIfAborted();
-
-    await publishWorkspaceSkillsChangedSafely(
-      { userId: params.userId, orgId: params.orgId },
-      existing.id,
-    );
-    signal.throwIfAborted();
-
-    return {
-      status: "ok",
-      changed: true,
-      revision: updated?.revision ?? existing.skillsRevision + 1,
-    };
+  ): Promise<SyncSkillsResult> => {
+    return await set(syncOwnedSkills$, params, signal);
   },
 );

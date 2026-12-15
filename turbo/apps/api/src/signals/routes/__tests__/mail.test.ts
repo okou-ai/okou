@@ -1437,6 +1437,186 @@ describe("mail draft batches", () => {
     );
   }
 
+  function requestReview(user: ApiTestUser, batchId: string) {
+    return rawRequest(`/api/mail/batches/${batchId}/review`, {
+      method: "GET",
+      headers: { ...as(user), accept: "application/x-ndjson" },
+    });
+  }
+
+  async function review(user: ApiTestUser, batchId: string) {
+    const response = await requestReview(user, batchId);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+    if (!(response.body instanceof Blob)) {
+      throw new Error("Expected a streamed response");
+    }
+    return (await response.body.text())
+      .trim()
+      .split("\n")
+      .map((line): unknown => {
+        return JSON.parse(line);
+      });
+  }
+
+  it("mail-091 keeps identical Gmail draft IDs separate across senders in one review", async () => {
+    const { actor, thread, mailDraftId, replacement } =
+      await pinnedWithReplacementDefault();
+    await selectAccount(actor, thread.id, {
+      connectionId: replacement.connectionId,
+      target: GMAIL_TARGET,
+    });
+    mockGmail(replacement.token, {
+      "r-draft": () => {
+        return HttpResponse.json(
+          gmailDraftResource("r-draft", { subject: "Other mailbox" }),
+        );
+      },
+    });
+    const other = await linked(actor, thread.id, "r-draft");
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId, other.mailDraftId],
+      title: "Two senders",
+    });
+    const items = await review(actor, batchId);
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual({
+      mailDraftId,
+      draft: expect.objectContaining({ subject: "Attachment review" }),
+    });
+    expect(items).toContainEqual({
+      mailDraftId: other.mailDraftId,
+      draft: expect.objectContaining({ subject: "Other mailbox" }),
+    });
+  });
+
+  it("mail-090 reads Outlook review headers without body or attachment requests", async () => {
+    const { actor, outlook, thread } = await outlookMember();
+    const message = outlookMessageResource("outlook-review");
+    mockOutlook(outlook.token, {
+      messages: {
+        "outlook-review": () => {
+          return HttpResponse.json(message);
+        },
+      },
+    });
+    const { mailDraftId } = await linkedOutlook(actor, thread.id, message.id);
+    const requests: string[] = [];
+    server.use(
+      http.get(`${OUTLOOK_GRAPH}/messages/:messageId`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get("$select") ?? "");
+        return HttpResponse.json({ ...message, body: undefined });
+      }),
+      http.get(`${OUTLOOK_GRAPH}/messages/:messageId/attachments`, () => {
+        requests.push("attachments");
+        return HttpResponse.json({ value: [] });
+      }),
+    );
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId],
+      title: "Outlook review",
+    });
+    await expect(review(actor, batchId)).resolves.toMatchObject([
+      {
+        mailDraftId,
+        draft: {
+          provider: "outlook",
+          status: "draft",
+          subject: message.subject,
+          to: ["recipient@example.com"],
+        },
+      },
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("toRecipients");
+    expect(requests[0]).not.toContain("body");
+  });
+
+  it("mail-089 reviews only owned headers and isolates failures", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, {
+      "r-ok": gmailJson("r-ok"),
+      "r-error": gmailJson("r-error"),
+      "r-removed": gmailJson("r-removed"),
+      "r-outside": gmailJson("r-outside"),
+    });
+    const first = await linked(actor, thread.id, "r-ok");
+    const second = await linked(actor, thread.id, "r-error");
+    const other = await chats.createThread(actor, { model: null });
+    const removed = await linked(actor, other.id, "r-removed");
+    await linked(actor, thread.id, "r-outside");
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [
+        first.mailDraftId,
+        second.mailDraftId,
+        removed.mailDraftId,
+        first.mailDraftId,
+      ],
+      title: "Stored review",
+    });
+    await accept(
+      threads.delete({ headers: as(actor), params: { id: other.id } }),
+      [204],
+    );
+    const formats: string[] = [];
+    server.use(
+      http.get(`${GMAIL}/drafts/:draftId`, ({ request, params }) => {
+        formats.push(new URL(request.url).searchParams.get("format") ?? "");
+        if (params.draftId === "r-error") {
+          return new HttpResponse(null, { status: 500 });
+        }
+        return HttpResponse.json({
+          id: "r-ok",
+          message: {
+            id: "edited",
+            threadId: "thread",
+            payload: {
+              headers: [
+                { name: "Cc", value: "one@example.com, two@example.com" },
+                { name: "Subject", value: "Edited" },
+              ],
+            },
+          },
+        });
+      }),
+    );
+    const foreign = bdd.user();
+    const missingBatch = await requestReview(actor, randomUUID());
+    expect(missingBatch.status).toBe(404);
+    const denied = await requestReview(foreign, batchId);
+    expect(denied.status).toBe(404);
+    expect(denied.body).toStrictEqual(missingBatch.body);
+    expect(formats).toStrictEqual([]);
+    const items = await review(actor, batchId);
+    expect(items).toHaveLength(3);
+    expect(items).toContainEqual({
+      mailDraftId: removed.mailDraftId,
+      draft: null,
+    });
+    expect(items).toContainEqual({
+      mailDraftId: second.mailDraftId,
+      draft: null,
+      failed: true,
+    });
+    expect(items).toContainEqual({
+      mailDraftId: first.mailDraftId,
+      draft: {
+        provider: "gmail",
+        status: "draft",
+        accessStatus: "ready",
+        detailAvailable: true,
+        subject: "Edited",
+        to: [],
+        cc: ["one@example.com", "two@example.com"],
+        bcc: [],
+      },
+    });
+    expect(formats).toStrictEqual(["metadata", "metadata"]);
+  });
+
   it("mail-076 stores an ordered, normalized batch behind a short review link", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     const { actor, gmail, thread } = await gmailMember();

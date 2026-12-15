@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import android.graphics.Color
@@ -65,7 +64,6 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -430,16 +428,8 @@ private fun MailInlineImage(
     )
 }
 
-private sealed interface MailPartFile {
-    data object Loading : MailPartFile
-
-    data object Failed : MailPartFile
-
-    data class Ready(val file: File) : MailPartFile
-}
-
 internal fun MailDraftAttachment.resolvedContentType(): String =
-    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+    resolveAttachmentContentType(contentType, filename)
 
 @Composable
 internal fun MailPartPreview(
@@ -447,57 +437,69 @@ internal fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     close: () -> Unit,
+    revision: String? = null,
 ) {
     val context = LocalContext.current
     val resumed by rememberUpdatedState(rememberDestinationResumed())
     val tooLarge = part.size > MaxChatAttachmentBytes
+    val resolvedType = part.resolvedContentType()
+    val size = part.size.takeIf { it >= 0L }
+    val previewKind =
+        if (tooLarge || part.partId == null) null
+        else localFilePreviewKind(resolvedType, part.filename, size)
     val preview by
-        produceState<MailPartFile>(MailPartFile.Loading, model, id, part) {
-            val partId = part.partId
-            if (tooLarge || partId == null) {
-                value = MailPartFile.Failed
-                return@produceState
-            }
-            snapshotFlow { resumed }.first { it }
-            var file: File? = null
-            try {
-                val target =
-                    withContext(Dispatchers.IO) {
-                        createMailPreviewFile(context.cacheDir).also { file = it }
-                    }
-                model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
-                value = MailPartFile.Ready(target)
-                awaitCancellation()
-            } catch (_: ApiFailure) {
-                value = MailPartFile.Failed
-            } catch (_: IOException) {
-                value = MailPartFile.Failed
-            } finally {
-                withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+        key(model, id, part, revision) {
+            produceState<LocalFileState>(
+                if (tooLarge || part.partId == null) LocalFileState.Unavailable
+                else LocalFileState.Loading,
+            ) {
+                val partId = part.partId
+                if (tooLarge || partId == null) {
+                    value = LocalFileState.Unavailable
+                    return@produceState
+                }
+                snapshotFlow { resumed }.first { it }
+                var file: File? = null
+                try {
+                    val target =
+                        withContext(Dispatchers.IO) {
+                            createMailPreviewFile(context.cacheDir).also { file = it }
+                        }
+                    model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
+                    value = LocalFileState.Ready(target)
+                    awaitCancellation()
+                } catch (_: ApiFailure) {
+                    value = LocalFileState.Unavailable
+                } catch (_: IOException) {
+                    value = LocalFileState.Unavailable
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+                }
             }
         }
-    val file = (preview as? MailPartFile.Ready)?.file
-    if (file != null) {
-        ChatAttachmentFilePreview(
-            part.filename,
-            part.resolvedContentType(),
-            part.size,
-            file,
-            cached = true,
-            close = close,
+    if (previewKind != null) {
+        LocalFileViewer(
+            item =
+                LocalFilePreviewItem(
+                    accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                    kind = previewKind,
+                    filename = part.filename,
+                    contentType = resolvedType,
+                    size = size,
+                    file = preview,
+                ),
+            listPaneWidth = null,
+            onBack = close,
         )
     } else {
-        SettingsSheet(
-            title = part.filename,
-            onDismiss = close,
-            fullScreenInShortWindow = true,
-        ) {
-            when {
-                tooLarge -> Text(stringResource(R.string.chat_attachment_too_large))
-                preview == MailPartFile.Failed ->
-                    Text(stringResource(R.string.chat_attachment_preview_unavailable))
-                else -> ConversationActionSkeleton(part.partId ?: id, "mail-part-skeleton")
-            }
-        }
+        ChatAttachmentFilePreview(
+            filename = part.filename,
+            contentType = resolvedType,
+            size = size,
+            file = preview,
+            tooLarge = tooLarge,
+            loadingKey = part.partId ?: id,
+            close = close,
+        )
     }
 }

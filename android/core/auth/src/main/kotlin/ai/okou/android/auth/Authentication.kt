@@ -50,7 +50,17 @@ class WorkspaceCreationForbiddenException :
     IllegalStateException("Workspace creation is not permitted")
 
 /** Credentials, authentication attempts and protocol callbacks remain owned by the SDK. */
+enum class VerificationSource {
+    Email,
+    Sms,
+    Authenticator,
+}
+
 interface Authentication {
+    suspend fun reverify(expected: NativeSession, code: suspend (VerificationSource) -> String) {
+        error("Session verification unavailable")
+    }
+
     val state: StateFlow<AuthenticationState>
     val account: Flow<NativeAccount?>
         get() = emptyFlow()

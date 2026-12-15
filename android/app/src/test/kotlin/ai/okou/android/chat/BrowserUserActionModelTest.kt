@@ -31,10 +31,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BrowserUserActionModelTest {
-    private val request = browserInputRequest
-    private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
-
+internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     @Test
     fun externalNavigationClosesTheEditorWhileItsSubmittedApplyFinishes() = runTest {
         withModel { api, model, _ ->
@@ -45,12 +42,12 @@ class BrowserUserActionModelTest {
                 jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
             }
             try {
-                model.open(request, "card")
+                model.open(request)
                 model.settled { it.editor?.form != null }
                 model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
                 model.submit(request)
                 model.observe(request).first { it?.operation == BrowserActionOperation.Applying }
-                model.dismissEditorForNavigation()
+                model.closeEditor(request)
                 val hidden = model.observe(request).first()
                 assertNull(hidden?.editor)
                 assertEquals(BrowserActionOperation.Applying, hidden?.operation)
@@ -71,7 +68,7 @@ class BrowserUserActionModelTest {
                     )
                     .setResponseCode(409)
             }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
@@ -107,7 +104,7 @@ class BrowserUserActionModelTest {
         withModel { api, model, _ ->
             for (status in listOf(429, 422, 413)) {
                 api.apply = { MockResponse().setResponseCode(status) }
-                model.open(request, "card")
+                model.open(request)
                 model.settled { it.editor?.form != null }
                 model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
                 model.submit(request)
@@ -127,7 +124,7 @@ class BrowserUserActionModelTest {
         withModel { api, model, _ ->
             val preflight = api.preflight
             api.preflight = { preflight().setHeader("Connection", "close") }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
             api.composer.chats.server.shutdown()
@@ -148,7 +145,7 @@ class BrowserUserActionModelTest {
                 api.response = api.response.copy(state = ActionState.APPLYING)
                 MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
             }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
@@ -156,7 +153,7 @@ class BrowserUserActionModelTest {
             assertNull(lost.editor)
             assertTrue(lost.showsCheck)
             assertFalse(lost.canStart)
-            model.open(request, "card")
+            model.open(request)
             model.submit(request)
             api.response = api.response.copy(state = ActionState.SUCCEEDED)
             model.check(request)
@@ -194,7 +191,7 @@ class BrowserUserActionModelTest {
     fun lostApplyStillPendingWipesSecretAndAllowsRetryWithoutReplayingApply() = runTest {
         withModel { api, model, _ ->
             api.apply = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
@@ -202,7 +199,7 @@ class BrowserUserActionModelTest {
             assertNull(failed.editor)
             assertTrue(failed.canStart)
             assertFalse(failed.showsCheck)
-            model.open(request, "card")
+            model.open(request)
             val fresh = model.settled { it.editor?.form != null }
             assertTrue(fresh.editor!!.form!!.edits.isEmpty())
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
@@ -243,7 +240,7 @@ class BrowserUserActionModelTest {
     fun mismatchedResponsesNeverOpenTheFormOrContinue() = runTest {
         withModel { api, model, _ ->
             api.response = api.response.copy(threadId = "55555555-5555-4555-8555-555555555555")
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.problem == BrowserActionProblem.Unavailable }
             model.continueRequest(request)
             assertTrue(api.composer.inputs.isEmpty())
@@ -445,13 +442,13 @@ class BrowserUserActionModelTest {
             api.submitFromAnotherClient()
             api.response =
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             assertEquals(FollowupState.Sent, model.settled { true }.followup)
 
             api.composer.inputDisposition = disposition
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val recorded = model.settled { true }
             assertEquals(expected, recorded.followup)
             assertFalse(recorded.canContinue)
@@ -462,8 +459,8 @@ class BrowserUserActionModelTest {
                     MockResponse().setResponseCode(503)
                 else handler(call)
             }
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val refreshed = model.settled { true }
             assertEquals(expected, refreshed.followup)
             assertNull(refreshed.problem)
@@ -481,8 +478,8 @@ class BrowserUserActionModelTest {
             model.continueRequest(request)
             assertEquals(FollowupState.Refused, model.settled { true }.followup)
             assertTrue(api.composer.inputs.isEmpty())
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             assertFalse(model.settled { true }.canContinue)
             assertEquals(1, api.composer.requests.count { it.method == "POST" })
 
@@ -491,8 +488,8 @@ class BrowserUserActionModelTest {
             api.submitFromAnotherClient()
             api.composer.inputDisposition = "revoked"
             api.response = api.response.copy(callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val refreshed = model.settled { true }
             assertEquals(FollowupState.Revoked, refreshed.followup)
             assertFalse(refreshed.canContinue)
@@ -505,8 +502,8 @@ class BrowserUserActionModelTest {
         withModel { api, model, _ ->
             api.response =
                 api.response.copy(state = ActionState.CANCELLED, callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             model.settled { it.followup == FollowupState.Sent }
             model.continueRequest(request)
             assertTrue(api.composer.inputs.isEmpty())
@@ -548,7 +545,7 @@ class BrowserUserActionModelTest {
                     )
                     .setResponseCode(409)
             }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
@@ -575,15 +572,21 @@ class BrowserUserActionModelTest {
                     )
                     .setResponseCode(410)
             }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
             val expired = model.settled { it.problem == BrowserActionProblem.Expired }
             assertNull(expired.editor)
             assertEquals(FollowupState.Ready, expired.followup)
+            model.deactivate(request)
+            api.readFailure = MockResponse().setResponseCode(422)
+            model.activate(request)
+            val refreshed = model.settled { it.problem != null }
+            assertEquals(BrowserActionProblem.Expired, refreshed.problem)
+            assertFalse(refreshed.canStart)
             val posts = api.requests.count { it.method == "POST" }
-            model.open(request, "card")
+            model.open(request)
             model.cancel(request)
             model.continueRequest(request)
             assertEquals(posts, api.requests.count { it.method == "POST" })
@@ -593,7 +596,7 @@ class BrowserUserActionModelTest {
                 jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Bad"}}""")
                     .setResponseCode(400)
             }
-            model.open(request, "card")
+            model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
@@ -610,13 +613,15 @@ class BrowserUserActionModelTest {
                     )
                     .setResponseCode(409)
             }
-            model.open(request, "card")
+            model.open(request)
             val stale = model.settled { it.action?.state == ActionState.STALE }
             assertNull(stale.editor)
             assertNull(stale.problem)
         }
     }
+}
 
+internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
     @Test
     fun dismissCancelsPreflightPauseCancelsReadAndQueuedCheckKeepsExplicitFlag() = runTest {
         withModel { api, model, _ ->
@@ -635,12 +640,12 @@ class BrowserUserActionModelTest {
                 }
             }
             try {
-                model.open(request, "card")
+                model.open(request)
                 firstEntered.await()
                 model.dismiss(request)
                 val dismissed = model.settled { it.editor == null }
                 assertTrue(dismissed.canStart)
-                model.open(request, "card")
+                model.open(request)
                 val reopened = model.settled { it.editor?.form != null }
                 assertNull(reopened.editor?.problem)
                 releaseFirst.countDown()
@@ -695,15 +700,53 @@ class BrowserUserActionModelTest {
             try {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                 readEntered.await()
-                model.pause(request)
-                assertNull(model.settled { it.operation == null }.operation)
+                model.deactivate(request)
+                val paused = checkNotNull(model.currentEntry(request))
+                assertNull(paused.operation)
+                assertTrue(paused.canStart)
             } finally {
                 releaseRead.countDown()
             }
         }
     }
 
-    private suspend fun TestScope.withModel(
+    @Test
+    fun failedForegroundRefreshKeepsTheKnownBrowserRequest() = runTest {
+        withModel { api, model, _ ->
+            val action = checkNotNull(model.currentEntry(request)?.action)
+            model.deactivate(request)
+            api.readFailure = MockResponse().setResponseCode(422)
+            model.activate(request)
+
+            val refreshed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
+            assertEquals(action, refreshed.action)
+            assertTrue(refreshed.canStart)
+        }
+    }
+
+    @Test
+    fun pendingLinkCanBeReplacedOnlyAfterItsLastPresentationCloses() = runTest {
+        withModel { _, model, _ ->
+            val updated = request.copy(callbackPrompt = "Resume with the updated prompt")
+            model.activate(request)
+            model.deactivate(request)
+            assertEquals(BrowserActionProblem.Unavailable, model.currentEntry(updated)?.problem)
+
+            model.deactivate(request)
+            model.activate(updated)
+            val loaded = model.observe(updated).first { it != null && it.operation == null }
+            assertTrue(checkNotNull(loaded).canStart)
+            assertEquals(updated, loaded.request)
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal abstract class BrowserUserActionModelFixture {
+    protected val request = browserInputRequest
+    private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
+
+    protected suspend fun TestScope.withModel(
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
@@ -722,20 +765,25 @@ class BrowserUserActionModelTest {
             BrowserUserActionFixture().use { api ->
                 api.response = browserInputResponse(state = initialState, fields = listOf(password))
                 val changes = MutableSharedFlow<ChatChanges>()
-                val model =
-                    BrowserUserActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        onAccepted,
-                        onSessionFailure,
-                        history,
-                    )
-                scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
-                store.put("browser", model)
+                val cards =
+                    ConversationActionCards.forTesting(changes) { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    onAccepted,
+                                    onSessionFailure,
+                                    scope,
+                                    history,
+                                ),
+                        )
+                    }
+                scopeJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                store.put("cards", cards)
+                val model = checkNotNull(cards.browserUserActions)
                 try {
-                    model.mount(request)
-                    model.resume(request)
+                    model.activate(request)
                     model.settled { it.action != null }
                     test(api, model, changes)
                 } finally {
@@ -749,6 +797,6 @@ class BrowserUserActionModelTest {
         }
     }
 
-    private suspend fun BrowserUserActionModel.settled(test: (BrowserActionEntry) -> Boolean) =
+    protected suspend fun BrowserUserActionModel.settled(test: (BrowserActionEntry) -> Boolean) =
         checkNotNull(observe(request).first { it != null && it.operation == null && test(it) })
 }

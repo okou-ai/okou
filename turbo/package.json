@@ -4,6 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "dev:local": "bash scripts/dev-local.sh",
     "lint": "turbo run lint --concurrency=1",
     "lint:transactions": "tsx scripts/check-db-transactions.mts",
     "lint:storage": "node --test packages/db/scripts/test-storage-dependency-policy.mjs && node scripts/check-storage-dependencies.mjs",

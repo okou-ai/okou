@@ -9,6 +9,37 @@ import XCTest
 
 @MainActor
 final class FailureRecoveryTests: XCTestCase {
+  func testRunFailuresKeepPartialAnswersSeparateFromRecoveryInstructions() async throws {
+    for (reason, title, instructions) in [
+      (
+        "google_account_verification_required", "Google account verification required",
+        "Open Antigravity with the same Google account, complete verification, then try again."
+      ),
+      (
+        "reconnect_required", "Reconnect your model account",
+        "Open Settings > Models to reconnect or update your account, then try again."
+      )
+    ] {
+      let fixture = FailureRecoveryFixture(reason: reason, error: title)
+      let session = await fixture.open()
+      defer { session.close() }
+      let conversation = session.chat
+      let rows = ConversationRowProjection(
+        conversation: conversation, transcript: conversation.currentTranscript,
+        window: conversation.currentWindow, isSending: conversation.isSending,
+        models: conversation.modelSelection?.presentation
+      ).rows
+      XCTAssertTrue(rows.contains { $0.message?.text == "Already generated content." })
+      let row = try XCTUnwrap(rows.first { $0.id == FailureRecoveryFixture.failureID })
+      guard case .failure(_, let state, _, _) = row.content else {
+        return XCTFail("Expected a recovery card for \(reason)")
+      }
+      let copy = AssistantFailureCopy.content(state)
+      XCTAssertEqual(copy.title, title)
+      XCTAssertEqual(copy.description, instructions)
+    }
+  }
+
   func testNewFailureAcceptsOneRetryBeforeTheAcceptedSendFinishesHistoryRefresh() async throws {
     let visible = Mutex(false)
     let fixture = FailureRecoveryFixture()

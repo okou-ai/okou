@@ -6,10 +6,7 @@ import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,7 +65,6 @@ internal data class ElicitationEntry(
 
 internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
-    val source: String,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
 ) {
@@ -88,8 +83,8 @@ internal constructor(
     private val history: StateFlow<ConversationUiState>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    changes: Flow<ChatChanges> = emptyFlow(),
-) : ViewModel() {
+    scope: CoroutineScope,
+) {
     private data class State(
         val entries: Map<ElicitationReceiptKey, ElicitationEntry> = emptyMap(),
         val editor: ElicitationEditor? = null,
@@ -98,15 +93,13 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
-    private val mounted = VisibleConversationCards<ElicitationReceiptKey>()
-    private val visible = VisibleConversationCards<ElicitationReceiptKey>()
-    private val jobs = mutableMapOf<ElicitationReceiptKey, Job>()
+    private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
     private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
     private val potentiallySent = mutableSetOf<ElicitationReceiptKey>()
     private var retired = false
 
     init {
-        viewModelScope.launch {
+        scope.launch {
             history
                 .distinctUntilChanged { previous, next ->
                     previous.thread?.id == next.thread?.id &&
@@ -121,7 +114,7 @@ internal constructor(
                                 ElicitationReceipt.Unconfirmed ->
                                     settle(key, ElicitationReceipt.Answered)
                                 ElicitationReceipt.Loading ->
-                                    if (entry.operation == null && key in visible.keys) {
+                                    if (entry.operation == null && cards.isVisible(key)) {
                                         refresh(key)
                                     }
                                 else -> Unit
@@ -130,119 +123,79 @@ internal constructor(
                     }
                 }
         }
-        viewModelScope.launch {
-            changes.collect { change ->
-                if (retired) return@collect
-                for (key in visible.keys) {
-                    val messageUpdate =
-                        key in potentiallySent &&
-                            change.messageThreads.any {
-                                it.equals(key.threadId, ignoreCase = true)
-                            }
-                    if (change.resync || messageUpdate) {
-                        refresh(key, forceIfAnswered = change.resync)
-                    }
-                }
+    }
+
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (retired || (!changes.resync && changes.messageThreads.isEmpty())) return
+        for (key in cards.visibleKeys) {
+            val messageUpdate =
+                key in potentiallySent &&
+                    changes.messageThreads.any { it.equals(key.threadId, ignoreCase = true) }
+            if (changes.resync || messageUpdate) {
+                refresh(key, forceIfAnswered = changes.resync)
             }
         }
     }
 
+    private fun State.card(request: ElicitationActionRequest) =
+        ElicitationCardState(
+            entries[request.receiptKey] ?: ElicitationEntry(),
+            editor?.takeIf { it.request.resourceKey == request.resourceKey },
+        )
+
+    internal fun currentCard(request: ElicitationActionRequest) = state.value.card(request)
+
     internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> =
-        state
-            .map {
-                ElicitationCardState(
-                    it.entries[request.receiptKey] ?: ElicitationEntry(),
-                    it.editor?.takeIf { editor ->
-                        editor.request.resourceKey == request.resourceKey
-                    },
-                )
-            }
-            .distinctUntilChanged()
+        state.map { it.card(request) }.distinctUntilChanged()
 
-    internal fun mount(request: ElicitationActionRequest) {
-        if (retired) return
-        mounted.enter(request.receiptKey)
-    }
-
-    internal fun unmount(request: ElicitationActionRequest, source: String, recreating: Boolean) {
+    internal fun activate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        mounted.leave(key)
-        val editor = state.value.editor
-        if (!recreating && editor?.request?.receiptKey == key && editor.source == source) {
-            closeEditor(key)
+        if (cards.activate(key)) refresh(key)
+    }
+
+    internal fun deactivate(request: ElicitationActionRequest) {
+        if (retired) return
+        val key = request.receiptKey
+        if (!cards.deactivate(key)) return
+        if (entry(key).operation == ElicitationOperation.Reading) {
+            cards.cancel(key)
+            queuedReads.remove(key)
+            update(key) { it.copy(operation = null) }
         }
         prune(key)
     }
 
-    internal fun resume(request: ElicitationActionRequest) {
-        if (retired) return
-        val key = request.receiptKey
-        if (visible.enter(key)) refresh(key)
-    }
-
-    internal fun pause(request: ElicitationActionRequest) {
-        if (retired) return
-        val key = request.receiptKey
-        visible.leave(key)
-        if (key !in visible.keys && entry(key).operation == ElicitationOperation.Reading) {
-            val read = jobs.remove(key)
-            queuedReads.remove(key)
-            update(key) { it.copy(operation = null) }
-            read?.cancel()
-            prune(key)
-        }
-    }
-
-    internal fun open(request: ElicitationActionRequest, source: String): Boolean {
-        if (retired) return false
-        val key = request.receiptKey
-        if (!entry(key).canRespond || request.payload.schema.fields.isEmpty()) return false
-        val editor = state.value.editor
-        if (editor != null && entry(editor.request.receiptKey).operation != null) return false
+    internal fun open(request: ElicitationActionRequest): Boolean {
+        if (retired || state.value.editor != null || !entry(request.receiptKey).canRespond)
+            return false
+        val schema = request.payload.schema
+        if (schema.fields.isEmpty() || schema.inlineChoice != null) return false
         mutable.update {
-            it.copy(
-                editor =
-                    ElicitationEditor(
-                        request,
-                        source,
-                        initialElicitationDraft(request.payload.schema),
-                    ),
-            )
+            it.copy(editor = ElicitationEditor(request, initialElicitationDraft(schema)))
         }
         return true
     }
 
-    internal fun dismiss(request: ElicitationActionRequest, source: String) {
-        if (retired) return
-        if (
-            state.value.editor.ownedBy(request, source) &&
-                entry(request.receiptKey).operation != ElicitationOperation.Responding
-        ) {
-            closeEditor(request.receiptKey)
+    internal fun dismiss(request: ElicitationActionRequest) {
+        if (entry(request.receiptKey).operation != ElicitationOperation.Responding) {
+            closeEditor(request)
         }
-    }
-
-    internal fun dismissEditorForNavigation() {
-        val editor = state.value.editor ?: return
-        closeEditor(editor.request.receiptKey)
     }
 
     internal fun edit(
         request: ElicitationActionRequest,
-        source: String,
         field: String,
         value: JsonElement?,
     ) {
         if (retired || field !in request.payload.schema.fields) return
-        updateEditorDraft(request, source) { draft ->
+        updateEditorDraft(request) { draft ->
             if (value == null) draft - field else draft + (field to value)
         }
     }
 
     internal fun toggleOption(
         request: ElicitationActionRequest,
-        source: String,
         field: String,
         optionValue: String,
         checked: Boolean,
@@ -251,7 +204,7 @@ internal constructor(
         val schemaField = request.payload.schema.fields[field] ?: return
         if (schemaField.kind !is ElicitationFieldKind.MultipleChoice) return
         val target = JsonPrimitive(optionValue)
-        updateEditorDraft(request, source) { draft ->
+        updateEditorDraft(request) { draft ->
             val existing = (draft[field] as? JsonArray).orEmpty()
             val next =
                 if (checked) {
@@ -265,7 +218,6 @@ internal constructor(
 
     internal fun submit(
         request: ElicitationActionRequest,
-        source: String,
         currentValues: Map<String, JsonElement> = emptyMap(),
     ) {
         if (retired) return
@@ -280,14 +232,13 @@ internal constructor(
         mutable.update { current ->
             val editor = current.editor
             val currentEntry = current.entries[key] ?: ElicitationEntry()
-            if (!currentEntry.canRespond || !editor.ownedBy(request, source)) {
+            if (!currentEntry.canRespond || editor?.request?.resourceKey != request.resourceKey) {
                 submittedDraft = null
                 current
             } else {
-                val owned = checkNotNull(editor)
-                val draft = owned.draft + currentValues.filterKeys { it in schema.fields }
+                val draft = editor.draft + currentValues.filterKeys { it in schema.fields }
                 submittedDraft = draft
-                current.copy(editor = owned.copy(draft = draft, showValidation = true))
+                current.copy(editor = editor.copy(draft = draft, showValidation = true))
             }
         }
         submitDraft(request, submittedDraft ?: return)
@@ -314,45 +265,44 @@ internal constructor(
         }
     }
 
-    private fun ElicitationEditor?.ownedBy(
-        request: ElicitationActionRequest,
-        source: String,
-    ): Boolean =
-        this != null && this.source == source && this.request.resourceKey == request.resourceKey
-
     private fun updateEditorDraft(
         request: ElicitationActionRequest,
-        source: String,
         transform: (Map<String, JsonElement>) -> Map<String, JsonElement>,
     ) {
         mutable.update { current ->
             val currentEntry = current.entries[request.receiptKey] ?: ElicitationEntry()
             val editor = current.editor
             if (
-                !editor.ownedBy(request, source) ||
+                editor?.request?.resourceKey != request.resourceKey ||
                     currentEntry.receipt != ElicitationReceipt.Pending ||
                     currentEntry.operation == ElicitationOperation.Responding
             ) {
                 current
             } else {
-                val owned = checkNotNull(editor)
-                current.copy(editor = owned.copy(draft = transform(owned.draft)))
+                current.copy(editor = editor.copy(draft = transform(editor.draft)))
             }
         }
     }
 
     private fun entry(key: ElicitationReceiptKey) = state.value.entries[key] ?: ElicitationEntry()
 
-    private fun closeEditor(key: ElicitationReceiptKey) {
-        mutable.update {
-            if (it.editor?.request?.receiptKey == key) it.copy(editor = null) else it
-        }
+    internal fun closeEditor(request: ElicitationActionRequest) {
+        if (retired || state.value.editor?.request?.resourceKey != request.resourceKey) return
+        mutable.update { it.copy(editor = null) }
+        prune(request.receiptKey)
     }
 
     private fun prune(key: ElicitationReceiptKey) {
-        if (key in mounted.keys || key in jobs || state.value.editor?.request?.receiptKey == key)
+        if (
+            cards.isVisible(key) ||
+                cards.hasJob(key) ||
+                state.value.editor?.request?.receiptKey == key
+        )
             return
-        mutable.update { it.copy(entries = it.entries - key) }
+        val evicted =
+            cards.keyToEvict(key, retain = entry(key).receipt != ElicitationReceipt.Loading)
+                ?: return
+        mutable.update { it.copy(entries = it.entries - evicted) }
     }
 
     private fun update(key: ElicitationReceiptKey, change: (ElicitationEntry) -> ElicitationEntry) {
@@ -379,34 +329,28 @@ internal constructor(
     private fun launchOperation(
         key: ElicitationReceiptKey,
         operation: ElicitationOperation,
-        work: suspend () -> Unit,
+        work: suspend CoroutineScope.() -> Unit,
     ) {
-        if (retired || key in jobs) return
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                val owner = currentCoroutineContext()[Job]
-                try {
-                    work()
-                } finally {
-                    if (!retired && jobs[key] === owner) {
-                        jobs.remove(key)
-                        update(key) { it.copy(operation = null) }
-                        prune(key)
-                        val forceIfAnswered = queuedReads.remove(key)
-                        if (
-                            forceIfAnswered != null &&
-                                key in visible.keys &&
-                                (forceIfAnswered ||
-                                    entry(key).receipt != ElicitationReceipt.Answered)
-                        ) {
-                            refresh(key)
-                        }
+        if (retired) return
+        cards.launchExclusive(
+            key = key,
+            onStarted = { update(key) { it.copy(operation = operation, problem = null) } },
+            onFinally = {
+                if (!retired) {
+                    update(key) { it.copy(operation = null) }
+                    prune(key)
+                    val forceIfAnswered = queuedReads.remove(key)
+                    if (
+                        forceIfAnswered != null &&
+                            cards.isVisible(key) &&
+                            (forceIfAnswered || entry(key).receipt != ElicitationReceipt.Answered)
+                    ) {
+                        refresh(key)
                     }
                 }
-            }
-        jobs[key] = job
-        update(key) { it.copy(operation = operation, problem = null) }
-        job.start()
+            },
+            work = work,
+        )
     }
 
     private suspend fun isEnabled(): Boolean = "mcpFormElicitation" in featureSwitches.read()
@@ -416,20 +360,20 @@ internal constructor(
         explicit: Boolean = false,
         forceIfAnswered: Boolean = true,
     ) {
-        if (key in jobs) {
+        if (cards.hasJob(key)) {
             queuedReads[key] = (queuedReads[key] == true) || forceIfAnswered
             return
         }
         launchOperation(key, ElicitationOperation.Reading) {
             try {
-                val enabled = readWithBoundedRetry({ key in visible.keys }) { isEnabled() }
+                val enabled = readWithBoundedRetry({ cards.isVisible(key) }) { isEnabled() }
                 currentCoroutineContext().ensureActive()
                 if (!enabled) {
                     settle(key, ElicitationReceipt.Unavailable, forgetWrite = false)
                 } else if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
                         continuation.recorded(key.threadId, key.requestId) != null ||
-                        readWithBoundedRetry({ key in visible.keys }) {
+                        readWithBoundedRetry({ cards.isVisible(key) }) {
                             continuation.receipt(key.threadId, key.requestId) != null
                         }
                 ) {
@@ -533,10 +477,10 @@ internal constructor(
         }
     }
 
-    override fun onCleared() {
+    internal fun clear() {
         retired = true
         mutable.value = State()
-        jobs.clear()
+        cards.clear()
         queuedReads.clear()
         potentiallySent.clear()
     }

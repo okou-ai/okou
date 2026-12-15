@@ -1,5 +1,5 @@
 import {
-  openTemplateRecommendations,
+  openCreateTab,
   createTemplateGalleryHelpers,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -110,7 +110,7 @@ async function openImageStyles(draft?: string) {
   if (draft) {
     await fill(editor, draft);
   }
-  const shelf = await openTemplateRecommendations("Image");
+  const shelf = await openCreateTab("Image");
   return { shelf, editor };
 }
 
@@ -250,7 +250,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
   });
   await screen.findByText("Review the initial outline");
   const editor = await findComposerEditor();
-  const shelf = await openTemplateRecommendations("Presentation");
+  const shelf = await openCreateTab("Presentation");
   click(await within(shelf).findByText("Paper magazine"));
   await findFastControl("button", "Remove Presentation");
   await fill(editor, text);
@@ -621,7 +621,7 @@ test.each([
   { path: "/", slashActions: true, activation: "Enter" },
   { path: `/chats/${THREAD_ID}`, slashActions: false, activation: "click" },
 ])(
-  "Typed /image offers an Image action and opens its tab with $activation ($path)",
+  "Typed /image offers an Image action and opens its tray with $activation ($path)",
   async ({ path, slashActions, activation }) => {
     const { editor, user } = await setupCreateSlashShortcutPage({
       path,
@@ -653,12 +653,7 @@ test.each([
     } else {
       await user.click(imageAction);
     }
-    await waitFor(() => {
-      expect(queryFastControl("radio", "Image")).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-    });
+    await screen.findByRole("heading", { name: "Image" });
     expectSlashShortcutConsumed(editor);
 
     await user.paste("/image-review");
@@ -669,14 +664,11 @@ test.each([
     });
     expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
     expect(document.querySelector("[data-role='user']")).toBeNull();
-    expect(queryFastControl("radio", "Image")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(screen.getByRole("heading", { name: "Image" })).toBeInTheDocument();
   },
 );
 
-test("Create command prefixes offer their tabs and preserve the draft on selection", async () => {
+test("Create command prefixes open the matching trays and preserve the draft on selection", async () => {
   const { editor, user } = await setupCreateSlashShortcutPage({
     path: "/",
     slashActions: true,
@@ -695,12 +687,9 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
     });
     await findFastControl("button", tab, matches);
     await user.keyboard("{Enter}");
-    await waitFor(() => {
-      expect(queryFastControl("radio", tab)).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-    });
+    await expect(
+      screen.findByRole("heading", { name: tab }),
+    ).resolves.toBeInTheDocument();
     expectSlashShortcutConsumed(editor);
   }
 });

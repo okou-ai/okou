@@ -43,6 +43,7 @@ import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, type ReadonlyDb } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import type { RouteEntry } from "../route-entry";
 
 const grantDetailsSchema = auditDetailsSchema.required({ permissions: true });
@@ -101,6 +102,19 @@ function permissionBatch(db: ReadonlyDb) {
 
 /** Apply the write policy to historical rows before limiting or paginating. */
 function memberHistoryFilter() {
+  return or(
+    and(
+      eq(auditEvents.type, "remote_device"),
+      eq(auditEvents.action, "connection.accessed"),
+      eq(auditEvents.actorType, "user"),
+      isNull(auditEvents.runId),
+      sql`${auditEvents.details}->>'operation' IN ('terminal', 'remote_desktop')`,
+    ),
+    successfulChanges(),
+  );
+}
+
+function successfulChanges() {
   return and(
     eq(auditEvents.outcome, "success"),
     or(
@@ -146,14 +160,10 @@ const query$ = queryOf(auditEventsContract.list);
 
 type AuditListQuery = ReturnType<typeof query$.read>;
 
-function buildAuditWhere(
-  ownerWhere: ReturnType<typeof and>,
-  query: AuditListQuery,
-  cursor: ReturnType<typeof sql>,
-) {
+const AUDIT_PREVIEW_LIMIT = 3;
+
+function auditFilters(query: AuditListQuery) {
   return and(
-    ownerWhere,
-    memberHistoryFilter(),
     query.type ? eq(auditEvents.type, query.type) : undefined,
     query.action ? eq(auditEvents.action, query.action) : undefined,
     query.outcome ? eq(auditEvents.outcome, query.outcome) : undefined,
@@ -175,8 +185,42 @@ function buildAuditWhere(
       ? gte(auditEvents.occurredAt, new Date(query.since))
       : undefined,
     query.until ? lt(auditEvents.occurredAt, new Date(query.until)) : undefined,
-    cursor,
   );
+}
+
+function visibleHistory(
+  db: ReadonlyDb,
+  owner: { readonly orgId: string; readonly userId: string },
+  representative: SQLWrapper,
+  canPage: boolean,
+  before: string | undefined,
+) {
+  const ownerWhere = and(
+    eq(auditEvents.orgId, owner.orgId),
+    eq(auditEvents.userId, owner.userId),
+  );
+  const history = and(ownerWhere, memberHistoryFilter(), representative);
+  if (!canPage) {
+    // Apply caller filters only within the preview, so even "until" cannot page back.
+    return inArray(
+      auditEvents.id,
+      db
+        .select({ id: auditEvents.id })
+        .from(auditEvents)
+        .where(history)
+        .orderBy(desc(auditEvents.sequence))
+        .limit(AUDIT_PREVIEW_LIMIT),
+    );
+  }
+  if (!before) {
+    return history;
+  }
+  const cursor = db
+    .select({ sequence: auditEvents.sequence })
+    .from(auditEvents)
+    .where(and(ownerWhere, eq(auditEvents.id, before)))
+    .limit(1);
+  return and(history, sql`${auditEvents.sequence} < (${cursor})`);
 }
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -192,19 +236,20 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     return resourceUnavailable("Audit history is not available");
   }
   const query = get(query$);
+  const plan = await set(loadOrgPlanCapabilities$, owner.orgId, signal);
+  const canPage = plan?.planKey === "team" && plan.status === "active";
+  if (!canPage && query.before) {
+    return { status: 200 as const, body: { events: [], nextCursor: null } };
+  }
   const db = get(db$);
-  const ownerWhere = and(
-    eq(auditEvents.orgId, owner.orgId),
-    eq(auditEvents.userId, owner.userId),
-  );
-  const cursor = query.before
-    ? sql`${auditEvents.sequence} < (${db
-        .select({ sequence: auditEvents.sequence })
-        .from(auditEvents)
-        .where(and(ownerWhere, eq(auditEvents.id, query.before)))
-        .limit(1)})`
-    : sql`true`;
   const batch = permissionBatch(db);
+  const visible = visibleHistory(
+    db,
+    owner,
+    batch.representative,
+    canPage,
+    query.before,
+  );
   const rows = await db
     .select({
       id: auditEvents.id,
@@ -268,11 +313,9 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(orgCustomConnectors.orgId, owner.orgId),
       ),
     )
-    .where(
-      and(buildAuditWhere(ownerWhere, query, cursor), batch.representative),
-    )
+    .where(and(visible, auditFilters(query)))
     .orderBy(desc(auditEvents.sequence))
-    .limit(query.limit + 1);
+    .limit(canPage ? query.limit + 1 : query.limit);
   signal.throwIfAborted();
   const page = rows.slice(0, query.limit);
   return {
@@ -300,7 +343,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
           }),
         };
       }),
-      nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
+      nextCursor:
+        canPage && rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
     },
   };
 });

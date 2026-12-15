@@ -133,6 +133,9 @@ export function auditEventSql(
   }
   const details = args.details ?? sql`'{}'::jsonb`;
   switch (args.action) {
+    case "connection.accessed": {
+      return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
+    }
     case "permission.changed": {
       return sql`CASE WHEN EXISTS (
         SELECT 1 FROM jsonb_array_elements(${details}->'permissions') AS grant_detail

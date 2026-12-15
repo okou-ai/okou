@@ -1,3 +1,4 @@
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
@@ -135,7 +136,7 @@ export function createConnectorPermissionsSignals(
   });
   const save$ = command(
     async (
-      { get },
+      { get, set },
       args: PermissionDrawerChanges,
       signal: AbortSignal,
     ): Promise<void> => {
@@ -146,6 +147,17 @@ export function createConnectorPermissionsSignals(
       const requests = get(requests$);
       if (!requests) {
         return;
+      }
+      if (
+        changes.mode === "replace" ||
+        changes.grants.some((grant) => {
+          return grant.action === "allow";
+        })
+      ) {
+        await set(reverify$, signal);
+        if (get(requests$) !== requests) {
+          return;
+        }
       }
       await requests.save(
         get(apiClient$),

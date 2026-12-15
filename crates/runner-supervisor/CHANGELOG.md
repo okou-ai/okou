@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.33.24](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.23...runner-supervisor-v0.33.24) (2026-12-15)
+
+## [0.33.23](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.22...runner-supervisor-v0.33.23) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
+## [0.33.22](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.21...runner-supervisor-v0.33.22) (2026-12-15)
+
+## [0.33.21](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.20...runner-supervisor-v0.33.21) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.33.20](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.19...runner-supervisor-v0.33.20) (2026-12-14)
 
 ## [0.33.19](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.18...runner-supervisor-v0.33.19) (2026-12-14)

@@ -3,32 +3,44 @@ import {
   sharedThreadPolicyAudience,
   type SharedThreadArtifactPolicy,
 } from "@okouai/api-contracts/contracts/shared-thread-artifacts";
-import { clerk$, isClerkResourceNotFound } from "../external/clerk";
+import {
+  type ClerkClient,
+  clerk$,
+  isClerkResourceNotFound,
+} from "../external/clerk";
 import { settle } from "../utils";
 
 // Like artifact shares, recipients belong to the original organization, not
 // necessarily the organization currently selected in their browser.
-export const sharedThreadMember$ = command(
-  async ({ get }, orgId: string, userId: string, signal: AbortSignal) => {
-    const membership = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList(
-        { organizationId: orgId, userId: [userId], limit: 1 },
-        undefined,
-        signal,
-      ),
+export async function readSharedThreadMember(
+  clerk: ClerkClient,
+  orgId: string,
+  userId: string,
+  signal?: AbortSignal,
+) {
+  const membership = await settle(
+    clerk.organizations.getOrganizationMembershipList(
+      { organizationId: orgId, userId: [userId], limit: 1 },
+      undefined,
       signal,
-    );
-    if (!membership.ok) {
-      if (isClerkResourceNotFound(membership.error)) {
-        return null;
-      }
-      throw membership.error;
+    ),
+    signal,
+  );
+  if (!membership.ok) {
+    if (isClerkResourceNotFound(membership.error)) {
+      return null;
     }
-    return (
-      membership.value.data.find((member) => {
-        return member.publicUserData?.userId === userId;
-      }) ?? null
-    );
+    throw membership.error;
+  }
+  return (
+    membership.value.data.find((member) => {
+      return member.publicUserData?.userId === userId;
+    }) ?? null
+  );
+}
+export const sharedThreadMember$ = command(
+  ({ get }, orgId: string, userId: string, signal: AbortSignal) => {
+    return readSharedThreadMember(get(clerk$), orgId, userId, signal);
   },
 );
 

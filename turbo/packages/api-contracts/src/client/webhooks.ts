@@ -21,6 +21,7 @@ import type {
   webhookStoragesPrepareContract as OriginalWebhookStoragesPrepareContract,
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
+  webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
   webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
@@ -428,6 +429,21 @@ export const webhookStripeContract: ClientDescriptor<
       200: true,
       401: true,
       503: true,
+    },
+  },
+};
+
+export const webhookSubscriptionUsageContract: ClientDescriptor<
+  typeof OriginalWebhookSubscriptionUsageContract
+> = {
+  publish: {
+    method: "POST",
+    path: "/api/webhooks/subscription-usage",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      500: true,
     },
   },
 };

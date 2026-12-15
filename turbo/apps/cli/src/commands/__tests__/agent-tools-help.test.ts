@@ -70,7 +70,10 @@ describe("agent-facing operational CLI help", () => {
     expect(root).toContain(
       "Use provider OAuth scopes only in the provider's authorization flow",
     );
-    expect(root).toContain("exactly one access action");
+    expect(root).toContain(
+      "Web Chat permission requests require --callback-prompt",
+    );
+    expect(root).toContain("Use --batch-file for multiple permissions");
 
     const accounts = await helpFor(connectorCommand, ["account", "list"]);
     expect(accounts).toContain(
@@ -98,7 +101,7 @@ describe("agent-facing operational CLI help", () => {
     expect(check).toContain("missing_scope or needed");
 
     const request = await helpFor(connectorCommand, ["permission-request"]);
-    expect(request).toContain("do not use callbacks");
+    expect(request).toContain("Use one approval link per turn");
     expect(request).toContain("verbatim with all query parameters");
   });
 

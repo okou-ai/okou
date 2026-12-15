@@ -37,16 +37,16 @@ gh api 'repos/okou-ai/okou/contents/docs/docs.md?ref=<PRACTICE_SHA>' --jq '.cont
 | Tests or coverage decisions                                                   | [Testing](docs/testing.md), then the matching surface guide                                                                                                                                                                                    |
 | Fallbacks, defaults, removed paths, or rollout switches                       | [Fallbacks](docs/fallback.md)                                                                                                                                                                                                                  |
 | Persistent/optimistic events and reconciliation                               | [Event sourcing](docs/chat.md#event-sourcing-and-optimistic-events)                                                                                                                                                                            |
-| React/TypeScript signals, caches, refs, or async ownership                    | [ccstate router](.claude/skills/ccstate/SKILL.md), [effects](docs/react.md#effects-and-ownership), [cache](docs/react.md#cache-and-resource-lifetimes) as applicable                                                                           |
+| React/TypeScript signals, caches, refs, or async ownership                    | [Platform ccstate](docs/app/platform-ccstate.md), [effects](docs/react.md#effects-and-ownership), [cache](docs/react.md#cache-and-resource-lifetimes) as applicable                                                                            |
 | Native iOS architecture, state, tasks, UI, or tests                           | [iOS development](docs/ios/ios-development.md), [iOS ccstate](docs/ios/ios-ccstate.md) for graphs/async work, [Mobile Design System](docs/ios/mobile-design-system.md) for UI, and [iOS testing](docs/ios/ios-testing.md) for tests/acceptance |
 | Native Android architecture, state, UI, or tests                              | [Android development](docs/android/android-development.md), [CCState principles on Android](docs/android/android-ccstate.md), and [Android testing](docs/android/android-testing.md)                                                           |
-| API signals or HTTP client handling                                           | Relevant ccstate reactive, command, lifecycle, or HTTP references; React/DOM only if affected                                                                                                                                                  |
+| API signals or HTTP client handling                                           | [API ccstate](docs/api/api-ccstate.md) for server graphs, [Platform requests](docs/app/platform-ccstate.md#requests) for browser clients                                                                                                       |
 | Requests, protocols, queue payloads, schema, persisted state, service workers | [Deployment compatibility](docs/deployment-compatibility.md)                                                                                                                                                                                   |
 | Desktop-consumed API routes, Desktop floor, or Desktop response transforms    | [Desktop contract gate](docs/deployment-compatibility.md#desktop-contract-gate)                                                                                                                                                                |
-| Database schema, raw results, SQL rewrites, transactions, concurrency         | [Database guide](docs/api/database.md), then [database development](.claude/skills/database-development/SKILL.md)                                                                                                                              |
-| New user-facing behavior and containment                                      | [Feature switches](.claude/skills/feature-switch/SKILL.md)                                                                                                                                                                                     |
+| Database schema, raw results, SQL rewrites, transactions, concurrency         | [Database guide](docs/api/database.md)                                                                                                                                                                                                         |
+| New user-facing behavior and containment                                      | [Feature switches](docs/deployment-compatibility.md#feature-switches)                                                                                                                                                                          |
 | External identifiers and reference resolution                                 | [Externally managed references](docs/bad-smell.md#externally-managed-references)                                                                                                                                                               |
-| Browser App/shared UI styling or interactions                                 | [Styles](docs/app/styles.md), [UI interaction contracts](CLAUDE.md#ui-interaction-contracts)                                                                                                                                                   |
+| Browser App/shared UI styling or interactions                                 | [Styles](docs/app/styles.md), [UI interaction contracts](docs/app/styles.md#ui-interaction-contracts)                                                                                                                                          |
 | Chat-card recognition, registration, or rendering                             | [Chat cards](docs/chat.md#chat-cards)                                                                                                                                                                                                          |
 | Runner build, release, deploy, architecture selection, or rollback            | [Runner architectures](docs/runner/runner-multi-architecture.md)                                                                                                                                                                               |
 | React performance claims or subscription equality                             | [React measurements](docs/react.md#performance-measurement)                                                                                                                                                                                    |
@@ -57,7 +57,7 @@ For Platform requests, async ownership, module state, or runtime loading, read
 
 For changed tests, follow the surface routes in [Testing](docs/testing.md).
 API and Platform tests must also follow [external behavior](docs/testing.md#external-behavior).
-Reading an index or skill router does not replace reading the selected reference.
+Read the selected guide beyond its index.
 Do not load unrelated references merely because they share a parent directory.
 
 ## Review Gates
@@ -103,7 +103,7 @@ protections, compatibility obligations, tests, data, or migration history.
 ### UI Interaction Contracts
 
 For changed browser UI interactions, apply the
-[implementation contracts](CLAUDE.md#ui-interaction-contracts) and check:
+[implementation contracts](docs/app/styles.md#ui-interaction-contracts) and check:
 
 - The final DOM retains appropriate HTML semantics. Composite controls use
   shared components and Base UI's supported keyboard, selection and focus
@@ -140,8 +140,8 @@ For changed browser UI interactions, apply the
 
 - Reject defaults for states prevented by the owning type/schema or writer,
   fabricated values for corrupt rows, and readers for retired producers.
-- A non-GA feature switch has no external users. Do not require compatibility,
-  dual reads/writes, or rollback handling solely for its cutover.
+- Do not require compatibility, dual reads/writes, or rollback handling solely
+  for a non-GA switch cutover. Check shared GA contracts separately.
 - Every new fallback must be declared in a `Fallbacks` PR-body section. Missing
   declarations are P1 findings and require `Changes Requested`.
 - A rollout fallback must name its surface, observed exposure window, removal

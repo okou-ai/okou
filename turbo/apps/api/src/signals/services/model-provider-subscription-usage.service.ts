@@ -33,7 +33,12 @@ import {
   type CodexEphemeralUsageMetrics,
 } from "./codex-ephemeral-usage.service";
 import { logger } from "../../lib/log";
-import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
+import {
+  now,
+  nowDate,
+  nowDateSql,
+  timestampWithoutTimeZone,
+} from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import type { RunnerControlTarget } from "../external/runner-control";
@@ -220,46 +225,22 @@ const readProviderUsage$ = command(
     }
 
     if (account.type === "codex-oauth-token") {
-      const useEphemeral = isFeatureEnabled(
-        FeatureSwitchKey.EphemeralSubscriptionUsage,
+      const owner = { orgId: account.orgId, userId: account.userId };
+      const resetCreditRead = isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
-      );
-      if (useEphemeral) {
-        const expiry = prepareCodexEphemeralResetCreditExpiry(
-          { orgId: account.orgId, userId: account.userId },
-          account,
-        );
-        const bundle = await set(
-          resolveCurrentPersonalSubscriptionBundleForApi$,
-          credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
-          signal,
-        );
-        if (bundle.status === "unavailable") {
-          return null;
-        }
-        const accountId = bundle.values.get("CHATGPT_ACCOUNT_ID");
-        const accessToken = bundle.values.get("CHATGPT_ACCESS_TOKEN");
-        if (!accountId || !accessToken) {
-          return null;
-        }
-        return await set(
-          readCodexEphemeralUsage$,
-          {
-            accessToken,
-            accountId,
-            idToken: bundle.values.get("CHATGPT_ID_TOKEN"),
-            expiry,
-            runnerTargets: args.codexRunnerTargets,
-            metrics: args.metrics,
-          },
-          signal,
-        );
-      }
-
-      const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-        { orgId: account.orgId, userId: account.userId },
-        account,
-      );
+      )
+        ? {
+            ephemeral: true as const,
+            expiry: prepareCodexEphemeralResetCreditExpiry(owner, account),
+          }
+        : {
+            ephemeral: false as const,
+            readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
+              owner,
+              account,
+            ),
+          };
       const bundle = await set(
         resolveCurrentPersonalSubscriptionBundleForApi$,
         credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
@@ -273,12 +254,27 @@ const readProviderUsage$ = command(
       if (!accountId || !accessToken) {
         return null;
       }
+      const idToken = bundle.values.get("CHATGPT_ID_TOKEN");
+      if (resetCreditRead.ephemeral) {
+        return await set(
+          readCodexEphemeralUsage$,
+          {
+            accessToken,
+            accountId,
+            idToken,
+            expiry: resetCreditRead.expiry,
+            runnerTargets: args.codexRunnerTargets,
+            metrics: args.metrics,
+          },
+          signal,
+        );
+      }
       return await fetchCodexUsageMetadata(
         {
           accessToken,
           accountId,
-          idToken: bundle.values.get("CHATGPT_ID_TOKEN"),
-          readResetCreditExpiry,
+          idToken,
+          readResetCreditExpiry: resetCreditRead.readResetCreditExpiry,
         },
         signal,
       );
@@ -642,55 +638,18 @@ const refreshCandidatesBounded$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const {
-      request,
-      candidates,
-      featureSwitchContext,
-      codexRunnerTargets,
-      metrics,
-    } = args;
     let nextIndex = 0;
     const worker = async (): Promise<void> => {
-      while (nextIndex < candidates.length) {
+      while (nextIndex < args.candidates.length) {
         signal.throwIfAborted();
-        const candidate = candidates[nextIndex];
+        const candidate = args.candidates[nextIndex];
         nextIndex += 1;
         if (!candidate) {
           continue;
         }
-        const claimStartedAtMs = now();
-        const pendingRead: PendingRead = {
-          id: randomUUID(),
-          startedAtMs: claimStartedAtMs,
-          expiresAtMs: claimStartedAtMs + READ_TIMEOUT_MS,
-        };
-        const started = await set(
-          startSubscriptionReads$,
-          {
-            request,
-            candidates: [candidate],
-            pendingRead,
-            featureSwitchContext,
-          },
-          signal,
-        );
-        if (!started || now() >= pendingRead.expiresAtMs) {
-          continue;
-        }
-        const credentials = started.credentials.get(candidate.id);
-        if (!hasOwnedPendingRead(credentials, pendingRead.id)) {
-          continue;
-        }
         await set(
-          refreshSubscription$,
-          {
-            request,
-            pendingRead,
-            credentials,
-            featureSwitchContext: started.featureSwitchContext,
-            codexRunnerTargets,
-            metrics,
-          },
+          refreshCandidateBatch$,
+          { ...args, candidates: [candidate], startedAtMs: now() },
           signal,
         );
       }
@@ -742,7 +701,7 @@ const refreshDueSubscriptions$ = command(
       signal.throwIfAborted();
       if (hasCodexCandidates) {
         codexMode = isFeatureEnabled(
-          FeatureSwitchKey.EphemeralSubscriptionUsage,
+          FeatureSwitchKey.SandboxSubscriptionUsage,
           featureSwitchContext,
         )
           ? "ephemeral"
@@ -939,6 +898,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .set({
           subscriptionUsageCache: null,
           subscriptionUsageCachedAt: null,
+          updatedAt: nowDate(),
         })
         .where(
           and(

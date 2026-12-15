@@ -1305,6 +1305,13 @@ describe("run lifecycle and context", () => {
           });
           expect(snapshot.secretNames).toContain("OKOU_TOKEN");
           expect(snapshot.secretNames).toContain("OKOU_DATA_TOKEN");
+          expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+            launched.threadId,
+          );
+          expect(snapshot.environmentEntries).toContainEqual({
+            name: "OKOU_RUN_CONTEXT",
+            value: "***",
+          });
           expect(execution.platformEnvironment.OKOU_APP_URL).toBe(appUrl);
           expect(JSON.stringify(snapshot)).not.toContain(appUrl);
           expect(JSON.stringify(snapshot)).not.toContain(okouToken);
@@ -1474,18 +1481,19 @@ describe("run lifecycle and context", () => {
             ).status,
           ).toBe("cancelled");
 
-          const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
-          expect(secondSystemPrompt).toContain(
+          const secondRunContext =
+            secondExecution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
+          expect(secondRunContext).toContain(
             `Current Project: "Latest launch" (PROJECT_ID=${latestLaunchId})`,
           );
-          expect(secondSystemPrompt).not.toContain("# Mentioned Projects");
+          expect(secondRunContext).not.toContain("# Mentioned Projects");
           expect(secondExecution.prompt).toContain(
             `Mentioned Project "Original research": PROJECT_ID=${researchId}; current name="Current research"`,
           );
-          expect(secondSystemPrompt).toContain(
+          expect(secondRunContext).toContain(
             "okou chat list --project-id <PROJECT_ID> --limit all --json",
           );
-          expect(secondSystemPrompt).not.toContain('Current Project: "Launch"');
+          expect(secondRunContext).not.toContain('Current Project: "Launch"');
 
           const deleted = await accept(
             projectsApi.delete({

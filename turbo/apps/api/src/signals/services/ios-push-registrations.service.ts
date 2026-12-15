@@ -1,7 +1,45 @@
 import { command } from "ccstate";
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and, eq, lt, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { writeDb$ } from "../external/db";
+
+export function nativePushRegistrationConflictWhere(args: {
+  readonly columns: {
+    readonly userId: PgColumn;
+    readonly sessionId: PgColumn;
+    readonly revision: PgColumn;
+    readonly enabled: PgColumn;
+  };
+  readonly binding: {
+    readonly userId: string;
+    readonly sessionId: string;
+    readonly revision: number;
+    readonly enabled: boolean;
+  };
+  readonly enabledMatch: readonly (SQL | undefined)[];
+}): SQL | undefined {
+  const { columns, binding, enabledMatch } = args;
+  // A disable from a previous account or session must never disable a rebound installation.
+  return and(
+    binding.enabled
+      ? undefined
+      : and(
+          eq(columns.userId, binding.userId),
+          eq(columns.sessionId, binding.sessionId),
+        ),
+    or(
+      lt(columns.revision, binding.revision),
+      and(
+        eq(columns.revision, binding.revision),
+        eq(columns.userId, binding.userId),
+        eq(columns.sessionId, binding.sessionId),
+        ...(binding.enabled ? enabledMatch : []),
+        eq(columns.enabled, binding.enabled),
+      ),
+    ),
+  );
+}
 
 export const updateIosPushRegistration$ = command(
   async (
@@ -39,30 +77,14 @@ export const updateIosPushRegistration$ = command(
               revision: binding.revision,
               updatedAt: sql`now()`,
             },
-        // A disable from the previous account must never disable a rebound installation.
-        setWhere: and(
-          binding.enabled
-            ? undefined
-            : and(
-                eq(iosPushRegistrations.userId, binding.userId),
-                eq(iosPushRegistrations.sessionId, binding.sessionId),
-              ),
-          or(
-            lt(iosPushRegistrations.revision, binding.revision),
-            and(
-              eq(iosPushRegistrations.revision, binding.revision),
-              eq(iosPushRegistrations.userId, binding.userId),
-              eq(iosPushRegistrations.sessionId, binding.sessionId),
-              binding.enabled
-                ? eq(iosPushRegistrations.deviceToken, binding.deviceToken)
-                : undefined,
-              binding.enabled
-                ? eq(iosPushRegistrations.environment, binding.environment)
-                : undefined,
-              eq(iosPushRegistrations.enabled, binding.enabled),
-            ),
-          ),
-        ),
+        setWhere: nativePushRegistrationConflictWhere({
+          columns: iosPushRegistrations,
+          binding,
+          enabledMatch: [
+            eq(iosPushRegistrations.deviceToken, binding.deviceToken),
+            eq(iosPushRegistrations.environment, binding.environment),
+          ],
+        }),
       })
       .returning({ id: iosPushRegistrations.installationId });
     signal.throwIfAborted();

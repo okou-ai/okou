@@ -141,6 +141,24 @@ const OPENAI_IMAGE_MODEL_CONFIG = {
   supportsImagePromptStrength: false,
 } as const;
 
+const NANO_BANANA_ASPECT_RATIOS = [
+  "auto",
+  "21:9",
+  "16:9",
+  "3:2",
+  "4:3",
+  "5:4",
+  "1:1",
+  "4:5",
+  "3:4",
+  "2:3",
+  "9:16",
+  "4:1",
+  "1:4",
+  "8:1",
+  "1:8",
+] as const;
+
 const EXPANDED_FAL_IMAGE_MODEL_CONFIG = {
   ...OPENAI_IMAGE_MODEL_CONFIG,
   provider: "fal",
@@ -152,6 +170,15 @@ const EXPANDED_FAL_IMAGE_MODEL_CONFIG = {
   supportsBackground: false,
   supportsOutputCompression: false,
   supportsTransparentBackground: false,
+} as const;
+
+const BASE_FAL_IMAGE_MODEL_CONFIG = {
+  ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+  sizeParameter: "image_size",
+  outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
+  pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
+  billingMode: "image",
+  supportsSeed: true,
 } as const;
 
 const IMAGE_MODEL_CONFIGS = {
@@ -200,23 +227,7 @@ const IMAGE_MODEL_CONFIGS = {
     microUsdPerUnit: 1_000_000,
     estimatedBillableUnits: 0.043,
     sizeParameter: "aspect_ratio",
-    aspectRatios: [
-      "auto",
-      "21:9",
-      "16:9",
-      "3:2",
-      "4:3",
-      "5:4",
-      "1:1",
-      "4:5",
-      "3:4",
-      "2:3",
-      "9:16",
-      "4:1",
-      "1:4",
-      "8:1",
-      "1:8",
-    ],
+    aspectRatios: NANO_BANANA_ASPECT_RATIOS,
   },
   [NANO_BANANA_3_MODEL]: {
     ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
@@ -227,23 +238,7 @@ const IMAGE_MODEL_CONFIGS = {
     // Median Fal usage per output, split by the role of the image in the task.
     estimatedBillableUnits: { standalone: 0.077603, illustration: 0.074385 },
     sizeParameter: "aspect_ratio",
-    aspectRatios: [
-      "auto",
-      "21:9",
-      "16:9",
-      "3:2",
-      "4:3",
-      "5:4",
-      "1:1",
-      "4:5",
-      "3:4",
-      "2:3",
-      "9:16",
-      "4:1",
-      "1:4",
-      "8:1",
-      "1:8",
-    ],
+    aspectRatios: NANO_BANANA_ASPECT_RATIOS,
     supportsBackground: true,
     supportsTransparentBackground: true,
     supportsMaskImage: true,
@@ -306,202 +301,93 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "gpt-image-2.5-sunburst",
   },
   "gpt-image-2": {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "gpt-image-2",
     endpointId: "openai/gpt-image-2",
     imageToImageEndpointId: "openai/gpt-image-2/edit",
-    sourceImageInput: "image_urls",
-    provider: "fal",
     sizeParameter: undefined,
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: FAL_QUALITY_SIZE_IMAGE_PRICING_CATEGORIES,
     billingMode: "quality_size_image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
     supportsQuality: true,
-    supportsBackground: false,
     usesOpenAiByok: true,
     supportsSeed: false,
-    supportsSafetyTolerance: false,
-    supportsEnhancePrompt: false,
     supportsMaskImage: true,
-    supportsImagePromptStrength: false,
   },
   "fal-ai/flux-pro/v1.1": {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "flux-pro-1.1",
     endpointId: "fal-ai/flux-pro/v1.1",
     imageToImageEndpointId: "fal-ai/flux-pro/v1.1/redux",
     sourceImageInput: "image_url",
-    provider: "fal",
-    sizeParameter: "image_size",
-    outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: [FAL_OUTPUT_MEGAPIXEL_CATEGORY],
     billingMode: "megapixel",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: true,
-    supportsMaskImage: false,
     supportsImagePromptStrength: true,
   },
   "fal-ai/flux-pro/v1.1-ultra": {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "flux-pro-1.1-ultra",
     endpointId: "fal-ai/flux-pro/v1.1-ultra",
     imageToImageEndpointId: "fal-ai/flux-pro/v1.1-ultra/redux",
     sourceImageInput: "image_url",
-    provider: "fal",
     sizeParameter: "aspect_ratio",
-    outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
-    pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
-    billingMode: "image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
     supportsSafetyTolerance: true,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
     supportsImagePromptStrength: true,
   },
   [FLUX_2_PRO_MODEL]: {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "flux-2-pro",
     endpointId: FLUX_2_PRO_MODEL,
     imageToImageEndpointId: `${FLUX_2_PRO_MODEL}/edit`,
-    sourceImageInput: "image_urls",
-    provider: "fal",
-    sizeParameter: "image_size",
-    outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: FLUX_2_PRO_PRICING_CATEGORIES,
     billingMode: "flux_2_processed_megapixel",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
     supportsSafetyTolerance: true,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
   [QWEN_IMAGE_3_MODEL]: {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "qwen-image-3",
     endpointId: QWEN_IMAGE_3_MODEL,
     imageToImageEndpointId: "alibaba/qwen-image-3/edit",
-    sourceImageInput: "image_urls",
-    provider: "fal",
-    sizeParameter: "image_size",
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
     billingMode: "pixel_tier_image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
-    supportsSafetyTolerance: false,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
   [IDEOGRAM_4_MODEL]: {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "ideogram-4",
     endpointId: IDEOGRAM_4_MODEL,
     imageToImageEndpointId: `${IDEOGRAM_4_MODEL}/image-to-image`,
     sourceImageInput: "image_url",
-    provider: "fal",
-    sizeParameter: "image_size",
-    outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: IDEOGRAM_4_PRICING_CATEGORIES,
     billingMode: "ideogram_rendering_speed_megapixel",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
     supportsQuality: true,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
-    supportsSafetyTolerance: false,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
   "fal-ai/bytedance/seedream/v4/text-to-image": {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "seedream4",
     endpointId: "fal-ai/bytedance/seedream/v4/text-to-image",
     imageToImageEndpointId: "fal-ai/bytedance/seedream/v4/edit",
-    sourceImageInput: "image_urls",
-    provider: "fal",
-    sizeParameter: "image_size",
     outputFormats: ["png"],
-    pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
-    billingMode: "image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
-    supportsSafetyTolerance: false,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
   [NANO_BANANA_2_MODEL]: {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "nano-banana-2",
     endpointId: NANO_BANANA_2_MODEL,
     imageToImageEndpointId: "fal-ai/nano-banana-2/edit",
-    sourceImageInput: "image_urls",
-    provider: "fal",
     sizeParameter: "aspect_ratio",
     outputFormats: IMAGE_OUTPUT_FORMATS,
-    pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
-    billingMode: "image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
     supportsSafetyTolerance: true,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
   [NANO_BANANA_2_LITE_MODEL]: {
+    ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "nano-banana-2-lite",
     endpointId: NANO_BANANA_2_LITE_MODEL,
     imageToImageEndpointId: "google/nano-banana-2-lite/edit",
-    sourceImageInput: "image_urls",
-    provider: "fal",
     sizeParameter: "aspect_ratio",
     outputFormats: IMAGE_OUTPUT_FORMATS,
-    pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
-    billingMode: "image",
-    supportsTransparentBackground: false,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: false,
-    supportsBackground: false,
-    usesOpenAiByok: false,
-    supportsSeed: true,
     supportsSafetyTolerance: true,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsImagePromptStrength: false,
   },
 } as const satisfies Record<SelectableImageModel, unknown>;
 
@@ -1711,6 +1597,23 @@ async function readImageProviderErrorBody(
   return redactPresignedUrls(body).slice(0, 4000);
 }
 
+async function fetchAcceptedImageResponse(
+  url: string | URL,
+  init: RequestInit,
+): Promise<Response> {
+  const acceptedResponse = await settle(accept(fetch(url, init), [200]));
+  if (acceptedResponse.ok) {
+    return acceptedResponse.value;
+  }
+  if (
+    acceptedResponse.error instanceof HttpStatusError &&
+    acceptedResponse.error.status >= 300
+  ) {
+    return acceptedResponse.error.response;
+  }
+  throw acceptedResponse.error;
+}
+
 export async function submitFalImageQueueGeneration(
   options: ImageOptions,
   references: ImageProviderReferences,
@@ -1721,27 +1624,11 @@ export async function submitFalImageQueueGeneration(
   const endpointId = falImageEndpointId(options);
   const queueUrl = new URL(`${FAL_IMAGE_QUEUE_URL_PREFIX}/${endpointId}`);
   queueUrl.searchParams.set("fal_webhook", webhookUrl);
-  const acceptedResponse = await settle(
-    accept(
-      fetch(queueUrl, {
-        method: "POST",
-        headers: falHeaders(falKey),
-        body: JSON.stringify(falImageInput(options, references)),
-      }),
-      [200],
-    ),
-  );
-  let response: Response;
-  if (acceptedResponse.ok) {
-    response = acceptedResponse.value;
-  } else if (
-    acceptedResponse.error instanceof HttpStatusError &&
-    acceptedResponse.error.status >= 300
-  ) {
-    response = acceptedResponse.error.response;
-  } else {
-    throw acceptedResponse.error;
-  }
+  const response = await fetchAcceptedImageResponse(queueUrl, {
+    method: "POST",
+    headers: falHeaders(falKey),
+    body: JSON.stringify(falImageInput(options, references)),
+  });
 
   if (!response.ok) {
     const errorBody = await readImageProviderErrorBody(response, signal);
@@ -1795,26 +1682,10 @@ export async function getFalImageBillableUnits(
     );
   }
 
-  const acceptedResponse2 = await settle(
-    accept(
-      fetch(url, {
-        method: "GET",
-        headers: falHeaders(falKey),
-      }),
-      [200],
-    ),
-  );
-  let response: Response;
-  if (acceptedResponse2.ok) {
-    response = acceptedResponse2.value;
-  } else if (
-    acceptedResponse2.error instanceof HttpStatusError &&
-    acceptedResponse2.error.status >= 300
-  ) {
-    response = acceptedResponse2.error.response;
-  } else {
-    throw acceptedResponse2.error;
-  }
+  const response = await fetchAcceptedImageResponse(url, {
+    method: "GET",
+    headers: falHeaders(falKey),
+  });
   if (!response.ok) {
     const errorBody = await readImageProviderErrorBody(response, signal);
     L.error("Fal image billing response failed", {
@@ -2129,20 +2000,9 @@ export async function downloadFalImage(
     return billing;
   }
 
-  const acceptedResponse3 = await settle(
-    accept(fetch(result.image.url, { method: "GET" }), [200]),
-  );
-  let response: Response;
-  if (acceptedResponse3.ok) {
-    response = acceptedResponse3.value;
-  } else if (
-    acceptedResponse3.error instanceof HttpStatusError &&
-    acceptedResponse3.error.status >= 300
-  ) {
-    response = acceptedResponse3.error.response;
-  } else {
-    throw acceptedResponse3.error;
-  }
+  const response = await fetchAcceptedImageResponse(result.image.url, {
+    method: "GET",
+  });
   if (!response.ok) {
     return badGateway(
       "Could not download generated image",

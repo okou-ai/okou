@@ -1,42 +1,30 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.CodexResetModel.Phase
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal val LocalCodexResets = staticCompositionLocalOf<CodexResetModel?> { null }
 
 @Composable
 internal fun CodexResetCard(
     request: ConversationWorkspaceRequest.Reset,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalCodexResets.current
-    if (model == null) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.codexResets
+    if (cards == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
-    LifecycleResumeEffect(model, request) {
-        model.activate(request)
-        onPauseOrDispose { model.deactivate(request) }
-    }
-    val entry by
-        remember(model, request) { model.observe(request) }
-            .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
+    val entry = model.activeEntry(request)
     if (entry.phase == Phase.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -44,24 +32,6 @@ internal fun CodexResetCard(
     val account = entry.account
     val refreshing = entry.phase == Phase.Reading
     val canReset = entry.phase == Phase.Ready && account?.canReset() == true
-    var reviewed by
-        remember(request, model, LocalConversationOverlayEpoch.current) {
-            mutableStateOf<RecoverySubscriptionsSubscriptionsItem?>(null)
-        }
-    reviewed?.let { selection ->
-        OkouConfirmationDialog(
-            title = stringResource(R.string.recovery_reset_title),
-            confirm = stringResource(R.string.recovery_reset_title),
-            onDismiss = { reviewed = null },
-            onConfirm = {
-                reviewed = null
-                model.reset(request, selection)
-            },
-            confirmEnabled = canReset && account.label() == selection.label(),
-        ) {
-            Text(stringResource(R.string.recovery_reset_confirmation, selection.label()))
-        }
-    }
     val status =
         when (entry.phase) {
             Phase.Ready -> {
@@ -124,7 +94,8 @@ internal fun CodexResetCard(
                 Button(
                     onClick = {
                         if (entry.phase == Phase.RetryApply) model.retryReset(request)
-                        else reviewed = account
+                        else if (canReset)
+                            cards.showOverlay(ConversationCardOverlay.Reset(request, account))
                     },
                     enabled = canReset || entry.phase == Phase.RetryApply,
                 ) {
@@ -133,4 +104,18 @@ internal fun CodexResetCard(
             }
         }
     }
+}
+
+@Composable
+internal fun CodexResetModel.activeEntry(
+    request: ConversationWorkspaceRequest.Reset,
+): CodexResetModel.Entry {
+    LifecycleResumeEffect(this, request) {
+        activate(request)
+        onPauseOrDispose { deactivate(request) }
+    }
+    val entry by
+        remember(this, request) { observe(request) }
+            .collectAsStateWithLifecycle(remember(this, request) { currentEntry(request) })
+    return entry
 }

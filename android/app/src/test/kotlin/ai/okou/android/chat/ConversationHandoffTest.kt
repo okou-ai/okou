@@ -574,21 +574,27 @@ class ConversationHandoffTest {
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
-        val model =
-            ConversationHandoffModel(
-                read = read,
-                composer = composer,
-                onAccepted = onAccepted,
-                onFailure = onFailure,
-                onPlanChanged = onPlanChanged,
-                invalidations = invalidations,
-                history = history,
-            )
-        store.put("handoffs", model)
+        val cards =
+            ConversationActionCards.forTesting(invalidations) { scope ->
+                ConversationActionCardStores(
+                    conversationHandoffs =
+                        ConversationHandoffModel(
+                            read = read,
+                            composer = composer,
+                            onAccepted = onAccepted,
+                            onFailure = onFailure,
+                            onPlanChanged = onPlanChanged,
+                            scope = scope,
+                            history = history,
+                        ),
+                )
+            }
+        store.put("handoffs", cards)
+        val model = checkNotNull(cards.conversationHandoffs)
         try {
             block(model, store)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

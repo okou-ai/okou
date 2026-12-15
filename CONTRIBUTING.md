@@ -82,11 +82,47 @@ before a nonzero forced exit closes remaining handles. This deadline stays in
 effect even after HTTP connections close, and does not keep a drained process
 alive. Vercel owns its separate function lifecycle; this policy does not change it.
 
+### Browser on the host
+
+For a local stack without callback tunnels, keep the browser on the host.
+The container publishes only Caddy on `127.0.0.1:8443`. Make sure the two
+development names below resolve to loopback on the host. With a trusted
+[mkcert](https://github.com/FiloSottile/mkcert) CA on the host, generate the
+leaf certificate from the repository root. Keep the CA private key on the host.
+
+```bash
+mkdir -p .certs
+mkcert -cert-file .certs/dcu.pem -key-file .certs/dcu-key.pem \
+  app.vm7.ai api.vm7.ai
+```
+
+With the workspace scripts configured, `dcu vm0` recreates the development
+container. The local stack runs App and API without a Marketing checkout.
+Recreating the container replaces its local PostgreSQL data. Use `dcz vm0`
+to enter an existing container.
+
+Set both Clerk publishable keys in the Platform environment file. In the API
+environment file, set `OKOU_BROWSER_USE_EXTENSION_ID` to the published extension
+UUID as described in the [extension guide](turbo/apps/browser-extension/README.md).
+This is configuration for the managed browser provider. Then run in the container:
+
+```bash
+cd /workspaces/vm0/turbo
+pnpm install --frozen-lockfile
+pnpm -F @okouai/db db:migrate
+pnpm dev:local
+```
+
+Open https://app.vm7.ai:8443 in the host browser. Use `pnpm dev:status` to
+check the routes. Stop the stack with Ctrl+C. If another workspace owns 8443,
+set `OKOU_DEV_PORT` to a free port when creating a secondary container.
+Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
+
 ## Verification and Pull Requests
 
 1. Branch from current `main`, implement a focused change, and inspect its diff.
 2. Select checks for the changed files and consumers using
-   [project verification](CLAUDE.md#development-and-verification).
+   [project verification](docs/testing.md#project-verification).
 3. For tests, use the matching [testing guide](docs/testing.md). Prefer package
    scope, such as `pnpm -F @okouai/app exec vitest run <test-file>` from `turbo`.
    Run only one Vitest process at a time. Do not make full-repository build or
@@ -97,6 +133,11 @@ alive. Vercel owns its separate function lifecycle; this policy does not change 
    and open a PR. Report local checks separately from CI and deployment state.
    Required protected checks must pass before merge.
 
+For release impact, check the affected package paths and changelog sections in
+[release configuration](release-please-config.json). Workspace dependencies
+can propagate version changes. Confirm the outcome in the generated release
+PR and [workflow](.github/workflows/release-please.yml).
+
 For schema changes, use [database migrations](turbo/packages/db/MIGRATIONS.md)
-and [database development](.claude/skills/database-development/SKILL.md). Do not
+and [database development](docs/api/database.md). Do not
 run production migrations as part of local setup.

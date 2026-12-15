@@ -21,7 +21,7 @@ import type {
   PersistedAttachment,
   UserMessageDocument,
   ImageAnnotation,
-  ChatThreadDraft,
+  ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -726,7 +726,7 @@ export interface DraftSignals {
   setInput$: Command<void, [string]>;
   prependComposerDraft$: Command<
     Promise<boolean> | undefined,
-    [ChatThreadDraft, AbortSignal]
+    [ChatThreadDraftRequest, AbortSignal]
   >;
   reconcileComposerDraft$: Command<Promise<boolean>, [AbortSignal]>;
   composerDraftHandoff$: Computed<{
@@ -1185,7 +1185,7 @@ function createComposerDraftPrepend(
   } | null>,
 ) {
   return command(
-    ({ get, set }, value: ChatThreadDraft, signal: AbortSignal) => {
+    ({ get, set }, value: ChatThreadDraftRequest, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (!value.draftUserMessage) {
         throw new Error("Missing suggestion composer document");

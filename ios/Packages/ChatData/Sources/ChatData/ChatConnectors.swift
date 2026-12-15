@@ -275,6 +275,7 @@ public struct ChatConnectorService: Sendable {
       throw APIClientError.invalidResponse
     }
     struct Body: Encodable { let target: ChatConnectorTarget }
+    try await client.reverify()
     let result: ChatConnectorAccountPolicy = try await client.request(
       "/api/connector-account-access/\(id)/approve", method: "POST",
       body: JSONEncoder().encode(Body(target: target)))
@@ -301,6 +302,7 @@ public struct ChatConnectorService: Sendable {
       var values: [String: String]?
       var options: [String: String]?
     }
+    try await client.reverify()
     let connectionID = status.mutationConnectionID
     let account = Account(
       intent: connectionID == nil ? "add" : "reconnect", connectionId: connectionID)

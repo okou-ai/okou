@@ -633,6 +633,8 @@ class RealtimeRoutingTest {
             model.history.uiState.first { it.phase == HistoryPhase.Ready }
             runCurrent()
             assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
+            // The timeline can finish before the separate detail request reaches the server.
+            model.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
             assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_IN_PROJECT" })
             assertEquals(CHAT_IN_PROJECT, model.history.uiState.value.thread?.id)
         }

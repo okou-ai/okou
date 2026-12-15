@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.151.0](https://github.com/okou-ai/okou/compare/android-v0.150.2...android-v0.151.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+
+### Bug Fixes
+
+* **android:** fix local preview share errors, document mime, and mail sheet ([#56585](https://github.com/okou-ai/okou/issues/56585)) ([ec013c8](https://github.com/okou-ai/okou/commit/ec013c8d14fdd52ccb3890340d14ce9c15e28d55))
+* **android:** serialize firebase message deduplication across service instances ([#56572](https://github.com/okou-ai/okou/issues/56572)) ([e4d7641](https://github.com/okou-ai/okou/commit/e4d7641211648d6bdd93a17b6d683e0a96142592))
+
+
+### Refactoring
+
+* **android:** host conversation card overlays outside message rows ([#56558](https://github.com/okou-ai/okou/issues/56558)) ([f3e29b0](https://github.com/okou-ai/okou/commit/f3e29b081e10e3e16026c66b8d98efb01f607d30))
+
+
+### Performance Improvements
+
+* **android:** pin the ndk to strip native libraries in apk builds ([#56612](https://github.com/okou-ai/okou/issues/56612)) ([1840ffa](https://github.com/okou-ai/okou/commit/1840ffa44d241b2a998f30791c4ced1c45ef56e7))
+
+## [0.150.2](https://github.com/okou-ai/okou/compare/android-v0.150.1...android-v0.150.2) (2026-12-15)
+
+
+### Refactoring
+
+* **android:** simplify local and shared preview architecture ([#56464](https://github.com/okou-ai/okou/issues/56464)) ([8179c96](https://github.com/okou-ai/okou/commit/8179c969ca2f37512d5903ddad275b3e091f5297))
+
+## [0.150.1](https://github.com/okou-ai/okou/compare/android-v0.150.0...android-v0.150.1) (2026-12-15)
+
+
+### Refactoring
+
+* **android:** consolidate workspace action card viewmodels and invalidations ([#56418](https://github.com/okou-ai/okou/issues/56418)) ([c151555](https://github.com/okou-ai/okou/commit/c151555afb036df4b6138ccefa6346bbedd8f155))
+
+## [0.150.0](https://github.com/okou-ai/okou/compare/android-v0.149.0...android-v0.150.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.149.0](https://github.com/okou-ai/okou/compare/android-v0.148.0...android-v0.149.0) (2026-12-15)
 
 

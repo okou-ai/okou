@@ -1007,7 +1007,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText(connectorLabel, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(connectorLayouts)
+            assertTrue(it(connectorLayouts))
         }
         val connectorLayout = connectorLayouts.single()
         assertEquals(1, connectorLayout.lineCount)
@@ -1342,7 +1342,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
 
             // The header will replace 160 rows, taking the anchor outside Compose's key window.
             list.performScrollToIndex(165)
-            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 12f) }
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 12f)) }
             val anchor = compose.onNodeWithText("Startup chat 185")
             anchor.assertIsDisplayed()
             val anchorBounds = anchor.getUnclippedBoundsInRoot()
@@ -1495,7 +1495,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Research", useUnmergedTree = true).performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult,
             ) {
-                it(layouts)
+                assertTrue(it(layouts))
             }
             assertEquals(expected, layouts.single().layoutInput.style.fontWeight)
         }
@@ -1620,6 +1620,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         }
     }
 
+    private fun awaitIndicatorRetryProgress() {
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        compose.waitUntil(10_000) {
+            mainLooper.idleFor(3, TimeUnit.SECONDS)
+            currentList()?.indicatorsRetryProgressVisible == true
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun initialUnreadKeepsItsSkeletonThroughTemporaryFailuresAndRecoversAutomatically() {
@@ -1646,7 +1654,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             val toolbarBounds = filter.getUnclippedBoundsInRoot()
 
             firstRead.countDown()
-            compose.waitUntil(10_000) { currentList()?.indicatorsRetryProgressVisible == true }
+            awaitIndicatorRetryProgress()
             assertEquals(3, attempts.get())
             assertEquals(loadingBounds, skeleton.getUnclippedBoundsInRoot())
             compose
@@ -1656,6 +1664,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("No unread chats").assertDoesNotExist()
             assertEquals(toolbarBounds, filter.getUnclippedBoundsInRoot())
 
+            shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
             awaitListAndNames()
             assertEquals(4, attempts.get())
             skeleton.assertDoesNotExist()
@@ -1674,11 +1683,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
         app.fixture.indicators = { MockResponse().setResponseCode(503) }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(indicators = true))
-        val mainLooper = shadowOf(Looper.getMainLooper())
-        compose.waitUntil(10_000) {
-            mainLooper.idleFor(3, TimeUnit.SECONDS)
-            currentList()?.indicatorsRetryProgressVisible == true
-        }
+        awaitIndicatorRetryProgress()
 
         val refreshFailure =
             compose.onNodeWithText(compose.activity.getString(R.string.chat_refresh_failed))
@@ -1697,7 +1702,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         syncBar.assertDoesNotExist()
 
         app.fixture.indicators = { MockResponse().setResponseCode(400) }
-        mainLooper.idleFor(6, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
         val message = compose.activity.getString(R.string.chat_refresh_failed)
         compose.waitUntilExactlyOneExists(hasText(message), 10_000)
         assertEquals(before, empty.getUnclippedBoundsInRoot())
@@ -1758,7 +1763,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             )
             val statusLayouts = mutableListOf<TextLayoutResult>()
             status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                it(statusLayouts)
+                assertTrue(it(statusLayouts))
             }
             val style = statusLayouts.single().layoutInput.style
             assertEquals(16.sp, style.fontSize)
@@ -1917,7 +1922,9 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             val source = compose.onNodeWithText("Read ", substring = true)
             val link = awaitInlineLink(title)
             val layouts = mutableListOf<TextLayoutResult>()
-            source.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            source.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val layout = layouts.single()
             val annotated = layout.layoutInput.text
             val range = annotated.getLinkAnnotations(0, annotated.length).single()
@@ -2261,7 +2268,9 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         awaitInlineLink("Release notes")
         val text = compose.onNodeWithText("Release notes", substring = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single().layoutInput
         assertEquals(16.sp, layout.style.fontSize)
         assertEquals(24.sp, layout.style.lineHeight)
@@ -3558,7 +3567,9 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                 useUnmergedTree = true,
             )
         val layouts = mutableListOf<TextLayoutResult>()
-        snippet.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        snippet.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single()
         val match = layout.layoutInput.text.spanStyles.single()
         assertTrue(
@@ -4769,7 +4780,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             compose
                 .onNodeWithTag("chat_filter_heading", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
-                    read(filterLayouts)
+                    assertTrue(read(filterLayouts))
                 }
             val filterLayout = filterLayouts.single()
             assertEquals(filterLabel.length, filterLayout.getLineEnd(0, visibleEnd = true))
@@ -4996,7 +5007,9 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         val actionLayouts = mutableListOf<TextLayoutResult>()
         compose
             .onNodeWithText("New chat in this Project", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(actionLayouts))
+            }
         val actionStyle = actionLayouts.single().layoutInput.style
         assertEquals(16.sp, actionStyle.fontSize)
         assertEquals(24.sp, actionStyle.lineHeight)

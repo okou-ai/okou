@@ -148,12 +148,25 @@ export const resolveComputerUseHost$ = command(
       return null;
     }
     const now = nowDate();
-    if (
-      host.sessionValidatedAt &&
-      now.getTime() - host.sessionValidatedAt.getTime() < 30_000
-    ) {
+    if (sessionValidationFresh(host.sessionValidatedAt, now)) {
       return host;
     }
+    return set(refreshComputerUseHostSession$, authority, now, signal);
+  },
+);
+
+function sessionValidationFresh(validatedAt: Date | null, now: Date) {
+  return validatedAt !== null && now.getTime() - validatedAt.getTime() < 30_000;
+}
+
+const refreshComputerUseHostSession$ = command(
+  async (
+    { set },
+    authority: ComputerUseHostAuthority,
+    now: Date,
+    signal: AbortSignal,
+  ) => {
+    const condition = computerUseHostAuthorityCondition(authority);
     if (!(await set(verifyComputerUseHostSession$, authority, signal))) {
       const [stopped] = await set(writeDb$)
         .update(computerUseHosts)
@@ -178,5 +191,28 @@ export const resolveComputerUseHost$ = command(
       });
     signal.throwIfAborted();
     return validated ?? null;
+  },
+);
+
+export const checkPresenceAuthority$ = command(
+  async (
+    { set },
+    authority: ComputerUseHostAuthority,
+    sessions: ReadonlyMap<string, Date | null> | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (!sessions) {
+      return (await set(resolveComputerUseHost$, authority, signal)) !== null;
+    }
+    const validatedAt = sessions.get(authority.hostId);
+    if (validatedAt === undefined) {
+      return false;
+    }
+    const now = nowDate();
+    return (
+      sessionValidationFresh(validatedAt, now) ||
+      (await set(refreshComputerUseHostSession$, authority, now, signal)) !==
+        null
+    );
   },
 );

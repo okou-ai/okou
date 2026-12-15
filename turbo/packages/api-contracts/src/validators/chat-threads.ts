@@ -455,6 +455,12 @@ export const artifactMentionSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+export const remoteDeviceMentionSchema = object({
+  type: literal("remote_device"),
+  deviceId: uuid(),
+  nameSnapshot: string().min(1).max(120),
+}).strict();
+
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -482,14 +488,19 @@ const userMessageTemplatePartSchema = object({
   template: generationTemplateRequestSchema,
 }).strict();
 
-export const feedbackNotePartSchema = discriminatedUnion("type", [
-  userMessageTextPartSchema,
+const inlineReferences = [
   userMessageChatThreadPartSchema,
   userMessageTemplatePartSchema,
   projectMentionSchema,
   artifactMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
+] as const;
+
+export const feedbackNotePartSchema = discriminatedUnion("type", [
+  userMessageTextPartSchema,
+  ...inlineReferences,
+  remoteDeviceMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -531,8 +542,7 @@ const userMessageSourcePartSchema = discriminatedUnion("kind", [
   userMessageMcpSourcePartSchema,
 ]);
 
-const baseUserMessagePartSchemas = [
-  userMessageTextPartSchema,
+const sharedContentParts = [
   userMessageChatThreadPartSchema.extend({ runId: uuid().optional() }),
   userMessageTemplatePartSchema,
   projectMentionSchema,
@@ -558,38 +568,45 @@ const baseUserMessagePartSchemas = [
     /** Editable marks sufficient to reconstruct the confirmed result. */
     annotations: imageAnnotationSchema.optional(),
   }).strict(),
-  object({
-    type: literal("feedback"),
-    quote: string().min(1),
-    note: array(feedbackNotePartSchema),
-    eventId: string().min(1).optional(),
-    range: feedbackRangeSchema.optional(),
-    source: discriminatedUnion("type", [
-      object({
-        type: literal("mail"),
-        id: string().min(1),
-        status: zEnum(["draft", "sent"]),
-        sentId: string().min(1).optional(),
-      }).strict(),
-      object({
-        type: literal("artifact"),
-        fileId: string().min(1),
-        filenameSnapshot: string().min(1),
-        artifactId: string().min(1).optional(),
-      }).strict(),
-    ]).optional(),
-  })
-    .strict()
-    .refine(
-      (feedback) => {
-        return (
-          (feedback.eventId === undefined) === (feedback.range === undefined)
-        );
-      },
-      {
-        message: "Feedback eventId and range must be provided together",
-      },
-    ),
+] as const;
+
+const feedbackPartSchema = object({
+  type: literal("feedback"),
+  quote: string().min(1),
+  note: array(feedbackNotePartSchema),
+  eventId: string().min(1).optional(),
+  range: feedbackRangeSchema.optional(),
+  source: discriminatedUnion("type", [
+    object({
+      type: literal("mail"),
+      id: string().min(1),
+      status: zEnum(["draft", "sent"]),
+      sentId: string().min(1).optional(),
+    }).strict(),
+    object({
+      type: literal("artifact"),
+      fileId: string().min(1),
+      filenameSnapshot: string().min(1),
+      artifactId: string().min(1).optional(),
+    }).strict(),
+  ]).optional(),
+})
+  .strict()
+  .refine(
+    (feedback) => {
+      return (
+        (feedback.eventId === undefined) === (feedback.range === undefined)
+      );
+    },
+    {
+      message: "Feedback eventId and range must be provided together",
+    },
+  );
+
+const baseUserMessagePartSchemas = [
+  userMessageTextPartSchema,
+  ...sharedContentParts,
+  feedbackPartSchema,
   userMessageVoicePartSchema,
 ] as const;
 
@@ -602,12 +619,16 @@ const chatForkPartSchema = userMessageChatThreadPartSchema.extend({
 });
 
 // Append new parts in both schemas so Kotlin keeps its existing variant names.
-export const userMessageInputPartSchema = discriminatedUnion("type", [
-  ...baseUserMessagePartSchemas,
+const contextParts = [
   artifactMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
   chatForkPartSchema,
+] as const;
+export const userMessageInputPartSchema = discriminatedUnion("type", [
+  ...baseUserMessagePartSchemas,
+  ...contextParts,
+  remoteDeviceMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -619,29 +640,29 @@ const userMessageModelPartSchema = object({
 export const userMessagePartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   userMessageModelPartSchema,
-  artifactMentionSchema,
-  workspaceFileMentionSchema,
-  workspaceSkillMentionSchema,
-  chatForkPartSchema,
+  ...contextParts,
+  remoteDeviceMentionSchema,
 ]);
+
+function validContextCount(parts: readonly { type: string; runId?: string }[]) {
+  return (
+    parts.filter((part) => {
+      return (
+        part.type === "source" ||
+        part.type === "automation" ||
+        isChatRunReference(part)
+      );
+    }).length <= 1
+  );
+}
+const contextCountError = {
+  message: "A user message may contain at most one non-content part",
+};
 
 export const userMessageDocumentSchema = object({
   version: literal(1),
   parts: array(userMessagePartSchema)
-    .refine(
-      (parts) => {
-        return (
-          parts.filter((part) => {
-            return (
-              part.type === "source" ||
-              part.type === "automation" ||
-              isChatRunReference(part)
-            );
-          }).length <= 1
-        );
-      },
-      { message: "A user message may contain at most one non-content part" },
-    )
+    .refine(validContextCount, contextCountError)
     .refine(
       (parts) => {
         return (
@@ -658,21 +679,44 @@ export const userMessageInputDocumentSchema = object({
   version: literal(1),
   parts: array(userMessageInputPartSchema)
     .min(1)
-    .refine(
-      (parts) => {
-        return (
-          parts.filter((part) => {
-            return (
-              part.type === "source" ||
-              part.type === "automation" ||
-              isChatRunReference(part)
-            );
-          }).length <= 1
-        );
-      },
-      { message: "A user message may contain at most one non-content part" },
-    ),
+    .refine(validContextCount, contextCountError),
 }).strict();
+
+// Draft readers share a closed set of part types across Web and native.
+// Keep the readable label and attach the target ID to that exact text span.
+// Sends and stored documents retain the dedicated remote_device part.
+const draftText = userMessageTextPartSchema
+  .extend({ remoteDeviceId: uuid().optional() })
+  .refine(
+    (part) => {
+      return (
+        !part.remoteDeviceId ||
+        (part.text.startsWith("@") &&
+          part.text.length > 1 &&
+          part.text.length <= 121)
+      );
+    },
+    { message: "A computer draft span must include its @name label" },
+  );
+const draftNote = discriminatedUnion("type", [draftText, ...inlineReferences]);
+const draftPart = discriminatedUnion("type", [
+  draftText,
+  ...sharedContentParts,
+  feedbackPartSchema.safeExtend({ note: array(draftNote) }),
+  userMessageVoicePartSchema,
+  ...contextParts,
+]);
+const draftDocument = userMessageInputDocumentSchema.extend({
+  parts: array(draftPart).min(1).refine(validContextCount, contextCountError),
+});
+
+function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
+  return {
+    type: "text" as const,
+    text: "@" + part.nameSnapshot,
+    remoteDeviceId: part.deviceId,
+  };
+}
 
 export function readStoredDraftMessage(value: unknown) {
   if (value == null) return null;
@@ -685,7 +729,24 @@ export function readStoredDraftMessage(value: unknown) {
     message.parts.length === 0
   )
     return null;
-  return userMessageInputDocumentSchema.parse(message);
+  const document = userMessageInputDocumentSchema.parse(message);
+  return {
+    ...document,
+    parts: document.parts.map((part): zInfer<typeof draftPart> => {
+      if (part.type === "remote_device") {
+        return draftReference(part);
+      }
+      if (part.type !== "feedback") {
+        return part;
+      }
+      return {
+        ...part,
+        note: part.note.map((note) => {
+          return note.type === "remote_device" ? draftReference(note) : note;
+        }),
+      };
+    }),
+  };
 }
 
 const chatEventRecommendedFollowupShape = {
@@ -745,7 +806,7 @@ export function serializeChatFollowupsContent(
 }
 
 export const composerDraftSchema = object({
-  draftUserMessage: userMessageInputDocumentSchema.nullable(),
+  draftUserMessage: draftDocument.nullable(),
   draftAttachments: array(persistedAttachmentSchema).nullable(),
 }).superRefine(requireUserMessageForDraftAttachments);
 

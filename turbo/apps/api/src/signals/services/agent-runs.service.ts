@@ -4,11 +4,10 @@ import type {
   ConcurrencyMemberUsage,
   QueueResponse,
 } from "@okouai/api-contracts/contracts/runs";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
-import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import {
@@ -169,49 +168,11 @@ export function organizationTier(orgId: string): Computed<Promise<OrgTier>> {
   });
 }
 
-// Include pending and finishing runs: each still occupies an admission slot.
-// A detached run still counts, but never links to a thread outside this owner.
-function activeComputers(orgId: string, userId: string) {
-  return computed(async (get) => {
-    const rows = await get(db$)
-      .select({
-        runId: activeAgentRuns.runId,
-        threadId: chatThreads.id,
-        title: chatThreads.title,
-        createdAt: activeAgentRuns.createdAt,
-      })
-      .from(activeAgentRuns)
-      .leftJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, activeAgentRuns.chatThreadId),
-          eq(chatThreads.orgId, orgId),
-          eq(chatThreads.userId, userId),
-        ),
-      )
-      .where(
-        and(
-          occupiesOrgSlot(orgId),
-          eq(activeAgentRuns.userId, userId),
-          or(isNull(chatThreads.id), eq(chatThreads.hidden, false)),
-        ),
-      )
-      .orderBy(asc(activeAgentRuns.createdAt));
-    return rows.map(({ createdAt, ...row }) => {
-      return { ...row, activeSince: createdAt.toISOString() };
-    });
-  });
-}
-
 export function agentRunQueueStatus(args: {
   readonly userId: string;
   readonly orgId: string;
   readonly orgTier: OrgTier;
-  readonly computers: boolean;
 }): Computed<Promise<QueueResponse>> {
-  const computers$ = args.computers
-    ? activeComputers(args.orgId, args.userId)
-    : null;
   const usage$ = concurrencyUsage(args.orgId);
   const runningRuns$ = runningRunRows(args.orgId);
   const paidSlots$ = activePaidConcurrencySlots(args.orgId);
@@ -224,7 +185,6 @@ export function agentRunQueueStatus(args: {
       get(paidSlots$),
       get(capabilities$),
     ]);
-    const myComputers = computers$ ? await get(computers$) : undefined;
     const { memberUsage } = usage;
     const limit = effectiveConcurrencyLimit(
       capabilities?.baseConcurrencyLimit ?? 0,
@@ -243,7 +203,6 @@ export function agentRunQueueStatus(args: {
         available: limit === 0 ? -1 : Math.max(0, limit - active),
         memberUsage,
       },
-      ...(myComputers ? { myComputers } : {}),
       runningTasks: runningRuns.map((run) => {
         return runningTaskItem(run, args.userId, emails);
       }),

@@ -209,9 +209,10 @@ function prepareAntigravityMember(
   const provision = async () => {
     const periodEnd = nowDate();
     periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
+    // The paid invoice uses the Stripe customer provisioned by organization.created.
+    await deliverOrganizationCreated(context, actor);
     const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
-      deliverOrganizationCreated(context, actor),
       postSubscriptionInvoicePaid(context.signal, {
         orgId,
         userId: actor.userId,
@@ -702,7 +703,9 @@ describe("Antigravity execution", () => {
           "active integration's `upload-file`",
         );
         expect(overridesSection).not.toContain("okou web upload-file");
-        expect(slackPrompt).toContain("okou slack upload-file");
+        expect(slackExecution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+          "okou slack upload-file",
+        );
         expect(slackPrompt).not.toContain(
           CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
         );

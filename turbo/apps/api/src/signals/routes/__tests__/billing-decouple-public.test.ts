@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -627,11 +625,7 @@ test(
 
     const claimed = await runs.nextReceivedExecution(group);
 
-    await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.Computers]: true,
-    });
-    const queue = await runs.readRunQueue(actor, true);
-    expect(queue.body.myComputers).toStrictEqual([]);
+    const queue = await runs.readRunQueue(actor);
     expect(queue.body.runningTasks).toStrictEqual([]);
     expect(queue.body.concurrency).toMatchObject({
       active: 0,

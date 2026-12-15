@@ -1,3 +1,4 @@
+import { LinuxInstall } from "./linux-install.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
@@ -8,18 +9,11 @@ import {
   RemoteDialogFooter,
 } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
-import {
-  AlertTriangle,
-  Download,
-  Laptop,
-  Plus,
-  SquareTerminal,
-} from "lucide-react";
+import { AlertTriangle, Download, Laptop, Plus } from "lucide-react";
 import {
   Button,
   Dialog,
   DialogBody,
-  CopyButton,
   DialogTrigger,
   DialogClose,
   DialogContent,
@@ -158,13 +152,8 @@ function SetupProgress({ currentStep }: { readonly currentStep: number }) {
   );
 }
 
-const installCommand = "curl -fsSL https://node.okou.ai | sh";
-
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
   const { t } = useTranslation();
-  const copy = t(($) => {
-    return $.remoteDevices.copyCommand;
-  });
   return (
     <>
       <DialogHeader>
@@ -194,34 +183,8 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
             </h3>
             <DesktopDownload downloadUrl={downloadUrl} compact />
           </div>
-          <div className="grid min-w-0 gap-2 border-t border-divider pt-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <SquareTerminal size={18} aria-hidden />
-              <h3 className="text-sm font-medium">
-                {t(($) => {
-                  return $.remoteDevices.linux;
-                })}
-              </h3>
-              <CopyButton
-                text={installCommand}
-                aria-label={copy}
-                className="ml-auto"
-                render={(props) => {
-                  return (
-                    <Button {...props} variant="neutral" size="sm">
-                      {props.children}
-                      {copy}
-                    </Button>
-                  );
-                }}
-              />
-            </div>
-            <code
-              dir="ltr"
-              className="block overflow-x-auto rounded-lg bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-all"
-            >
-              {installCommand}
-            </code>
+          <div className="border-t border-divider pt-4">
+            <LinuxInstall />
           </div>
         </div>
       </DialogBody>

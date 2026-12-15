@@ -22,12 +22,16 @@ export function createAgentPhoneThreadPrompt(
       return null;
     }
     const integrationContext = agentphoneSystemPromptFromContext(
-      context,
+      { ...context, threadContext: "" },
       await get(featureSwitches$),
     );
     return {
-      userPromptVariables: { message: context.messageText },
+      userPromptVariables: {
+        channelHistory: context.threadContext,
+        message: context.messageText,
+      },
       systemPromptVariables: {
+        platform: context.channel,
         integrationContext,
         channelUserIdentity: context.phoneHandle
           ? `Text message handle: ${context.phoneHandle}`

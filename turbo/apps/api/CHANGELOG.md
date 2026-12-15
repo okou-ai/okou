@@ -11,6 +11,97 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.49.0](https://github.com/okou-ai/okou/compare/api-v3.48.0...api-v3.49.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.46.0
+    * @okouai/core bumped to 8.970.0
+    * @okouai/db bumped to 3.23.0
+    * @okouai/pi-agent-runtime bumped to 1.55.32
+
+## [3.48.0](https://github.com/okou-ai/okou/compare/api-v3.47.0...api-v3.48.0) (2026-12-15)
+
+
+### Features
+
+* limit audit history to three recent events outside team plans ([#56569](https://github.com/okou-ai/okou/issues/56569)) ([cd24ee1](https://github.com/okou-ai/okou/commit/cd24ee123087bb67d26b098b1077eff1007a269b))
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Refactoring
+
+* **api:** consolidate chat event and run lifecycle pipelines ([#56564](https://github.com/okou-ai/okou/issues/56564)) ([8378eba](https://github.com/okou-ai/okou/commit/8378eba09d3cde9ab2210b12654a40c5bbdcadfe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/db bumped to 3.22.7
+    * @okouai/pi-agent-runtime bumped to 1.55.31
+
+## [3.47.0](https://github.com/okou-ai/okou/compare/api-v3.46.0...api-v3.47.0) (2026-12-15)
+
+
+### Features
+
+* **app:** show direct and relay connections in computer network details ([#56552](https://github.com/okou-ai/okou/issues/56552)) ([1d67337](https://github.com/okou-ai/okou/commit/1d67337ff0a4accc9399ead1941251cc687380ab))
+* bound appended prompts and expose run context on demand ([#56440](https://github.com/okou-ai/okou/issues/56440)) ([a237411](https://github.com/okou-ai/okou/commit/a237411e5e0071ab2ed3fd6aed53cf63d153b10a))
+
+
+### Bug Fixes
+
+* **mail:** stream draft reviews by batch id ([#56442](https://github.com/okou-ai/okou/issues/56442)) ([4b2b29e](https://github.com/okou-ai/okou/commit/4b2b29ec44d4d5d6a10f97b8142f506b4ed5f230))
+
+
+### Refactoring
+
+* **api:** deduplicate browser cdp, action, and contract runtime ([#56443](https://github.com/okou-ai/okou/issues/56443)) ([be8a979](https://github.com/okou-ai/okou/commit/be8a979314cb81f70476506d86ed0c37dc9d560f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/db bumped to 3.22.6
+    * @okouai/pi-agent-runtime bumped to 1.55.30
+
+## [3.46.0](https://github.com/okou-ai/okou/compare/api-v3.45.3...api-v3.46.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* **api:** show inherited coupon names in plan change previews ([#56435](https://github.com/okou-ai/okou/issues/56435)) ([ffaaf12](https://github.com/okou-ai/okou/commit/ffaaf128f04246692bbb36729987ed8e55f29f5f))
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.1
+    * @okouai/core bumped to 8.967.0
+    * @okouai/db bumped to 3.22.5
+    * @okouai/pi-agent-runtime bumped to 1.55.29
+
 ## [3.45.3](https://github.com/okou-ai/okou/compare/api-v3.45.2...api-v3.45.3) (2026-12-15)
 
 

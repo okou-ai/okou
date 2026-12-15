@@ -24,6 +24,7 @@ import { settle } from "../utils";
 
 import {
   browserChatWindow,
+  browserChatWindowColumns,
   type BrowserChatWindow,
 } from "./browser-chat-session";
 
@@ -359,139 +360,110 @@ const publishOwnerBrowser$ = command(
   },
 );
 
-const admitOwnerBrowserWindow$ = command(
+const mutateOwnerBrowserWindow$ = command(
   async (
     { set },
     owner: BrowserPublicAuthority,
-    action: Extract<BrowserOwnerMutation, { kind: "admit" }>,
+    action: Extract<BrowserOwnerMutation, { kind: "admit" | "renew" }>,
     now: Date,
     signal: AbortSignal,
   ): Promise<BrowserView[]> => {
     const db = set(writeDb$);
-    const changed = db.$with("admitted_browser_window").as(
-      db
-        .insert(windows)
-        // Drizzle's INSERT SELECT key check includes generated columns;
-        // compile the typed source while INSERT omits its derived status.
-        .select(
-          new QueryBuilder()
-            .select({
-              chatThreadId: sql`${owner.chatThreadId}::uuid`
-                .mapWith(windows.chatThreadId)
-                .as("chat_thread_id"),
-              orgId: profiles.orgId,
-              userId: profiles.userId,
-              name: sql`'browser'`.mapWith(windows.name).as("name"),
-              instanceId: profiles.instanceId,
-              state: sql`'active'`.mapWith(windows.state).as("state"),
-              primaryWindowId: sql`${action.primaryWindowId}::bigint`
-                .mapWith(windows.primaryWindowId)
-                .as("primary_window_id"),
-              expiresAt:
-                sql`least(${profiles.timeoutAt}, ${sql.param(new Date(now.getTime() + IDLE_MS), windows.expiresAt)}::timestamp)`
-                  .mapWith(windows.expiresAt)
-                  .as("expires_at"),
-              encryptedTabUrls: sql`NULL::text`.as("encrypted_tab_urls"),
-              tabUrlsCapturedAt: sql`NULL::timestamp`.as(
-                "tab_urls_captured_at",
-              ),
-              screenshotObjectKey: sql`NULL::text`.as("screenshot_object_key"),
-              screenshotUrl: sql`NULL::text`.as("screenshot_url"),
-              screenshotCapturedAt: sql`NULL::timestamp`.as(
-                "screenshot_captured_at",
-              ),
-              createdAt: sql`${sql.param(now, windows.createdAt)}::timestamp`
-                .mapWith(windows.createdAt)
-                .as("created_at"),
-              updatedAt: sql`${sql.param(now, windows.updatedAt)}::timestamp`
-                .mapWith(windows.updatedAt)
-                .as("updated_at"),
-            })
-            .from(profiles)
-            .where(activeInstance(owner, action.instanceId, now))
-            .getSQL(),
-        )
-        .onConflictDoUpdate({
-          target: windows.chatThreadId,
-          set: {
-            instanceId: action.instanceId,
-            state: "active",
-            primaryWindowId: action.primaryWindowId,
-            expiresAt: sql`excluded.expires_at`,
-            updatedAt: now,
-          },
-          setWhere: and(
-            eq(windows.orgId, owner.orgId),
-            eq(windows.userId, owner.userId),
-            isNull(windows.instanceId),
-            isNull(windows.state),
-            exists(
-              new QueryBuilder()
-                .select({ id: profiles.id })
-                .from(profiles)
-                .where(activeInstance(owner, action.instanceId, now)),
-            ),
-          ),
-        })
-        .returning(),
-    );
+    const nextIdle = new Date(now.getTime() + IDLE_MS);
+    const changed =
+      action.kind === "admit"
+        ? db.$with("changed_browser_window").as(
+            db
+              .insert(windows)
+              // Drizzle's INSERT SELECT key check includes generated columns;
+              // compile the typed source while INSERT omits its derived status.
+              .select(
+                new QueryBuilder()
+                  .select({
+                    chatThreadId: sql`${owner.chatThreadId}::uuid`
+                      .mapWith(windows.chatThreadId)
+                      .as("chat_thread_id"),
+                    orgId: profiles.orgId,
+                    userId: profiles.userId,
+                    name: sql`'browser'`.mapWith(windows.name).as("name"),
+                    instanceId: profiles.instanceId,
+                    state: sql`'active'`.mapWith(windows.state).as("state"),
+                    primaryWindowId: sql`${action.primaryWindowId}::bigint`
+                      .mapWith(windows.primaryWindowId)
+                      .as("primary_window_id"),
+                    expiresAt:
+                      sql`least(${profiles.timeoutAt}, ${sql.param(nextIdle, windows.expiresAt)}::timestamp)`
+                        .mapWith(windows.expiresAt)
+                        .as("expires_at"),
+                    encryptedTabUrls: sql`NULL::text`.as("encrypted_tab_urls"),
+                    tabUrlsCapturedAt: sql`NULL::timestamp`.as(
+                      "tab_urls_captured_at",
+                    ),
+                    screenshotObjectKey: sql`NULL::text`.as(
+                      "screenshot_object_key",
+                    ),
+                    screenshotUrl: sql`NULL::text`.as("screenshot_url"),
+                    screenshotCapturedAt: sql`NULL::timestamp`.as(
+                      "screenshot_captured_at",
+                    ),
+                    createdAt:
+                      sql`${sql.param(now, windows.createdAt)}::timestamp`
+                        .mapWith(windows.createdAt)
+                        .as("created_at"),
+                    updatedAt:
+                      sql`${sql.param(now, windows.updatedAt)}::timestamp`
+                        .mapWith(windows.updatedAt)
+                        .as("updated_at"),
+                  })
+                  .from(profiles)
+                  .where(activeInstance(owner, action.instanceId, now))
+                  .getSQL(),
+              )
+              .onConflictDoUpdate({
+                target: windows.chatThreadId,
+                set: {
+                  instanceId: action.instanceId,
+                  state: "active",
+                  primaryWindowId: action.primaryWindowId,
+                  expiresAt: sql`excluded.expires_at`,
+                  updatedAt: now,
+                },
+                setWhere: and(
+                  eq(windows.orgId, owner.orgId),
+                  eq(windows.userId, owner.userId),
+                  isNull(windows.instanceId),
+                  isNull(windows.state),
+                  exists(
+                    new QueryBuilder()
+                      .select({ id: profiles.id })
+                      .from(profiles)
+                      .where(activeInstance(owner, action.instanceId, now)),
+                  ),
+                ),
+              })
+              .returning(),
+          )
+        : db.$with("changed_browser_window").as(
+            db
+              .update(windows)
+              .set({
+                expiresAt: sql`least(${windowHardDeadline()}, greatest(${windows.expiresAt}, ${sql.param(nextIdle, windows.expiresAt)}::timestamp))`,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  ownedWindow(owner, action, now),
+                  eq(windows.state, "active"),
+                  gt(windows.expiresAt, now),
+                ),
+              )
+              .returning(),
+          );
     const rows = await db
       .with(changed)
       .select({
         profile: getTableColumns(profiles),
-        window: {
-          chatThreadId: changed.chatThreadId,
-          instanceId: changed.instanceId,
-          state: changed.state,
-          expiresAt: changed.expiresAt,
-          primaryWindowId: changed.primaryWindowId,
-        },
-      })
-      .from(changed)
-      .innerJoin(profiles, eq(profiles.instanceId, changed.instanceId));
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
-const renewOwnerBrowserWindow$ = command(
-  async (
-    { set },
-    owner: BrowserPublicAuthority,
-    action: Extract<BrowserOwnerMutation, { kind: "renew" }>,
-    now: Date,
-    signal: AbortSignal,
-  ): Promise<BrowserView[]> => {
-    const db = set(writeDb$);
-    const nowMs = now.getTime();
-
-    const changed = db.$with("renewed_browser_window").as(
-      db
-        .update(windows)
-        .set({
-          expiresAt: sql`least(${windowHardDeadline()}, greatest(${windows.expiresAt}, ${sql.param(new Date(nowMs + IDLE_MS), windows.expiresAt)}::timestamp))`,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            ownedWindow(owner, action, now),
-            eq(windows.state, "active"),
-            gt(windows.expiresAt, now),
-          ),
-        )
-        .returning(),
-    );
-    const rows = await db
-      .with(changed)
-      .select({
-        profile: getTableColumns(profiles),
-        window: {
-          chatThreadId: changed.chatThreadId,
-          instanceId: changed.instanceId,
-          state: changed.state,
-          expiresAt: changed.expiresAt,
-          primaryWindowId: changed.primaryWindowId,
-        },
+        window: browserChatWindowColumns(changed),
       })
       .from(changed)
       .innerJoin(profiles, eq(profiles.instanceId, changed.instanceId));
@@ -501,31 +473,6 @@ const renewOwnerBrowserWindow$ = command(
 );
 
 /** Each action owns one atomic statement; provider effects stay outside it. */
-const mutateBrowserOwner$ = command(
-  async (
-    { set },
-    owner: BrowserPublicAuthority,
-    action: BrowserOwnerMutation,
-    signal: AbortSignal,
-  ): Promise<BrowserView[]> => {
-    const now = nowDate();
-    switch (action.kind) {
-      case "allocate": {
-        return await set(allocateOwnerBrowser$, owner, action, now, signal);
-      }
-      case "publish": {
-        return await set(publishOwnerBrowser$, owner, action, now, signal);
-      }
-      case "admit": {
-        return await set(admitOwnerBrowserWindow$, owner, action, now, signal);
-      }
-      case "renew": {
-        return await set(renewOwnerBrowserWindow$, owner, action, now, signal);
-      }
-    }
-  },
-);
-
 export const controlBrowserOwner$ = command(
   async (
     { set },
@@ -533,9 +480,14 @@ export const controlBrowserOwner$ = command(
     action: BrowserOwnerMutation,
     signal: AbortSignal,
   ): Promise<BrowserOwnerResult> => {
-    const result = await settle(
-      set(mutateBrowserOwner$, owner, action, signal),
-    );
+    const now = nowDate();
+    const run =
+      action.kind === "allocate"
+        ? set(allocateOwnerBrowser$, owner, action, now, signal)
+        : action.kind === "publish"
+          ? set(publishOwnerBrowser$, owner, action, now, signal)
+          : set(mutateOwnerBrowserWindow$, owner, action, now, signal);
+    const result = await settle(run);
     signal.throwIfAborted();
     if (!result.ok) {
       if (lifecycleCompetition(result.error)) {

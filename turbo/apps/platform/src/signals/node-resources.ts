@@ -8,6 +8,7 @@ import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
 import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
+import { locale$ } from "./locale.ts";
 import { apiClient$ } from "./api-client.ts";
 import { openTunnel$ } from "./node-tunnel-transport.ts";
 import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
@@ -222,14 +223,35 @@ export function createResourceMonitor(viewer$ = createViewer()) {
     }),
   );
 
+  // A stream updates throughput continuously. Only the edge and locale affect its name.
+  const relayColo$ = computed((get) => {
+    const link = get(viewer$)?.sample?.link;
+    return link?.transport === "Relay" ? link.colo : null;
+  });
+  const relayCity$ = computed(async (get) => {
+    const colo = get(relayColo$);
+    if (!colo || !/^[A-Z]{3}$/.test(colo)) {
+      return null;
+    }
+    const result = await accept(
+      get(apiClient$)(nodeTunnelContract).relayCity({
+        query: { colo, locale: get(locale$) },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return result.body.city;
+  });
   return {
+    relayCity$,
     mountResources$,
     sample$: computed((get) => {
       return get(viewer$)?.sample;
     }),
   };
 }
-export const { mountResources$ } = createResourceMonitor(current$);
+export const { mountResources$, relayCity$ } = createResourceMonitor(current$);
 export function usedPercent(available: number, total: number) {
   return Math.round(100 * (Math.max(0, total - available) / total));
 }

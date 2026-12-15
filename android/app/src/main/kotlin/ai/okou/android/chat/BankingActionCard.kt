@@ -9,25 +9,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal val LocalBankingActions = staticCompositionLocalOf<BankingActionModel?> { null }
 
 @Composable
 internal fun BankingActionCard(
@@ -35,8 +25,9 @@ internal fun BankingActionCard(
     messageKey: String,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalBankingActions.current
-    if (model == null) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.bankingActions
+    if (cards == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
@@ -44,59 +35,23 @@ internal fun BankingActionCard(
         remember(block, messageKey) {
             BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
         }
-    val card by
-        remember(model, key, block.request) { model.observe(key, block.request) }
-            .collectAsStateWithLifecycle(
-                remember(model, key, block.request) { model.currentCard(key, block.request) },
-            )
+    val card = model.activeCard(key, block.request)
     val state = card.workspace
     val followup = card.followup
-    val overlayEpoch = LocalConversationOverlayEpoch.current
-    var reviewing by remember(model, key, overlayEpoch) { mutableStateOf(false) }
-    val reviewFocus = remember(model, key) { FocusRequester() }
-    val manageFocus = remember(model, key) { FocusRequester() }
-    var reviewFocused by remember(model, key) { mutableStateOf(false) }
-    var manageFocused by remember(model, key) { mutableStateOf(false) }
-    var returnFocusTarget by
-        remember(model, key, overlayEpoch) { mutableStateOf<FocusRequester?>(null) }
-    val inputMode = LocalInputModeManager.current
-    LaunchedWhenInteractive(reviewing, returnFocusTarget) {
-        val target = returnFocusTarget
-        if (!reviewing && target != null) {
-            returnFocusTarget = null
-            if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedWhenInteractive
-            val fallback = if (target === reviewFocus) manageFocus else reviewFocus
-            try {
-                target.requestFocus()
-            } catch (_: IllegalStateException) {
-                try {
-                    fallback.requestFocus()
-                } catch (_: IllegalStateException) {}
-            }
-        }
-    }
-    // A paused split-screen window can still display the card and its sheet.
-    LifecycleStartEffect(model) {
-        model.startObservingExpiry()
-        onStopOrDispose { model.stopObservingExpiry() }
-    }
-    LifecycleResumeEffect(model, key) {
-        model.activate(key, block.request)
-        onPauseOrDispose { model.deactivate(key) }
-    }
-    val launch = state.connectLaunch
-    val context = LocalContext.current
-    val unavailable = LocalConversationBrowserUnavailable.current
-    LaunchedWhenInteractive(model, launch?.sessionId) {
-        launch?.let {
-            val consumed = model.consumeConnectLaunch(it.sessionId)
-            if (consumed != null && (consumed.url == null || !openWebLink(context, consumed.url)))
-                unavailable?.invoke()
-        }
-    }
-    LaunchedEffect(state.disabled) {
-        if (state.disabled) reviewing = false
-    }
+    val needsCheck = followup == FollowupState.Unconfirmed
+    val matchesRequest = state.matches(block.request)
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            key,
+            busy = state.busy,
+            enabled =
+                !state.disabled &&
+                    state.status != null &&
+                    state.hasManageableAccounts &&
+                    (!needsCheck || matchesRequest),
+        )
+    val review = { focus.open(ConversationCardOverlay.Banking(key, block.request)) }
     if (state.disabled) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -109,10 +64,8 @@ internal fun BankingActionCard(
         else {
             BankingStatusNote(state, followup, block.request)
             val ready = !state.busy
-            val needsCheck = followup == FollowupState.Unconfirmed
             val settled = followup.isSettled
             val hasPrimary = needsCheck || state.status != null
-            val matchesRequest = state.matches(block.request)
             val showManage = state.hasManageableAccounts && matchesRequest
             if (hasPrimary || showManage) {
                 ConversationActionButtons {
@@ -147,20 +100,8 @@ internal fun BankingActionCard(
                             }
                         !matchesRequest ->
                             Button(
-                                onClick = {
-                                    returnFocusTarget =
-                                        if (
-                                            reviewFocused &&
-                                                inputMode.inputMode == InputMode.Keyboard
-                                        )
-                                            reviewFocus
-                                        else null
-                                    reviewing = true
-                                },
-                                modifier =
-                                    Modifier.focusRequester(reviewFocus).onFocusChanged {
-                                        reviewFocused = it.isFocused
-                                    },
+                                onClick = review,
+                                modifier = Modifier.focusRequester(focus.requester),
                                 enabled = ready,
                             ) {
                                 Text(stringResource(R.string.banking_review))
@@ -168,17 +109,8 @@ internal fun BankingActionCard(
                     }
                     if (showManage) {
                         OutlinedButton(
-                            onClick = {
-                                returnFocusTarget =
-                                    if (manageFocused && inputMode.inputMode == InputMode.Keyboard)
-                                        manageFocus
-                                    else null
-                                reviewing = true
-                            },
-                            modifier =
-                                Modifier.focusRequester(manageFocus).onFocusChanged {
-                                    manageFocused = it.isFocused
-                                },
+                            onClick = review,
+                            modifier = Modifier.focusRequester(focus.requester),
                             enabled = !state.busy,
                         ) {
                             Text(stringResource(R.string.banking_manage))
@@ -188,8 +120,36 @@ internal fun BankingActionCard(
             }
         }
     }
-    if (reviewing)
-        BankingAccessSheet(model, key, block.request, state, followup) { reviewing = false }
+}
+
+@Composable
+internal fun BankingActionModel.activeCard(
+    key: BankingCardKey,
+    request: BankingAccessRequest,
+): BankingCardState {
+    val card by
+        remember(this, key, request) { observe(key, request) }
+            .collectAsStateWithLifecycle(remember(this, key, request) { currentCard(key, request) })
+    // A paused split-screen window can still display the card and its sheet.
+    LifecycleStartEffect(this) {
+        startObservingExpiry()
+        onStopOrDispose { stopObservingExpiry() }
+    }
+    LifecycleResumeEffect(this, key, request) {
+        activate(key, request)
+        onPauseOrDispose { deactivate(key) }
+    }
+    val launch = card.workspace.connectLaunch
+    val context = LocalContext.current
+    val unavailable = LocalConversationBrowserUnavailable.current
+    LaunchedWhenInteractive(this, launch?.sessionId) {
+        launch?.let {
+            val consumed = consumeConnectLaunch(it.sessionId)
+            if (consumed != null && (consumed.url == null || !openWebLink(context, consumed.url)))
+                unavailable?.invoke()
+        }
+    }
+    return card
 }
 
 @Composable

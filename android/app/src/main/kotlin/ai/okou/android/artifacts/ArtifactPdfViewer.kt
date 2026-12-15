@@ -1,8 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormFieldSupport
@@ -26,7 +24,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -47,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
@@ -67,19 +62,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -93,7 +82,6 @@ import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
 import androidx.pdf.view.PdfView
 import java.io.Closeable
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -240,20 +228,13 @@ private data class PdfOpenRequest(
 
 @Composable
 internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    BoxWithConstraints(
-        modifier.background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (loading) {
-            ViewerLoadingSkeleton(
-                ratio = PdfSkeletonAspectRatio,
-                animationScale = rememberSystemAnimationScale(),
-                announce = LocalDestinationInteractive.current,
-                loadingLabel = R.string.artifact_pdf_loading,
-                tag = "artifact_pdf_loading_skeleton",
-            )
-        }
-    }
+    ViewerStartupPlaceholder(
+        loading = loading,
+        ratio = PdfSkeletonAspectRatio,
+        loadingLabel = R.string.artifact_pdf_loading,
+        tag = "artifact_pdf_loading_skeleton",
+        modifier = modifier,
+    )
 }
 
 @OptIn(ExperimentalPdfApi::class)
@@ -265,8 +246,7 @@ internal fun PdfViewerPage(
     modifier: Modifier,
     active: Boolean = true,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: File? = null,
-    unavailableLocal: Boolean = false,
+    localFile: LocalFileState? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
     preserveEntryFocus: () -> Boolean = { false },
@@ -291,13 +271,16 @@ internal fun PdfViewerPage(
     val currentOnLocalFileFailed by rememberUpdatedState(onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
+    val unavailableLocal = localFile is LocalFileState.Unavailable
+    val loadingLocal = localFile is LocalFileState.Loading
+    val localReady = (localFile as? LocalFileState.Ready)?.file
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val destinationActivated = rememberDestinationActivated()
     val shouldOpen = active && destinationActivated
     val sourceFile = (preview?.content as? ArtifactContent.Pdf)?.source.takeUnless { unavailable }
     val pinnedSource = remember(sourceFile) { sourceFile?.let(::PinnedPdfSource) }?.pinned
-    var localFailed by remember(localFile) { mutableStateOf(false) }
-    val activeLocal = localFile?.takeUnless { unavailable || localFailed }
+    var localFailed by remember(localReady) { mutableStateOf(false) }
+    val activeLocal = localReady?.takeUnless { unavailable || localFailed }
     val activeFile = (activeLocal ?: pinnedSource?.file).takeUnless { unavailable }
     val usingLocal = activeLocal != null && activeFile === activeLocal
     val documentKey: Any? =
@@ -413,7 +396,7 @@ internal fun PdfViewerPage(
                 R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
-            preview == null && model == null && activeFile == null ->
+            preview == null && model == null && activeFile == null && !loadingLocal ->
                 R.string.artifact_pdf_unavailable
             loadState is PdfDocumentLoadState.PasswordUnsupported ->
                 R.string.artifact_pdf_password_unsupported
@@ -431,7 +414,7 @@ internal fun PdfViewerPage(
             model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
-                    preparationScope = localFile,
+                    preparationScope = localReady,
                 )
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
         }
@@ -441,29 +424,16 @@ internal fun PdfViewerPage(
             (contentLoading || adjacent || showEarlySkeleton)
 
     val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val label = description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
     val pagingModifier =
-        if (needsViewportFocus) {
-            val focus = remember { FocusRequester() }
-            val label =
-                description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
-            val focusOnEntry: (() -> Boolean)? =
-                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
-                else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onViewportFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onViewportFocusRestored()
-                }
-            }
-            Modifier.focusRequester(focus).focusable().semantics {
-                contentDescription = label
-                if (pagingActions.isNotEmpty()) customActions = pagingActions
-            }
-        } else Modifier
+        Modifier.viewportPagingFocus(
+            enabled = needsViewportFocus,
+            contentDescription = label,
+            pagingActions = pagingActions,
+            focusOnEntry =
+                rememberEntryFocusPredicate(focusForPaging, adjacent, preserveEntryFocus),
+            onFocusRestored = onViewportFocusRestored,
+        )
 
     val readyDocument = (loadState as? PdfDocumentLoadState.Ready)?.document
     val passwordDialogState =
@@ -617,44 +587,22 @@ internal fun PdfViewerPage(
         }
 
         val feedback =
-            if (sharing) R.string.artifact_share_preparing
-            else
-                when (saveResult) {
-                    ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                    ArtifactSaveResult.Saved,
-                    null ->
-                        if (failureLabel == null && readyDocument != null) {
-                            preview?.problem?.pdfProblemLabel()
-                                ?: R.string.artifact_preview_only.takeIf {
-                                    preview?.access?.previewOnly == true
-                                }
-                        } else null
-                }
-        Column(
-            Modifier.align(Alignment.BottomCenter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (feedback != null) {
-                Surface(
-                    modifier = Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(4.dp),
-                ) {
-                    Text(
-                        stringResource(feedback),
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            ArtifactActionFeedback(snackbar)
-        }
+            resolveViewerActionFeedback(
+                sharing = sharing,
+                saveResult = saveResult,
+                fallbackMessage =
+                    if (failureLabel == null && readyDocument != null) {
+                        preview?.problem?.pdfProblemLabel()
+                            ?: R.string.artifact_preview_only.takeIf {
+                                preview?.access?.previewOnly == true
+                            }
+                    } else null,
+            )
+        ViewerActionFeedbackOverlay(
+            feedback = feedback,
+            snackbar = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     if (passwordDialogState != null) {

@@ -17,8 +17,9 @@ import {
   type RunConnectorAccountLookup,
 } from "./run-account-context";
 import {
-  connectorActionUrl,
-  printCallbackActionUrlExample,
+  connectorActionCallbackAvailable,
+  connectorSetupAction,
+  printConnectorSetup,
 } from "./action-url";
 import { runConnectorSearchAction } from "./search-guidance";
 import { customConnectorSettingsGuidance } from "./custom-connector-guidance";
@@ -147,7 +148,8 @@ function printRunCustomConnectorStatus(
         console.log(
           "The account selected for this run needs to be reconnected.",
         );
-        console.log("After reconnecting, start a new run.");
+        if (!connectorActionCallbackAvailable())
+          console.log("After reconnecting, start a new run.");
       } else {
         console.log("The account selected for this run is connected.");
       }
@@ -184,12 +186,14 @@ export function printCustomConnectorCheckStatus(
         )
       : null;
   if (action?.supportsCallback) {
-    const url = connectorActionUrl({
-      origin: platformOrigin,
-      path: action.path,
-    });
-    console.log(`[${action.label}](${url})`);
-    printCallbackActionUrlExample(url);
+    printConnectorSetup(
+      action.label,
+      connectorSetupAction(
+        platformOrigin,
+        action.selector,
+        action.connectionId,
+      ),
+    );
   }
   if (
     !context.definitionAvailable ||

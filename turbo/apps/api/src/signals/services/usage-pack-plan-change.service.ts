@@ -1491,7 +1491,6 @@ function renewalQuoteParams(
   if (params.schedule_details) {
     return {
       ...params,
-      ...discountExpansion(),
       schedule_details: withRenewalPromotion(
         params.schedule_details,
         prepared.period.end,
@@ -1506,7 +1505,6 @@ function renewalQuoteParams(
   // the renewal quote, never for the invoice collected on update.
   return {
     ...params,
-    ...discountExpansion(),
     ...purchaseDiscounts(promotion?.id),
     preview_mode: "next",
     subscription_details: {
@@ -1537,13 +1535,15 @@ async function previewSubscriptionChangeInvoices(
   const [recurringPreview, immediatePreview] = await Promise.all([
     subscriptionWillEnd
       ? null
-      : stripe.invoices.createPreview(
-          renewalQuoteParams(
+      : stripe.invoices.createPreview({
+          ...renewalQuoteParams(
             subscriptionChangeRecurringPreviewParams(args),
             prepared,
             args.promotion,
           ),
-        ),
+          // Customer discounts can apply even when the subscription lists none.
+          ...discountExpansion(),
+        }),
     prepared.hasImmediateChanges
       ? stripe.invoices.createPreview({
           subscription: prepared.subscription.id,

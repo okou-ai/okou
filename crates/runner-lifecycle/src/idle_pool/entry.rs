@@ -86,10 +86,11 @@ pub(super) struct IdleSandboxMetadata {
     /// never used for scheduling affinity or original resource ownership.
     pub(super) native_generation_run_id: Option<RunId>,
     pub(super) guest_timezone_intent: GuestTimezoneIntent,
-    /// Local terminal timestamp for this parked sandbox.
+    /// Local completion time of the producing Run.
     ///
-    /// `None` is reserved for synthetic test entries and means the sandbox is not
-    /// advertised as reusable.
+    /// This stays `None` for blanks. For a new exact candidate, it is `None`
+    /// until finalization records the time. Heartbeat reuse entries require
+    /// both a source Run and a completion time.
     pub(super) last_completed_at: Option<String>,
 }
 
@@ -158,11 +159,16 @@ pub(super) enum HomePromotionPolicy {
     AbandonUnpublished(&'static str),
 }
 
-/// Active-owned sandbox after `Sandbox::park()` succeeds, before idle-pool
-/// ownership is accepted.
+/// A parked sandbox owned by the caller before idle pool admission.
 ///
-/// This state proves only same-reuse-key idle park. It does not imply clean
-/// cross-run reuse, snapshot readiness, or any broader sandbox correctness.
+/// An exact candidate carries a reuse key and the ID of the producing Run.
+/// A [blank](Self::blank) is identified by sandbox ID alone and has neither
+/// a reuse key nor a producing Run. The pool lists blanks in local status
+/// and omits them from the heartbeat's list of reusable sandboxes. Use
+/// [`reserve_blank`](super::IdlePool::reserve_blank) with a matching profile
+/// and device rate limits to reserve one.
+///
+/// Parking alone does not guarantee clean cross-run reuse or snapshot readiness.
 #[must_use = "parked idle candidates must be accepted by the idle pool or explicitly destroyed"]
 pub struct ParkedIdleCandidate {
     pub(super) resources: IdleSandboxResources,
@@ -215,6 +221,9 @@ impl ParkedIdleCandidate {
         self
     }
 
+    /// Wrap a tenant-free sandbox that the caller has already prepared and
+    /// parked. The caller must check that `Sandbox::park_for_blank_pool`
+    /// returned `SandboxParkOutcome::Reusable`.
     pub fn blank(
         sandbox: Box<dyn Sandbox>,
         factory: Arc<Box<dyn SandboxFactory>>,
@@ -445,10 +454,18 @@ impl FinalizingHandoffCandidate {
     }
 }
 
-/// A pool-owned sandbox waiting for reuse.
+/// Sandbox resources and their budget lease kept together after parking.
 ///
-/// Only `IdlePool` can create this from a [`ParkedIdleCandidate`]. This keeps
-/// rejected active-job parks out of the idle-owned lifecycle state.
+/// [`IdlePoolIncoming::park`](super::IdlePoolIncoming::park) creates the entry
+/// before admission. The caller owns it until
+/// [`IdlePoolInsertion::start`](super::IdlePoolInsertion::start) succeeds and
+/// transfers it to the [`IdlePool`](super::IdlePool). On refusal, the caller
+/// retains the sandbox and lease and remains responsible for cleanup.
+///
+/// Reserving an entry moves it from the pool into a parked [`ReservedIdleSandbox`].
+/// A parked [`FinalizingHandoffCandidate`] can create an entry directly for a
+/// reservation or a destroy job without pool insertion. Running handoffs
+/// carry no `IdleEntry` and cannot enter parked inventory.
 pub struct IdleEntry {
     pub(super) resources: IdleSandboxResources,
     pub(super) metadata: IdleSandboxMetadata,
@@ -480,10 +497,13 @@ pub enum RestoreReservedIdleResult {
 /// Result of an explicit sandbox destroy attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestroyOutcome {
-    /// `SandboxFactory::destroy` returned normally and no panic was observed.
-    /// A non-panic `stop()` error is logged, then destroy still proves teardown.
+    /// `SandboxFactory::destroy` returned normally and cleanup caught no panic.
+    /// Ordinary idle cleanup can complete even after logging a `kill()` error.
+    /// [Exit-confirming cleanup](IdleDestroyJob::run_retaining_lease_with_confirmed_exit)
+    /// additionally requires proof that the backing process exited.
     Completed,
-    /// Cleanup fell back to panic/drop behavior, so process teardown is not proven.
+    /// Cleanup caught a panic (for example, in `kill()` or factory destruction)
+    /// or could not confirm a required backing process exit.
     Uncertain,
 }
 
@@ -787,8 +807,8 @@ impl PreparedIdleDestroy {
     }
 }
 
-/// Idle-owned destroy state. The budget lease is released when this job is
-/// consumed after physical cleanup.
+/// Idle cleanup and its budget lease. [`Self::run_with_context`] releases the
+/// lease after cleanup. Both retaining methods return it to the caller.
 #[must_use = "dropping IdleDestroyJob releases budget without destroying the sandbox"]
 pub struct IdleDestroyJob {
     pub(super) payload: IdleDestroyPayload,
@@ -809,6 +829,8 @@ impl IdleDestroyJob {
         result.home_cache_promoted
     }
 
+    /// Return the lease with either cleanup outcome. A normal factory return
+    /// alone does not confirm that the backing process exited.
     pub async fn run_retaining_lease(self, context: &'static str) -> RetainedIdleDestroyResult {
         let Self {
             payload,
@@ -824,8 +846,13 @@ impl IdleDestroyJob {
         }
     }
 
-    /// Retain capacity until this exact backing's exit is positively observed.
-    /// A normal factory return alone does not prove physical retirement.
+    /// Run [`Self::run_retaining_lease`] and return [`DestroyOutcome::Completed`]
+    /// only if the provider also confirms exit of the original backing process
+    /// through a successful child wait.
+    ///
+    /// A missing wait handle, failed wait, lost wait producer, timeout or panic
+    /// leaves exit unconfirmed and yields [`DestroyOutcome::Uncertain`].
+    /// The caller owns the returned lease in either case.
     pub async fn run_retaining_lease_with_confirmed_exit(
         self,
         context: &'static str,

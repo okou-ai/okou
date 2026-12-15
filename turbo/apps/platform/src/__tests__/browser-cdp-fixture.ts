@@ -43,6 +43,7 @@ export function mockBrowserCdp(
     readonly autoOpen?: boolean;
     readonly onConnecting?: (url: string, socket: { open(): void }) => void;
     readonly streaming?: boolean;
+    readonly maxContents?: { width: number; height: number };
     readonly announceNewTargets?: boolean;
     readonly targets?: readonly BrowserTarget[];
     readonly editors?: ReadonlyMap<string, HTMLTextAreaElement>;
@@ -520,9 +521,10 @@ export function mockBrowserCdp(
       const size = object({ width: number(), height: number() }).parse(
         request.params,
       );
-      viewport.width = size.width;
-      viewport.height = size.height;
-      bitmap?.resize(size.width, size.height);
+      const limit = options.maxContents ?? size;
+      viewport.width = Math.min(size.width, limit.width);
+      viewport.height = Math.min(size.height, limit.height);
+      bitmap?.resize(viewport.width, viewport.height);
     }
     return { result: {} };
   }
@@ -989,6 +991,9 @@ export function mockBrowserCdp(
     },
     openConnection() {
       socket.open(cdpUrl);
+    },
+    receiveMessage(message: string) {
+      socket.receive(cdpUrl, message);
     },
     failConnection() {
       socket.fail(cdpUrl);

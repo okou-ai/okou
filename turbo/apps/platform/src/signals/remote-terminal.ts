@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
@@ -85,6 +86,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           }
         };
         async function connect(connectionId: string) {
+          await set(reverify$, signal);
           using rtc = prepareTrickle(get(rtcSignaling$), signal);
           const response = await accept(
             issue.openTerminal({

@@ -268,6 +268,23 @@ describe("okou generate lister", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
+  it("requires a next step to reconnect a generation provider in Web Chat", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "22222222-2222-4222-8222-222222222222");
+    server.use(
+      ...stubRunConnectors(contextPath, [
+        {
+          ...connector("openai", "openai-user"),
+          connectionStatus: "reconnect-required",
+        },
+      ]),
+    );
+    await createGenerateCommand().parseAsync(["node", "cli", "image", "--all"]);
+    expect(output()).toContain(
+      "okou connector search openai --limit 1 --callback-prompt",
+    );
+    expect(output()).not.toContain("/openai/reconnect/");
+  });
+
   it("shows not-ready candidates and action links with --all", async () => {
     server.use(
       ...stubRunConnectors(contextPath, [

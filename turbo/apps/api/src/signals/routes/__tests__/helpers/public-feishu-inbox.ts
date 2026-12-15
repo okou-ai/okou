@@ -326,7 +326,7 @@ export async function createFeishuPublicInbox(
         .receivedDispatches(owner.runnerGroup)
         .filter((dispatch) => {
           return (
-            dispatch.executionContext.appendSystemPrompt?.includes(
+            dispatch.executionContext.platformEnvironment.OKOU_RUN_CONTEXT?.includes(
               `You are currently running inside: ${integration}`,
             ) ?? false
           );

@@ -1,13 +1,14 @@
 import { command } from "ccstate";
-import { userBehaviorCount } from "@okouai/db/schema/user-behavior-count";
-import { and, eq, inArray, sql } from "drizzle-orm";
 import { parseBuffer } from "music-metadata";
 
-import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { tapError } from "../utils";
 import { sttDailyDurationKey, sttDailyRateKey } from "./voice-io-limits";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
+import {
+  incrementUserBehaviorCounts$,
+  loadUserBehaviorCounts$,
+} from "./voice-io.service";
 
 export const MAX_STT_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_DURATION_READ_BYTES = 4096;
@@ -412,13 +413,12 @@ export async function getAudioDuration(file: File): Promise<number | null> {
 
 export const sttDailyPolicy$ = command(
   async (
-    { get, set },
+    { set },
     orgId: string,
     userId: string,
     durationSeconds: number,
     signal: AbortSignal,
   ): Promise<SttDailyPolicy | ErrorResponse> => {
-    const db = get(db$);
     const currentDate = nowDate();
     const rateKey = sttDailyRateKey(currentDate);
     const durationKey = sttDailyDurationKey(currentDate);
@@ -426,26 +426,11 @@ export const sttDailyPolicy$ = command(
     signal.throwIfAborted();
     const rateLimit = capabilities?.audioDailyRateLimit ?? 0;
     const durationLimit = capabilities?.audioDailyDurationSeconds ?? 0;
-    const behaviorRows = await db
-      .select({
-        key: userBehaviorCount.behaviorKey,
-        count: userBehaviorCount.count,
-      })
-      .from(userBehaviorCount)
-      .where(
-        and(
-          eq(userBehaviorCount.orgId, orgId),
-          eq(userBehaviorCount.userId, userId),
-          inArray(userBehaviorCount.behaviorKey, [rateKey, durationKey]),
-        ),
-      );
+    const counts = await set(loadUserBehaviorCounts$, orgId, userId, [
+      rateKey,
+      durationKey,
+    ]);
     signal.throwIfAborted();
-
-    const counts = new Map(
-      behaviorRows.map((row): readonly [string, number] => {
-        return [row.key, row.count];
-      }),
-    );
     const rateCount = counts.get(rateKey) ?? 0;
     if (rateCount >= rateLimit) {
       return quotaError(
@@ -485,47 +470,15 @@ export const recordSttUsage$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const writeDb = set(writeDb$);
-    await Promise.all([
-      writeDb
-        .insert(userBehaviorCount)
-        .values({
-          orgId: params.orgId,
-          userId: params.userId,
-          behaviorKey: params.rateKey,
-          count: 1,
-        })
-        .onConflictDoUpdate({
-          target: [
-            userBehaviorCount.orgId,
-            userBehaviorCount.userId,
-            userBehaviorCount.behaviorKey,
-          ],
-          set: {
-            count: sql`${userBehaviorCount.count} + 1`,
-            lastAt: sql`now()`,
-          },
-        }),
-      writeDb
-        .insert(userBehaviorCount)
-        .values({
-          orgId: params.orgId,
-          userId: params.userId,
-          behaviorKey: params.durationKey,
-          count: params.durationSeconds,
-        })
-        .onConflictDoUpdate({
-          target: [
-            userBehaviorCount.orgId,
-            userBehaviorCount.userId,
-            userBehaviorCount.behaviorKey,
-          ],
-          set: {
-            count: sql`${userBehaviorCount.count} + ${params.durationSeconds}`,
-            lastAt: sql`now()`,
-          },
-        }),
-    ]);
-    signal.throwIfAborted();
+    await set(
+      incrementUserBehaviorCounts$,
+      params.orgId,
+      params.userId,
+      [
+        { behaviorKey: params.rateKey, count: 1 },
+        { behaviorKey: params.durationKey, count: params.durationSeconds },
+      ],
+      signal,
+    );
   },
 );

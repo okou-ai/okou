@@ -274,15 +274,22 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   public let id: String
   public let name: String
   public let tier: String?
+  public let requireReverification: Bool?
   public let role: Role?
   public let createdBy: String?
 
   public init(
-    id: String, name: String, tier: String? = nil, role: Role? = nil, createdBy: String? = nil
+    id: String,
+    name: String,
+    tier: String? = nil,
+    requireReverification: Bool? = nil,
+    role: Role? = nil,
+    createdBy: String? = nil
   ) {
     self.id = id
     self.name = name
     self.tier = tier
+    self.requireReverification = requireReverification
     self.role = role
     self.createdBy = createdBy
   }

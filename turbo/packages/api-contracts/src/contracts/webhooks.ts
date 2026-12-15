@@ -1132,6 +1132,50 @@ export const webhookMemoryArchiveContract = c.router({
   },
 });
 
+const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
+
+const webhookSubscriptionUsageBodySchema = object({
+  accountId: uuid().optional(),
+  endpoint: literal("usage"),
+  observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  httpStatus: number().int().min(100).max(599),
+  responseBody: string()
+    .min(1)
+    .max(WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES)
+    .optional(),
+}).strict();
+
+const webhookSubscriptionUsageResponseSchema = object({
+  status: zEnum(["published", "auth_rejected", "ignored"]),
+}).strict();
+
+export type WebhookSubscriptionUsageRequest = zInfer<
+  typeof webhookSubscriptionUsageBodySchema
+>;
+export type WebhookSubscriptionUsageResponse = zInfer<
+  typeof webhookSubscriptionUsageResponseSchema
+>;
+
+export const webhookSubscriptionUsageContract = c.router({
+  publish: {
+    method: "POST",
+    path: "/api/webhooks/subscription-usage",
+    headers: authHeadersSchema,
+    body: webhookSubscriptionUsageBodySchema,
+    responses: {
+      200: webhookSubscriptionUsageResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Publish a host-MITM-observed subscription-usage HTTP response from a sandbox",
+  },
+});
+
+export type WebhookSubscriptionUsageContract =
+  typeof webhookSubscriptionUsageContract;
+
 export const runWebhookContract = c.router({
   events: webhookEventsContract.send,
   complete: webhookCompleteContract.complete,

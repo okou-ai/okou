@@ -187,6 +187,29 @@ function LiveUsage({
   );
 }
 
+function SandboxRoundTrip({
+  diagnostics,
+}: {
+  diagnostics: ChatPanelSignals["diagnostics"];
+}) {
+  const { t } = useTranslation();
+  const ms = useGet(millisecondFormat$);
+  const rtt = useGet(diagnostics.roundTrip$);
+  if (rtt === null) {
+    return null;
+  }
+  return (
+    <div className="mt-2 flex justify-between gap-2 border-t pt-2">
+      <span className="text-muted-foreground">
+        {t(($) => {
+          return $.agentContext.roundTrip;
+        })}
+      </span>
+      {ms.format(rtt)}
+    </div>
+  );
+}
+
 export function ThinkingUsageRow({
   children,
   className,
@@ -226,6 +249,7 @@ export function ThinkingUsageRow({
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
       >
         <LiveUsage diagnostics={diagnostics} />
+        <SandboxRoundTrip diagnostics={diagnostics} />
       </PopoverContent>
     </Popover>
   );

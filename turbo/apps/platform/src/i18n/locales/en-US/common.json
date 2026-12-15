@@ -37,6 +37,7 @@
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
@@ -95,7 +96,6 @@
         "works": "Where {{assistantName}} works"
       },
       "rail": {
-        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Channels"
       },
@@ -556,9 +556,9 @@
       "deviceCreated": "Device added",
       "deviceDeleted": "Device deleted",
       "deviceRenamed": "Device renamed",
-      "nodeAdded": "Node added",
-      "nodeRemoved": "Node removed",
-      "nodeShared": "Node shared",
+      "nodeAdded": "Computer added",
+      "nodeRemoved": "Computer removed",
+      "nodeShared": "Computer shared",
       "operationCompleted": "Remote operation completed",
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
@@ -580,15 +580,15 @@
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
+    "description": "Connector permissions, accounts and devices you've given access to. Only your activity in this workspace is shown.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
       "accessBlocked": "Disabled",
-      "actor": "Actor",
-      "ariaLabel": "Audit event details",
+      "account": "Account",
+      "actor": "Done by",
       "authMethod": "Auth method",
       "changedFields": "Changed fields",
-      "close": "Close event details",
       "conversation": "Conversation",
       "copyEventId": "Copy event ID",
       "copyRequestId": "Copy request ID",
@@ -596,18 +596,19 @@
       "copySessionId": "Copy session ID",
       "eventId": "Event ID",
       "exitCode": "Exit code",
+      "expired": "Expired",
       "expiresAt": "Until {{date}}",
-      "occurredAt": "Occurred at",
+      "filterByRun": "Filter activity by this run",
+      "manageConnector": "Manage in Connectors",
+      "manageDevice": "Manage device",
+      "occurredAt": "Time",
       "operation": "Operation",
       "permission": "Permission",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permissions",
       "reason": "Reason",
       "request": "Request",
       "requestId": "Request ID",
-      "resource": "Resource",
       "run": "Run",
-      "scopeNotice": "Only your activity in this workspace is shown.",
       "sessionId": "Session ID",
       "status": "Status",
       "technicalDetails": "Technical details"
@@ -631,19 +632,22 @@
       "conversation": "Conversation {{id}}",
       "remoteDevice": "Remote device"
     },
-    "inspectEventAriaLabel": "{{event}} on {{resource}}",
+    "filters": {
+      "allEvents": "All events",
+      "allResources": "All resources",
+      "clearRunFilter": "Clear run filter",
+      "deletedResourceOption": "{{name}} (Deleted)",
+      "eventLabel": "Event",
+      "resourceLabel": "Connector or device",
+      "runChip": "Run {{id}}",
+      "timeRangeLabel": "Time range",
+      "typeAriaLabel": "Type"
+    },
+    "loadMore": "Load more",
     "outcomes": {
       "denied": "Denied",
       "failure": "Failed",
       "success": "Succeeded"
-    },
-    "pagination": {
-      "loading": "Loading events…",
-      "next": "Next",
-      "previous": "Previous",
-      "rows": "Rows",
-      "rowsPerPage": "Rows per page",
-      "showing": "Showing {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "allow",
@@ -651,19 +655,35 @@
       "deny": "deny"
     },
     "states": {
-      "emptyDescription": "Account changes and access permissions for connectors and remote devices will appear here.",
-      "emptyFooter": "No results",
-      "emptyTitle": "No security events yet",
-      "errorDescription": "Try again to load the log.",
-      "errorFooter": "Log unavailable",
-      "errorTitle": "Couldn’t load security audit log",
-      "loadingFooter": "Loading events…",
-      "noResultsTitle": "No matching events",
-      "showAll": "Show all security events",
+      "clearFilters": "Clear filters",
+      "emptyDescription": "When you connect an account or device or allow a permission, it will appear here.",
+      "emptyTitle": "No activity yet",
+      "errorDescription": "Try again to load your activity. Your filters are saved.",
+      "errorTitle": "Couldn’t load activity",
+      "loading": "Loading activity…",
+      "noResultsDescription": "Try a different time range or filter.",
+      "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
     },
-    "title": "Security audit log"
+    "tabs": {
+      "all": "All activity",
+      "connectors": "Connectors",
+      "remoteDevices": "Remote devices"
+    },
+    "timeRanges": {
+      "any": "Any time",
+      "last24Hours": "Last 24 hours",
+      "last30Days": "Last 30 days",
+      "last7Days": "Last 7 days"
+    },
+    "title": "Access history",
+    "upgrade": {
+      "action": "Upgrade to Team",
+      "description": "Your plan shows only the 3 most recent events.",
+      "memberHint": "Ask a workspace admin to upgrade to Team.",
+      "title": "See your full access history"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1626,6 +1646,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Search chats, projects, and artifacts…",
+      "mentionComputersHint": "Search chats, projects and computers…",
       "mentionHint": "Search chats and projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
@@ -1801,6 +1822,8 @@
         "filesystemFullDescription": "This run couldn't save more files. Try again to continue.",
         "filesystemFullTitle": "This run ran out of space",
         "fiveHourReset": "5h resets {{time}}",
+        "googleAccountVerificationDescription": "Open Antigravity with the same Google account, complete verification, then try again.",
+        "googleAccountVerificationTitle": "Google account verification required",
         "inputTooLargeDescription": "Shorten your message and send it again.",
         "inputTooLargeTitle": "Your message is too large",
         "invalidApiKeyTitle": "Your subscription sign-in needs updating",
@@ -2802,7 +2825,7 @@
     "mine": "My Computers",
     "noneShared": "No computers shared with you",
     "okou": "Okou Computers",
-    "one": "One active computer per task",
+    "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
@@ -4913,7 +4936,6 @@
     "folderAlreadyLinked": "This folder is already linked to \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Local folder (optional)",
     "localFolderAccessActive": "Access active",
     "localFolderNeedsAccess": "Needs access",
@@ -5063,6 +5085,7 @@
     "deleteTitle": "Delete {{device}}?",
     "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
+    "extendAccess": "Extend access",
     "fair": "Fair",
     "fast": "Good",
     "fileAccessWarning": "Commands can still read and write files when file access is off.",
@@ -5089,6 +5112,7 @@
     "onlyMe": "Only me",
     "policy": "Access for {{device}}, {{status}}",
     "quickAccess": "Agent access",
+    "removeReference": "Remove reference",
     "rename": "Rename",
     "renameDevice": "Rename device",
     "retry": "Retry",
@@ -5111,19 +5135,26 @@
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
+    "taskHint": "What should I do on this computer?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Computer egress",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
+      "direct": "Direct",
       "diskUsed": "Disk used",
       "download": "↓ Download",
       "load": "Load",
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
+      "relayNode": "Relay node",
       "unavailable": "Resources unavailable",
+      "unknownLocation": "Unknown",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Entire organization"
@@ -5842,6 +5873,13 @@
         },
         "sectionTitle": "Profile"
       },
+      "security": {
+        "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "sectionTitle": "Security",
+        "title": "Require verification for sensitive actions",
+        "upgrade": "Upgrade to Team",
+        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+      },
       "toasts": {
         "deleted": "Workspace deleted",
         "invitationAlreadyAccepted": "This invitation has already been accepted.",
@@ -6535,6 +6573,13 @@
         "slugTitle": "Use lowercase letters, numbers, and hyphens only"
       },
       "notFound": "Workflow not found.",
+      "overview": {
+        "flow": "Flow",
+        "showFewerSteps": "Show less",
+        "showMoreSteps": "Show {{remaining}} more",
+        "tab": "Overview",
+        "triggers": "Triggers"
+      },
       "refineWith": "Refine with {{assistantName}}",
       "sectionNavigation": "Workflow details section",
       "visibility": {
@@ -6618,7 +6663,6 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
-      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }
@@ -6637,9 +6681,9 @@
     "apps": {
       "description": "Use the {{displayName}} apps or connect through your favorite channels",
       "desktop": {
-        "description": "Use apps, run commands, and handle local files",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} for macOS"
+        "description": "Run commands and work with local files",
+        "macos": "macOS",
+        "title": "{{brandName}} for computer"
       },
       "ios": {
         "beta": "TestFlight",

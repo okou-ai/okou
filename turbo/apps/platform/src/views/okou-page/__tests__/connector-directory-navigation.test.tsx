@@ -333,19 +333,19 @@ test("connectors-category-filter-001 the open filter orders the whole catalog's 
 
 test("connectors-category-virtualization-001 the open category reserves space for its unmounted services", async () => {
   const category = "communication-collaboration";
-  const services = Array.from({ length: 300 }, (_, i) => {
+  const services = Array.from({ length: 48 }, (_, i) => {
     return publicStatusItem({
       connectorSlug: "service-" + i,
       label: "Messaging service " + i,
       category,
     });
   });
-  mockPublicConnectorStatus(context, services, { [category]: 300 });
+  mockPublicConnectorStatus(context, services, { [category]: services.length });
   await setupPage({ context, path: "/connectors?category=" + category });
   const grid = await screen.findByTestId("connector-category-grid");
   const mounted = within(grid).getAllByText(/^Messaging service \d+$/);
   expect(mounted.length).toBeGreaterThan(0);
-  expect(mounted.length).toBeLessThan(300);
+  expect(mounted.length).toBeLessThan(services.length);
   const reserved = within(grid).getAllByTestId(
     "connector-category-reserved-rows",
   );

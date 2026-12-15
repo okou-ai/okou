@@ -11,6 +11,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -49,6 +50,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
@@ -340,6 +342,7 @@ abstract class BankingActionCardFixture {
         lifecycleOwner: LifecycleOwner = compose.activity,
         history: StateFlow<ConversationUiState>? = null,
         onModel: (BankingActionModel) -> Unit = {},
+        showCard: () -> Boolean = { true },
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -347,26 +350,34 @@ abstract class BankingActionCardFixture {
                 override val viewModelStore = store
             }
         compose.setContent {
-            val model =
+            val cards =
                 androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        {},
-                        { throw it },
-                        clock,
-                        history = history,
-                    )
+                    ConversationActionCards.forTesting(
+                        changes.map { ChatChanges(bankingAccess = true) },
+                    ) { scope ->
+                        ConversationActionCardStores(
+                            bankingActions =
+                                BankingActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope,
+                                    clock,
+                                    history = history,
+                                ),
+                        )
+                    }
                 }
-            onModel(model)
+            onModel(checkNotNull(cards.bankingActions))
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycleOwner,
-                    LocalBankingActions provides model,
+                    LocalConversationActionCards provides cards,
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
-                    BankingActionCard(bankingBlock, "message")
+                    ConversationCardOverlayHost(cards)
+                    if (showCard()) BankingActionCard(bankingBlock, "message")
                 }
             }
         }
@@ -466,12 +477,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
             try {
-                render(api, store, changes)
+                val visible = mutableStateOf(true)
+                render(api, store, changes, showCard = { visible.value })
                 compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
                 compose.onNodeWithText("Select accounts").performClick()
                 compose.onNodeWithText("Business checking").assertIsOff()
                 compose.onNodeWithText("7 days").performClick()
                 compose.onNodeWithText("24 hours").performClick()
+                compose.runOnIdle { visible.value = false }
+                compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
                 val connection = api.status.connection!!
                 val checking = connection.accounts.single()
                 val savings = checking.copy(id = BANK_REPAIR_ACCOUNT, name = "Savings")
@@ -909,20 +923,25 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         override val viewModelStore = store
                     }
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BankingActionModel(
-                                api.service,
-                                api.composer.service,
-                                emptyFlow(),
-                                {},
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    bankingActions =
+                                        BankingActionModel(
+                                            api.service,
+                                            api.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalBankingActions provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             HistoryMarkdown(
                                 source = source,
                                 style = MaterialTheme.typography.bodyLarge,

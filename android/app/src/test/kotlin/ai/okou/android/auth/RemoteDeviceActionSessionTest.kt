@@ -67,9 +67,9 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             model.foregroundChanged(true)
             runCurrent()
             val ready = requireNotNull(model.uiState.value.ready)
-            val actions = requireNotNull(ready.remoteDeviceActions)
+            val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
-            assertNotSame(original.remoteDeviceActions, actions)
+            assertNotSame(original.actionCards?.remoteDeviceActions, actions)
 
             actions.activate(request)
             runCurrent()
@@ -100,7 +100,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         ) { model, resources ->
             runCurrent()
             val original = requireNotNull(model.uiState.value.ready)
-            val actions = requireNotNull(original.remoteDeviceActions)
+            val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
             actions.activate(request)
             runCurrent()
             actions.allow(request)
@@ -117,7 +117,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
 
             val ready = requireNotNull(model.uiState.value.ready)
-            val recovered = requireNotNull(ready.remoteDeviceActions)
+            val recovered = requireNotNull(ready.actionCards?.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
             recovered.activate(request)
             runCurrent()
@@ -144,7 +144,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
 
             val ready = requireNotNull(model.uiState.value.ready)
-            val actions = requireNotNull(ready.remoteDeviceActions)
+            val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
             assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
             actions.activate(request)
             runCurrent()
@@ -157,7 +157,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
     private fun TestScope.confirmGrantAndLoseSession(model: SessionModel): ReadyWorkspace {
         runCurrent()
         val ready = requireNotNull(model.uiState.value.ready)
-        val actions = requireNotNull(ready.remoteDeviceActions)
+        val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
         actions.activate(request)
         runCurrent()
         actions.allow(request)

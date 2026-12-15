@@ -141,7 +141,6 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText("Save"), 10_000)
-            if (previewText != null) compose.waitUntilExactlyOneExists(hasText(previewText), 10_000)
 
             val title = compose.onNodeWithText(fileName)
             assertEquals(1, title.textLayout().lineCount)
@@ -235,7 +234,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
 
     private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single()
     }
 

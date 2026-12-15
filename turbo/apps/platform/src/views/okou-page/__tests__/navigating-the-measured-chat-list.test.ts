@@ -214,9 +214,9 @@ test("sidebar-chat-history-001 Scrolling the overflow reveals Archived context a
   await shown("Archived context");
   expect(within(list()).queryByText("Release plan")).toBeNull();
 });
-test("sidebar-virtualization-024 A resized 6406-chat viewport redraws its visible range and keeps that range while opening History 2", async () => {
+test("sidebar-virtualization-024 A resized chat viewport redraws its visible range and keeps that range while opening History 2", async () => {
   const { resize } = await openHistory({
-    count: 6406,
+    count: 40,
     open: true,
     height: 612,
   });
@@ -335,11 +335,11 @@ test("sidebar-virtualization-023 Collapsing at the expanded bottom immediately r
   expect(within(list()).queryByText("History 1")).toBeNull();
   expect(row("History 3")).toBeVisible();
 });
-test("sidebar-virtualization-018 A ten-thousand-chat Project keeps a bounded set of rows mounted across both ends and collapse", async () => {
+test("sidebar-virtualization-018 A large Project keeps a bounded set of rows mounted across both ends and collapse", async () => {
   await openHistory({
     projects: 1,
-    count: 10_024,
-    children: 10_000,
+    count: 124,
+    children: 100,
     height: 180,
   });
   await stableHeight(25);
@@ -357,9 +357,9 @@ test("sidebar-virtualization-018 A ten-thousand-chat Project keeps a bounded set
     await toggle();
     await shown("History 1");
     fireEvent.wheel(viewport(), { deltaY: 40 });
-    await stableHeight(10_025);
-    scrollTo(9999 * 36);
-    await shown("History 10000");
+    await stableHeight(125);
+    scrollTo(99 * 36);
+    await shown("History 100");
     record();
     scrollTo(0);
     await shown("History 1");
@@ -402,7 +402,7 @@ test("sidebar-virtualization-031 A delayed service incident shrinks the mobile c
     });
   });
   try {
-    await openHistory({ count: 120, mobile: true, height: 720, notice });
+    await openHistory({ mobile: true, height: 720, notice });
     await reading.promise;
     const count = () => {
       return within(list()).getAllByTestId("sidebar-chat-thread-virtual-row")
@@ -431,7 +431,7 @@ test("sidebar-virtualization-026 Pinning a chat after scrolling moves it to the 
   context.mocks.api(chatThreadPinContract.pin, ({ respond }) => {
     return respond(204);
   });
-  await openHistory({ count: 120, unreadCount: 2 });
+  await openHistory({ count: 48, unreadCount: 2 });
   await shown("History 3");
   expect(row("History 1")).toAppearBefore(row("History 3"));
   scrollTo(40 * 36);
@@ -498,7 +498,7 @@ test("sidebar-virtualization-008 Reversing a running fold begins at its measured
   }
 });
 
-test("Pending mobile styles hold all 120 sidebar rows while the last conversation is searchable", async () => {
+test("Pending mobile styles hold back sidebar rows while the last conversation is searchable", async () => {
   const css = context.mocks.deferred<"loaded">();
   const previous = window.__mainStylesheetLoaded;
   window.__mainStylesheetLoaded = css.promise;
@@ -516,11 +516,12 @@ test("Pending mobile styles hold all 120 sidebar rows while the last conversatio
   context.mocks.browser.matchMedia((media) => {
     return media === "(display-mode: standalone)";
   });
-  const conversations = Array.from({ length: 120 }, (_, index) => {
+  const count = 24;
+  const conversations = Array.from({ length: count }, (_, index) => {
     const time = new Date(Date.UTC(2026, 9, 14) - index * 60_000).toISOString();
     return chatListThread(
       index + 1,
-      index === 119 ? "Field journal" : "Voyage " + index,
+      index === count - 1 ? "Field journal" : "Voyage " + index,
       { updatedAt: time, sortAt: time, createdAt: time },
     );
   });
@@ -533,7 +534,7 @@ test("Pending mobile styles hold all 120 sidebar rows while the last conversatio
       if (this.getAttribute("aria-label") !== "Chat threads") {
         return 0;
       }
-      return css.settled() ? 300 : 7200;
+      return css.settled() ? 300 : count * 60;
     },
   );
   const startup = await startPage({

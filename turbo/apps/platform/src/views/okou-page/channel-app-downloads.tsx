@@ -1,6 +1,7 @@
+import { LinuxInstall } from "./linux-install.tsx";
 import { useGet, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Download, QrCode, X } from "lucide-react";
+import { Download, QrCode, Terminal, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Badge, Button, IconButton, surfaceVariants } from "@okouai/ui";
 import {
@@ -140,7 +141,7 @@ function DesktopDownload() {
     >
       <Download size={16} aria-hidden="true" />
       {t(($) => {
-        return $.chat.computerUse.downloadMacos;
+        return $.works.apps.desktop.macos;
       })}
     </a>
   );
@@ -203,7 +204,7 @@ export function ChannelAppDownloads() {
           alt=""
           width={720}
           height={440}
-          className="h-20 w-auto shrink-0 object-contain"
+          className="size-20 shrink-0 object-contain sm:w-auto"
         />
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -215,11 +216,6 @@ export function ChannelAppDownloads() {
                 { brandName },
               )}
             </h2>
-            <span className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.works.apps.desktop.requirement;
-              })}
-            </span>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
             {t(($) => {
@@ -228,6 +224,23 @@ export function ChannelAppDownloads() {
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
             <DesktopDownload />
+            <Popover>
+              <PopoverTrigger render={<Button variant="neutral" size="xs" />}>
+                <Terminal size={16} aria-hidden="true" />
+                {t(($) => {
+                  return $.remoteDevices.linux;
+                })}
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                className="w-max max-w-[calc(100vw-2rem)]"
+                aria-label={t(($) => {
+                  return $.remoteDevices.linux;
+                })}
+              >
+                <LinuxInstall />
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
       </article>

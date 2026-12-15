@@ -37,6 +37,7 @@
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Sandbox-Latenz",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "title": "Genutzter Kontext",
@@ -95,7 +96,6 @@
         "works": "Einsatzorte von {{assistantName}}"
       },
       "rail": {
-        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Kanäle"
       },
@@ -556,9 +556,9 @@
       "deviceCreated": "Gerät hinzugefügt",
       "deviceDeleted": "Gerät gelöscht",
       "deviceRenamed": "Gerät umbenannt",
-      "nodeAdded": "Node hinzugefügt",
-      "nodeRemoved": "Node entfernt",
-      "nodeShared": "Node geteilt",
+      "nodeAdded": "Computer hinzugefügt",
+      "nodeRemoved": "Computer entfernt",
+      "nodeShared": "Computer geteilt",
       "operationCompleted": "Remote-Vorgang abgeschlossen",
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
@@ -580,15 +580,15 @@
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
+    "description": "Konnektor-Berechtigungen, Konten und Geräte, denen du Zugriff gewährt hast. Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
       "accessBlocked": "Deaktiviert",
-      "actor": "Akteur",
-      "ariaLabel": "Details zum Audit-Ereignis",
+      "account": "Konto",
+      "actor": "Ausgeführt von",
       "authMethod": "Auth-Methode",
       "changedFields": "Geänderte Felder",
-      "close": "Ereignisdetails schließen",
       "conversation": "Unterhaltung",
       "copyEventId": "Ereignis-ID kopieren",
       "copyRequestId": "Anfrage-ID kopieren",
@@ -596,18 +596,19 @@
       "copySessionId": "Sitzungs-ID kopieren",
       "eventId": "Ereignis-ID",
       "exitCode": "Exit-Code",
+      "expired": "Abgelaufen",
       "expiresAt": "Bis {{date}}",
+      "filterByRun": "Aktivität nach dieser Ausführung filtern",
+      "manageConnector": "In Integrationen verwalten",
+      "manageDevice": "Gerät verwalten",
       "occurredAt": "Zeitpunkt",
       "operation": "Vorgang",
       "permission": "Berechtigung",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Berechtigungen",
       "reason": "Grund",
       "request": "Anfrage",
       "requestId": "Anfrage-ID",
-      "resource": "Ressource",
       "run": "Ausführung",
-      "scopeNotice": "Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
       "sessionId": "Sitzungs-ID",
       "status": "Status",
       "technicalDetails": "Technische Details"
@@ -631,19 +632,22 @@
       "conversation": "Unterhaltung {{id}}",
       "remoteDevice": "Remote-Gerät"
     },
-    "inspectEventAriaLabel": "{{event}} auf {{resource}}",
+    "filters": {
+      "allEvents": "Alle Ereignisse",
+      "allResources": "Alle Ressourcen",
+      "clearRunFilter": "Ausführungsfilter entfernen",
+      "deletedResourceOption": "{{name}} (Gelöscht)",
+      "eventLabel": "Ereignis",
+      "resourceLabel": "Konnektor oder Gerät",
+      "runChip": "Ausführung {{id}}",
+      "timeRangeLabel": "Zeitraum",
+      "typeAriaLabel": "Typ"
+    },
+    "loadMore": "Mehr laden",
     "outcomes": {
       "denied": "Abgelehnt",
       "failure": "Fehlgeschlagen",
       "success": "Erfolgreich"
-    },
-    "pagination": {
-      "loading": "Ereignisse werden geladen…",
-      "next": "Weiter",
-      "previous": "Zurück",
-      "rows": "Zeilen",
-      "rowsPerPage": "Zeilen pro Seite",
-      "showing": "{{start}}–{{end}} angezeigt"
     },
     "permissionActions": {
       "allow": "zulassen",
@@ -651,19 +655,35 @@
       "deny": "ablehnen"
     },
     "states": {
-      "emptyDescription": "Hier erscheinen Kontoänderungen und Zugriffsberechtigungen für Konnektoren und Remotegeräte.",
-      "emptyFooter": "Keine Ergebnisse",
-      "emptyTitle": "Noch keine Sicherheitsereignisse",
-      "errorDescription": "Versuche erneut, das Protokoll zu laden.",
-      "errorFooter": "Protokoll nicht verfügbar",
-      "errorTitle": "Sicherheitsauditprotokoll konnte nicht geladen werden",
-      "loadingFooter": "Ereignisse werden geladen…",
-      "noResultsTitle": "Keine passenden Ereignisse",
-      "showAll": "Alle Sicherheitsereignisse anzeigen",
+      "clearFilters": "Filter zurücksetzen",
+      "emptyDescription": "Sobald du ein Konto oder Gerät verbindest oder eine Berechtigung erlaubst, erscheint es hier.",
+      "emptyTitle": "Noch keine Aktivität",
+      "errorDescription": "Versuchen Sie es erneut. Ihre Filter bleiben gespeichert.",
+      "errorTitle": "Aktivität konnte nicht geladen werden",
+      "loading": "Aktivität wird geladen…",
+      "noResultsDescription": "Versuche einen anderen Zeitraum oder Filter.",
+      "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "title": "Sicherheitsauditprotokoll"
+    "tabs": {
+      "all": "Alle Aktivitäten",
+      "connectors": "Konnektoren",
+      "remoteDevices": "Remote-Geräte"
+    },
+    "timeRanges": {
+      "any": "Beliebiger Zeitraum",
+      "last24Hours": "Letzte 24 Stunden",
+      "last30Days": "Letzte 30 Tage",
+      "last7Days": "Letzte 7 Tage"
+    },
+    "title": "Zugriffsverlauf",
+    "upgrade": {
+      "action": "Auf Team upgraden",
+      "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
+      "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
+      "title": "Vollständigen Zugriffsverlauf ansehen"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1626,6 +1646,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Chats, Projekte und Artefakte suchen…",
+      "mentionComputersHint": "Chats, Projekte und Computer suchen…",
       "mentionHint": "Chats und Projekte suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
@@ -1801,6 +1822,8 @@
         "filesystemFullDescription": "Dieser Lauf konnte keine weiteren Dateien speichern. Versuchen Sie es erneut.",
         "filesystemFullTitle": "Für diesen Lauf ist kein Speicherplatz mehr frei",
         "fiveHourReset": "Das 5-Stunden-Limit wird {{time}} zurückgesetzt",
+        "googleAccountVerificationDescription": "Öffne Antigravity mit demselben Google-Konto, schließe die Bestätigung ab und versuche es erneut.",
+        "googleAccountVerificationTitle": "Google-Konto muss bestätigt werden",
         "inputTooLargeDescription": "Kürzen Sie Ihre Nachricht und senden Sie sie erneut.",
         "inputTooLargeTitle": "Ihre Nachricht ist zu groß",
         "invalidApiKeyTitle": "Die Anmeldung deines Abonnements muss aktualisiert werden",
@@ -2802,7 +2825,7 @@
     "mine": "Meine Computer",
     "noneShared": "Keine Computer für dich freigegeben",
     "okou": "Okou-Computer",
-    "one": "Ein aktiver Computer pro Aufgabe",
+    "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
     "others": "Andere Mitglieder",
     "plan": "Bis zu {{slots}} aktive Okou-Computer",
     "purchase": "Mehr Aufgaben gleichzeitig in diesem Arbeitsbereich ausführen. Monatliche Abrechnung.",
@@ -4915,7 +4938,6 @@
     "folderAlreadyLinked": "Dieser Ordner ist bereits mit „{{name}}“ verknüpft.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Pfad ausblenden",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Lokaler Ordner (optional)",
     "localFolderAccessActive": "Zugriff aktiv",
     "localFolderNeedsAccess": "Zugriff erforderlich",
@@ -5065,6 +5087,7 @@
     "deleteTitle": "{{device}} löschen?",
     "devicePermissions": "Geräteberechtigungen",
     "empty": "Noch keine Remote-Geräte.",
+    "extendAccess": "Zugriff verlängern",
     "fair": "Mittel",
     "fast": "Gut",
     "fileAccessWarning": "Auch bei deaktiviertem Dateizugriff können Befehle Dateien lesen und schreiben.",
@@ -5091,6 +5114,7 @@
     "onlyMe": "Nur ich",
     "policy": "Zugriff für {{device}}, {{status}}",
     "quickAccess": "Agentenzugriff",
+    "removeReference": "Verweis entfernen",
     "rename": "Umbenennen",
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
@@ -5113,19 +5137,26 @@
     "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
+    "taskHint": "Was soll ich auf diesem Computer tun?",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Internetzugang des Computers",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
+      "direct": "Direkt",
       "diskUsed": "Belegter Speicherplatz",
       "download": "↓ Download",
       "load": "Last",
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
+      "relay": "Relay",
+      "relayNode": "Relay-Standort",
       "unavailable": "Ressourcen nicht verfügbar",
+      "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"
@@ -5844,6 +5875,13 @@
         },
         "sectionTitle": "Profil"
       },
+      "security": {
+        "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "sectionTitle": "Sicherheit",
+        "title": "Identität bei sensiblen Aktionen prüfen",
+        "upgrade": "Auf Team upgraden",
+        "upgradeDescription": "Mit Team können Sie die Identitätsprüfung für sensible Aktionen verpflichtend machen."
+      },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",
         "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",
@@ -6537,6 +6575,13 @@
         "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche"
       },
       "notFound": "Workflow nicht gefunden.",
+      "overview": {
+        "flow": "Ablauf",
+        "showFewerSteps": "Weniger anzeigen",
+        "showMoreSteps": "{{remaining}} weitere anzeigen",
+        "tab": "Übersicht",
+        "triggers": "Trigger"
+      },
       "refineWith": "Verfeinern mit {{assistantName}}",
       "sectionNavigation": "Bereich der Workflow-Details",
       "visibility": {
@@ -6620,7 +6665,6 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
-      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }
@@ -6639,9 +6683,9 @@
     "apps": {
       "description": "Nutze die {{displayName}}-Apps oder verbinde dich über deine bevorzugten Kanäle",
       "desktop": {
-        "description": "Apps bedienen, Befehle ausführen und lokale Dateien bearbeiten",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Befehle ausführen und lokale Dateien bearbeiten",
+        "macos": "macOS",
+        "title": "{{brandName}} für Computer"
       },
       "ios": {
         "beta": "TestFlight",

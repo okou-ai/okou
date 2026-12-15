@@ -11,6 +11,7 @@ import pytest
 
 import jsonl_writer
 import logging_utils
+from tests.jsonl_log_helpers import wait_for_jsonl_writes
 
 
 def _write_item_refs(log_path: str) -> list[weakref.ReferenceType[jsonl_writer._WriteItem]]:
@@ -78,7 +79,7 @@ def test_completed_payloads_are_released_before_worker_idles(
             observe_idle.set()
             release_gate.set()
 
-            assert logging_utils.flush_log_path(log_path, timeout=2)
+            assert wait_for_jsonl_writes(log_path, timeout=2)
             assert idle.wait(timeout=2)
             # A dead weakref already proves release; collect only when an
             # outstanding oracle could still be held by a reference cycle.
@@ -101,7 +102,7 @@ def test_completed_payloads_are_released_before_worker_idles(
             observe_idle.clear()
             patcher.setattr(jsonl_writer.os, "writev", original_writev)
             logging_utils.log_network_entry(log_path, {"id": "recovered"})
-            assert logging_utils.flush_log_path(log_path, timeout=2)
+            assert wait_for_jsonl_writes(log_path, timeout=2)
             assert [json.loads(line)["id"] for line in path.read_bytes().splitlines()] == [
                 *expected_ids,
                 "recovered",

@@ -76,17 +76,16 @@ test("chat-composer-slash-panel-024 Website stays selected as the pointer moves 
   const { panel, editor } = await slashMenu(context, { actions: true });
   expect(location.pathname).toBe(path.split("?")[0]);
   click(await within(panel).findByText("Create", { exact: true }));
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  const website = within(types).getByText("Website");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  const website = within(types).getByText("Website", {
+    selector: '[role="tab"]',
+  });
   click(website);
   const shelf = await screen.findByRole("group", { name: "Website templates" });
   const cover = (await within(shelf).findAllByLabelText(/^Use template /))[0]!;
   const title = cover.getAttribute("aria-label")!.replace(/^Use template /, "");
   fireEvent.mouseMove(cover);
-  expect(website.closest('[role="radio"]')).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  expect(website).toHaveAttribute("aria-selected", "true");
   click(cover);
   await closed(panel);
   expect(composerInlineTemplates()).toHaveLength(1);

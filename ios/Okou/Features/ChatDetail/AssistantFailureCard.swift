@@ -8,14 +8,12 @@ import SwiftUI
 struct AssistantFailureRecoveryCard: View {
   let failure: ChatFailure
   let conversation: ConversationStore
-  let providerMessage: String?
 
   var body: some View {
     // Transcript cells host this card outside the workspace root, so it provides the session
     // Store that keeps the recovery state.
     StoreProvider(conversation.graph) {
-      FailureRecoveryCardContent(
-        failure: failure, conversation: conversation, providerMessage: providerMessage)
+      FailureRecoveryCardContent(failure: failure, conversation: conversation)
     }
   }
 }
@@ -25,16 +23,14 @@ struct AssistantFailureRecoveryCard: View {
 private struct FailureRecoveryCardContent: View {
   let failure: ChatFailure
   let conversation: ConversationStore
-  let providerMessage: String?
   @LoadableValue private var recovery: Loadable<ConversationFailureRecovery.Recovery>
   @ResolvedValue private var resolvedModels: ChatModelSelectionStore.Presentation??
   @ResolvedValue private var resolvedSubscriptionMutation: PersonalSubscriptionStore.Mutation?
   @ResolvedValue private var resolvedConnectors: ComposerConnectorStore.Status?
 
-  init(failure: ChatFailure, conversation: ConversationStore, providerMessage: String?) {
+  init(failure: ChatFailure, conversation: ConversationStore) {
     self.failure = failure
     self.conversation = conversation
-    self.providerMessage = providerMessage
     _recovery = LoadableValue(conversation.failureRecoveryActions.recovery)
     _resolvedModels = ResolvedValue(
       ChatModelSelectionStore.presentation(of: conversation.modelSelection))
@@ -65,12 +61,12 @@ private struct FailureRecoveryCardContent: View {
       StoreProvider(context.store) {
         if let accounts = context.accounts {
           FailureAccountCard(
-            failure: failure, conversation: conversation, providerMessage: providerMessage,
+            failure: failure, conversation: conversation,
             context: context, accounts: accounts, models: models, connectors: connectors,
             subscriptionMutation: subscriptionMutation, isRecovering: current.isRecovering)
         } else if let billing = context.billing {
           FailureBillingCard(
-            failure: failure, conversation: conversation, providerMessage: providerMessage,
+            failure: failure, conversation: conversation,
             context: context, billing: billing, models: models, connectors: connectors,
             subscriptionMutation: subscriptionMutation, isRecovering: current.isRecovering)
         } else {
@@ -87,7 +83,7 @@ private struct FailureRecoveryCardContent: View {
       state: conversation.failureState(
         failure, models: models, connectors: connectors,
         subscriptionsBusy: subscriptionMutation.isMutating),
-      conversation: conversation, providerMessage: providerMessage,
+      conversation: conversation,
       subscriptionMutation: subscriptionMutation, isRecovering: current.isRecovering)
   }
 }
@@ -95,7 +91,6 @@ private struct FailureRecoveryCardContent: View {
 private struct FailureAccountCard: View {
   let failure: ChatFailure
   let conversation: ConversationStore
-  let providerMessage: String?
   let context: FailureRecoveryResources
   let models: ChatModelSelectionStore.Presentation?
   let connectors: ComposerConnectorStore.Status?
@@ -104,14 +99,13 @@ private struct FailureAccountCard: View {
   @LoadableValue private var accounts: Loadable<[PersonalSubscription]>
 
   init(
-    failure: ChatFailure, conversation: ConversationStore, providerMessage: String?,
+    failure: ChatFailure, conversation: ConversationStore,
     context: FailureRecoveryResources, accounts: Signal<Task<[PersonalSubscription], Error>>,
     models: ChatModelSelectionStore.Presentation?, connectors: ComposerConnectorStore.Status?,
     subscriptionMutation: PersonalSubscriptionStore.Mutation, isRecovering: Bool
   ) {
     self.failure = failure
     self.conversation = conversation
-    self.providerMessage = providerMessage
     self.context = context
     self.models = models
     self.connectors = connectors
@@ -126,7 +120,7 @@ private struct FailureAccountCard: View {
         failure, models: models, connectors: connectors,
         subscriptionsBusy: subscriptionMutation.isMutating, context: context,
         accounts: accounts.data, accountsError: accounts.error),
-      conversation: conversation, providerMessage: providerMessage,
+      conversation: conversation,
       subscriptionMutation: subscriptionMutation, isRecovering: isRecovering)
   }
 }
@@ -134,7 +128,6 @@ private struct FailureAccountCard: View {
 private struct FailureBillingCard: View {
   let failure: ChatFailure
   let conversation: ConversationStore
-  let providerMessage: String?
   let context: FailureRecoveryResources
   let models: ChatModelSelectionStore.Presentation?
   let connectors: ComposerConnectorStore.Status?
@@ -143,14 +136,13 @@ private struct FailureBillingCard: View {
   @LoadableValue private var billing: Loadable<ChatBillingRecovery>
 
   init(
-    failure: ChatFailure, conversation: ConversationStore, providerMessage: String?,
+    failure: ChatFailure, conversation: ConversationStore,
     context: FailureRecoveryResources, billing: Signal<Task<ChatBillingRecovery, Error>>,
     models: ChatModelSelectionStore.Presentation?, connectors: ComposerConnectorStore.Status?,
     subscriptionMutation: PersonalSubscriptionStore.Mutation, isRecovering: Bool
   ) {
     self.failure = failure
     self.conversation = conversation
-    self.providerMessage = providerMessage
     self.context = context
     self.models = models
     self.connectors = connectors
@@ -165,7 +157,7 @@ private struct FailureBillingCard: View {
         failure, models: models, connectors: connectors,
         subscriptionsBusy: subscriptionMutation.isMutating, context: context,
         billing: billing.data, billingError: billing.error),
-      conversation: conversation, providerMessage: providerMessage,
+      conversation: conversation,
       subscriptionMutation: subscriptionMutation, isRecovering: isRecovering)
   }
 }
@@ -173,8 +165,6 @@ private struct FailureBillingCard: View {
 struct AssistantFailureCard: View {
   let state: AssistantFailureState
   let conversation: ConversationStore
-  /// The provider's own error line from the same run.
-  var providerMessage: String?
   /// A subscription write's phase, resolved by the card's host from the session graph.
   var subscriptionMutation = PersonalSubscriptionStore.Mutation.idle
   /// Whether an explicit recovery is running, from the session graph.
@@ -182,7 +172,7 @@ struct AssistantFailureCard: View {
   @State private var showsModels = false
 
   var body: some View {
-    let copy = AssistantFailureCopy.content(state, providerMessage: providerMessage)
+    let copy = AssistantFailureCopy.content(state)
     VStack(alignment: .leading, spacing: OkouSpace.md) {
       ChatCardHeader(
         title: copy.title,
@@ -320,9 +310,7 @@ enum AssistantFailureCopy {
     }
   }
 
-  static func content(_ state: AssistantFailureState, providerMessage: String? = nil)
-    -> (title: String, description: String)
-  {
+  static func content(_ state: AssistantFailureState) -> (title: String, description: String) {
     if let reason = state.failure.billingReason {
       if reason == .insufficientCredits, state.billing?.hasCredits == true {
         return (
@@ -332,13 +320,6 @@ enum AssistantFailureCopy {
       }
       return billing(reason)
     }
-    let copy = recoveryContent(state)
-    return (copy.title, providerMessage ?? copy.description)
-  }
-
-  private static func recoveryContent(_ state: AssistantFailureState) -> (
-    title: String, description: String
-  ) {
     let recovery = state.recovery
     let outputError = state.failure.outputError ?? ""
     if recovery.kind == .usage {

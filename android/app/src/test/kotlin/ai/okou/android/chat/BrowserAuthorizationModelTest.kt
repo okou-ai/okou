@@ -442,20 +442,26 @@ internal class BrowserAuthorizationModelTest {
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
-        val model =
-            BrowserAuthorizationModel(
-                service = service,
-                composer = composer,
-                onAccepted = onAccepted,
-                onFailure = onFailure,
-                invalidations = invalidations,
-                history = history,
-            )
-        store.put("browser-authorizations", model)
+        val cards =
+            ConversationActionCards.forTesting(invalidations) { scope ->
+                ConversationActionCardStores(
+                    browserAuthorizations =
+                        BrowserAuthorizationModel(
+                            service = service,
+                            composer = composer,
+                            onAccepted = onAccepted,
+                            onFailure = onFailure,
+                            scope = scope,
+                            history = history,
+                        ),
+                )
+            }
+        store.put("cards", cards)
+        val model = checkNotNull(cards.browserAuthorizations)
         try {
             block(model)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

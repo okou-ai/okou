@@ -14,6 +14,7 @@ import {
   sameOriginAssetPath,
 } from "./scripts/message-pdf-worker.ts";
 import {
+  DESKTOP_WORKER_FILE_PATTERN,
   applicationJavaScriptBundlePlugin,
   singleWorkerJavaScriptBundlePlugin,
 } from "./scripts/single-bundle.ts";
@@ -61,6 +62,7 @@ export default defineConfig(({ command }) => ({
         hostType === "js" &&
         type === "asset" &&
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
+          DESKTOP_WORKER_FILE_PATTERN.test(filename) ||
           /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
           // These are fetched during bootstrap, so preview must use its app
           // origin rather than relying on the production CDN's CORS policy.

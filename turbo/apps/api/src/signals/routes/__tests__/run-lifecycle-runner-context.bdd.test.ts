@@ -798,8 +798,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const orderedSnippets = [
         "# Identity",
         "Your name is Okou.",
-        "# Execution Time Limit",
-        "maximum execution time of 2 hours",
+        "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
         "okou <channel> --help",
@@ -808,27 +807,22 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou browser --help",
         "okou remote --help",
         "okou data tools",
-        "okou connector check --help",
-        "okou workflow automation --help",
+        "okou connector search",
+        "workflow-setup first",
         "okou wallet guide",
-        "okou generate --help",
-        "okou host --help",
+        "okou generate <type> --help",
+        "okou host screenshot",
         "okou artifact --help",
-        "okou chat --help",
-        "okou instructions --help",
+        "Change Memory or Instructions only on explicit request",
         "# Current User Info",
         "Name: Ava Lin",
         `Email: ${actor.email}`,
         "Timezone: America/Los_Angeles",
         "# Current Integration",
         "You are currently running inside: Web",
-        "# Integration Note",
-        "okou web upload-file -h",
-        "okou mail --help",
         "Web email is draft-only",
         "okou mail link --help",
-        "Revisions reuse the draft",
-        "# This Chat Thread",
+        "Reuse draft and review URL",
         "# Restricted Explicit Content",
       ];
       let cursor = -1;
@@ -1106,13 +1100,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       const secondPrompt = secondRun.execution.appendSystemPrompt ?? "";
-      expect(secondPrompt).toContain("okou banking access-request");
-      expect(secondPrompt).toContain("account-scoped, expiring grant");
       expect(secondPrompt).toContain("okou banking --help");
-      expect(secondPrompt).toContain("balances, transactions and cash flow");
-      expect(secondPrompt).toContain(
-        "Do not ask users to paste financial data",
-      );
+      expect(secondPrompt).toContain("Require account grant");
+      expect(secondPrompt).toContain("Never request pasted data");
     },
   );
 
@@ -1138,7 +1128,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(prompt).not.toContain("# Built-in image model");
       expect(prompt).not.toContain("--provider built-in");
 
-      expect(prompt).toContain("Managed research data");
+      expect(prompt).toContain("Public: okou data tools");
       expect(prompt).toContain("okou generate <type>");
       expect(prompt).toContain("okou connector search");
       expect(prompt).toContain("okou data describe <tool>");

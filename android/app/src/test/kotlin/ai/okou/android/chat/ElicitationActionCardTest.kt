@@ -8,7 +8,11 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +28,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,7 +71,7 @@ class ElicitationActionCardTest {
                 """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}""",
                 """"approval_choice"""",
             )
-        render { ElicitationActionCard(form, "card") }
+        render { ElicitationActionCard(form) }
         await("Decline to answer")
         compose.onNodeWithText("Submit").assertIsNotEnabled()
         compose.onNodeWithText("Always allow this file").performClick()
@@ -88,7 +94,7 @@ class ElicitationActionCardTest {
                 """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}""",
                 """"region"""",
             )
-        render { ElicitationActionCard(form, "card") }
+        render { ElicitationActionCard(form) }
         await("Cancel request")
         compose.onNodeWithText("Europe").assertIsSelected()
         compose.onNodeWithText("Cancel request").performClick()
@@ -111,7 +117,7 @@ class ElicitationActionCardTest {
                 """"name":{"type":"string","title":"Display name"}""",
                 """"name"""",
             )
-        render { ElicitationActionCard(form, "card") }
+        render { ElicitationActionCard(form) }
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
@@ -183,13 +189,43 @@ class ElicitationActionCardTest {
     }
 
     @Test
+    fun repeatedFormHasOneEditableSheetAfterBothRowsScrollAway() {
+        val form = elicitationFixtureRequest(""""name":{"type":"string"}""")
+        lateinit var list: LazyListState
+        render {
+            list = rememberLazyListState()
+            LazyColumn(state = list) {
+                items(2) { ElicitationActionCard(form) }
+                items(150) { Text("Message $it") }
+            }
+        }
+        await("Answer")
+        compose.onAllNodesWithText("Answer").onLast().performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        compose.runOnIdle { list.requestScrollToItem(100) }
+        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        compose.onNodeWithText("Submit").performClick()
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(hasTestTag("elicitation-action-sheet"))
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
+        }
+    }
+
+    @Test
     fun cancelReturnsKeyboardFocusToTheAnswerButton() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
             val form = elicitationFixtureRequest(""""name":{"type":"string"}""")
-            render { ElicitationActionCard(form, "card") }
+            render { ElicitationActionCard(form) }
             await("Answer")
             val answer = compose.onNodeWithText("Answer")
             answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -215,7 +251,7 @@ class ElicitationActionCardTest {
                     .trimIndent(),
                 """"region","tags"""",
             )
-        render { ElicitationActionCard(form, "card") }
+        render { ElicitationActionCard(form) }
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
@@ -245,7 +281,7 @@ class ElicitationActionCardTest {
                     .joinToString(","),
                 """"name"""",
             )
-        render { ElicitationActionCard(form, "card") }
+        render { ElicitationActionCard(form) }
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Ada")
@@ -282,7 +318,7 @@ class ElicitationActionCardTest {
     @Test
     fun disabledFeatureShowsUnavailableCard() {
         render(enabled = { false }) {
-            ElicitationActionCard(elicitationFixtureRequest(), "disabled")
+            ElicitationActionCard(elicitationFixtureRequest())
         }
         await("Action unavailable")
         compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
@@ -294,18 +330,26 @@ class ElicitationActionCardTest {
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
             })
         store.put("switches", switches)
-        val model =
-            ElicitationActionModel(
-                api,
-                switches,
-                MutableStateFlow(ConversationUiState()),
-                {},
-                { throw it },
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                elicitationActions =
+                    ElicitationActionModel(
+                        api,
+                        switches,
+                        MutableStateFlow(ConversationUiState()),
+                        {},
+                        { throw it },
+                        scope,
+                    ),
             )
-        store.put("elicitation", model)
+        }
+        store.put("cards", cards)
         compose.setContent {
             OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalElicitationActions provides model, content = content)
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
             }
         }
     }

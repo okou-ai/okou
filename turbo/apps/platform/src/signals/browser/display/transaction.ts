@@ -5,6 +5,7 @@ import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, requestDetails } from "../cdp/errors.ts";
 import {
   constrainDisplay,
+  fittedDensity,
   nativePresentation,
   projectDisplay,
   windowPresentation,
@@ -416,13 +417,60 @@ interface ProjectionRequest {
 function createProjectionWrite(context: ProjectionContext) {
   const { current$, target, preparation, mutation$, client, host, present$ } =
     context;
+  const write$ = command(
+    async (
+      { set },
+      snapshot: DisplaySnapshot,
+      projected: ReturnType<typeof projectDisplay>,
+      resize: boolean,
+      signal: AbortSignal,
+    ) => {
+      const { window } = snapshot;
+      await client.request(
+        "Emulation.setDeviceMetricsOverride",
+        projected.metrics,
+        target.sessionId,
+      );
+      signal.throwIfAborted();
+      if (!set(current$, signal)) {
+        return null;
+      }
+      set(mutation$, { kind: "applied" });
+      let acknowledged = await set(
+        preparation.confirm$,
+        window.windowId,
+        signal,
+      );
+      if (!set(current$, signal)) {
+        return null;
+      }
+      if (resize) {
+        await client.request("Browser.setContentsSize", projected.contents);
+        signal.throwIfAborted();
+        if (!set(current$, signal)) {
+          return null;
+        }
+        acknowledged = await set(preparation.confirm$, window.windowId, signal);
+        if (!set(current$, signal)) {
+          return null;
+        }
+      }
+      return windowPresentation(
+        snapshot.native,
+        acknowledged.bounds,
+        projected.presentation.nativeDpr,
+      );
+    },
+  );
+
   const applyProjection$ = command(
     async (
       { get, set },
       request: ProjectionRequest,
       signal: AbortSignal,
     ): Promise<DisplayResult> => {
-      const { policy, snapshot, prepared, decision } = request;
+      const { policy, snapshot, decision } = request;
+      let prepared = request.prepared;
       const { window, layout } = snapshot;
       const { projected, size } = prepared;
       if (!set(current$, signal) || !set(policy.prepared$)) {
@@ -432,11 +480,12 @@ function createProjectionWrite(context: ProjectionContext) {
         target.geometry.captureFence$,
         layout,
         projected.input,
+        projected.contents,
       );
       if (!set(preparation.currentSnapshot$, snapshot)) {
         return { kind: set(current$, signal) ? "deferred" : "retired" };
       }
-      const rollback = set(target.geometry.beginWrite$);
+      const rollback = set(target.geometry.beginWrite$, projected.presentation);
       if (!set(policy.stage$, "writing")) {
         set(target.geometry.rejectWrite$, rollback);
         return { kind: set(current$, signal) ? "deferred" : "retired" };
@@ -445,47 +494,42 @@ function createProjectionWrite(context: ProjectionContext) {
         return { kind: "retired" };
       }
       set(mutation$, { kind: "pending", rollback });
-      await client.request(
-        "Emulation.setDeviceMetricsOverride",
-        projected.metrics,
-        target.sessionId,
-      );
-      signal.throwIfAborted();
-      if (!set(current$, signal)) {
+      const resize = decision.kind === "fit" || size.constrained;
+      let presentation = await set(write$, snapshot, projected, resize, signal);
+      if (!presentation || !set(current$, signal)) {
         return { kind: "retired" };
       }
-      set(mutation$, { kind: "applied" });
-      let acknowledged = await set(
-        preparation.confirm$,
-        window.windowId,
-        signal,
-      );
-      if (!set(current$, signal)) {
-        return { kind: "retired" };
-      }
-      if (decision.kind === "fit" || size.constrained) {
-        await client.request("Browser.setContentsSize", projected.contents);
-        signal.throwIfAborted();
-        if (!set(current$, signal)) {
+      // The desktop can cap either dimension without rejecting setContentsSize.
+      // Keep the CSS viewport and fit both axes with one density correction.
+      const dpr = fittedDensity(size, projected.contents, presentation);
+      const corrected = resize && dpr < size.dpr;
+      if (corrected) {
+        const fitted = { ...size, dpr };
+        const adjusted = projectDisplay(window.windowId, fitted, layout);
+        presentation = await set(write$, snapshot, adjusted, true, signal);
+        if (!presentation || !set(current$, signal)) {
           return { kind: "retired" };
         }
-        acknowledged = await set(preparation.confirm$, window.windowId, signal);
-        if (!set(current$, signal)) {
-          return { kind: "retired" };
+        if (fittedDensity(fitted, adjusted.contents, presentation) < dpr) {
+          throw new CdpFault(
+            "display",
+            "The browser window cannot fit the page.",
+          );
         }
+        prepared = { size: fitted, projected: adjusted };
       }
-      const presentation = windowPresentation(
-        snapshot.native,
-        acknowledged.bounds,
-        projected.presentation.nativeDpr,
-      );
       const freshCapture =
-        needsCaptureFence(presentation) || get(host.capturePending$);
+        corrected ||
+        needsCaptureFence(presentation) ||
+        get(host.capturePending$);
       const receipt: AppliedReceipt = {
         windowId: window.windowId,
         prepared,
         decision,
-        presentation: { transform: projected.input, expected: presentation },
+        presentation: {
+          transform: prepared.projected.input,
+          expected: presentation,
+        },
       };
       set(target.geometry.apply$, receipt.presentation, freshCapture);
       if (!set(policy.stage$, "presenting")) {

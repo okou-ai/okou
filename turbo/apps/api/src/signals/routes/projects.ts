@@ -52,6 +52,44 @@ const duplicateFolderConflict = Object.freeze({
     },
   },
 });
+const projectReadAuth = {
+  requireOrganization: true,
+  requiredCapability: "project:read",
+  oauthScope: "okou:project:read",
+} as const;
+const projectWriteAuth = {
+  requireOrganization: true,
+  requiredCapability: "project:write",
+} as const;
+
+function mutationErrorResponse(
+  result: "conflict" | "duplicate_folder" | "missing",
+) {
+  if (result === "duplicate_folder") {
+    return duplicateFolderConflict;
+  }
+  return result === "conflict" ? conflict : unavailable;
+}
+
+const publishProjectMutation$ = command(
+  async (
+    { set },
+    owner: { readonly orgId: string; readonly userId: string },
+    connectionId: string | null | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (connectionId) {
+      await set(
+        notifyComputerUseHostWorkspacesChanged$,
+        { orgId: owner.orgId, userId: owner.userId, connectionId },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+    await publishThreadListChanged(owner);
+    signal.throwIfAborted();
+  },
+);
 const list$ = computed(async (get) => {
   return {
     status: 200 as const,
@@ -85,30 +123,14 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
-    if (result === "duplicate_folder") {
-      return duplicateFolderConflict;
-    }
-    return result === "conflict" ? conflict : unavailable;
+    return mutationErrorResponse(result);
   }
   const project = await get(projectById(owner, body.data.id));
   signal.throwIfAborted();
   if (!project) {
     return unavailable;
   }
-  if (project.connectionId) {
-    await set(
-      notifyComputerUseHostWorkspacesChanged$,
-      {
-        orgId: owner.orgId,
-        userId: owner.userId,
-        connectionId: project.connectionId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-  }
-  await publishThreadListChanged(owner);
-  signal.throwIfAborted();
+  await set(publishProjectMutation$, owner, project.connectionId, signal);
   return { status: 201 as const, body: project };
 });
 const update$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -127,27 +149,19 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
-    return result === "conflict" ? conflict : unavailable;
+    return mutationErrorResponse(result);
   }
   const project = await get(projectById(owner, id));
   signal.throwIfAborted();
   if (!project) {
     return unavailable;
   }
-  if (body.data.archived !== undefined && project.connectionId) {
-    await set(
-      notifyComputerUseHostWorkspacesChanged$,
-      {
-        orgId: owner.orgId,
-        userId: owner.userId,
-        connectionId: project.connectionId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-  }
-  await publishThreadListChanged(owner);
-  signal.throwIfAborted();
+  await set(
+    publishProjectMutation$,
+    owner,
+    body.data.archived !== undefined ? project.connectionId : null,
+    signal,
+  );
   return { status: 200 as const, body: project };
 });
 const reorder$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -165,10 +179,9 @@ const reorder$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
-    return result === "conflict" ? conflict : unavailable;
+    return mutationErrorResponse(result);
   }
-  await publishThreadListChanged(owner);
-  signal.throwIfAborted();
+  await set(publishProjectMutation$, owner, null, signal);
   return { status: 204 as const, body: undefined };
 });
 const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -192,22 +205,9 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
-    return result === "conflict" ? conflict : unavailable;
+    return mutationErrorResponse(result);
   }
-  if (existing?.connectionId) {
-    await set(
-      notifyComputerUseHostWorkspacesChanged$,
-      {
-        orgId: owner.orgId,
-        userId: owner.userId,
-        connectionId: existing.connectionId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-  }
-  await publishThreadListChanged(owner);
-  signal.throwIfAborted();
+  await set(publishProjectMutation$, owner, existing?.connectionId, signal);
   return { status: 204 as const, body: undefined };
 });
 const skills$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -250,10 +250,9 @@ const membership$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
-    return result === "conflict" ? conflict : unavailable;
+    return mutationErrorResponse(result);
   }
-  await publishThreadListChanged(owner);
-  signal.throwIfAborted();
+  await set(publishProjectMutation$, owner, null, signal);
   return {
     status: 200 as const,
     body: { threadId, projectId: body.data.projectId },
@@ -337,103 +336,46 @@ const events$ = computed(async (get) => {
 export const projectRoutes: readonly RouteEntry[] = [
   {
     route: projectsContract.snapshot,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      snapshot$,
-    ),
+    handler: authRoute(projectReadAuth, snapshot$),
   },
   {
     route: projectsContract.events,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      events$,
-    ),
+    handler: authRoute(projectReadAuth, events$),
   },
   {
     route: projectsContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      list$,
-    ),
+    handler: authRoute(projectReadAuth, list$),
   },
   {
     route: projectsContract.skills,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      skills$,
-    ),
+    handler: authRoute(projectReadAuth, skills$),
   },
   {
     route: projectsContract.threads,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      threads$,
-    ),
+    handler: authRoute(projectReadAuth, threads$),
   },
   {
     route: projectsContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "project:read",
-        oauthScope: "okou:project:read",
-      },
-      read$,
-    ),
+    handler: authRoute(projectReadAuth, read$),
   },
   {
     route: projectsContract.create,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      create$,
-    ),
+    handler: authRoute(projectWriteAuth, create$),
   },
   {
     route: projectsContract.update,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      update$,
-    ),
+    handler: authRoute(projectWriteAuth, update$),
   },
   {
     route: projectsContract.reorder,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      reorder$,
-    ),
+    handler: authRoute(projectWriteAuth, reorder$),
   },
   {
     route: projectsContract.delete,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      remove$,
-    ),
+    handler: authRoute(projectWriteAuth, remove$),
   },
   {
     route: projectsContract.membership,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "project:write" },
-      membership$,
-    ),
+    handler: authRoute(projectWriteAuth, membership$),
   },
 ];

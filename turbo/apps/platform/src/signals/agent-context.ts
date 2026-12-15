@@ -9,6 +9,7 @@ import type {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
+import { monotonicNow } from "../lib/time.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
@@ -16,6 +17,7 @@ import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
+  onRoundTrip: (ms: number) => void,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -31,6 +33,12 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
+    const start = monotonicNow();
+    const writer = stream.writable.getWriter();
+    await writer.write(new TextEncoder().encode("?")).finally(() => {
+      writer.releaseLock();
+    });
+    let answered = false;
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -48,6 +56,13 @@ async function readContext(
         throw new Error("Invalid context frame");
       }
       for (const line of lines) {
+        if (line === '"pong"') {
+          if (!answered) {
+            answered = true;
+            onRoundTrip(Math.round(monotonicNow() - start));
+          }
+          continue;
+        }
         const frame: unknown = JSON.parse(line);
         update(liveRunDiagnosticsSchema.parse(frame));
       }
@@ -60,6 +75,11 @@ async function readContext(
 }
 
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
+  const reply$ = state<{ runId: string; ms: number } | null>(null);
+  const roundTrip$ = computed((get) => {
+    const reply = get(reply$);
+    return reply && reply.runId === get(liveRunId$) ? reply.ms : null;
+  });
   type Frame = LiveRunDiagnostics | null;
   const session$ = state<{
     runId: string;
@@ -73,6 +93,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const close$ = command(({ get, set }) => {
     if (get(session$)) {
       set(reset$);
+      set(reply$, null);
       set(session$, null);
     }
   });
@@ -123,7 +144,12 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           if (response.status !== 200) {
             return response.status;
           }
-          await readContext(response.body, signal, (value) => {
+          const acknowledge = (ms: number) => {
+            if (!signal.aborted && get(liveRunId$) === runId) {
+              set(reply$, { runId, ms });
+            }
+          };
+          await readContext(response.body, signal, acknowledge, (value) => {
             if (!signal.aborted && get(liveRunId$) === runId) {
               misses = 0;
               publish(value);
@@ -135,6 +161,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
         if (signal.aborted) {
           return true;
         }
+        set(reply$, null);
         if (
           ++misses >= 40 ||
           (outcome.status === "fulfilled" &&
@@ -150,5 +177,12 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
-  return { liveRunId$, frame$, openChange$, close$, closeIfStale$ };
+  return {
+    liveRunId$,
+    roundTrip$,
+    frame$,
+    openChange$,
+    close$,
+    closeIfStale$,
+  };
 }

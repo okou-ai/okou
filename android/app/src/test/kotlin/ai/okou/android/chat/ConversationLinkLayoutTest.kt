@@ -107,7 +107,9 @@ class ConversationLinkLayoutTest {
 
         val node = compose.onNodeWithTag("conversation-link-text")
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single()
         val rendered = layout.layoutInput.text
         val link = rendered.getLinkAnnotations(0, rendered.length).single()

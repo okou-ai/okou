@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
@@ -394,7 +395,20 @@ export const updateRemoteDeviceAccess$ = command(
     if (pending.has(deviceId)) {
       return;
     }
-    set(pendingDeviceAccess$, new Set([...pending, deviceId]));
+    if (
+      "service" in body
+        ? body.action === "allow" || body.action === "approve"
+        : body.mode !== "denied"
+    ) {
+      await set(reverify$, signal);
+      if (get(pendingDeviceAccess$).has(deviceId)) {
+        return;
+      }
+    }
+    set(
+      pendingDeviceAccess$,
+      new Set([...get(pendingDeviceAccess$), deviceId]),
+    );
     const saving =
       "service" in body
         ? accept(

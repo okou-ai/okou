@@ -233,7 +233,12 @@ function Dashboard({
           })}
         </p>
       ) : data ? (
-        <ResourceDetails sidebar data={data} name={name} />
+        <ResourceDetails
+          sidebar
+          city$={signals.resources.relayCity$}
+          data={data}
+          name={name}
+        />
       ) : (
         <Skeleton className="h-36" />
       )}

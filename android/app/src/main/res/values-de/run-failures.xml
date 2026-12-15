@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">Prüfe den Tarif oder das Credit-Guthaben deines Workspace.</string>
     <string name="run_failure_account_verification_required_title">Claude-Kontoverifizierung erforderlich</string>
     <string name="run_failure_account_verification_required_description">Ihr Claude-Konto kann derzeit keine Antworten empfangen. Den nächsten Schritt finden Sie im Anthropic Verification Portal.</string>
+    <string name="run_failure_google_account_verification_required_title">Google-Konto muss bestätigt werden</string>
+    <string name="run_failure_google_account_verification_required_description">Öffne Antigravity mit demselben Google-Konto, schließe die Bestätigung ab und versuche es erneut.</string>
     <string name="run_failure_provider_bad_request_title">Der Modellanbieter hat einen Fehler zurückgegeben</string>
     <string name="run_failure_provider_bad_request_description">Versuche es erneut oder wechsle zu einem anderen Modell, um fortzufahren.</string>
     <string name="run_failure_provider_model_restricted_title">Ausgewähltes Modell ist nicht verfügbar</string>

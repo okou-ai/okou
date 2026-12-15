@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
@@ -18,8 +17,6 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.state.rememberImageViewerExpanded
-import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,10 +37,8 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -62,9 +57,6 @@ import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 @Composable
@@ -248,10 +240,10 @@ internal fun rememberArtifactSaveLauncher(
         result ->
         val id = page.pickerArtifactId ?: return@rememberLauncherForActivityResult
         page.pickerArtifactId = null
-        val destination = result.data?.data
-        if (result.resultCode == Activity.RESULT_OK && destination?.scheme == "content") {
+        val destination = extractDocumentResultUri(result)
+        if (destination != null) {
             model.save(id) {
-                context.contentResolver.openOutputStream(destination, "wt")
+                context.contentResolver.openDocumentOutputStream(destination)
                     ?: throw IOException("Document provider did not open its destination")
             }
         } else {
@@ -638,6 +630,7 @@ internal fun ArtifactPreviewViewportBody(
     onLocalPdfFailed: () -> Unit = {},
     onPdfLockPagingChanged: (Boolean) -> Unit = {},
 ) {
+    val localState = localFile?.let(LocalFileState::Ready)
     when (mode) {
         ArtifactPreviewMode.Image -> {
             val resolvedZoom = if (active) zoom ?: rememberZoomState() else null
@@ -652,7 +645,7 @@ internal fun ArtifactPreviewViewportBody(
                 viewer = resolvedViewer,
                 modifier = modifier,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 thumbnail = thumbnail,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
@@ -676,7 +669,7 @@ internal fun ArtifactPreviewViewportBody(
                 paging = paging,
                 autoPlay = autoPlay,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 thumbnail = thumbnail,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
@@ -699,7 +692,7 @@ internal fun ArtifactPreviewViewportBody(
                 modifier = modifier,
                 active = active,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
                 preserveEntryFocus = preserveEntryFocus,
@@ -778,103 +771,64 @@ internal fun rememberArtifactExportControls(
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val snackbar = remember { SnackbarHostState() }
-        var sharing by remember { mutableStateOf(false) }
-        var pickerFailed by remember { mutableStateOf(false) }
-        val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
-        var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        ArtifactExportFeedback(
-            snackbar,
-            actionFailures.firstOrNull(),
-            dismissFailure = { actionFailures.remove(it) },
-            saveResult = saveResult,
-            dismissSaved = model::dismissSaveSuccess,
-            copyResult = copyResult,
-            dismissCopied = { if (copyResult === it) copyResult = null },
-        )
-        fun reportFailure(@StringRes message: Int) {
-            copyResult = null
-            model.saveResult.value
-                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
-                ?.let(model::dismissSaveSuccess)
-            actionFailures.add(FeedbackReceipt(message))
-        }
-        fun beginExport(): Boolean {
-            val savingNow = model.saveResult.value?.second == ArtifactSaveResult.Saving
-            if (sharing || page.pickerArtifactId != null || savingNow) return false
-            model.clearSaveConfirmation()
-            return true
-        }
-        val share: (() -> Unit)? = shareableOriginal?.let { file ->
-            {
-                if (beginExport()) {
-                    sharing = true
-                    scope.launch {
-                        val result =
-                            try {
-                                shareArtifactOriginal(context, model, id, file)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                ArtifactSaveResult.Failed
-                            } finally {
-                                sharing = false
-                            }
-                        val message =
-                            when (result) {
-                                ArtifactSaveResult.Denied -> R.string.artifact_share_denied
-                                ArtifactSaveResult.Failed -> R.string.artifact_share_failed
-                                else -> null
-                            }
-                        if (message != null) {
-                            reportFailure(message)
-                        }
+        val pickerTarget =
+            remember(page) {
+                object : PreviewPickerTarget {
+                    override val activeKey: String?
+                        get() = page.pickerArtifactId
+
+                    override fun begin(key: String) {
+                        page.pickerArtifactId = key
+                    }
+
+                    override fun consume(): String? {
+                        val current = page.pickerArtifactId
+                        page.pickerArtifactId = null
+                        return current
+                    }
+
+                    override fun clear() {
+                        page.pickerArtifactId = null
                     }
                 }
             }
+        val export =
+            rememberPreviewExportController(
+                activeKey = id,
+                pickerTarget = pickerTarget,
+                externalSaveLauncher = saveLauncher,
+                externalSaveResult = saveResult,
+                dismissExternalSaved = model::dismissSaveSuccess,
+                dismissActiveExternalSaved = {
+                    model.saveResult.value
+                        ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
+                        ?.let(model::dismissSaveSuccess)
+                },
+                externalBusy = saving,
+                isExternalBusyNow = { model.saveResult.value?.second == ArtifactSaveResult.Saving },
+                onBeforeExport = model::clearSaveConfirmation,
+                onPickerLaunchStarted = { model.expectSaveConfirmation(id) },
+                onPickerLaunchFailed = { model.clearSaveConfirmation() },
+                showSavingStatus = false,
+            )
+        val share: (() -> Unit)? = shareableOriginal?.let { file ->
+            { export.share(id) { shareArtifactOriginal(context, model, id, file) } }
         }
         ArtifactExportControls(
-            enabled = !saving && page.pickerArtifactId == null && !sharing,
-            sharing = sharing,
-            snackbar = snackbar,
-            result = if (pickerFailed) ArtifactSaveResult.Failed else saveResult?.second,
-            save = { file ->
-                if (beginExport()) {
-                    page.pickerArtifactId = id
-                    pickerFailed = false
-                    model.expectSaveConfirmation(id)
-                    try {
-                        saveLauncher.launch(
-                            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type =
-                                    file.contentType.substringBefore(';').takeIf { '/' in it }
-                                        ?: "application/octet-stream"
-                                putExtra(Intent.EXTRA_TITLE, file.filename)
-                            },
-                        )
-                    } catch (_: ActivityNotFoundException) {
-                        page.pickerArtifactId = null
-                        pickerFailed = true
-                        model.clearSaveConfirmation()
-                    }
-                }
-            },
+            enabled = export.enabled,
+            sharing = export.sharing,
+            snackbar = export.snackbar,
+            result = export.saveResultFor(id),
+            save = { file -> export.save(id, file.filename, file.contentType) },
             share = share,
-            onLinkCopyFeedback = { notice ->
-                if (notice.isError) reportFailure(notice.message)
-                else copyResult = FeedbackReceipt(notice.message)
-            },
-            onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
+            onLinkCopyFeedback = export::reportCopyFeedback,
+            onBrowserLaunchFailure = { export.reportFailure(R.string.browser_unavailable) },
             leavePreview = {
                 model.clearSaveConfirmation()
-                scope.coroutineContext.cancelChildren()
-                actionFailures.clear()
-                copyResult = null
+                export.cancelAndClearFeedback()
             },
         )
     }

@@ -518,13 +518,17 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
   expect(view.getByText(literal)).toBeVisible();
 });
 
-function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
+function mockLiveDiagnostics(
+  diagnostics: LiveRunDiagnostics,
+  respondToProbe = false,
+) {
   mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
     diagnostics,
+    respondToProbe,
   });
 }
 
@@ -696,4 +700,28 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(indicator).not.toBeInTheDocument();
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
+});
+
+test("the thinking popover shows the sandbox round trip alongside live usage", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics(
+    {
+      liveRates: {
+        tps: Array.from({ length: 30 }, () => {
+          return 0;
+        }),
+      },
+    },
+    true,
+  );
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  const roundTrip = await panel.findByText("Sandbox round trip");
+  expect(roundTrip.parentElement).toHaveTextContent(/\d+ ms/u);
+  expect(panel.getByRole("img", { name: "Output speed" })).toBeVisible();
 });

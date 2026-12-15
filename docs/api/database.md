@@ -7,14 +7,14 @@ production retirement completion.
 
 ## Select the Matching Guidance
 
-- For schema changes, follow [migration workflows](../../.claude/skills/database-development/references/migrations.md)
-  and [DB migrations](../../turbo/packages/db/MIGRATIONS.md). Use Drizzle to generate
-  metadata; do not hand-edit journals or snapshots. Maintained numbered
+- For schema changes, follow [DB migrations](../../turbo/packages/db/MIGRATIONS.md).
+  Generate metadata with Drizzle. Never hand-edit journals or snapshots.
+  Use SQL migrations for database-only transforms. Maintained numbered
   external-data operators are self-contained and dry-run by default. Retire
   accepted one-time operators and their dedicated support; recover an exact Git
   revision only after revalidating targets, prerequisites and authorization.
   Preserve shipped SQL, generated metadata and permanent schema invariants.
-- For selections, decoding, or SQL rewrites, read [query contracts](../../.claude/skills/database-development/references/query-contracts.md).
+- For selections, decoding, or SQL rewrites, read [query contracts](query-contracts.md).
   TypeScript generics do not decode PostgreSQL results. Preserve nullability,
   precision, provenance, bindings, returned outcomes, and material query cost.
 - For reactive reads, commands, and graph ownership, read [API ccstate](api-ccstate.md).
@@ -170,7 +170,7 @@ Shared transaction logic becomes pure builders that return values, conditions,
 or SQL fragments, never functions that execute queries. Document the financial
 invariant, billing snapshot, or billing transaction-local setting that requires
 each remaining billing transaction. Follow
-[query contracts](../../.claude/skills/database-development/references/query-contracts.md)
+[query contracts](query-contracts.md)
 for SQL rewrites; do not add locks, retries, or timeouts to compensate for a
 changed transaction boundary.
 

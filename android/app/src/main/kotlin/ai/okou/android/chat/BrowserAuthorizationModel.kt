@@ -7,13 +7,11 @@ import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConversationWorkspaceRequest.Browser as BrowserRequest
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -30,9 +28,9 @@ internal constructor(
     composer: ChatComposerService,
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
-    invalidations: Flow<ChatChanges> = emptyFlow(),
+    private val scope: CoroutineScope,
     private val history: StateFlow<ConversationUiState>? = null,
-) : ViewModel() {
+) {
     internal enum class ApprovalState {
         Reading,
         Ready,
@@ -53,15 +51,11 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val inFlight = mutableMapOf<String, BrowserRequest>()
     private val mutable = MutableStateFlow<Map<BrowserRequest, Entry>>(emptyMap())
-    private val visible = VisibleConversationCards<BrowserRequest>()
-    private val refreshAgain = mutableSetOf<BrowserRequest>()
-    private val recent = RecentConversationEntries<BrowserRequest>()
+    private val cards = ConversationCardTracker<BrowserRequest>(scope)
     internal val state = mutable.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            invalidations.collect { if (it.resync) for (request in visible.keys) refresh(request) }
-        }
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (changes.resync) for (request in cards.visibleKeys) refresh(request)
     }
 
     internal fun currentEntry(request: BrowserRequest): Entry =
@@ -73,14 +67,12 @@ internal constructor(
         }
 
     internal fun activate(request: BrowserRequest) {
-        if (!visible.enter(request)) return
-        recent.remove(request)
+        if (!cards.activate(request)) return
         refresh(request)
     }
 
     internal fun deactivate(request: BrowserRequest) {
-        visible.leave(request)
-        pruneInactive(request)
+        if (cards.deactivate(request)) pruneInactive(request)
     }
 
     internal fun cancel(request: BrowserRequest) {
@@ -104,7 +96,7 @@ internal constructor(
         if (inFlight.putIfAbsent(request.token, request) != null) return
         val retrying = entry.approval == ApprovalState.RetryApply
         put(request, entry.copy(approval = ApprovalState.Applying))
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val before =
                     try {
@@ -165,7 +157,7 @@ internal constructor(
         when {
             entry?.approval == ApprovalState.Reading ||
                 entry?.approval == ApprovalState.Applying ||
-                entry?.followup == FollowupState.Sending -> refreshAgain.add(request)
+                entry?.followup == FollowupState.Sending -> cards.requestPending(request)
             entry?.followup == FollowupState.Unconfirmed -> resumeFollowup(request, entry)
             else -> read(request)
         }
@@ -186,10 +178,10 @@ internal constructor(
             request,
             (previous ?: Entry(ApprovalState.Reading)).copy(approval = ApprovalState.Reading),
         )
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val entry =
-                    readWithBoundedRetry({ viewModelScope.isActive }) {
+                    readWithBoundedRetry({ scope.isActive }) {
                         readBrowserEntry(request, previous)
                     }
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
@@ -207,7 +199,7 @@ internal constructor(
     }
 
     private fun drainRefresh(request: BrowserRequest) {
-        if (refreshAgain.remove(request) && request in visible.keys) refresh(request)
+        if (cards.takePending(request) && cards.isVisible(request)) refresh(request)
         pruneInactive(request)
     }
 
@@ -216,7 +208,7 @@ internal constructor(
         val prompt = request.prompt ?: return
         if (inFlight.putIfAbsent(request.token, request) != null) return
         put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
-        viewModelScope.launch {
+        scope.launch {
             try {
                 sendFollowup(request, id, prompt, recheck = true)
             } finally {
@@ -238,7 +230,7 @@ internal constructor(
                     request.threadId,
                     id,
                     prompt,
-                    visible,
+                    cards.visible,
                     request,
                     recheck,
                 ) {
@@ -307,7 +299,7 @@ internal constructor(
     }
 
     private fun put(request: BrowserRequest, entry: Entry) {
-        recent.remove(request)
+        cards.markActive(request)
         mutable.update { it + (request to entry) }
     }
 
@@ -315,8 +307,8 @@ internal constructor(
         val entries = mutable.value
         val entry = entries[request] ?: return
         if (
-            request in visible.keys ||
-                request in refreshAgain ||
+            cards.isVisible(request) ||
+                cards.hasPending(request) ||
                 inFlight[request.token] == request ||
                 entry.followup.isPending
         )
@@ -331,7 +323,7 @@ internal constructor(
                 ApprovalState.ReadFailed -> entry.browserId != null
                 else -> return
             }
-        val evicted = recent.keyToEvict(request, retain) ?: return
+        val evicted = cards.keyToEvict(request, retain) ?: return
         mutable.value = entries - evicted
     }
 }

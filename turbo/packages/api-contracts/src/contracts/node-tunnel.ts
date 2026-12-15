@@ -17,7 +17,7 @@ import { apiErrorSchema } from "./errors";
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
-export const NODE_SCREEN_CAPABILITY = "node.screen.v1";
+export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
 export const NODE_TRICKLE_CAPABILITY = "node.webrtc.trickle.v1";
@@ -134,6 +134,21 @@ export const nodeTunnelContract = initContract().router({
     body: object({ nodeId: uuid() }).strict(),
     responses: { 200: object({ ok: literal(true) }), ...sandboxErrors },
     summary: "Stop advertising this Run's Sandbox node",
+  },
+  relayCity: {
+    method: "GET",
+    path: "/api/node-tunnel/relay-city",
+    headers: authHeadersSchema,
+    query: object({
+      colo: string().regex(/^[A-Z]{3}$/),
+      locale: string().max(32),
+    }),
+    responses: {
+      200: object({ city: string().nullable() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+    },
+    summary: "Resolve a computer's relay edge code for the network display",
   },
   keys: {
     method: "GET",

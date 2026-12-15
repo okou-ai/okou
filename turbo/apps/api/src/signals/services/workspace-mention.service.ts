@@ -104,22 +104,67 @@ export function workspaceMentionPrompt(args: {
   }
 
   lines.push(
-    'These files and skills live on the user\'s computer, not inside the cloud sandbox. Nothing is copied or mounted automatically. For an available workspace skill, read its `SKILL.md` or command markdown at the recorded `path` on that computer before executing it (`scope: "workspace"` paths are relative to `workspacePath` unless absolute; `scope: "personal"` paths live under the user\'s home directory). For an available file or directory, resolve `path` relative to `workspacePath`. Access them via `okou remote exec --connection-id <connectionId> --reason "<purpose>" \'<command>\'` (or `okou remote download --connection-id <connectionId> --reason "<purpose>" <remote-path> <local-path>` for bulk reads). References do not grant extra device access; if the device requires approval, request access through `okou remote request-access <deviceId>`. Unavailable references cannot be read: do not substitute another path or claim to have read them.',
+    'These files and skills live on the user\'s computer, not inside the cloud sandbox. Nothing is copied or mounted automatically. For an available workspace skill, read its `SKILL.md` or command markdown at the recorded `path` on that computer before executing it (`scope: "workspace"` paths are relative to `workspacePath` unless absolute; `scope: "personal"` paths live under the user\'s home directory). For an available file or directory, resolve `path` relative to `workspacePath`. Access them via `okou remote exec --connection-id <connectionId> --reason "<purpose>" \'<command>\'` (or `okou remote download --connection-id <connectionId> --reason "<purpose>" <remote-path> <local-path>` for bulk reads). References do not grant extra device access; if the device requires approval, request access through `okou remote request-access <deviceId> --reason "<purpose>" --callback-prompt "<next step>"`. Unavailable references cannot be read: do not substitute another path or claim to have read them.',
   );
 
   return lines.join("\n");
 }
 
-function workspaceMentionTargetsSubquery(input: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly workspaceIds: readonly string[];
-}) {
+function workspaceMentionColumns() {
   return {
-    orgId: input.orgId,
-    userId: input.userId,
-    workspaceIds: [...input.workspaceIds],
+    workspaceId: projects.id,
+    name: projects.name,
+    path: projects.path,
+    connectionId: computerUseHosts.id,
+    deviceId: computerUseHosts.id,
+    computerName: computerUseHosts.displayName,
   };
+}
+
+function workspaceMentionJoinCondition() {
+  return and(
+    eq(computerUseHosts.id, projects.connectionId),
+    eq(computerUseHosts.orgId, projects.orgId),
+    eq(computerUseHosts.userId, projects.userId),
+    isNull(computerUseHosts.revokedAt),
+  );
+}
+
+function workspaceMentionWhere(
+  input: WorkspaceMentionInput,
+  workspaceIds: readonly string[],
+) {
+  return and(
+    eq(projects.orgId, input.orgId),
+    eq(projects.userId, input.userId),
+    isNotNull(projects.connectionId),
+    isNotNull(projects.path),
+    inArray(projects.id, [...workspaceIds]),
+  );
+}
+
+function formatWorkspaceMentionRows(
+  refs: ReturnType<typeof userMessageReferences>,
+  rows: readonly {
+    readonly workspaceId: string;
+    readonly name: string;
+    readonly path: string | null;
+    readonly connectionId: string;
+    readonly deviceId: string;
+    readonly computerName: string;
+  }[],
+): string {
+  const targets = new Map<string, ResolvedWorkspaceMentionTarget>();
+  for (const row of rows) {
+    if (row.path !== null) {
+      targets.set(row.workspaceId, { ...row, path: row.path });
+    }
+  }
+  return workspaceMentionPrompt({
+    workspaceFiles: refs.workspaceFiles,
+    workspaceSkills: refs.workspaceSkills,
+    targets,
+  });
 }
 
 export const resolveWorkspaceMentionPrompt$ = command(
@@ -133,55 +178,13 @@ export const resolveWorkspaceMentionPrompt$ = command(
     if (workspaceIds.length === 0) {
       return "";
     }
-    const queryInput = workspaceMentionTargetsSubquery({
-      orgId: input.orgId,
-      userId: input.userId,
-      workspaceIds,
-    });
     const rows = await get(db$)
-      .select({
-        workspaceId: projects.id,
-        name: projects.name,
-        path: projects.path,
-        connectionId: computerUseHosts.id,
-        deviceId: computerUseHosts.id,
-        computerName: computerUseHosts.displayName,
-      })
+      .select(workspaceMentionColumns())
       .from(projects)
-      .innerJoin(
-        computerUseHosts,
-        and(
-          eq(computerUseHosts.id, projects.connectionId),
-          eq(computerUseHosts.orgId, projects.orgId),
-          eq(computerUseHosts.userId, projects.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .where(
-        and(
-          eq(projects.orgId, queryInput.orgId),
-          eq(projects.userId, queryInput.userId),
-          isNotNull(projects.connectionId),
-          isNotNull(projects.path),
-          inArray(projects.id, queryInput.workspaceIds),
-        ),
-      );
+      .innerJoin(computerUseHosts, workspaceMentionJoinCondition())
+      .where(workspaceMentionWhere(input, workspaceIds));
     signal.throwIfAborted();
-    const targets = new Map<string, ResolvedWorkspaceMentionTarget>();
-    for (const row of rows) {
-      if (row.path === null) {
-        continue;
-      }
-      targets.set(row.workspaceId, {
-        ...row,
-        path: row.path,
-      });
-    }
-    return workspaceMentionPrompt({
-      workspaceFiles: refs.workspaceFiles,
-      workspaceSkills: refs.workspaceSkills,
-      targets,
-    });
+    return formatWorkspaceMentionRows(refs, rows);
   },
 );
 
@@ -198,47 +201,10 @@ export function createWorkspaceMentionPrompt(
       return "";
     }
     const rows = await get(db$)
-      .select({
-        workspaceId: projects.id,
-        name: projects.name,
-        path: projects.path,
-        connectionId: computerUseHosts.id,
-        deviceId: computerUseHosts.id,
-        computerName: computerUseHosts.displayName,
-      })
+      .select(workspaceMentionColumns())
       .from(projects)
-      .innerJoin(
-        computerUseHosts,
-        and(
-          eq(computerUseHosts.id, projects.connectionId),
-          eq(computerUseHosts.orgId, projects.orgId),
-          eq(computerUseHosts.userId, projects.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .where(
-        and(
-          eq(projects.orgId, input.orgId),
-          eq(projects.userId, input.userId),
-          isNotNull(projects.connectionId),
-          isNotNull(projects.path),
-          inArray(projects.id, workspaceIds),
-        ),
-      );
-    const targets = new Map<string, ResolvedWorkspaceMentionTarget>();
-    for (const row of rows) {
-      if (row.path === null) {
-        continue;
-      }
-      targets.set(row.workspaceId, {
-        ...row,
-        path: row.path,
-      });
-    }
-    return workspaceMentionPrompt({
-      workspaceFiles: refs.workspaceFiles,
-      workspaceSkills: refs.workspaceSkills,
-      targets,
-    });
+      .innerJoin(computerUseHosts, workspaceMentionJoinCondition())
+      .where(workspaceMentionWhere(input, workspaceIds));
+    return formatWorkspaceMentionRows(refs, rows);
   });
 }

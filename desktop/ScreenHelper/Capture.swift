@@ -1,7 +1,8 @@
+import AppKit
 import ApplicationServices
 import CoreImage
-import Foundation
 import Darwin
+import Foundation
 import ScreenCaptureKit
 import VideoToolbox
 
@@ -11,37 +12,114 @@ import VideoToolbox
 enum ScreenHelper {
   static func main() async throws {
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { return }
-    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    let content = try await SCShareableContent.excludingDesktopWindows(
+      false, onScreenWindowsOnly: true)
     guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
       return
     }
+    guard let line = readLine(), let flags = Int(line) else { return }
+    let fast = flags & 4 != 0
+    let fps = fast ? 120 : 60
     let bounds = CGDisplayBounds(display.displayID)
-    let pixelWidth = CGFloat(CGDisplayCopyDisplayMode(display.displayID)?.pixelWidth ?? display.width)
-    let scale = min(pixelWidth / bounds.width, 1920 / bounds.width, 1080 / bounds.height)
+    let pixelWidth = CGFloat(
+      CGDisplayCopyDisplayMode(display.displayID)?.pixelWidth ?? display.width)
+    let scale = min(
+      pixelWidth / bounds.width, (fast ? 3840 : 1920) / bounds.width,
+      (fast ? 2160 : 1080) / bounds.height)
     let width = max(2, Int(bounds.width * scale) & ~1)
     let height = max(2, Int(bounds.height * scale) & ~1)
     let config = SCStreamConfiguration()
     config.width = width
     config.height = height
     config.pixelFormat = kCVPixelFormatType_32BGRA
-    config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+    config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
     config.queueDepth = 3
     config.showsCursor = true
     let filter = SCContentFilter(display: display, excludingWindows: [])
     let input = Input(bounds: bounds, width: width, height: height)
     signal(SIGPIPE, SIG_IGN)
+    let capture = Capture(width: width, height: height, flags: flags, fps: fps, input: input)
     try FileHandle.standardOutput.write(
-      contentsOf: Data([UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255)]))
+      contentsOf: Data([
+        UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
+        capture.codec,
+      ]))
     guard let mode = readLine() else { return }
-    let capture = Capture(width: width, height: height, h264: mode == "H", input: input)
+    if mode == "D" {
+      capture.setBitRate(width * height > 1920 * 1080 ? 50_000_000 : 16_000_000)
+    } else {
+      config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+    }
+    let cursor = Cursor()
+    let polling = Task { @MainActor in
+      while !Task.isCancelled {
+        if let shape = cursor.changedShape() { capture.write(3, shape) }
+        try await Task.sleep(for: .milliseconds(33))
+      }
+    }
+    defer { polling.cancel() }
     let stream = SCStream(filter: filter, configuration: config, delegate: capture)
     try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: .init(label: "screen"))
     try await stream.startCapture()
     await Task.detached {
-      while let line = readLine() { input.apply(line) }
+      while let line = readLine() {
+        if line == "C 1" || line == "C 0" {
+          let show = line == "C 0"
+          guard config.showsCursor != show else { continue }
+          config.showsCursor = show
+          do {
+            try await stream.updateConfiguration(config)
+            await cursor.enable(!show)
+          } catch {
+            config.showsCursor = !show
+          }
+        } else if line == "I" {
+          capture.requestKeyFrame()
+        } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
+          capture.setBitRate(target)
+        } else {
+          input.apply(line)
+        }
+      }
       input.release()
     }.value
     try await stream.stopCapture()
+  }
+}
+
+// Send a cursor image and its hot spot only when the shape changes. The
+// browser moves it locally. Observers keep the system cursor in the video.
+@MainActor
+private final class Cursor {
+  private var enabled = false
+  private var previous: NSCursor?
+
+  func enable(_ value: Bool) {
+    enabled = value
+    previous = nil
+  }
+
+  func changedShape() -> Data? {
+    guard enabled, let cursor = NSCursor.currentSystem, cursor != previous else { return nil }
+    previous = cursor
+    let image = cursor.image
+    let width = Int(image.size.width)
+    let height = Int(image.size.height)
+    guard (1...128).contains(width), (1...128).contains(height),
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+      let context = NSGraphicsContext(bitmapImageRep: bitmap)
+    else { return Data([0]) }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    image.draw(in: CGRect(origin: .zero, size: image.size))
+    NSGraphicsContext.restoreGraphicsState()
+    guard let png = bitmap.representation(using: .png, properties: [:]), png.count <= 65534
+    else { return Data([0]) }
+    return Data([UInt8(clamping: Int(cursor.hotSpot.x)), UInt8(clamping: Int(cursor.hotSpot.y))])
+      + png
   }
 }
 
@@ -52,32 +130,63 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private let lock = NSLock()
   private var busy = false
   private var latest: CMSampleBuffer?
+  private var pendingBitRate: Int?
+  private var forceKey = false
+  private let outputLock = NSLock()
+  private(set) var codec: UInt8 = 3
+
+  func requestKeyFrame() {
+    lock.lock()
+    forceKey = true
+    lock.unlock()
+  }
+
+  func setBitRate(_ target: Int) {
+    lock.lock()
+    pendingBitRate = target
+    lock.unlock()
+  }
 
   private let input: Input
 
-  init(width: Int, height: Int, h264: Bool, input: Input) {
+  init(width: Int, height: Int, flags: Int, fps: Int, input: Input) {
     self.input = input
     super.init()
-    guard h264 else { return }
+    if flags & 2 != 0, prepare(width, height, fps, hevc: true) {
+      codec = 2
+    } else if flags & 1 != 0, prepare(width, height, fps, hevc: false) {
+      codec = 1
+    }
+  }
+
+  private func prepare(_ width: Int, _ height: Int, _ fps: Int, hevc: Bool) -> Bool {
     let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true]
     var session: VTCompressionSession?
-    guard VTCompressionSessionCreate(
-      allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264,
-      encoderSpecification: spec as CFDictionary, imageBufferAttributes: nil,
-      compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
-      compressionSessionOut: &session) == noErr, let session else { return }
+    guard
+      VTCompressionSessionCreate(
+        allocator: nil, width: Int32(width), height: Int32(height),
+        codecType: hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
+        encoderSpecification: spec as CFDictionary, imageBufferAttributes: nil,
+        compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
+        compressionSessionOut: &session) == noErr, let session
+    else { return false }
     let properties: [CFString: Any] = [
       kVTCompressionPropertyKey_RealTime: true,
       kVTCompressionPropertyKey_AllowFrameReordering: false,
-      kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
-      kVTCompressionPropertyKey_ExpectedFrameRate: 60,
-      kVTCompressionPropertyKey_MaxKeyFrameInterval: 120,
+      kVTCompressionPropertyKey_ProfileLevel: hevc
+        ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
+      kVTCompressionPropertyKey_ExpectedFrameRate: fps,
+      kVTCompressionPropertyKey_MaxKeyFrameInterval: fps * 2,
       kVTCompressionPropertyKey_AverageBitRate: 6_000_000,
     ]
     guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
       VTCompressionSessionPrepareToEncodeFrames(session) == noErr
-    else { return }
+    else {
+      VTCompressionSessionInvalidate(session)
+      return false
+    }
     encoder = session
+    return true
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -86,8 +195,10 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     exit(1)
   }
 
-  func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
-              of type: SCStreamOutputType) {
+  func stream(
+    _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
+    of type: SCStreamOutputType
+  ) {
     guard type == .screen, sample.isValid, sample.imageBuffer != nil,
       let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
         as? [[SCStreamFrameInfo: Any]],
@@ -114,26 +225,40 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
         return
       }
       latest = nil
+      let keyFrame = forceKey
+      forceKey = false
+      let bitRate = pendingBitRate
+      pendingBitRate = nil
       lock.unlock()
       autoreleasepool {
         if let encoder {
+          // Apply changes between frames without blocking the input loop or
+          // queuing work behind a potentially long-running drain.
+          if let bitRate {
+            VTSessionSetProperty(
+              encoder, key: kVTCompressionPropertyKey_AverageBitRate,
+              value: NSNumber(value: bitRate))
+          }
+          let options = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
           let status = VTCompressionSessionEncodeFrame(
             encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp,
-            duration: .invalid, frameProperties: nil, infoFlagsOut: nil
+            duration: .invalid, frameProperties: keyFrame ? options : nil, infoFlagsOut: nil
           ) { status, _, buffer in
-            if status == noErr, let buffer, let data = Self.annexB(buffer) {
-              Self.write(50, data)
-            } else {
-              self.encoder = nil
-              self.jpeg(image)
+            guard status == noErr, let buffer, let (kind, data) = self.annexB(buffer) else {
+              self.input.release()
+              exit(1)
             }
+            self.write(kind, data)
           }
-          // Serialize callbacks, including the initial key frame.
-          if status == noErr {
+          // Keep one frame in the encoder and never mix codecs mid-session.
+          guard status == noErr,
             VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
-            return
+              == noErr
+          else {
+            input.release()
+            exit(1)
           }
-          self.encoder = nil
+          return
         }
         jpeg(image)
       }
@@ -144,55 +269,71 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     if let data = context.jpegRepresentation(
       of: CIImage(cvPixelBuffer: image), colorSpace: CGColorSpaceCreateDeviceRGB())
     {
-      Self.write(21, data)
+      write(1, data)
     }
   }
 
-  private static func write(_ format: UInt8, _ data: Data) {
+  func write(_ format: UInt8, _ data: Data) {
+    outputLock.lock()
+    defer { outputLock.unlock() }
     var size = UInt32(data.count).bigEndian
     var header = Data([format])
     withUnsafeBytes(of: &size) { header.append(contentsOf: $0) }
-    try? FileHandle.standardOutput.write(contentsOf: header)
-    try? FileHandle.standardOutput.write(contentsOf: data)
+    do {
+      try FileHandle.standardOutput.write(contentsOf: header)
+      try FileHandle.standardOutput.write(contentsOf: data)
+    } catch {
+      input.release()
+      exit(1)
+    }
   }
 
   // Convert length-prefixed VideoToolbox NAL units to Annex B, with the
-  // decoder configuration preceding each key frame. noVNC expects one slice.
-  private static func annexB(_ sample: CMSampleBuffer) -> Data? {
+  // decoder configuration preceding each key frame.
+  private func annexB(_ sample: CMSampleBuffer) -> (UInt8, Data)? {
     guard let block = sample.dataBuffer, let format = sample.formatDescription else { return nil }
     let start: [UInt8] = [0, 0, 0, 1]
     var result = Data()
-    let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+    let attachments =
+      CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
       as? [[CFString: Any]]
-    if attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true {
-      for index in 0...1 {
+    let key = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
+    if key {
+      for index in 0..<(codec == 2 ? 3 : 2) {
         var bytes: UnsafePointer<UInt8>?
         var size = 0
         var prefix: Int32 = 0
-        guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-          format, parameterSetIndex: index, parameterSetPointerOut: &bytes,
-          parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &prefix
-        ) == noErr, let bytes, prefix == 4 else { return nil }
+        let status: OSStatus
+        if codec == 2 {
+          status = CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+            format, parameterSetIndex: index, parameterSetPointerOut: &bytes,
+            parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &prefix)
+        } else {
+          status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+            format, parameterSetIndex: index, parameterSetPointerOut: &bytes,
+            parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &prefix
+          )
+        }
+        guard status == noErr, let bytes, prefix == 4 else { return nil }
         result.append(contentsOf: start)
         result.append(bytes, count: size)
       }
     }
     let count = CMBlockBufferGetDataLength(block)
     var bytes = [UInt8](repeating: 0, count: count)
-    guard CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count, destination: &bytes)
-      == noErr else { return nil }
+    guard
+      CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count, destination: &bytes)
+        == noErr
+    else { return nil }
     var offset = 0
-    var slices = 0
     while offset + 4 <= count {
       let length = bytes[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
       offset += 4
       guard length > 0, offset + length <= count else { return nil }
-      let type = bytes[offset] & 31
-      if type == 1 || type == 5 { slices += 1 }
       result.append(contentsOf: start)
       result.append(contentsOf: bytes[offset..<(offset + length)])
       offset += length
     }
-    return offset == count && slices == 1 ? result : nil
+    return offset == count && count > 0 ? (key ? 1 : 2, result) : nil
   }
 }

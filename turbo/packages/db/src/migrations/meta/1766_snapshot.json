@@ -1,5 +1,5 @@
 {
-  "id": "0f9d2339-87f7-4182-9090-7899736963d3",
+  "id": "d174b6dd-013d-4c56-983d-a6574cd6feb7",
   "prevId": "dda23859-2f43-464c-911a-5bbd1852ca08",
   "version": "7",
   "dialect": "postgresql",
@@ -25,13 +25,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "counts_toward_concurrency": {
-          "name": "counts_toward_concurrency",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "chat_thread_id": {
           "name": "chat_thread_id",
@@ -15884,6 +15877,44 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_task_progress_user": {
+          "name": "idx_get_started_task_progress_user",
+          "columns": [
+            {
+              "expression": "(\"input\"->>'type')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"get_started_task_facts\".\"input\"->>'type' in ('connector.oauth-authorized', 'workflow.run-completed', 'invitation.accepted', 'imessage.identity-linked', 'slack.oauth-authorized')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_task_progress_slack": {
+          "name": "idx_get_started_task_progress_slack",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"get_started_task_facts\".\"input\"->>'type' = 'slack.oauth-authorized'",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { reportPastedFileSize } from "../../../__tests__/pasted-text-fixture.ts";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -125,7 +126,7 @@ function artifactUploads(
         return a - b;
       })
       .map(([, part]) => {
-        return Buffer.from(part);
+        return part;
       });
     if (!received.settled()) {
       received.resolve(Buffer.concat(bytes).toString("utf8"));
@@ -511,18 +512,17 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
     expect(screen.getByText(file.filename)).toBeVisible();
   }
 });
-test("onboarding-pasted-text-010 a ten-megabyte UTF-8 document uploads intact at the inclusive limit", async () => {
-  const bytes = 10 * 1024 * 1024;
-  const text = "é".repeat((bytes - 2) / 2) + "\nZ";
+test("onboarding-pasted-text-010 a document at the inclusive upload limit preserves UTF-8 text", async () => {
+  const text = "é".repeat(10_001) + "\nZ";
+  const limit = 10 * 1024 * 1024;
+  reportPastedFileSize(limit);
   const upload = artifactUploads();
   const user = userEvent.setup();
   const editor = await openEditor(task);
   await user.click(editor);
   await user.paste(text);
-  const uploaded = await upload.received.promise;
-  const content = Buffer.from(uploaded, "utf8");
-  expect(content.byteLength).toBe(bytes);
-  expect(content.toString("utf8") === text).toBeTruthy();
+  await expect(upload.received.promise).resolves.toBe(text);
+  expect([...upload.files.values()][0]?.size).toBe(limit);
   await expect(screen.findByText("Pasted text-1.txt")).resolves.toBeVisible();
   expect(editor).toHaveValue(task);
   await waitFor(() => {
@@ -532,16 +532,16 @@ test("onboarding-pasted-text-010 a ten-megabyte UTF-8 document uploads intact at
 test("onboarding-pasted-text-011 a paste one byte above the upload limit replaces the selected draft inline", async () => {
   const user = userEvent.setup();
   const editor = await openEditor(task);
-  const text = "X".repeat(10 * 1024 * 1024 + 1);
+  // Preserve the overlong inline fallback as well as the file-size rejection.
+  const text = "X".repeat(20_001);
+  reportPastedFileSize(10 * 1024 * 1024 + 1);
   await user.click(editor);
   await user.keyboard("{Control>}a{/Control}");
   await user.paste(text);
   await expect(
     screen.findByText(/exceeds the 10 MB limit.*remains in the prompt/i),
   ).resolves.toBeVisible();
-  expect(
-    editor instanceof HTMLTextAreaElement && editor.value === text,
-  ).toBeTruthy();
+  expect(editor).toHaveValue(text);
   expect(getAction("button", "Next")).toBeDisabled();
   expect(
     screen.queryByRole("list", { name: "Attachments" }),

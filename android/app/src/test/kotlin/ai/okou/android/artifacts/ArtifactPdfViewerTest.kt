@@ -193,7 +193,7 @@ internal class ArtifactPdfViewerTest {
                             description = "Sample PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = pdfFile,
+                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -233,7 +233,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                         onLockPagingChanged = { lockStates.add(it) },
                     )
                 }
@@ -282,7 +282,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -315,7 +315,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Old API PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -344,7 +344,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Corrupt PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -365,7 +365,7 @@ internal class ArtifactPdfViewerTest {
                     problem = ArtifactProblem.Denied,
                 ),
             )
-        val unavailableLocal = mutableStateOf(false)
+        val localFile = mutableStateOf<LocalFileState?>(null)
 
         compose.setContent {
             OkouTheme {
@@ -375,7 +375,7 @@ internal class ArtifactPdfViewerTest {
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    unavailableLocal = unavailableLocal.value,
+                    localFile = localFile.value,
                 )
             }
         }
@@ -386,7 +386,7 @@ internal class ArtifactPdfViewerTest {
         )
         compose.onNodeWithText("Retry").assertDoesNotExist()
 
-        compose.runOnIdle { unavailableLocal.value = true }
+        compose.runOnIdle { localFile.value = LocalFileState.Unavailable }
         compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
         compose.onNodeWithText("Retry").assertDoesNotExist()
     }
@@ -416,7 +416,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Links PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                         shareSnackbar = remember { SnackbarHostState() },
                     )
                 }
@@ -501,7 +501,7 @@ internal class ArtifactPdfViewerTest {
                     description = "Deleted draft",
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    localFile = missing,
+                    localFile = LocalFileState.Ready(missing),
                 )
             }
         }
@@ -534,7 +534,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Predictive Back PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -590,7 +590,7 @@ internal class ArtifactPdfViewerTest {
         val pdfFile = temporary.newFile("locked-async.pdf").apply { writeText("%PDF-locked") }
         val lateHandle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
         var wrongAttemptGate: CompletableDeferred<PdfDocument>? = null
-        var cancelAttemptGate: CompletableDeferred<PdfDocument>? = null
+        val cancelAttemptGate = CompletableDeferred<PdfDocument>()
         val cancelAttemptStarted = CompletableDeferred<Unit>()
         val opener = PdfDocumentOpener { _, _, password ->
             when (password) {
@@ -598,7 +598,7 @@ internal class ArtifactPdfViewerTest {
                 "wrong-pass" -> checkNotNull(wrongAttemptGate).await()
                 "slow-pass" -> {
                     cancelAttemptStarted.complete(Unit)
-                    withContext(NonCancellable) { checkNotNull(cancelAttemptGate).await() }
+                    withContext(NonCancellable) { cancelAttemptGate.await() }
                 }
                 else -> lateHandle.document
             }
@@ -617,7 +617,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Async Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -645,21 +645,24 @@ internal class ArtifactPdfViewerTest {
         compose.onNodeWithText("Unlock").assertIsEnabled()
 
         // Submit and dismiss while verification is still in flight -> cancels & closes late doc.
-        cancelAttemptGate = CompletableDeferred()
-        compose.onNodeWithText("Unlock").performClick()
-        compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
-        compose.onNodeWithText("Cancel").performClick()
-        compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
+        try {
+            compose.onNodeWithText("Unlock").performClick()
+            compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
 
-        cancelAttemptGate.complete(lateHandle.document)
-        compose.waitUntil(5_000) { lateHandle.closed.get() }
-        compose.waitForIdle()
-        assertTrue(
-            "Expected late PdfDocument closed when dismissed during unlock",
-            lateHandle.closed.get(),
-        )
-        compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
-        compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+            cancelAttemptGate.complete(lateHandle.document)
+            compose.waitUntil(5_000) { lateHandle.closed.get() }
+            compose.waitForIdle()
+            assertTrue(
+                "Expected late PdfDocument closed when dismissed during unlock",
+                lateHandle.closed.get(),
+            )
+            compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
+            compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+        } finally {
+            cancelAttemptGate.cancel()
+        }
     }
 
     @Test
@@ -692,7 +695,7 @@ internal class ArtifactPdfViewerTest {
                         description = item.title,
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = localState.value,
+                        localFile = localState.value?.let(LocalFileState::Ready),
                     )
                 }
             }
@@ -817,7 +820,7 @@ internal class ArtifactPdfViewerTest {
                             description = "Dispose Race PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = pdfFile,
+                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -881,7 +884,7 @@ internal class ArtifactPdfViewerTest {
                                 description = item.title,
                                 modifier = Modifier.fillMaxSize(),
                                 active = true,
-                                localFile = localState.value,
+                                localFile = localState.value?.let(LocalFileState::Ready),
                             )
                         }
                     }
@@ -960,7 +963,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Themed PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -1012,7 +1015,7 @@ internal class ArtifactPdfViewerTest {
                         description = "Large PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = pdfFile,
+                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }

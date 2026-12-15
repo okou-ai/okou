@@ -861,6 +861,7 @@ export const clientDescriptorManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

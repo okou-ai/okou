@@ -309,11 +309,10 @@ struct ChatDetailView: View {
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
       .padding(.top, topSpacing)
-    case .failure(let message, let state, let showsAvatar, let topSpacing, let providerMessage):
+    case .failure(let message, let state, let showsAvatar, let topSpacing):
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
-        AssistantFailureRecoveryCard(
-          failure: state.failure, conversation: conversation, providerMessage: providerMessage)
+        AssistantFailureRecoveryCard(failure: state.failure, conversation: conversation)
       }
       .background {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }

@@ -1,76 +1,43 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
-import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalBrowserUserActions = staticCompositionLocalOf<BrowserUserActionModel?> { null }
-
 @Composable
 internal fun BrowserUserActionCard(
     request: BrowserUserActionRequest,
-    source: String,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalBrowserUserActions.current
-    if (model == null) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.browserUserActions
+    if (cards == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
-    val activity = LocalActivity.current
-    DisposableEffect(model, request, source, activity) {
-        model.mount(request)
-        onDispose {
-            model.unmount(request, source, recreating = activity?.isChangingConfigurations == true)
-        }
-    }
-    LifecycleResumeEffect(model, request) {
-        model.resume(request)
-        onPauseOrDispose { model.pause(request) }
-    }
-    val current by
-        remember(model, request) { model.observe(request) }
-            .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
-    val entry = current
-    val editor = entry?.editor?.takeIf { it.source == source }
-    val focus = remember(model, request) { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    var returnFocus by
-        remember(model, request, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    LaunchedWhenInteractive(editor != null, entry?.operation, returnFocus) {
-        if (editor == null && entry?.operation == null && returnFocus) {
-            if (
-                inputMode.inputMode == InputMode.Keyboard &&
-                    entry != null &&
+    val entry = model.activeEntry(request)
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            request,
+            busy = entry?.operation != null,
+            enabled =
+                entry != null &&
                     !entry.terminalProblem &&
-                    (entry.showsCheck || entry.pending && entry.editor == null || entry.canContinue)
-            ) {
-                try {
-                    focus.requestFocus()
-                } catch (_: IllegalStateException) {}
-            }
-            returnFocus = false
-        }
-    }
+                    entry.editor == null &&
+                    (entry.showsCheck || entry.canStart || entry.canContinue),
+        )
     if (entry?.problem == BrowserActionProblem.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -90,14 +57,26 @@ internal fun BrowserUserActionCard(
         } else {
             val loaded = checkNotNull(entry)
             BrowserActionStatus(loaded)
-            if (editor == null)
-                BrowserActionButtons(loaded, model, focus) {
-                    returnFocus = inputMode.inputMode == InputMode.Keyboard
-                    model.open(request, source)
+            if (loaded.editor == null)
+                BrowserActionButtons(loaded, model, focus.requester) {
+                    focus.open(ConversationCardOverlay.Browser(request))
                 }
         }
     }
-    if (entry != null && editor != null) BrowserUserActionSheet(entry, editor, model)
+}
+
+@Composable
+internal fun BrowserUserActionModel.activeEntry(
+    request: BrowserUserActionRequest,
+): BrowserActionEntry? {
+    LifecycleResumeEffect(this, request) {
+        activate(request)
+        onPauseOrDispose { deactivate(request) }
+    }
+    val entry by
+        remember(this, request) { observe(request) }
+            .collectAsStateWithLifecycle(remember(this, request) { currentEntry(request) })
+    return entry
 }
 
 @Composable
@@ -157,7 +136,7 @@ private fun BrowserActionButtons(
                     Text(stringResource(R.string.conversation_action_check_status))
                 }
             }
-        entry.pending && entry.editor == null ->
+        entry.pending ->
             ConversationActionButtons {
                 Button(open, Modifier.focusRequester(focus), enabled = entry.canStart) {
                     Text(stringResource(R.string.browser_input_enter))

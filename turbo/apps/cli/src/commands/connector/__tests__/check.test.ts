@@ -364,17 +364,16 @@ describe("Run identity and Chat allowance", () => {
       scheme + to + "/connectors/slack/reconnect/" + selected,
     );
   });
-  it("returns the callback for the exact account and the originating chat", async () => {
+  it("requires a next step to generate the run account reconnect link", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
     const { selected } = await admitted(cli, { reason: "credential_expired" });
     diagnose(cli, environment);
     const out = await text(...byName);
+    expect(out).toContain(selected);
     expect(out).toContain(
-      "/slack/reconnect/" +
-        selected +
-        "?callbackPrompt=SOMETHING_AGENT_WANT_TO_BE_CALLBACK&threadId=" +
-        thread,
+      "okou connector search slack --limit 1 --callback-prompt",
     );
+    expect(out).not.toContain("/slack/reconnect/");
   });
 });
 
@@ -488,8 +487,9 @@ describe("diagnosis and recovery", () => {
       },
       actions: expect.arrayContaining([
         expect.objectContaining({
-          url: expect.stringContaining(
-            "https://app.example.test/connectors/slack/reconnect/" + selected,
+          kind: "command",
+          command: expect.stringContaining(
+            "okou connector search slack --limit 1 --callback-prompt",
           ),
         }),
         expect.objectContaining({
@@ -875,11 +875,18 @@ describe("server policy", () => {
     expect(out).toContain("--permission 'chat:admin'");
     expect(out).not.toContain("--permission 'chat:read'");
     const body = await json(...byUrl);
-    expect(out).toContain("--callback-prompt");
+    const commands = out.split("\n").filter((line) => {
+      return line.includes("okou connector permission-request");
+    });
+    expect(commands).toHaveLength(2);
+    for (const command of commands) {
+      expect(command).toContain("--callback-prompt");
+    }
     expect(body).toMatchObject({
       diagnostic: { permission: matches },
       actions: expect.arrayContaining([
         expect.objectContaining({
+          command: expect.stringContaining("--callback-prompt"),
           callbackCommand: expect.stringContaining("--callback-prompt"),
         }),
       ]),

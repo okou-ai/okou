@@ -104,6 +104,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
         minSdk = 28
@@ -602,6 +603,8 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)
     implementation(libs.firebase.messaging)

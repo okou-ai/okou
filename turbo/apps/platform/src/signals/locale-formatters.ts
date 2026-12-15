@@ -7,6 +7,13 @@ import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 // app locale or display time zone changes. Consumers only use side-effect-free
 // methods such as format, formatToParts, resolvedOptions, compare, and segment.
 
+export const regionNames$ = computed((get) => {
+  return new Intl.DisplayNames(get(locale$), {
+    type: "region",
+    fallback: "none",
+  });
+});
+
 /** IANA zone of the browser environment. */
 export const browserTimeZone$ = computed(() => {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -269,8 +276,8 @@ export const relativeTimeFormat$ = computed((get) => {
 });
 
 export interface AuditFormatters {
-  readonly timeZone: string;
-  readonly timeWithSeconds: Intl.DateTimeFormat;
+  readonly time: Intl.DateTimeFormat;
+  readonly shortDateTime: Intl.DateTimeFormat;
   readonly fullDateTime: Intl.DateTimeFormat;
   readonly dayHeading: Intl.DateTimeFormat;
   readonly dayHeadingWithYear: Intl.DateTimeFormat;
@@ -282,14 +289,21 @@ function buildAuditFormatters(
   timeZone: string,
 ): AuditFormatters {
   return {
-    timeZone,
-    timeWithSeconds: new Intl.DateTimeFormat(locale, {
+    time: new Intl.DateTimeFormat(locale, {
       timeZone,
       hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
       hour12: false,
     }),
+    shortDateTime: new Intl.DateTimeFormat(locale, {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }),
+    // The exact record keeps its seconds and names the offset it is shown in.
     fullDateTime: new Intl.DateTimeFormat(locale, {
       timeZone,
       day: "numeric",
@@ -299,6 +313,7 @@ function buildAuditFormatters(
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
+      timeZoneName: "shortOffset",
     }),
     dayHeading: new Intl.DateTimeFormat(locale, {
       timeZone,

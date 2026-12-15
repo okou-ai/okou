@@ -4,13 +4,11 @@ This guide covers how API server code under `turbo/apps/api/src/signals/` should
 build ccstate graphs: derived reads, explicit writes, graph-local ownership,
 and entry-owned orchestration.
 
-The general ccstate rules live in the [ccstate skill](../../.claude/skills/ccstate/SKILL.md)
-and its [command reference](../../.claude/skills/ccstate/references/commands.md).
-This document adds API-specific guidance for per-request and per-claim graphs.
-The database ownership, transaction, and signal-parameter restrictions below
-are stricter than patterns permitted by the general command reference and
-[database development guidance](../../.claude/skills/database-development/SKILL.md).
-Apply these stricter API rules when building API graphs.
+For per-request and per-claim graphs, follow the API rules below and
+[database guide](database.md). Construct command nodes before execution.
+Pass runtime values to existing commands. Keep ccstate accessors inside
+their callback, including when extracting shared logic. For browser-side
+ownership see [Platform ccstate](../app/platform-ccstate.md).
 
 The central rule is:
 

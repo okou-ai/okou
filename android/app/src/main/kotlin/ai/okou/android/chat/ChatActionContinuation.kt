@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import java.util.Locale
@@ -234,11 +235,12 @@ internal class ChatActionContinuation(
         key: K,
         recheck: Boolean,
         sortEventId: String = actionId,
+        isStale: () -> Boolean = { false },
         stillAllowed: suspend () -> Boolean,
     ): FollowupDelivery =
         track(threadId, actionId) {
             retry(visible, key, recheck) { verify ->
-                submit(prompt, sortEventId, verify, stillAllowed) { key in visible.keys }
+                submit(prompt, sortEventId, verify, stillAllowed, isStale) { key in visible.keys }
             }
         }
 
@@ -259,7 +261,9 @@ internal class ChatActionContinuation(
                         is Submission.Failed -> submission.failure
                     }
                 } catch (error: ApiFailure) {
-                    if (!error.isTransientApiFailure()) throw error
+                    // A receipt can settle this input even if its prerequisite is now gone.
+                    if (error.isWorkspaceSessionFailure()) throw error
+                    if (!error.isTransientApiFailure()) return capture() ?: throw error
                     error
                 }
             if (!failure.isTransientApiFailure()) return FollowupDelivery.Unconfirmed
@@ -317,6 +321,7 @@ internal class ChatActionContinuation(
         sortEventId: String,
         recheck: Boolean,
         stillAllowed: suspend () -> Boolean,
+        isStale: () -> Boolean = { false },
         visible: () -> Boolean = { true },
     ): Submission {
         if (recheck && !visible()) {
@@ -329,7 +334,8 @@ internal class ChatActionContinuation(
         var retriedUnauthorized = false
         while (true) {
             currentCoroutineContext().ensureActive()
-            val verify = recheck || retriedUnauthorized
+            // A timed grant can expire while the input receipt is being read.
+            val verify = recheck || retriedUnauthorized || isStale()
             val allowed =
                 try {
                     !verify || stillAllowed()

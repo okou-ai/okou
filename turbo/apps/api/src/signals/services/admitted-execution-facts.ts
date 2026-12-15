@@ -25,6 +25,7 @@ export interface AdmittedExecutionFacts {
   readonly nativeContinuation: NativeContinuation;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
+    readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
   };
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
@@ -34,6 +35,7 @@ export interface AdmittedExecutionFacts {
   /** First accepted non-secret Connector environment, before source precedence. */
   readonly connectorEnvironment: Environment;
   readonly integration: string | undefined;
+  readonly runContext?: string;
   readonly captureNetworkBodies: boolean;
   readonly debugRun: boolean;
   readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;

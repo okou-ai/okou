@@ -55,6 +55,7 @@ import {
   NODE_HOST_SESSION_PREFIX,
   generateNodeHostCredential,
   isNodeHostSessionId,
+  checkPresenceAuthority$,
   resolveComputerUseHost$,
   verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
@@ -221,13 +222,39 @@ export const hostAvailabilityFields = Object.freeze({
   livenessMode: computerUseHosts.livenessMode,
 });
 
+type AvailabilityHost = Pick<
+  ComputerUseHostRow,
+  keyof typeof hostAvailabilityFields
+>;
+
+function presenceAuthority(
+  host: AvailabilityHost,
+  now: Date,
+): ComputerUseHostAuthority | undefined {
+  if (
+    host.livenessMode === "heartbeat" ||
+    !host.sessionId ||
+    !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now)
+  ) {
+    return undefined;
+  }
+  return {
+    hostId: host.id,
+    orgId: host.orgId,
+    userId: host.userId,
+    sessionId: host.sessionId,
+    connectionGeneration: host.connectionGeneration,
+  };
+}
+
 /** Presence replaces only liveness; current server-owned authority is still required. */
 export const computerUseHostAvailability$ = command(
   async (
     { set },
-    host: Pick<ComputerUseHostRow, keyof typeof hostAvailabilityFields>,
+    host: AvailabilityHost,
     now: Date,
     signal: AbortSignal,
+    sessions?: ReadonlyMap<string, Date | null>,
   ): Promise<HostAvailability> => {
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
@@ -236,24 +263,12 @@ export const computerUseHostAvailability$ = command(
     if (host.livenessMode === "heartbeat") {
       return { online: computerUseHostIsOnline(host, now) };
     }
-    if (
-      !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now) ||
-      !host.sessionId
-    ) {
+    const authority = presenceAuthority(host, now);
+    if (!authority) {
       return { online: false };
     }
     const authorization = await settle(
-      set(
-        resolveComputerUseHost$,
-        {
-          hostId: host.id,
-          orgId: host.orgId,
-          userId: host.userId,
-          sessionId: host.sessionId,
-          connectionGeneration: host.connectionGeneration,
-        },
-        signal,
-      ),
+      set(checkPresenceAuthority$, authority, sessions, signal),
       signal,
     );
     if (!authorization.ok) {
@@ -271,9 +286,7 @@ export const computerUseHostAvailability$ = command(
       }
       throw authorization.error;
     }
-    const authorized = authorization.value;
-
-    if (authorized === null) {
+    if (!authorization.value) {
       return { online: false };
     }
     const span = trace
@@ -435,6 +448,66 @@ interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly permissions: ComputerUseHostRow["permissions"];
 }
 
+function checkMinimumHostVersion(
+  appVersion: string,
+  minimum: string | null,
+): DesktopUpgradeRequired | null {
+  return minimum !== null && !desktopVersionIsSupported(appVersion, minimum)
+    ? { status: "upgrade_required", minimumSupportedVersion: minimum }
+    : null;
+}
+
+function normalizeHostRegistration(params: {
+  readonly hostName: string;
+  readonly appVersion: string;
+  readonly osVersion: string;
+  readonly supportedCapabilities: readonly string[];
+}) {
+  return {
+    displayName: normalizeHostName(params.hostName),
+    appVersion: normalizeVersion(params.appVersion),
+    osVersion: normalizeOsVersion(params.osVersion),
+    supportedCapabilities: normalizeCapabilities(params.supportedCapabilities),
+  };
+}
+
+function resolveHostLivenessMode(
+  params: {
+    readonly livenessMode?: "presence";
+    readonly presenceOnly?: boolean;
+  },
+  fallback: "heartbeat" | "presence-only",
+): "heartbeat" | "presence" | "presence-only" {
+  return params.livenessMode
+    ? params.presenceOnly
+      ? "presence-only"
+      : "presence"
+    : fallback;
+}
+
+const clearHostSharesAndRevokePipes$ = command(
+  async (
+    { set },
+    hostId: string,
+    pendingMessage: string,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(writeDb$)
+      .delete(remoteShares)
+      .where(eq(remoteShares.connectionId, hostId));
+    signal.throwIfAborted();
+    if (
+      !(await set(
+        revokeRemotePipes$,
+        eq(remotePipes.connectionId, hostId),
+        signal,
+      ))
+    ) {
+      throw new Error(pendingMessage);
+    }
+  },
+);
+
 export const startComputerUseHost$ = command(
   async (
     { set },
@@ -447,27 +520,19 @@ export const startComputerUseHost$ = command(
   > => {
     signal.throwIfAborted();
     const db = set(writeDb$);
-    const displayName = normalizeHostName(params.hostName);
-    const appVersion = normalizeVersion(params.appVersion);
-    const osVersion = normalizeOsVersion(params.osVersion);
-    const supportedCapabilities = normalizeCapabilities(
-      params.supportedCapabilities,
-    );
+    const { displayName, appVersion, osVersion, supportedCapabilities } =
+      normalizeHostRegistration(params);
     const now = nowDate();
-    const livenessMode = params.livenessMode
-      ? params.presenceOnly
-        ? "presence-only"
-        : "presence"
-      : "heartbeat";
+    const livenessMode = resolveHostLivenessMode(params, "heartbeat");
     if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = desktopMinimumSupportedVersion();
-    if (
-      minimum !== null &&
-      !desktopVersionIsSupported(params.appVersion, minimum)
-    ) {
-      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    const upgradeRequired = checkMinimumHostVersion(
+      params.appVersion,
+      desktopMinimumSupportedVersion(),
+    );
+    if (upgradeRequired) {
+      return upgradeRequired;
     }
     const paired = db.$with("registered_desktop_host").as(
       db
@@ -582,27 +647,19 @@ export const enrollNodeComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = nodeMinimumSupportedVersion();
-    if (
-      minimum !== null &&
-      !desktopVersionIsSupported(params.appVersion, minimum)
-    ) {
-      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    const upgradeRequired = checkMinimumHostVersion(
+      params.appVersion,
+      nodeMinimumSupportedVersion(),
+    );
+    if (upgradeRequired) {
+      return upgradeRequired;
     }
 
     const db = set(writeDb$);
-    const displayName = normalizeHostName(params.hostName);
-    const appVersion = normalizeVersion(params.appVersion);
-    const osVersion = normalizeOsVersion(params.osVersion);
-    const supportedCapabilities = normalizeCapabilities(
-      params.supportedCapabilities,
-    );
+    const { displayName, appVersion, osVersion, supportedCapabilities } =
+      normalizeHostRegistration(params);
     const now = nowDate();
-    const livenessMode = params.livenessMode
-      ? params.presenceOnly
-        ? "presence-only"
-        : "presence"
-      : "presence-only";
+    const livenessMode = resolveHostLivenessMode(params, "presence-only");
     const { credential, hash } = generateNodeHostCredential();
     const candidateHostId = randomUUID();
 
@@ -673,17 +730,12 @@ export const enrollNodeComputerUseHost$ = command(
     if (!host) {
       throw new Error("Failed to enroll node host");
     }
-    await db.delete(remoteShares).where(eq(remoteShares.connectionId, host.id));
-    signal.throwIfAborted();
-    if (
-      !(await set(
-        revokeRemotePipes$,
-        eq(remotePipes.connectionId, host.id),
-        signal,
-      ))
-    ) {
-      throw new Error("Previous registration revocation pending");
-    }
+    await set(
+      clearHostSharesAndRevokePipes$,
+      host.id,
+      "Previous registration revocation pending",
+      signal,
+    );
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
     return {
@@ -724,27 +776,19 @@ export const startNodeComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = nodeMinimumSupportedVersion();
-    if (
-      minimum !== null &&
-      !desktopVersionIsSupported(params.appVersion, minimum)
-    ) {
-      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    const upgradeRequired = checkMinimumHostVersion(
+      params.appVersion,
+      nodeMinimumSupportedVersion(),
+    );
+    if (upgradeRequired) {
+      return upgradeRequired;
     }
     const db = set(writeDb$);
 
-    const displayName = normalizeHostName(params.hostName);
-    const appVersion = normalizeVersion(params.appVersion);
-    const osVersion = normalizeOsVersion(params.osVersion);
-    const supportedCapabilities = normalizeCapabilities(
-      params.supportedCapabilities,
-    );
+    const { displayName, appVersion, osVersion, supportedCapabilities } =
+      normalizeHostRegistration(params);
     const now = nowDate();
-    const livenessMode = params.livenessMode
-      ? params.presenceOnly
-        ? "presence-only"
-        : "presence"
-      : "heartbeat";
+    const livenessMode = resolveHostLivenessMode(params, "heartbeat");
 
     const [host] = await db
       .update(computerUseHosts)
@@ -780,19 +824,12 @@ export const startNodeComputerUseHost$ = command(
       return { status: "invalid_session" };
     }
     if (!supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)) {
-      await db
-        .delete(remoteShares)
-        .where(eq(remoteShares.connectionId, host.id));
-      signal.throwIfAborted();
-      if (
-        !(await set(
-          revokeRemotePipes$,
-          eq(remotePipes.connectionId, host.id),
-          signal,
-        ))
-      ) {
-        throw new Error("Shared registration revocation pending");
-      }
+      await set(
+        clearHostSharesAndRevokePipes$,
+        host.id,
+        "Shared registration revocation pending",
+        signal,
+      );
     }
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
@@ -861,19 +898,12 @@ export const revokeNodeComputerUseHost$ = command(
     if (!revoked) {
       return { status: "invalid_connection" };
     }
-    await db
-      .delete(remoteShares)
-      .where(eq(remoteShares.connectionId, revoked.id));
-    signal.throwIfAborted();
-    if (
-      !(await set(
-        revokeRemotePipes$,
-        eq(remotePipes.connectionId, revoked.id),
-        signal,
-      ))
-    ) {
-      throw new Error("Waiting for Pipe Worker revocation");
-    }
+    await set(
+      clearHostSharesAndRevokePipes$,
+      revoked.id,
+      "Waiting for Pipe Worker revocation",
+      signal,
+    );
     publishComputerUseAccessRevokedSafely({
       userId: revoked.userId,
       orgId: revoked.orgId,
@@ -963,6 +993,58 @@ interface NodeAccessParams {
   readonly requiredCapability: string;
 }
 
+const resolveOnlineTargetHost$ = command(
+  async (
+    { set },
+    params: NodeAccessParams & {
+      readonly runId?: string | null;
+      readonly ownerSession?: boolean;
+      readonly requireScreenForDesktop?: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { hasHosts, onlineHosts } = await set(
+      availableCommandHosts$,
+      {
+        orgId: params.orgId,
+        userId: params.userId,
+        targetHostId: params.targetHostId,
+        ...(params.runId !== undefined && params.runId !== null
+          ? { runId: params.runId }
+          : {}),
+        ...(params.ownerSession !== undefined
+          ? { ownerSession: params.ownerSession }
+          : {}),
+      },
+      nowDate(),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!hasHosts) {
+      return { status: "not_found" as const };
+    }
+    const host = onlineHosts.find((candidate) => {
+      return candidate.id === params.targetHostId;
+    });
+    if (!host) {
+      return { status: "host_offline" as const };
+    }
+    if (
+      (params.requireScreenForDesktop &&
+        params.services.includes("desktop") &&
+        !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
+      !host.supportedCapabilities.includes(params.requiredCapability) ||
+      (params.terminal &&
+        !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
+      (params.services.includes("resources") &&
+        !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
+    ) {
+      return { status: "host_unsupported" as const };
+    }
+    return { status: "online" as const, host };
+  },
+);
+
 /**
  * Verifies that the target host currently has active Remote Device access and
  * advertises the capability the grant needs before minting it, returning the
@@ -989,37 +1071,13 @@ export const resolveGrantedNodeAccess$ = command(
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
-    const now = nowDate();
-    const { hasHosts, onlineHosts } = await set(
-      availableCommandHosts$,
-      {
-        orgId: params.orgId,
-        userId: params.userId,
-        ...(params.runId !== null ? { runId: params.runId } : {}),
-        targetHostId: params.targetHostId,
-      },
-      now,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!hasHosts) {
-      return { status: "not_authorized" };
+    const resolved = await set(resolveOnlineTargetHost$, params, signal);
+    if (resolved.status !== "online") {
+      return resolved.status === "not_found"
+        ? { status: "not_authorized" }
+        : resolved;
     }
-    const host = onlineHosts.find((candidate) => {
-      return candidate.id === params.targetHostId;
-    });
-    if (!host) {
-      return { status: "host_offline" };
-    }
-    if (
-      !host.supportedCapabilities.includes(params.requiredCapability) ||
-      (params.terminal &&
-        !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
-      (params.services.includes("resources") &&
-        !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
-    ) {
-      return { status: "host_unsupported" };
-    }
+    const { host } = resolved;
     const allowedBase = {
       status: "allowed" as const,
       hostId: host.id,
@@ -1057,27 +1115,9 @@ export const resolveGrantedNodeAccess$ = command(
   },
 );
 
-function supportsBrowserService(
-  host: ComputerUseHostRow,
-  params: NodeAccessParams,
-) {
-  if (
-    (params.services.includes("desktop") &&
-      !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
-    !host.supportedCapabilities.includes(params.requiredCapability) ||
-    (params.terminal &&
-      !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
-    (params.services.includes("resources") &&
-      !host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))
-  ) {
-    return false;
-  }
-  return true;
-}
-
 export const resolveBrowserNodeAccess$ = command(
   async (
-    { get, set },
+    { set },
     params: NodeAccessParams,
     signal: AbortSignal,
   ): Promise<
@@ -1095,49 +1135,15 @@ export const resolveBrowserNodeAccess$ = command(
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
-    const now = nowDate();
-    const [existing] = await get(db$)
-      .select({
-        id: computerUseHosts.id,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.targetHostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          or(
-            eq(computerUseHosts.userId, params.userId),
-            sharedConnection(params),
-          ),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return { status: "not_found" };
-    }
-    const { onlineHosts } = await set(
-      availableCommandHosts$,
-      {
-        orgId: params.orgId,
-        userId: params.userId,
-        targetHostId: params.targetHostId,
-        ownerSession: true,
-      },
-      now,
+    const resolved = await set(
+      resolveOnlineTargetHost$,
+      { ...params, ownerSession: true, requireScreenForDesktop: true },
       signal,
     );
-    signal.throwIfAborted();
-    const host = onlineHosts.find((candidate) => {
-      return candidate.id === params.targetHostId;
-    });
-    if (!host) {
-      return { status: "host_offline" };
+    if (resolved.status !== "online") {
+      return resolved;
     }
-    if (!supportsBrowserService(host, params)) {
-      return { status: "host_unsupported" };
-    }
+    const { host } = resolved;
     if (
       host.userId !== params.userId &&
       !(await verifyClerkComputerUseMembership(params, signal))
@@ -1205,13 +1211,8 @@ export const heartbeatComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
     const db = set(writeDb$);
-
-    const displayName = normalizeHostName(params.hostName);
-    const appVersion = normalizeVersion(params.appVersion);
-    const osVersion = normalizeOsVersion(params.osVersion);
-    const supportedCapabilities = normalizeCapabilities(
-      params.supportedCapabilities,
-    );
+    const { displayName, appVersion, osVersion, supportedCapabilities } =
+      normalizeHostRegistration(params);
 
     const host = await set(resolveComputerUseHost$, params, signal);
     signal.throwIfAborted();
@@ -1331,12 +1332,39 @@ export const listComputerUseHosts$ = command(
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
+    // Recheck all listed sessions in one snapshot. A replaced generation
+    // must stay offline even when its old presence channel is still active.
+    const conditions = hosts.flatMap((host) => {
+      const authority = presenceAuthority(host, now);
+      return authority ? [computerUseHostAuthorityCondition(authority)] : [];
+    });
+    const current = conditions.length
+      ? await db
+          .select({
+            id: computerUseHosts.id,
+            validatedAt: computerUseHosts.sessionValidatedAt,
+          })
+          .from(computerUseHosts)
+          .where(or(...conditions))
+      : [];
+    signal.throwIfAborted();
+    const sessions = new Map(
+      current.map((row) => {
+        return [row.id, row.validatedAt];
+      }),
+    );
     return {
       hosts: await joinAll(
         hosts.map(async (host) => {
           return serializeHost(
             host,
-            await set(computerUseHostAvailability$, host, now, signal),
+            await set(
+              computerUseHostAvailability$,
+              host,
+              now,
+              signal,
+              sessions,
+            ),
           );
         }),
       ),

@@ -109,6 +109,7 @@ pub(super) fn runtime_for_command_test<'a>(
         openai_model: Cow::Borrowed(""),
         codex_runtime_config: None,
         codex_oauth_mode: false,
+        refresh_subscription_usage: false,
         codex_fast_mode: false,
         codex_ultrafast_mode: false,
         reasoning_effort: None,
@@ -643,12 +644,14 @@ fn specific_codex_failure_diagnostic_survives_later_generic_event() {
                     source: FailureDetailSource::CodexJsonl,
                     failure_reason: None,
                     codex_failure: None,
+                    antigravity_failure: None,
                 }),
                 CliFailureDiagnostic {
                     message: generic_message.to_string(),
                     source: FailureDetailSource::CodexJsonl,
                     failure_reason: None,
                     codex_failure: None,
+                    antigravity_failure: None,
                 },
             ),
             None,
@@ -671,6 +674,7 @@ fn codex_native_evidence_follows_the_selected_error_without_cross_event_status()
             native_kind: Some(CodexNativeFailureKind::Other),
             http_status: None,
         }),
+        antigravity_failure: None,
     };
     let response = CliFailureDiagnostic {
         message: "response disconnected".to_string(),
@@ -681,12 +685,14 @@ fn codex_native_evidence_follows_the_selected_error_without_cross_event_status()
             native_kind: Some(CodexNativeFailureKind::ResponseStreamDisconnected),
             http_status: Some(200),
         }),
+        antigravity_failure: None,
     };
     let generic = CliFailureDiagnostic {
         message: "turn failed".to_string(),
         source: FailureDetailSource::CodexJsonl,
         failure_reason: None,
         codex_failure: None,
+        antigravity_failure: None,
     };
     assert_eq!(
         select_failure_diagnostic(Some(&original), generic.clone()),
@@ -749,12 +755,14 @@ fn generic_codex_failure_diagnostic_replaces_prior_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "Unknown error".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -765,6 +773,7 @@ fn generic_codex_failure_diagnostic_replaces_prior_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         })
     );
 }
@@ -778,12 +787,14 @@ fn generic_codex_failure_diagnostic_does_not_replace_specific_claude_result() {
                 source: FailureDetailSource::ClaudeResult,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             }),
             CliFailureDiagnostic {
                 message: "Unknown error".to_string(),
                 source: FailureDetailSource::CodexJsonl,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             },
         ),
         None,
@@ -798,12 +809,14 @@ fn specific_codex_failure_diagnostic_replaces_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "You've hit your usage limit.".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -821,12 +834,14 @@ fn codex_failure_reason_replaces_generic_diagnostic() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "turn failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -844,12 +859,14 @@ fn generic_codex_reason_preserves_existing_specific_message() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "turn failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         },
     )
     .expect("reason-bearing generic diagnostic should update existing diagnostic");
@@ -866,12 +883,14 @@ fn carried_failure_reason_survives_message_replacement() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "request failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 

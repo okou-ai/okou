@@ -16,6 +16,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { browserRoutes } from "../browser";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { controlBrowserDeadline } from "./helpers/browser-deadline";
 import {
   createBrowserFixtures,
@@ -78,14 +79,12 @@ function versionUrlFor(cdpUrl: string): string {
   return versionUrl.href;
 }
 
-function browserSessionChangedEvents() {
-  return context.mocks.ably.publish.mock.calls
-    .filter((call) => {
-      return call[0] === "browserSessionChanged";
-    })
-    .map((call) => {
-      return call[1];
-    });
+function drainBrowserSessionChangedPublications(
+  publications: ReturnType<typeof captureAblyPublications>,
+) {
+  return publications.splice(0).filter(({ name }) => {
+    return name === "browserSessionChanged";
+  });
 }
 
 describe("Browser reuse, expiry, and viewer acquisition", () => {
@@ -479,7 +478,8 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         clearMockNow();
       });
 
-      const { start, provider } = await browserFixtures.fixture();
+      const publications = captureAblyPublications(context);
+      const { owned, start, provider } = await browserFixtures.fixture();
       let watching = false;
       let providerSessionReads = 0;
       let discoveryCalls = 0;
@@ -503,7 +503,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const opened = await browserFixtures.open(chat);
       const windowA = requireActiveWindow(opened);
       await flushWaitUntilForTest();
-      context.mocks.ably.publish.mockClear();
+      publications.splice(0);
 
       const operationId = randomUUID();
       watching = true;
@@ -530,8 +530,14 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       expect(providerSessionReads).toBe(1);
       expect(discoveryCalls).toBe(1);
       expect(provider.sessionRequests).toHaveLength(1);
-      expect(browserSessionChangedEvents()).toStrictEqual([
-        { threadId: chat.threadId, operationId },
+      expect(
+        drainBrowserSessionChangedPublications(publications),
+      ).toStrictEqual([
+        {
+          channel: `user:${owned.actor.userId}`,
+          name: "browserSessionChanged",
+          data: { threadId: chat.threadId, operationId },
+        },
       ]);
       expect(requireActiveWindow(laterRead)).toStrictEqual(windowA);
     },
@@ -546,16 +552,22 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         clearMockNow();
       });
 
-      const { start } = await browserFixtures.fixture();
+      const publications = captureAblyPublications(context);
+      const { owned, start } = await browserFixtures.fixture();
       const chat = await start();
       const request = runnerBrowserRequest(chat);
       const created = await accept(browserFixtures.runner.use(request), [200]);
       const windowA = requireActiveWindow(created.body.browser);
       await flushWaitUntilForTest();
-      expect(browserSessionChangedEvents()).toStrictEqual([
-        { threadId: chat.threadId },
+      expect(
+        drainBrowserSessionChangedPublications(publications),
+      ).toStrictEqual([
+        {
+          channel: `user:${owned.actor.userId}`,
+          name: "browserSessionChanged",
+          data: { threadId: chat.threadId },
+        },
       ]);
-      context.mocks.ably.publish.mockClear();
 
       mockNow(START + MINUTE);
       const reused = await accept(browserFixtures.runner.use(request), [200]);
@@ -564,7 +576,9 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       expect(reused.body.browser.idleExpiresAt).toBe(
         new Date(START + 11 * MINUTE).toISOString(),
       );
-      expect(browserSessionChangedEvents()).toStrictEqual([]);
+      expect(
+        drainBrowserSessionChangedPublications(publications),
+      ).toStrictEqual([]);
 
       const renamed = await accept(
         browserFixtures.runner.create({
@@ -575,8 +589,14 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       );
       await flushWaitUntilForTest();
       expect(renamed.body.browser.name).toBe("Renamed browser");
-      expect(browserSessionChangedEvents()).toStrictEqual([
-        { threadId: chat.threadId },
+      expect(
+        drainBrowserSessionChangedPublications(publications),
+      ).toStrictEqual([
+        {
+          channel: `user:${owned.actor.userId}`,
+          name: "browserSessionChanged",
+          data: { threadId: chat.threadId },
+        },
       ]);
     },
   );
@@ -635,12 +655,13 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         clearMockNow();
       });
 
-      const { start } = await browserFixtures.fixture();
+      const publications = captureAblyPublications(context);
+      const { owned, start } = await browserFixtures.fixture();
       const chat = await start();
       const opened = await browserFixtures.open(chat);
       const windowA = requireActiveWindow(opened);
       await flushWaitUntilForTest();
-      context.mocks.ably.publish.mockClear();
+      publications.splice(0);
 
       mockNow(START + 11 * MINUTE);
       const operationId = randomUUID();
@@ -660,9 +681,19 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         throw new Error("Expected viewer window in native open response");
       }
       expect(viewerWindow.instanceId).not.toBe(windowA.instanceId);
-      expect(browserSessionChangedEvents()).toStrictEqual([
-        { threadId: chat.threadId, operationId },
-        { threadId: chat.threadId, operationId },
+      expect(
+        drainBrowserSessionChangedPublications(publications),
+      ).toStrictEqual([
+        {
+          channel: `user:${owned.actor.userId}`,
+          name: "browserSessionChanged",
+          data: { threadId: chat.threadId, operationId },
+        },
+        {
+          channel: `user:${owned.actor.userId}`,
+          name: "browserSessionChanged",
+          data: { threadId: chat.threadId, operationId },
+        },
       ]);
     },
   );

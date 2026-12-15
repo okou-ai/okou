@@ -5,13 +5,15 @@ import {
   MESSAGE_PDF_WORKER_LIMIT_BYTES,
 } from "./message-pdf-worker.ts";
 
+export const DESKTOP_WORKER_FILE_PATTERN =
+  /^assets\/desktop-video-worker-[^/]+\.js$/u;
 const VENDOR_FILE_PATTERN = /^assets\/vendor-[^/]+\.js$/u;
 const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
 
 const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
-const LAZY_PACKAGES = ["katex", "@novnc/novnc", "ghostty-web"] as const;
+const LAZY_PACKAGES = ["katex", "ghostty-web"] as const;
 
 function belongsToPackage(normalizedId: string, name: string): boolean {
   return normalizedId.includes(`/node_modules/${name}/`);
@@ -329,12 +331,25 @@ export function applicationBundleViolations(
   if (pdfWorkerAssets.length !== 1) {
     return ["Expected exactly one separately built on-demand PDF worker asset"];
   }
-  // Validate the separately built UI and PDF assets outside the app chunk layout.
+  const desktopWorkers = outputs.filter((output) => {
+    return (
+      output.type === "asset" &&
+      DESKTOP_WORKER_FILE_PATTERN.test(output.fileName)
+    );
+  });
+  if (
+    desktopWorkers.length !== 1 ||
+    rawJavaScriptBytes(desktopWorkers) > 32_768
+  ) {
+    return ["Expected one on-demand desktop worker of at most 32 KiB"];
+  }
+  // Validate the separately built UI and worker assets outside the app chunk layout.
   const javaScriptOutputs = outputs.filter((output) => {
     return (
       output.fileName.endsWith(".js") &&
       !uiAssets.includes(output) &&
-      !pdfWorkerAssets.includes(output)
+      !pdfWorkerAssets.includes(output) &&
+      !desktopWorkers.includes(output)
     );
   });
   const violations = eagerApplicationBundleViolations(

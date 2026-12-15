@@ -18,7 +18,7 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
     let prompt = format!("@ECHO@\n{event}");
 
     unsafe {
-        common::setup_env(&mock_cli, tmp.path(), &prompt, 1, 1)?;
+        common::setup_env_with_owned_prompt(&mock_cli, tmp.path(), prompt, 1, 1)?;
         std::env::set_var(
             guest_contracts::env::CANONICAL_API_URL_ENV,
             server.base_url(),

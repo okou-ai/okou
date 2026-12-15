@@ -7,21 +7,16 @@
     }
   },
   "remoteUser": "vscode",
-  "forwardPorts": [6080, 8443],
   "initializeCommand": "touch .devcontainer/.env.run",
   "runArgs": [
     "-p",
-    "6080",
-    "-p",
-    "8443",
+    "127.0.0.1:${localEnv:OKOU_DEV_PORT:8443}:8443",
     "--hostname",
     "${localWorkspaceFolderBasename}",
     "--env-file",
     ".devcontainer/.env.run"
   ],
   "remoteEnv": {
-    "CLAUDE_CONFIG_DIR": "/home/vscode/.config/claude",
-    "CRUSH_GLOBAL_CONFIG": "/home/vscode/.config/crush",
     "HISTFILE": "/home/vscode/.cache/.zsh_history",
     "DATABASE_URL": "postgresql://postgres:postgres@localhost:5432/postgres",
     "NPM_CONFIG_PREFIX": "/home/vscode/.local",
@@ -29,8 +24,6 @@
     "CARGO_HOME": "/home/vscode/.cache/cargo",
     "PATH": "/home/vscode/.cache/cargo/bin:/home/vscode/.local/bin:${containerWorkspaceFolder}/bin:${containerEnv:PATH}",
     "OKOU_API_BACKEND_URL": "https://api.vm7.ai:8443",
-    "AGENT_BROWSER_HEADED": "1",
-    "DISPLAY": ":99",
     "OP_SERVICE_ACCOUNT_TOKEN": "${localEnv:OP_SERVICE_ACCOUNT_TOKEN}"
   },
   "mounts": [
@@ -39,21 +32,14 @@
     "source=vercel,target=/home/vscode/.local/share/com.vercel.cli",
     "source=pnpm,target=/home/vscode/.local/share/pnpm",
     "source=certs,target=/home/vscode/.local/certs",
-    "source=claude,target=/home/vscode/.local/share/claude",
-    "source=codex,target=/home/vscode/.codex",
-    "source=codex-switch,target=/home/vscode/.codex-switch",
     "source=zed-server,target=/home/vscode/.zed_server",
-    "source=pki,target=/home/vscode/.pki",
-    "source=cloudflared,target=/home/vscode/.cloudflared",
-    "source=agent-browser,target=/home/vscode/.local/share/agent-browser"
+    "source=cloudflared,target=/home/vscode/.cloudflared"
   ],
   "postCreateCommand": "bash .devcontainer/setup.sh",
-  "postStartCommand": "sudo service postgresql start && bash .devcontainer/link-agent-skills.sh && gh auth setup-git && bash .devcontainer/start-vnc.sh",
+  "postStartCommand": "sudo service postgresql start && gh auth setup-git --hostname github.com --force",
   "customizations": {
     "vscode": {
       "extensions": [
-        "anthropic.claude-code",
-        "openai.chatgpt",
         "esbenp.prettier-vscode",
         "dbaeumer.vscode-eslint",
         "vitest.explorer",

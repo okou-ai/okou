@@ -44,6 +44,9 @@ pub struct FailureDiagnostic {
     /// Available native evidence from the selected direct Codex terminal error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_failure: Option<crate::codex_failure::CodexFailureEvidence>,
+    /// Content-free evidence from the selected Antigravity terminal failure, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_failure: Option<crate::antigravity_failure::AntigravityFailureEvidence>,
     /// Conservative session-history target status recorded during failure handling.
     pub session_history_status: SessionHistoryStatus,
     /// Content-safe shape classification for the submitted prompt.
@@ -125,6 +128,7 @@ impl FailureDiagnostic {
             failure_reason: None,
             model_request: None,
             codex_failure: None,
+            antigravity_failure: None,
             session_history_status: SessionHistoryStatus::Unknown,
             prompt_shape: prompt.prompt_shape,
             prompt_bytes: prompt.prompt_bytes,
@@ -745,8 +749,10 @@ pub enum FailureReason {
     InvalidCredentials,
     /// The provider account must accept updated consumer terms.
     TermsAcceptanceRequired,
-    /// The provider requires account verification before replying.
+    /// Anthropic requires account verification before replying.
     AccountVerificationRequired,
+    /// Google requires account verification in Antigravity.
+    GoogleAccountVerificationRequired,
     /// The model context window was exhausted.
     ContextWindowExceeded,
     /// The Codex app-server input limit was exceeded.
@@ -805,6 +811,7 @@ impl FailureReason {
             Self::InvalidCredentials => "invalid_credentials",
             Self::TermsAcceptanceRequired => "terms_acceptance_required",
             Self::AccountVerificationRequired => "account_verification_required",
+            Self::GoogleAccountVerificationRequired => "google_account_verification_required",
             Self::ContextWindowExceeded => "context_window_exceeded",
             Self::InputTooLarge => "input_too_large",
             Self::ProviderImageTooLarge => "provider_image_too_large",
@@ -845,6 +852,9 @@ impl From<FailureReason>
             FailureReason::InvalidCredentials => Self::InvalidCredentials,
             FailureReason::TermsAcceptanceRequired => Self::TermsAcceptanceRequired,
             FailureReason::AccountVerificationRequired => Self::AccountVerificationRequired,
+            FailureReason::GoogleAccountVerificationRequired => {
+                Self::GoogleAccountVerificationRequired
+            }
             FailureReason::ContextWindowExceeded => Self::ContextWindowExceeded,
             FailureReason::InputTooLarge => Self::InputTooLarge,
             FailureReason::ProviderImageTooLarge => Self::ProviderImageTooLarge,

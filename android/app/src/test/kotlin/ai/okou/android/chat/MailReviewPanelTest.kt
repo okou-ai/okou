@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -745,8 +747,15 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 .assertIsDisplayed()
                 .performClick()
             compose.waitUntilAtLeastOneExists(hasText("""{"ok":true}"""), 10_000)
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            compose.onNodeWithText("Open with").assertDoesNotExist()
             assertTrue(!orphaned.exists())
-            compose.onNodeWithText("Close").performClick()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                )
+                .performClick()
             compose.waitUntil(10_000) { mailDir.listFiles().orEmpty().isEmpty() }
         } finally {
             compose.runOnIdle { fixture.close() }
@@ -842,13 +851,13 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
-            compose.runOnIdle { fixture.switchFailure = null }
+            compose.runOnUiThread { fixture.switchFailure = null }
             scenario.moveToState(Lifecycle.State.RESUMED)
             openBatch()
             compose.onNodeWithText("Quarterly follow-up").performClick()
 
             scenario.moveToState(Lifecycle.State.STARTED)
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 fixture.setSecondDraft(mailDraft("Refreshed subject").copy(body = "Refreshed body"))
                 assertEquals(
                     "Review this email before sending.",
@@ -979,6 +988,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun genericPngMailAttachmentOpensTheInlineImagePreview() {
         val draft =
             mailDraft()
@@ -1001,7 +1011,13 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val image = hasContentDescription("Chart.PNG")
             compose.waitUntilExactlyOneExists(image, 5_000)
             compose.onNode(image).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.artifact_image_actions),
+                )
+                .assertIsDisplayed()
             compose.onNodeWithText("Open").assertDoesNotExist()
+            compose.onNodeWithText("Open with").assertDoesNotExist()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -1241,7 +1257,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             compose.waitUntilAtLeastOneExists(card and hasText("Bounced"), 5_000)
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
-            val beforeResume = compose.runOnIdle {
+            val beforeResume = compose.runOnUiThread {
                 fixture.switchGate = release
                 fixture.switchReads
             }
@@ -1588,19 +1604,18 @@ abstract class MailReviewPanelFixture {
         inlineBatch: Boolean = false,
         dark: Boolean = false,
         standalone: Boolean = false,
+        extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) {
         compose.setContent {
             OkouTheme(dark = dark) {
                 var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
-                val providers =
-                    if (keyboard)
-                        arrayOf(
-                            LocalMailDrafts provides fixture.model,
-                            LocalInputModeManager provides KeyboardInput,
-                        )
-                    else arrayOf(LocalMailDrafts provides fixture.model)
-                CompositionLocalProvider(*providers) {
+                val providers = buildList {
+                    add(LocalConversationActionCards provides fixture.cards)
+                    if (keyboard) add(LocalInputModeManager provides KeyboardInput)
+                    addAll(extraProviders)
+                }
+                CompositionLocalProvider(*providers.toTypedArray()) {
                     Column {
                         if (fixture.showConversation)
                             HistoryMarkdown(
@@ -1758,6 +1773,7 @@ abstract class MailReviewPanelFixture {
         val externalLinks = mutableListOf<String>()
         val partReads = mutableListOf<String>()
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
+        var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
         private val featureSwitches =
             WorkspaceFeatureSwitches({
                     switchReads++
@@ -1769,15 +1785,21 @@ abstract class MailReviewPanelFixture {
                     }
                 })
                 .also { owners.put("switches", it) }
-        val model =
-            MailDraftModel(
-                    this,
-                    featureSwitches,
-                    { throw AssertionError(it) },
-                    authorization?.let(::ConversationConnectorAuthorization),
-                    changes = changes,
-                )
-                .also { owners.put("mail", it) }
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                    ConversationActionCardStores(
+                        mailDrafts =
+                            MailDraftModel(
+                                this,
+                                featureSwitches,
+                                { throw AssertionError(it) },
+                                scope,
+                                authorization?.let(::ConversationConnectorAuthorization),
+                            ),
+                    )
+                }
+                .also { owners.put("cards", it) }
+        val model = checkNotNull(cards.mailDrafts)
 
         init {
             authorization?.let { owners.put("authorization", it) }
@@ -1850,6 +1872,11 @@ abstract class MailReviewPanelFixture {
         }
 
         override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+            val handler = downloadPartHandler
+            if (handler != null) {
+                handler(id, partId, file, maxBytes)
+                return
+            }
             val bytes = partBytes
             if (bytes != null) file.writeBytes(bytes)
             else file.writeText(checkNotNull(partText) { "Unexpected part download" })

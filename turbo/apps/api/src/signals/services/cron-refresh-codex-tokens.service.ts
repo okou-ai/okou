@@ -11,7 +11,7 @@ import {
   modelProviderAccountSecrets,
 } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -39,14 +39,17 @@ interface CodexRefreshAccountRow {
   readonly orgId: string;
   readonly userId: string;
   readonly tokenExpiresAt: Date | null;
+  readonly encryptedRefreshToken: string | null;
 }
 
 interface CodexRefreshGroupMember extends CodexRefreshAccountRow {
   readonly encryptedRefreshToken: string;
 }
 
-interface MissingRefreshAccount {
-  readonly account: CodexRefreshAccountRow;
+interface RejectedCodexAccount {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly id: string;
   readonly expectedRefreshSecretEncryptedValue: string | null;
 }
 
@@ -126,25 +129,22 @@ function buildCodexRefreshSecretWrites(args: {
 async function groupCodexAccountsByRefreshToken(
   args: {
     readonly accounts: readonly CodexRefreshAccountRow[];
-    readonly encryptedRefreshByAccountId: ReadonlyMap<string, string>;
     readonly refreshBefore: Date;
   },
   signal: AbortSignal,
 ) {
   const groupsByRefreshToken = new Map<string, CodexRefreshGroupMember[]>();
-  const missingRefreshDueAccounts: MissingRefreshAccount[] = [];
+  const missingRefreshDueAccounts: RejectedCodexAccount[] = [];
   let decryptFailures = 0;
 
   for (const account of args.accounts) {
     signal.throwIfAborted();
     const isDue = accountNeedsRefresh(account, args.refreshBefore);
-    const encryptedRefreshToken = args.encryptedRefreshByAccountId.get(
-      account.id,
-    );
+    const { encryptedRefreshToken } = account;
     if (!encryptedRefreshToken) {
       if (isDue) {
         missingRefreshDueAccounts.push({
-          account,
+          ...account,
           expectedRefreshSecretEncryptedValue: null,
         });
       }
@@ -175,7 +175,7 @@ async function groupCodexAccountsByRefreshToken(
     if (!plaintextRefreshToken) {
       if (isDue) {
         missingRefreshDueAccounts.push({
-          account,
+          ...account,
           expectedRefreshSecretEncryptedValue: encryptedRefreshToken,
         });
       }
@@ -190,55 +190,12 @@ async function groupCodexAccountsByRefreshToken(
   return { groupsByRefreshToken, missingRefreshDueAccounts, decryptFailures };
 }
 
-const markMissingCodexRefreshAccounts$ = command(
-  async (
-    { set },
-    accounts: readonly MissingRefreshAccount[],
-    signal: AbortSignal,
-  ): Promise<{
-    readonly reconnectMarked: number;
-    readonly changedUserIds: readonly string[];
-  }> => {
-    const refreshSecretName = getChatgptRefreshSecretName();
-    const accessSecretName = getChatgptSecretName();
-    let reconnectMarked = 0;
-    const changedUserIds: string[] = [];
-    for (const missing of accounts) {
-      signal.throwIfAborted();
-      const marked = await set(
-        markPersonalSubscriptionGrantRejected$,
-        {
-          orgId: missing.account.orgId,
-          userId: missing.account.userId,
-          accountId: missing.account.id,
-          type: CODEX_ACCOUNT_TYPE,
-          refreshSecretName,
-          expectedRefreshSecretEncryptedValue:
-            missing.expectedRefreshSecretEncryptedValue,
-          accessTokenSecretName: accessSecretName,
-          errorCode: null,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!marked) {
-        continue;
-      }
-      reconnectMarked += 1;
-      if (marked.disconnectedAt === null) {
-        changedUserIds.push(missing.account.userId);
-      }
-    }
-    return { reconnectMarked, changedUserIds };
-  },
-);
-
-const markCodexGroupRejected$ = command(
+const markCodexAccountsRejected$ = command(
   async (
     { set },
     args: {
-      readonly members: readonly CodexRefreshGroupMember[];
-      readonly errorCode: string;
+      readonly accounts: readonly RejectedCodexAccount[];
+      readonly errorCode: string | null;
     },
     signal: AbortSignal,
   ): Promise<{
@@ -249,17 +206,18 @@ const markCodexGroupRejected$ = command(
     const accessSecretName = getChatgptSecretName();
     let reconnectMarked = 0;
     const changedUserIds: string[] = [];
-    for (const member of args.members) {
+    for (const account of args.accounts) {
       signal.throwIfAborted();
       const marked = await set(
         markPersonalSubscriptionGrantRejected$,
         {
-          orgId: member.orgId,
-          userId: member.userId,
-          accountId: member.id,
+          orgId: account.orgId,
+          userId: account.userId,
+          accountId: account.id,
           type: CODEX_ACCOUNT_TYPE,
           refreshSecretName,
-          expectedRefreshSecretEncryptedValue: member.encryptedRefreshToken,
+          expectedRefreshSecretEncryptedValue:
+            account.expectedRefreshSecretEncryptedValue,
           accessTokenSecretName: accessSecretName,
           errorCode: args.errorCode,
         },
@@ -271,7 +229,7 @@ const markCodexGroupRejected$ = command(
       }
       reconnectMarked += 1;
       if (marked.disconnectedAt === null) {
-        changedUserIds.push(member.userId);
+        changedUserIds.push(account.userId);
       }
     }
     return { reconnectMarked, changedUserIds };
@@ -378,9 +336,15 @@ const refreshCodexGroup$ = command(
       const terminalErrorCode = resolveTerminalCodexRefreshErrorCode(error);
       if (terminalErrorCode) {
         const rejected = await set(
-          markCodexGroupRejected$,
+          markCodexAccountsRejected$,
           {
-            members: args.members,
+            accounts: args.members.map((member) => {
+              return {
+                ...member,
+                expectedRefreshSecretEncryptedValue:
+                  member.encryptedRefreshToken,
+              };
+            }),
             errorCode: terminalErrorCode,
           },
           signal,
@@ -450,19 +414,19 @@ const loadConnectedCodexAccountsWithRefreshSecrets$ = command(
     { get },
     refreshBefore: Date,
     signal: AbortSignal,
-  ): Promise<{
-    readonly accounts: readonly CodexRefreshAccountRow[];
-    readonly encryptedRefreshByAccountId: ReadonlyMap<string, string>;
-  } | null> => {
+  ): Promise<readonly CodexRefreshAccountRow[] | null> => {
     const db = get(db$);
+    const activeCodex = and(
+      eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
+      eq(modelProviderAccounts.needsReconnect, false),
+      isNull(modelProviderAccounts.disconnectedAt),
+    );
     const [dueAccount] = await db
       .select({ id: modelProviderAccounts.id })
       .from(modelProviderAccounts)
       .where(
         and(
-          eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
-          eq(modelProviderAccounts.needsReconnect, false),
-          isNull(modelProviderAccounts.disconnectedAt),
+          activeCodex,
           or(
             isNull(modelProviderAccounts.tokenExpiresAt),
             lte(modelProviderAccounts.tokenExpiresAt, refreshBefore),
@@ -475,60 +439,34 @@ const loadConnectedCodexAccountsWithRefreshSecrets$ = command(
       return null;
     }
 
-    // Load every connected Codex account so sibling rows sharing the same
-    // refresh token rotate together even if their tokenExpiresAt values differ.
+    // Load every connected Codex account and its refresh secret in one query so
+    // sibling rows sharing a refresh token rotate together.
     const accounts = await db
       .select({
         id: modelProviderAccounts.id,
         orgId: modelProviderAccounts.orgId,
         userId: modelProviderAccounts.userId,
         tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
+        encryptedRefreshToken: modelProviderAccountSecrets.encryptedValue,
       })
       .from(modelProviderAccounts)
-      .where(
+      .leftJoin(
+        modelProviderAccountSecrets,
         and(
-          eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
-          eq(modelProviderAccounts.needsReconnect, false),
-          isNull(modelProviderAccounts.disconnectedAt),
+          eq(
+            modelProviderAccountSecrets.modelProviderAccountId,
+            modelProviderAccounts.id,
+          ),
+          eq(modelProviderAccountSecrets.name, getChatgptRefreshSecretName()),
         ),
       )
+      .where(activeCodex)
       .orderBy(
         asc(modelProviderAccounts.tokenExpiresAt),
         asc(modelProviderAccounts.id),
       );
     signal.throwIfAborted();
-    if (accounts.length === 0) {
-      return null;
-    }
-
-    const refreshSecretRows = await db
-      .select({
-        modelProviderAccountId:
-          modelProviderAccountSecrets.modelProviderAccountId,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      })
-      .from(modelProviderAccountSecrets)
-      .where(
-        and(
-          inArray(
-            modelProviderAccountSecrets.modelProviderAccountId,
-            accounts.map((account) => {
-              return account.id;
-            }),
-          ),
-          eq(modelProviderAccountSecrets.name, getChatgptRefreshSecretName()),
-        ),
-      );
-    signal.throwIfAborted();
-
-    return {
-      accounts,
-      encryptedRefreshByAccountId: new Map(
-        refreshSecretRows.map((row) => {
-          return [row.modelProviderAccountId, row.encryptedValue] as const;
-        }),
-      ),
-    };
+    return accounts.length > 0 ? accounts : null;
   },
 );
 
@@ -543,29 +481,25 @@ export const refreshCodexTokens$ = command(
     const refreshBefore = new Date(
       nowDate().getTime() + CODEX_TOKEN_REFRESH_HORIZON_MS,
     );
-    const loaded = await set(
+    const accounts = await set(
       loadConnectedCodexAccountsWithRefreshSecrets$,
       refreshBefore,
       signal,
     );
-    if (!loaded) {
+    if (!accounts) {
       return emptyResult();
     }
 
     const { groupsByRefreshToken, missingRefreshDueAccounts, decryptFailures } =
       await groupCodexAccountsByRefreshToken(
-        {
-          accounts: loaded.accounts,
-          encryptedRefreshByAccountId: loaded.encryptedRefreshByAccountId,
-          refreshBefore,
-        },
+        { accounts, refreshBefore },
         signal,
       );
 
     const changedUserIds = new Set<string>();
     const missingOutcome = await set(
-      markMissingCodexRefreshAccounts$,
-      missingRefreshDueAccounts,
+      markCodexAccountsRejected$,
+      { accounts: missingRefreshDueAccounts, errorCode: null },
       signal,
     );
     let reconnectMarked = missingOutcome.reconnectMarked;

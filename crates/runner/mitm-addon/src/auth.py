@@ -21,6 +21,7 @@ from mitmproxy import http
 import aws_sigv4_body_admission
 import aws_sigv4_flow
 import aws_sigv4_hash_executor
+import codex_subscription_usage
 import expensify
 import firewall_auth_config
 import flow_metadata
@@ -221,7 +222,7 @@ def _invalidate_network_admission(flow: http.HTTPFlow) -> None:
         invalidate_cached_firewall_headers(retained.cache_key, retained.cache_entry_identity)
 
 
-def handle_response_auth_failure(flow: http.HTTPFlow, *, proxy_log_path: str) -> None:
+def handle_response_auth_failure(flow: http.HTTPFlow) -> None:
     """Apply response rejection policy to the credentials consumed by this flow."""
     # Invalidate firewall header cache on 401 so next request gets fresh headers.
     # Also request a force-refresh so the next /firewall/auth fetch refreshes
@@ -335,6 +336,7 @@ def _prepare_firewall_metadata(
     flow.metadata[metadata_keys.FIREWALL_SOURCE_ID] = api_entry.get("sourceId")
     flow.metadata[metadata_keys.FIREWALL_NAME] = allow.name
     subscription_usage.record_attribution(flow, allow.name, sandbox_info)
+    codex_subscription_usage.prepare_flow(flow, allow.name, sandbox_info)
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = allow.permission or ""
     flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] = allow.rule or ""
     flow.metadata[metadata_keys.FIREWALL_PARAMS] = allow.params
@@ -1660,6 +1662,7 @@ def _finalize_firewall_auth_success(
 ) -> None:
     """Record successful auth metadata and proxy log after auth application."""
     _record_firewall_auth_success_metadata(flow, resolved_auth)
+    codex_subscription_usage.confirm_auth_injected(flow)
 
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata) or flow.request.pretty_host
     log_proxy_entry(

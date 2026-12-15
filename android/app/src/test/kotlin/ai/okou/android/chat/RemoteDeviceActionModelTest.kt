@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -1037,17 +1038,27 @@ internal abstract class RemoteDeviceActionFixture {
         private var ownerCount = 0
         val model = newOwner()
 
-        fun newOwner() =
-            RemoteDeviceActionModel(
-                    this,
-                    this,
-                    directoryChanges,
-                    { refreshedChats += it },
-                    { onSessionFailure(it) },
-                    clock = clock,
-                    history = history,
-                )
-                .also { owners.put("owner-${ownerCount++}", it) }
+        fun newOwner(): RemoteDeviceActionModel {
+            val cards =
+                ConversationActionCards.forTesting(
+                    directoryChanges.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                this,
+                                this,
+                                scope,
+                                { refreshedChats += it },
+                                { onSessionFailure(it) },
+                                clock = clock,
+                                history = history,
+                            ),
+                    )
+                }
+            owners.put("owner-${ownerCount++}", cards)
+            return checkNotNull(cards.remoteDeviceActions)
+        }
 
         fun status(request: RemoteDeviceRequest) = model.currentState(request, clock.now()).status
 

@@ -18,6 +18,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.SearchRead
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -385,6 +387,100 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
         workflows = fixture.service
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
+internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() {
+    private val artifactsTab
+        get() = compose.onNodeWithTag("search_type_Artifacts")
+
+    private fun findSummary(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("summary")
+        awaitText(fixture.summary.title)
+        artifactsTab.assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+        )
+        return fixture
+    }
+
+    private fun denyCatalog() {
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+    }
+
+    private fun assertNoArtifactCount() {
+        assertNull(
+            artifactsTab
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+    }
+
+    @Test
+    fun returningToAllAfterDirectoryRemovalRechecksTheSameKeyword() {
+        val fixture = findSummary()
+        fixture.removedCatalogIds = setOf(fixture.summary.id)
+        artifactsTab.performScrollTo().performClick()
+        awaitText("No matching artifacts")
+        assertNoArtifactCount()
+
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("search_type_Artifacts") and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 0"),
+            10_000,
+        )
+        compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun directoryDenialWithdrawsTheAllCountBeforeReturningAndAllowsRecovery() {
+        val fixture = findSummary()
+        val respond = app.fixture.commandResponse
+        denyCatalog()
+        artifactsTab.performScrollTo().performClick()
+        awaitText("You don’t have access to this artifact catalog")
+        assertNoArtifactCount()
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertEquals(ArtifactCatalogFailure.Denied, ready.chatArtifacts.state.value.failedRead)
+
+        app.fixture.commandResponse = respond
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun allDenialWithdrawsTheRetainedDirectoryAndChatCatalogs() {
+        val fixture = findSummary()
+        artifactsTab.performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(fixture.summary.title) and hasTestTag("artifact_row"),
+            10_000,
+        )
+        denyCatalog()
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(R.string.chat_list_first_load_failed)) and
+                hasAnyAncestor(hasTestTag("chat_search_results")),
+            10_000,
+        )
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertNoArtifactCount()
+        assertNull(artifactModel.state.value.page)
+        assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
+        assertEquals(ArtifactCatalogFailure.Denied, ready.chatArtifacts.state.value.failedRead)
     }
 }
 
@@ -782,7 +878,14 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             val neighborBounds = neighbor.getUnclippedBoundsInRoot()
             val visibleHeight = viewportBottom - neighborBounds.top
             list.performSemanticsAction(SemanticsActions.ScrollBy) {
-                it(0f, with(compose.density) { (neighborBounds.height / 2 - visibleHeight).toPx() })
+                assertTrue(
+                    it(
+                        0f,
+                        with(compose.density) {
+                            (neighborBounds.height / 2 - visibleHeight).toPx()
+                        },
+                    ),
+                )
             }
             val before = neighbor.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(before.top < viewportBottom && before.bottom > viewportBottom)
@@ -1027,7 +1130,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         val failureText = "Couldn’t load"
-        val mainLooper = shadowOf(Looper.getMainLooper())
         val skeletons = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))
         try {
             openArtifactsHub()
@@ -1036,8 +1138,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.onNodeWithText(failureText).assertDoesNotExist()
             release.countDown()
-            compose.waitUntil(10_000) {
-                mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+            compose.waitThroughRetries {
                 assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
                 attempts.size == 2
             }
@@ -1045,10 +1146,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             release.countDown()
             releaseRetry.countDown()
         }
-        compose.waitUntil(10_000) {
-            mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
-            compose.onAllNodesWithText(failureText).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitForRetryError(failureText)
         compose.onNodeWithContentDescription("Search artifacts").assertIsDisplayed()
         assertTrue(
             compose.onAllNodes(hasTestTag("artifact_row_skeleton")).fetchSemanticsNodes().isEmpty(),
@@ -1071,7 +1169,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                 .getUnclippedBoundsInRoot()
         assertTrue(abs(((label.left - bounds.left) - (bounds.right - label.right)).value) <= 1f)
         assertTrue(label.top > bounds.top)
-        mainLooper.idleFor(12, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
         assertEquals(3, attempts.size)
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
@@ -1319,7 +1417,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 awaitText(fixture.summary.title)
                 val list = compose.onNodeWithTag("artifact_list")
                 list.performScrollToNode(hasTestTag("artifact_row_skeleton"))
-                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+                list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 500f)) }
                 retained.assertIsDisplayed().getUnclippedBoundsInRoot()
             } finally {
                 releaseFailure.countDown()
@@ -1400,7 +1498,9 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
         val layouts = mutableListOf<TextLayoutResult>()
-        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -2185,7 +2285,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val action = compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
         val text = compose.onNodeWithText(label, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -2398,7 +2500,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("artifact_preview_title").performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(previewTitleLayouts)
+            assertTrue(it(previewTitleLayouts))
         }
         val titleStyle = previewTitleLayouts.single().layoutInput.style
         assertEquals(22.sp, titleStyle.fontSize)
@@ -2673,7 +2775,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                     "/api/artifact-references/checklist1.md/download" &&
                     grantAttempts.incrementAndGet() <= 2
             ) {
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else respond(request)
         }
         app.responseGate.countDown()
@@ -2738,7 +2840,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val row = compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         val title = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(16.sp, style.fontSize)
         assertEquals(24.sp, style.lineHeight)
@@ -3268,7 +3372,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         val layouts = mutableListOf<TextLayoutResult>()
-        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val headingLayout = layouts.single().layoutInput
         assertEquals(14.sp, headingLayout.style.fontSize)
         assertEquals(20.sp, headingLayout.style.lineHeight)
@@ -3529,12 +3635,23 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(compose.runOnIdle { player.isPlaying })
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
+        val model = artifactModel
+        val beforePause = checkNotNull(model.state.value.preview?.content)
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue(compose.runOnIdle { !player.isPlaying })
+        assertTrue(compose.runOnUiThread { !player.isPlaying })
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
-        compose.runOnIdle { player.emitGenericError() }
+        // Resume refreshes the preview. Even a same-URL refresh clears the previous read's error.
+        waitUntilMainIdle("video preview refreshed after resume", 10_000) {
+            val content = model.state.value.preview?.content
+            content is ArtifactContent.Media && content !== beforePause
+        }
+        compose.runOnIdle {
+            val current = checkNotNull(players.current)
+            assertTrue(!current.isPlaying && !current.playWhenReady)
+            current.emitGenericError()
+        }
         awaitText("Couldn’t load preview")
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
         assertNull(compose.runOnIdle { players.current })
@@ -3584,8 +3701,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             assertNull(players.current)
             scenario.moveToState(Lifecycle.State.STARTED)
             compose.mainClock.advanceTimeByFrame()
-            val player = checkNotNull(compose.runOnIdle { players.current })
-            compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
+            val player = compose.runOnUiThread {
+                checkNotNull(players.current).also {
+                    assertTrue(!it.isPlaying && !it.playWhenReady)
+                }
+            }
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
         } finally {
@@ -3832,7 +3952,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             } else respond(request)
         }
         resumeArtifactRoute()
-        awaitText("Couldn’t load preview")
+        compose.waitForRetryError("Couldn’t load preview")
 
         compose.onNodeWithText(body, substring = true).assertIsDisplayed()
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
@@ -4015,7 +4135,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 request.requestUrl?.encodedPath == "/api/host/sites/fixture/preview" &&
                     grantAttempts.incrementAndGet() == 1
             ) {
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else respond(request)
         }
         openPresentation(fixture)
@@ -4515,7 +4635,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             )
         val source = compose.onNodeWithTag("artifact_source_conversation")
         val initial = source.getUnclippedBoundsInRoot()
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 56f) }
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 56f)) }
         val start = source.getUnclippedBoundsInRoot()
         assertTrue(start.top < initial.top)
         source.performClick()
@@ -4634,7 +4754,9 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         val title =
             compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         assertEquals(1, layouts.single().lineCount)
         assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
         val bounds = compose.onNodeWithTag("artifact_website_cover").getUnclippedBoundsInRoot()
@@ -4709,7 +4831,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
                 hasAnyDescendant(website) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
             )
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 180f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 180f)) }
         val readingBounds = displayedCover.getUnclippedBoundsInRoot()
         assertTrue(readingBounds.top < topBounds.top)
 

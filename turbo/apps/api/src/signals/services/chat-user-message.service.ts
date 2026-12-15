@@ -352,6 +352,7 @@ function projectInlineReference(
     {
       type:
         | "chat_thread"
+        | "remote_device"
         | "project"
         | "artifact"
         | "workspace_file"
@@ -370,6 +371,10 @@ function projectInlineReference(
       prompt: `[${part.nameSnapshot}](/projects/${part.projectId})`,
       displayText: `[Project: ${part.nameSnapshot}]`,
     };
+  }
+  if (part.type === "remote_device") {
+    const label = `@${part.nameSnapshot}`;
+    return { prompt: label, displayText: label };
   }
   if (part.type === "workspace_file") {
     const label = `@${part.path}`;
@@ -396,6 +401,7 @@ export function serializeFeedbackNote(
       }
       if (
         part.type === "chat_thread" ||
+        part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
@@ -828,6 +834,7 @@ export function projectUserMessage(
     }
     if (
       part.type === "chat_thread" ||
+      part.type === "remote_device" ||
       part.type === "project" ||
       part.type === "artifact" ||
       part.type === "workspace_file" ||
@@ -889,7 +896,7 @@ export function projectUserMessageForPublicShare(
   function workspaceLabel(
     part: Extract<
       FeedbackNotePart,
-      { type: "workspace_file" | "workspace_skill" }
+      { type: "workspace_file" | "workspace_skill" | "remote_device" }
     >,
   ) {
     separator ??= randomUUID();
@@ -913,7 +920,11 @@ export function projectUserMessageForPublicShare(
         if (part.type === "artifact") {
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
-        if (part.type === "workspace_file" || part.type === "workspace_skill") {
+        if (
+          part.type === "remote_device" ||
+          part.type === "workspace_file" ||
+          part.type === "workspace_skill"
+        ) {
           return workspaceLabel(part);
         }
         if (part.type !== "feedback") {
@@ -936,6 +947,7 @@ export function projectUserMessageForPublicShare(
               };
             }
             if (
+              notePart.type === "remote_device" ||
               notePart.type === "workspace_file" ||
               notePart.type === "workspace_skill"
             ) {

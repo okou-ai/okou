@@ -47,7 +47,7 @@ set(invalidateSettings$);
 
 A status with explicit business meaning can be accepted and interpreted, such as
 `[200, 404]` for an optional resource. Do not catch arbitrary failures and turn
-them into an empty result. See the [HTTP guide](../../../.claude/skills/ccstate/references/http.md).
+them into an empty result. See the [HTTP guide](../platform-ccstate.md#handling-api-responses).
 
 ### Repairing a second copy of request state
 

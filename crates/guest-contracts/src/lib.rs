@@ -6,6 +6,7 @@
 //! values, and filesystem conventions both sides must keep in lockstep.
 
 pub mod active_input;
+pub mod antigravity_failure;
 pub mod cli_agent_session_id;
 pub mod cli_stderr_diagnostics;
 pub mod codex_failure;

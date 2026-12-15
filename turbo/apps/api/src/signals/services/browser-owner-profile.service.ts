@@ -36,6 +36,13 @@ const cleanupProfileCandidate$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const db = get(db$);
+    const throwCleanupTimeout = () => {
+      throw new BrowserUseProviderError(
+        502,
+        "BROWSER_USE_TIMEOUT",
+        "Managed browser provider profile cleanup timed out",
+      );
+    };
     const references = await db
       .select({ providerProfileId: browserOwnerProfiles.providerProfileId })
       .from(browserOwnerProfiles)
@@ -49,11 +56,7 @@ const cleanupProfileCandidate$ = command(
         ),
       );
     if (signal.aborted) {
-      throw new BrowserUseProviderError(
-        502,
-        "BROWSER_USE_TIMEOUT",
-        "Managed browser provider profile cleanup timed out",
-      );
+      throwCleanupTimeout();
     }
     if (
       references.some((row) => {
@@ -73,11 +76,7 @@ const cleanupProfileCandidate$ = command(
       deleteBrowserUseProfile(providerProfileId, signal),
     );
     if (signal.aborted) {
-      throw new BrowserUseProviderError(
-        502,
-        "BROWSER_USE_TIMEOUT",
-        "Managed browser provider profile cleanup timed out",
-      );
+      throwCleanupTimeout();
     }
     if (!deleted.ok) {
       throw deleted.error;
@@ -117,15 +116,18 @@ export const allocateBrowserOwnerProfile$ = command(
       providerProfileId,
       previousProfileId: profile?.providerProfileId ?? null,
     };
+    const cleanupCandidate = (publicationUncertain: boolean) => {
+      return set(
+        cleanupProfileCandidate$,
+        owner,
+        candidate,
+        publicationUncertain,
+        AbortSignal.timeout(PROFILE_CLEANUP_TIMEOUT_MS),
+      );
+    };
     if (signal.aborted) {
       if (created) {
-        await set(
-          cleanupProfileCandidate$,
-          owner,
-          candidate,
-          false,
-          AbortSignal.timeout(PROFILE_CLEANUP_TIMEOUT_MS),
-        );
+        await cleanupCandidate(false);
       }
       signal.throwIfAborted();
     }
@@ -145,15 +147,7 @@ export const allocateBrowserOwnerProfile$ = command(
     );
     if (signal.aborted) {
       if (created) {
-        await settle(
-          set(
-            cleanupProfileCandidate$,
-            owner,
-            candidate,
-            !published.ok,
-            AbortSignal.timeout(PROFILE_CLEANUP_TIMEOUT_MS),
-          ),
-        );
+        await settle(cleanupCandidate(!published.ok));
         signal.throwIfAborted();
       }
       signal.throwIfAborted();
@@ -164,15 +158,7 @@ export const allocateBrowserOwnerProfile$ = command(
       published.value.profile.providerProfileId === providerProfileId;
     const cleaned =
       created && !adopted
-        ? await settle(
-            set(
-              cleanupProfileCandidate$,
-              owner,
-              candidate,
-              !published.ok,
-              AbortSignal.timeout(PROFILE_CLEANUP_TIMEOUT_MS),
-            ),
-          )
+        ? await settle(cleanupCandidate(!published.ok))
         : null;
     signal.throwIfAborted();
     if (!published.ok) {

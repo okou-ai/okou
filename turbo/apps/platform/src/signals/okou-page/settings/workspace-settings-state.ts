@@ -33,6 +33,7 @@ import type {
 import type { MemberUsageSelection } from "./usage-pack-pricing-state.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { isOrgAdmin$, org$, refreshOrg$ } from "../../org.ts";
+import { reverify$ } from "../../reverification.ts";
 import { orgPlanCapabilities$ } from "../org-plan-capabilities.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { clerk$, resolveAppAuthUrl } from "../../auth.ts";
@@ -465,6 +466,25 @@ const uploadOrgLogo$ = command(
     );
     signal.throwIfAborted();
     return result.body;
+  },
+);
+
+export const setOrgReverification$ = command(
+  async ({ get, set }, enabled: boolean, signal: AbortSignal) => {
+    if (!enabled) {
+      await set(reverify$, signal);
+    }
+    signal.throwIfAborted();
+    await accept(
+      get(apiClient$)(orgContract).setReverification({
+        body: { enabled },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(refreshOrg$);
   },
 );
 

@@ -43,6 +43,15 @@ export const nodeTunnelContract: ClientDescriptor<
       409: true,
     },
   },
+  relayCity: {
+    method: "GET",
+    path: "/api/node-tunnel/relay-city",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+    },
+  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",

@@ -69,6 +69,9 @@ const messageSchema = object({
     object({ name: string(), value: string() }),
   ).default([]),
 });
+const headerMessageSchema = messageSchema.extend({
+  body: messageSchema.shape.body.default({ contentType: "text", content: "" }),
+});
 const attachmentSchema = object({
   "@odata.type": string(),
   id: string().min(1),
@@ -229,8 +232,41 @@ async function getFileAttachment(
     : null;
 }
 
+async function loadAttachments(
+  messageId: string,
+  accessToken: string,
+  signal: AbortSignal,
+) {
+  const attachments: zInfer<typeof attachmentSchema>[] = [];
+  const attachmentUrl = `${GRAPH_BASE}/messages/${encodeURIComponent(messageId)}/attachments`;
+  let next: string | undefined =
+    `${attachmentUrl}?$select=id,name,contentType,size,isInline`;
+  while (next) {
+    const url = new URL(next);
+    if (
+      url.origin !== "https://graph.microsoft.com" ||
+      url.pathname !== new URL(attachmentUrl).pathname
+    ) {
+      throw new Error("Outlook returned an invalid attachment page URL");
+    }
+    const pageResponse = await graphRequest(
+      "list_attachments",
+      { url: next, accessToken },
+      signal,
+    );
+    if (pageResponse.status === 404) {
+      return null;
+    }
+    const page = attachmentPageSchema.parse(await pageResponse.json());
+    attachments.push(...page.value);
+    next = page["@odata.nextLink"];
+  }
+  return attachments;
+}
+
 export async function outlookGetMessage(
   args: {
+    readonly headersOnly?: boolean;
     readonly accessToken: string;
     readonly messageId: string;
     readonly fallbackSender: {
@@ -245,37 +281,21 @@ export async function outlookGetMessage(
     "get_message",
     {
       accessToken: args.accessToken,
-      url: `${messageUrl}?$select=id,conversationId,isDraft,from,toRecipients,ccRecipients,bccRecipients,replyTo,subject,body,webLink,sentDateTime,internetMessageHeaders`,
+      url: `${messageUrl}?$select=id,conversationId,isDraft,from,toRecipients,ccRecipients,bccRecipients,replyTo,subject,webLink,sentDateTime${args.headersOnly ? "" : ",body,internetMessageHeaders"}`,
     },
     signal,
   );
   if (response.status === 404) {
     return null;
   }
-  const message = messageSchema.parse(await response.json());
-  const attachments: zInfer<typeof attachmentSchema>[] = [];
-  const attachmentUrl = `${GRAPH_BASE}/messages/${encodeURIComponent(message.id)}/attachments`;
-  let next: string | undefined =
-    `${attachmentUrl}?$select=id,name,contentType,size,isInline`;
-  while (next) {
-    const url = new URL(next);
-    if (
-      url.origin !== "https://graph.microsoft.com" ||
-      url.pathname !== new URL(attachmentUrl).pathname
-    ) {
-      throw new Error("Outlook returned an invalid attachment page URL");
-    }
-    const pageResponse = await graphRequest(
-      "list_attachments",
-      { url: next, accessToken: args.accessToken },
-      signal,
-    );
-    if (pageResponse.status === 404) {
-      return null;
-    }
-    const page = attachmentPageSchema.parse(await pageResponse.json());
-    attachments.push(...page.value);
-    next = page["@odata.nextLink"];
+  const message = (
+    args.headersOnly ? headerMessageSchema : messageSchema
+  ).parse(await response.json());
+  const attachments = args.headersOnly
+    ? []
+    : await loadAttachments(message.id, args.accessToken, signal);
+  if (!attachments) {
+    return null;
   }
   const inlineImages = await Promise.all(
     attachments

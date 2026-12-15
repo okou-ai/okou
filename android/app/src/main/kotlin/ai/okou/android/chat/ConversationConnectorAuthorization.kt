@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class ConversationAuthorizationOwner {
+internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
     ConnectorCard,
     MailDraft,
 }
@@ -15,6 +15,7 @@ internal enum class ConversationAuthorizationOwner {
  * conversation cards and mail draft reconnect sheets, leaving the Connectors tab isolated.
  */
 internal class ConversationConnectorAuthorization(internal val connector: ConnectorModel) {
+    val overlays = ConversationCardOverlaySlot()
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
     private var customCanDismiss: (() -> Boolean)? = null
@@ -33,7 +34,7 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
     }
 
     fun tryAcquire(requester: ConversationAuthorizationOwner, slug: String): Boolean {
-        if (!isAvailableFor(requester)) return false
+        if (!isAvailableFor(requester) || !overlays.show(requester)) return false
         mutableOwner.value = requester
         customCanDismiss = null
         connector.dismissAction()
@@ -46,7 +47,7 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
         requester: ConversationAuthorizationOwner,
         canDismiss: () -> Boolean,
     ): Boolean {
-        if (!isAvailableFor(requester)) return false
+        if (!isAvailableFor(requester) || !overlays.show(requester)) return false
         mutableOwner.value = requester
         customCanDismiss = canDismiss
         connector.setOpen(false)
@@ -57,6 +58,7 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
 
     fun release(requester: ConversationAuthorizationOwner) {
         if (mutableOwner.value != requester) return
+        overlays.close(requester)
         mutableOwner.value = null
         customCanDismiss = null
         connector.setOpen(false)

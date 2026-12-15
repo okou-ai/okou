@@ -511,16 +511,23 @@ class CustomConnectorConversationCardTest {
             val auth = viewModel {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
-            val model = viewModel {
-                ConnectorConversationModel(
-                    service,
-                    composer,
-                    ConversationConnectorAuthorization(auth),
-                    {},
-                    { throw it },
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        connectors =
+                            ConnectorCardStores(
+                                service,
+                                composer,
+                                ConversationConnectorAuthorization(auth),
+                                {},
+                                { throw it },
+                                scope,
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalConnectorConversation provides model) {
+            val model = checkNotNull(cards.connectors?.authorization)
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = dark) {
                     content()
                     ConnectorConversationAuthorizationHost(model)
@@ -565,7 +572,7 @@ class CustomConnectorConversationCardTest {
             return when {
                 path == "/api/custom-connectors" && request.method == "GET" -> {
                     failListStatus?.let {
-                        return MockResponse().setResponseCode(it)
+                        return MockResponse().setResponseCode(it).setHeader("Retry-After", "0")
                     }
                     val first = firstConnectorJson()
                     val list =

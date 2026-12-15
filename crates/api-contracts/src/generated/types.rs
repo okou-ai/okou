@@ -255,6 +255,9 @@ pub mod runners {
             /// Headers stripped from matched requests.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub strip_headers: Option<Vec<String>>,
+            /// Whether the host proxy should capture a bounded UTF-8 response body for matched requests.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub capture_response_body: Option<bool>,
         }
 
         /// Policy installed in the Runner's host proxy.
@@ -336,6 +339,12 @@ pub mod runners {
             /// Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub retry_after_seconds: Option<u32>,
+            /// Optional bounded UTF-8 response body captured when the matched rule opted in.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub response_body: Option<String>,
+            /// Whether response body capture was omitted because the response exceeded capture bounds, failed decoding, or ended incomplete.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub response_body_truncated: Option<bool>,
         }
 
         /// Bounded host-side proxy observations.
@@ -933,9 +942,12 @@ pub mod webhooks {
                 /// The provider requires acceptance of updated terms.
                 #[serde(rename = "terms_acceptance_required")]
                 TermsAcceptanceRequired,
-                /// The provider requires account verification before replying.
+                /// Anthropic requires account verification before replying.
                 #[serde(rename = "account_verification_required")]
                 AccountVerificationRequired,
+                /// Google requires account verification in Antigravity.
+                #[serde(rename = "google_account_verification_required")]
+                GoogleAccountVerificationRequired,
                 /// The model context window was exceeded.
                 #[serde(rename = "context_window_exceeded")]
                 ContextWindowExceeded,

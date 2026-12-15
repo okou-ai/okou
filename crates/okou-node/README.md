@@ -104,8 +104,12 @@ can have an installed service file while the process is stopped.
   `loginctl show-user "$USER" -p Linger`. Where permitted,
   `loginctl enable-linger "$USER"` keeps the user manager available after
   logout and starts it at boot. The installer never changes this setting.
-- **No user manager** (for example Alpine, many containers or WSL without
-  systemd): use `~/.local/bin/okou-node run` in the foreground or supervise
+- **Linux containers without a systemd user manager**: when `install` detects
+  a container, it starts the enrolled node in the foreground. It writes no
+  service file and stays attached until stopped. Keep the terminal open or
+  use `okou-node run` as the container command with the same configuration.
+- **Other hosts without a user manager** (for example WSL without systemd):
+  use `~/.local/bin/okou-node run` in the foreground or supervise
   that command with the environment's process manager. Keep the terminal
   open for a foreground run. Stop the foreground node before installing a
   background service.

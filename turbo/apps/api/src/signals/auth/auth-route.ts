@@ -1,3 +1,4 @@
+import { reverificationDenied$ } from "./reverification";
 import { randomUUID } from "node:crypto";
 import { withAuditContext } from "../../lib/audit-context";
 import { route$ } from "../context/hono";
@@ -13,6 +14,7 @@ import {
 } from "./auth-context";
 
 interface AuthRouteOptions extends AuthOptions {
+  readonly reverify?: boolean;
   readonly accept?: readonly AuthTokenType[];
 }
 
@@ -51,6 +53,13 @@ export function authRoute<T>(
       }
 
       set(setAuthContext$, result);
+      if (options.reverify) {
+        const denied = await get(reverificationDenied$);
+        signal.throwIfAborted();
+        if (denied) {
+          return denied;
+        }
+      }
 
       return await withAuditContext(
         { auth: result, requestId: randomUUID(), source: get(route$).path },

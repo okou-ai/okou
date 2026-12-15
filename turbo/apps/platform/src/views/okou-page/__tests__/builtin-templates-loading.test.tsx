@@ -4,6 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -23,11 +24,7 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
 
   await setupPage({ context, host: "app.okou.ai", path: "/" });
   await expect(screen.findByLabelText("Message")).resolves.toBeInTheDocument();
-  const explore = await screen.findByRole("group", {
-    name: "Explore Okou capabilities",
-  });
-  const create = within(explore).getByRole("region", { name: "Create" });
-  click(await findAction("button", "Presentation", create));
+  await clickComposerAddMenuItem("Create");
 
   const presentationShelf = await screen.findByRole("group", {
     name: "Presentation templates",
@@ -35,7 +32,7 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   expect(presentationShelf).toHaveAttribute("aria-busy", "true");
   expect(countSkeletons(presentationShelf)).toBe(7);
 
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  const types = await screen.findByRole("tablist", { name: "Create" });
   click(await within(types).findByText("Document"));
   const documentShelf = await screen.findByRole("group", {
     name: "Document templates",

@@ -23,6 +23,7 @@ from tests.control_helpers import (
     read_reply,
     running_control_server,
 )
+from tests.jsonl_log_helpers import wait_for_jsonl_writes
 
 
 @pytest.fixture
@@ -49,7 +50,7 @@ def blocked_write(path):
             yield release
         finally:
             release.set()
-            assert jsonl_writer.flush_log_path(str(path), timeout=2)
+            assert wait_for_jsonl_writes(path, timeout=2)
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -105,7 +106,7 @@ def test_cancelled_clients_retain_bounded_prefix_capacity(tmp_path, control):
         assert exchange(tmp_path)["data"] == {"state": "running"}
         assert exchange(tmp_path, request)["code"] == "busy"
         release.set()
-        assert jsonl_writer.flush_log_path(str(path), timeout=2)
+        assert wait_for_jsonl_writes(path, timeout=2)
         assert _mapping(exchange(tmp_path, request)["data"])["state"] == "processed"
 
 

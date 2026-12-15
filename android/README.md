@@ -146,11 +146,17 @@ are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
 or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
-integration. The private chat cache also stores the last confirmed unread map
-for each workspace and account, with its authorization scope. After authorized
-startup, the unread dots, filter, and collapsed Project counts can use that
-snapshot for up to two minutes from confirmation. A successful indicators read
-replaces it. Running indicators and run controls still use live responses.
+integration.
+
+At startup, the app restores the last confirmed unread snapshot from the
+private chat cache only if the account, workspace and authorization scope
+match. Even offline, it immediately uses a snapshot of any age for unread
+dots, the Unread filter and counts on collapsed Projects. A confirmed empty
+snapshot is valid. Without a snapshot, the Unread filter waits for a result
+before showing an empty state. A successful indicators read replaces the snapshot.
+Running indicators and run controls still require live responses. See the
+[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
 journal described above.
@@ -276,12 +282,24 @@ The reader streams gzip NDJSON snapshots and follows canonical paired-cursor raw
 rows, including valid zero cold start, missing snapshot fallback, gap-tolerant
 sequences, an extra cold confirmation page and expired-cursor rebuild. Malformed
 or truncated data never publishes a partial checkpoint. Projection preserves
-revocation/rejection and queued/running/stopped/failure facts. CommonMark
-renders selectable native text and code with horizontally scrolling tables.
-References and unsupported structured parts
-remain explicit with their original JSON. HTML remains literal text, and reading
-does not automatically download attachments or open links. Interactive viewers
-remain later work.
+revocation/rejection and queued/running/stopped/failure facts.
+
+The history projection retains the internal JSON for references and unsupported
+parts. The transcript shows each reference's title or a fallback label and a
+notice for unsupported content. JSON sent as message text or included in a
+reply stays visible.
+
+The CommonMark reader renders replies as selectable native text and code with
+horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
+`<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
+tags stay literal. See [Markdown formatting](design/features/conversation.md#markdown-formatting).
+
+Thumbnails can load while reading. Links and viewers open on user action.
+Tap an attachment to open it and page through that message's attachments.
+Tap a rendered [Mermaid diagram](design/features/conversation.md#code-and-diagrams)
+to pan and zoom in a single-image viewer. The viewer shows the preview while
+it renders a larger image and keeps the preview if rendering fails. Back
+returns to the conversation from either viewer.
 
 An authorized, resumed conversation marks read after the latest confirmed content
 is visible at the reading edge and has a confirmed terminal boundary. The
@@ -353,6 +371,14 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
+To strip native libraries locally as CI does, install the optional NDK version
+pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
+libraries as supplied by their dependencies.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+```
+
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows
 users can install the same platform/build-tools through Android Studio and use
@@ -368,8 +394,10 @@ bash android/scripts/check.sh
 
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
-assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+assembly. Kotlin compiler warnings fail the build in every Android subproject,
+including local and instrumented test compilations. Android Lint treats warnings
+as errors and reports newer dependency and Gradle toolchain versions as
+informational hints. `gradle.properties` sets two Gradle
 workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
 small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
 reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
@@ -431,7 +459,9 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`RealtimeApiTest` verifies the installed token POST and actual SDK token bridge;
+`RealtimeApiTest` verifies that the SDK token bridge fetches a fresh JWT on
+initial connection and renewal. Each `GET /api/realtime/token` request carries
+a bearer token and Android client headers and has no body.
 `AblyRealtimeConnectionTest` starts/closes the real Android SDK with held or
 failed authentication. `RealtimeCatchUpTest` keeps canonical history held while
 list changes and status failures remain independent. `NativeRealtimeTest` covers
@@ -475,6 +505,34 @@ Unacknowledged new-chat creation results remain with their original draft target
 until native navigation opens the authoritative thread. Parallel targets cannot
 replace each other's handoff; late text before that handoff follows its created
 thread instead of becoming an unrelated new-chat draft.
+
+### Test wait check
+
+`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait)
+and its regression tests in the JVM-only `:checks` module. With the Android
+build environment configured, run just this check from the repository root.
+
+```bash
+bash android/scripts/gradle.sh :checks:test
+```
+
+The check uses the project's Kotlin compiler to parse syntax trees (PSI)
+in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
+the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
+`TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
+calls. It flags `runOnIdle`, `waitForIdle` and `awaitIdle` in the same block
+before a direct `setContent` on that rule or after moving its Activity to
+`STARTED`, `CREATED` or `DESTROYED`. During a known pause the check also covers
+the immediate condition of that rule's `waitUntil`.
+
+It recognizes `rule.activityRule.scenario` and local
+`val` aliases, using the last state in a chain of `moveToState` calls. A move
+to a dynamic state clears the known pause. Local functions and lambdas stored
+in local properties track lifecycle moves separately. A local declaration or
+explicit parameter can shadow a rule or scenario without changing the outer
+binding. The check visits calls in string templates and ignores literal text.
+It matches call names without resolving types and does not trace setup through helpers.
+Review those transitions manually.
 
 ### Saved-state policy
 
@@ -629,6 +687,8 @@ and emulator diagnostics captured during the run.
   confirmed chat-list storage, member preferences and the shared native theme.
   Plain business logic can stay
   free of Android UI types without needing a separate Gradle module.
+- `checks`: test source policies. The embedded Kotlin compiler stays on this
+  module's test classpath.
 - `scripts`: SDK setup, verification, shared-token synchronization and CI selection.
 
 [CCState principles on Android](../docs/android/android-ccstate.md) covers
@@ -987,9 +1047,19 @@ behavior; no server compare-and-swap or revision protocol is added.
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
 Compatible legacy text is adopted silently when its own editor and server draft
-are empty. Failed server reads leave the draft untouched. Rich documents,
-attachments or unknown content pause automatic synchronization rather than
-publishing a plain-text subset; the full server draft remains available on Web
+are empty. Failed server reads leave the draft untouched.
+
+The ordinary composer syncs text, uploaded files, inline Project mentions and
+inline Chat mentions without an attached run. Before saving the complete draft
+to the server, Android checks that every attachment has an upload reference
+and that the local journal has persisted the current draft.
+See [Draft persistence](design/features/composer.md#draft-persistence).
+
+Android applies an editable server draft only if the local draft has no
+unsynced edits and has not changed since the read began. If the server draft
+contains forwarded runs, annotations or other parts the ordinary composer
+cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
 failures. PATCH retries apply only to confirmed connection failures and the same
 still-current durable draft.

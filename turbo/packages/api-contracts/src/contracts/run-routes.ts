@@ -1,5 +1,4 @@
 import {
-  string,
   object,
   uuid,
   undefined as zUndefined,
@@ -49,7 +48,6 @@ export const runsQueueContract = c.router({
   getQueue: {
     method: "GET",
     path: "/api/runs/queue",
-    query: object({ computers: string().optional() }),
     headers: authHeadersSchema,
     responses: {
       200: queueResponseSchema,

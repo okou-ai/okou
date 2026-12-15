@@ -1,84 +1,43 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
-import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalElicitationActions = staticCompositionLocalOf<ElicitationActionModel?> { null }
-
 @Composable
 internal fun ElicitationActionCard(
     request: ElicitationActionRequest,
-    source: String,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalElicitationActions.current
-    if (model == null) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.elicitationActions
+    if (cards == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
-    val activity = LocalActivity.current
-    DisposableEffect(model, request, source, activity) {
-        model.mount(request)
-        onDispose {
-            model.unmount(request, source, recreating = activity?.isChangingConfigurations == true)
-        }
-    }
-    LifecycleResumeEffect(model, request) {
-        model.resume(request)
-        onPauseOrDispose { model.pause(request) }
-    }
-    val state by
-        remember(model, request) { model.observe(request) }
-            .collectAsStateWithLifecycle(ElicitationCardState(ElicitationEntry(), null))
+    val state = model.activeCard(request)
     val entry = state.entry
-    val editor = state.editor?.takeIf { it.source == source }
-    val focus = remember(model, request, source) { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    var returnFocus by
-        remember(model, request, source, LocalConversationOverlayEpoch.current) {
-            mutableStateOf(false)
-        }
-    val canRestore =
-        state.editor == null &&
-            (entry.canRespond ||
-                entry.receipt == ElicitationReceipt.Unconfirmed && entry.operation == null)
-    val terminal =
-        entry.receipt == ElicitationReceipt.Answered ||
-            entry.receipt == ElicitationReceipt.Unavailable
-    LaunchedWhenInteractive(editor != null, canRestore, terminal, returnFocus) {
-        if (editor == null && returnFocus) {
-            if (canRestore) {
-                if (inputMode.inputMode == InputMode.Keyboard) {
-                    try {
-                        focus.requestFocus()
-                    } catch (_: IllegalStateException) {}
-                }
-                returnFocus = false
-            } else if (terminal) {
-                returnFocus = false
-            }
-        }
-    }
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            request,
+            busy = entry.operation != null,
+            enabled =
+                state.editor == null &&
+                    (entry.canRespond || entry.receipt == ElicitationReceipt.Unconfirmed),
+        )
     if (entry.receipt == ElicitationReceipt.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -89,7 +48,7 @@ internal fun ElicitationActionCard(
     val choice = schema.inlineChoice
     val opensSheet = form && choice == null
     var answer by
-        remember(request, source) {
+        remember(request) {
             mutableStateOf(if (choice == null) emptyMap() else initialElicitationDraft(schema))
         }
     ConversationActionCard(
@@ -127,12 +86,10 @@ internal fun ElicitationActionCard(
                     ConversationActionButtons {
                         Button(
                             onClick = {
-                                if (!opensSheet) model.submit(request, source, answer)
-                                else if (model.open(request, source)) {
-                                    returnFocus = inputMode.inputMode == InputMode.Keyboard
-                                }
+                                if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
+                                else model.submit(request, answer)
                             },
-                            modifier = Modifier.focusRequester(focus),
+                            modifier = Modifier.focusRequester(focus.requester),
                             enabled = entry.canRespond && (choice == null || answer.isNotEmpty()),
                         ) {
                             Text(
@@ -159,7 +116,7 @@ internal fun ElicitationActionCard(
                     ConversationActionButtons {
                         Button(
                             { model.check(request) },
-                            Modifier.focusRequester(focus),
+                            Modifier.focusRequester(focus.requester),
                             enabled = entry.operation == null,
                         ) {
                             Text(stringResource(R.string.conversation_action_check_status))
@@ -169,7 +126,20 @@ internal fun ElicitationActionCard(
             }
         }
     }
-    if (editor != null) ElicitationActionSheet(entry, editor, model)
+}
+
+@Composable
+internal fun ElicitationActionModel.activeCard(
+    request: ElicitationActionRequest,
+): ElicitationCardState {
+    LifecycleResumeEffect(this, request) {
+        activate(request)
+        onPauseOrDispose { deactivate(request) }
+    }
+    val card by
+        remember(this, request) { observe(request) }
+            .collectAsStateWithLifecycle(remember(this, request) { currentCard(request) })
+    return card
 }
 
 @Composable

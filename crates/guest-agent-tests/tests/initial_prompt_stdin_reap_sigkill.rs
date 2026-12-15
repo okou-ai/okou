@@ -25,7 +25,7 @@ tail -f /dev/null
 
     let large_prompt = "x".repeat(2 * 1024 * 1024);
     unsafe {
-        common::setup_env(&mock, tmp.path(), &large_prompt, 3, 1)?;
+        common::setup_env_with_owned_prompt(&mock, tmp.path(), large_prompt, 3, 1)?;
     }
 
     let runtime = common::guest_runtime_from_process_env()?;

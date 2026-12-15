@@ -191,12 +191,7 @@ const listRunMcpConnectorsInner$ = computed(async (get) => {
 
 const reauthorizeMcpOAuthInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.tokenType !== "agent") {
-      throw new Error(
-        "Run MCP connector reauthorization route requires agent authentication",
-      );
-    }
+    const auth = get(runMcpAuth$);
     const body = await get(
       bodyResultOf(mcpConnectorsContract.reauthorizeOAuth),
     );
@@ -265,6 +260,13 @@ const reauthorizeMcpOAuthInner$ = command(
   },
 );
 
+const agentReadAuth = {
+  accept: ["agent"],
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "connector:read",
+} as const;
+
 export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.createElicitation,
@@ -272,15 +274,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES + 1024,
       tooLargeMessage: "MCP elicitation request is too large",
     },
-    handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      saveMcpElicitationInner$,
-    ),
+    handler: authRoute(agentReadAuth, saveMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.consumeElicitation,
@@ -288,37 +282,16 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
       tooLargeMessage: "MCP elicitation answer is too large",
     },
-    handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      consumeMcpElicitationInner$,
-    ),
+    handler: authRoute(agentReadAuth, consumeMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.list,
-    handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
-      },
-      listRunMcpConnectorsInner$,
-    ),
+    handler: authRoute(agentReadAuth, listRunMcpConnectorsInner$),
   },
   {
     route: mcpConnectorsContract.reauthorizeOAuth,
     handler: authRoute(
-      {
-        accept: ["agent"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
-      },
+      { ...agentReadAuth, requiredCapability: "connector:write" },
       reauthorizeMcpOAuthInner$,
     ),
   },

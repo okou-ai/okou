@@ -646,6 +646,36 @@
         "pt-BR": {"stringUnit":{"state":"translated","value":"Sua conta do Claude não pode receber respostas no momento. Consulte o portal de verificação da Anthropic para saber o próximo passo."}}
       }
     },
+    "Google account verification required": {
+      "localizations": {
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"Google 账号需要验证"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"Google 帳戶需要驗證"}},
+        "ja": {"stringUnit":{"state":"translated","value":"Google アカウントの確認が必要です"}},
+        "ko": {"stringUnit":{"state":"translated","value":"Google 계정 인증이 필요합니다"}},
+        "de": {"stringUnit":{"state":"translated","value":"Google-Konto muss bestätigt werden"}},
+        "es": {"stringUnit":{"state":"translated","value":"Debes verificar tu cuenta de Google"}},
+        "fr": {"stringUnit":{"state":"translated","value":"Vérification du compte Google requise"}},
+        "hi": {"stringUnit":{"state":"translated","value":"Google खाते की पुष्टि ज़रूरी है"}},
+        "id": {"stringUnit":{"state":"translated","value":"Akun Google perlu diverifikasi"}},
+        "it": {"stringUnit":{"state":"translated","value":"Verifica dell’account Google richiesta"}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"É preciso verificar sua conta do Google"}}
+      }
+    },
+    "Open Antigravity with the same Google account, complete verification, then try again.": {
+      "localizations": {
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"请用同一个 Google 账号打开 Antigravity，完成验证后再试。"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。"}},
+        "ja": {"stringUnit":{"state":"translated","value":"同じ Google アカウントで Antigravity を開き、本人確認を完了してからもう一度お試しください。"}},
+        "ko": {"stringUnit":{"state":"translated","value":"같은 Google 계정으로 Antigravity를 열고 인증을 완료한 후 다시 시도하세요."}},
+        "de": {"stringUnit":{"state":"translated","value":"Öffne Antigravity mit demselben Google-Konto, schließe die Bestätigung ab und versuche es erneut."}},
+        "es": {"stringUnit":{"state":"translated","value":"Abre Antigravity con la misma cuenta de Google, completa la verificación y vuelve a intentarlo."}},
+        "fr": {"stringUnit":{"state":"translated","value":"Ouvrez Antigravity avec le même compte Google, effectuez la vérification, puis réessayez."}},
+        "hi": {"stringUnit":{"state":"translated","value":"उसी Google खाते से Antigravity खोलें, पुष्टि पूरी करें और फिर से कोशिश करें।"}},
+        "id": {"stringUnit":{"state":"translated","value":"Buka Antigravity dengan akun Google yang sama, selesaikan verifikasi, lalu coba lagi."}},
+        "it": {"stringUnit":{"state":"translated","value":"Apri Antigravity con lo stesso account Google, completa la verifica e riprova."}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo."}}
+      }
+    },
     "The model provider returned an error": {
       "localizations": {
         "zh-Hans": {"stringUnit":{"state":"translated","value":"模型服务商返回错误"}},

@@ -498,6 +498,7 @@ class ConnectorService(private val api: ApiClient) {
         id: String,
         choice: ConnectorAccountPolicyRequestPolicy,
     ): ConnectorMemberPolicy {
+        if (choice != ConnectorAccountPolicyRequestPolicy.DENY) api.reverify()
         val result = api.write {
             connectorAccountPolicyUpdate(
                 it,
@@ -629,6 +630,7 @@ class ConnectorService(private val api: ApiClient) {
         method: ConnectorDetailConnectorAuthMethodsItem,
         values: Map<String, String>,
     ): ConnectorAuthorization {
+        api.reverify()
         val (slug, id) = target
         return when (method.grantKind) {
             ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTH_CODE -> {
@@ -901,6 +903,7 @@ class ConnectorService(private val api: ApiClient) {
         customConnectorId: String,
         connectionId: String?,
     ): CustomConnectorOAuthStartResult {
+        api.reverify()
         val account =
             if (connectionId == null)
                 CustomConnectorOauthStartRequestAccountVariant1(
@@ -943,6 +946,7 @@ class ConnectorService(private val api: ApiClient) {
         connectionId: String?,
         values: List<CustomConnectorValuesRequestValuesItem>,
     ): String {
+        api.reverify()
         val account =
             if (connectionId == null)
                 CustomConnectorValuesRequestAccountVariant1(

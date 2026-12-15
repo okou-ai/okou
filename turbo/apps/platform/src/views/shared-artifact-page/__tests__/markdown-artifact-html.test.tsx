@@ -114,6 +114,7 @@ test("Shared Markdown reports embed closed HTML blocks without changing ordinary
     return expect(frame.srcdoc).toContain("Revenue ¥1.2m");
   });
   const embedded = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(embedded.querySelector("style")).toHaveTextContent("background:white");
   expect(embedded.querySelector("text")?.textContent).toBe("Growth 24%");
   expect(embedded.querySelector("linearGradient")).not.toBeNull();
   expect(embedded.querySelector(".metrics")?.getAttribute("style")).toContain(

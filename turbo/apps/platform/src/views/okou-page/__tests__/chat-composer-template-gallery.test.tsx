@@ -19,7 +19,6 @@ import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   openCreateTab,
-  openTemplateRecommendations,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   sendComposerMessage,
@@ -321,7 +320,7 @@ test("Select and send a website template", async () => {
     context,
     path: "/",
   });
-  const picker = await openTemplateRecommendations("Website");
+  const picker = await openCreateTab("Website");
   const user = userEvent.setup({ delay: null });
 
   click(within(picker).getByLabelText(`Use template ${website.title}`));
@@ -356,7 +355,7 @@ test("chat-composer-template-tabs-001 picks a built-in deck while the custom cat
     return respond(200, []);
   });
   await setupPage({ context, path: "/" });
-  const shelf = await openTemplateRecommendations("Presentation");
+  const shelf = await openCreateTab("Presentation");
   await started.promise;
   const deck = await within(shelf).findByText("Paper magazine");
   expect(deck).toBeEnabled();

@@ -792,7 +792,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             try {
                 reader.refresh()
                 runCurrent()
-                create(true)
+                val _ = create(true)
                 assertEquals(InstructionsPhase.Failed, observer.uiState.value.phase)
                 observer.edit("Original")
                 runCurrent()

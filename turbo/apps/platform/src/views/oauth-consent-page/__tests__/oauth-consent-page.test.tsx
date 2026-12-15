@@ -1,3 +1,6 @@
+import { createDeferredPromise } from "../../../signals/utils.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -66,4 +69,37 @@ test("A signed-out consent request returns through app sign-in", async () => {
     new URLSearchParams(destination.hash.split("?")[1]).get("redirect_url"),
   ).toBe(`https://app.vm7.ai${CONSENT_PATH}`);
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});
+
+test("cancelled verification keeps third-party consent closed", async () => {
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  verifySession.mockRejectedValueOnce(new Error("Cancelled"));
+  await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
+  await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});
+
+test("a direct visit waits for verification in the mounted auth shell before showing consent", async () => {
+  const challenge = createDeferredPromise<void>(context.signal);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  verifySession.mockReturnValueOnce(challenge.promise);
+  const page = await startPage({
+    context,
+    path: CONSENT_PATH,
+    host: "app.vm7.ai",
+  });
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledWith();
+    expect(screen.getByTestId("app-auth-layout")).toBeInTheDocument();
+  });
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+  challenge.resolve();
+  await page.ready;
+  const consent = await screen.findByTestId("clerk-oauth-consent");
+  expect(consent).toHaveAttribute("data-client-id", "oauth-client-7f3a");
+  expect(window.location.href).toBe(`https://app.vm7.ai${CONSENT_PATH}`);
 });

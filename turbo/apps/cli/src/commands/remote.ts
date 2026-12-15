@@ -176,7 +176,7 @@ function assertDeviceAccess(
       (policy.expiresAt && Date.parse(policy.expiresAt) <= Date.now())
     ) {
       throw new Error(
-        `Request access with \`okou remote request-access ${resolved.id}${resolved.unifiedAccess ? "" : " --service " + service} --reason "<purpose>"\`.`,
+        `Request access with \`okou remote request-access ${resolved.id}${resolved.unifiedAccess ? "" : " --service " + service} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
       );
     }
     return;
@@ -190,7 +190,7 @@ function assertDeviceAccess(
     Date.parse(resolved.accessExpiresAt) <= Date.now();
   if (!resolved.accessAllowed || expired) {
     throw new Error(
-      `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>"\`.`,
+      `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
     );
   }
 }
@@ -479,7 +479,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--callback-prompt <prompt>",
-      "Continue the task after approval when this is the only action needed",
+      "Required. Describe the task and next step after approval (max 200 characters)",
     )
     .option("--json", "Print the exact review URL as JSON")
     .action(
@@ -569,7 +569,7 @@ export function createRemoteCommand(): Command {
           );
           console.log(authorizationUrl);
           console.log(
-            "Share this exact URL in the current Chat for the owner's confirmation.",
+            "Share this exact URL in the current Chat and end the turn. Approval starts the next round.",
           );
         },
       ),
@@ -621,6 +621,7 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
+For a thread workspace, use --cwd with its folder. The command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
 Routes automatically by --connection-id (Desktop/Node over node tunnel).
 Wait for exit even when output is large. The device returns small text unchanged
 or a bounded excerpt with line numbers. Use grep on the reported device paths

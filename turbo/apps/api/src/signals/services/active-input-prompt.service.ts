@@ -48,6 +48,7 @@ import {
   artifactMentionResourcesQuery,
   materializeArtifactMentionRows,
 } from "./artifact-mention.service";
+import { createDeviceMentionPrompt } from "./device-mention.service";
 import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
 
 type ChatEventContextType = NonNullable<
@@ -327,13 +328,16 @@ const materializeActiveInputPrompt$ = command(
     const artifactPrompt = artifactMentionPrompt(
       materializeArtifactMentionRows(projection.artifacts, artifactRows),
     );
+    const mentionInput = {
+      orgId: args.orgId,
+      userId: args.userId,
+      document: userMessage,
+    };
+    const devicePrompt = await get(createDeviceMentionPrompt(mentionInput));
+    signal.throwIfAborted();
     const workspacePrompt = await set(
       resolveWorkspaceMentionPrompt$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        document: userMessage,
-      },
+      mentionInput,
       signal,
     );
     signal.throwIfAborted();
@@ -387,6 +391,7 @@ const materializeActiveInputPrompt$ = command(
       prompt,
       artifactPrompt,
       workspacePrompt,
+      devicePrompt,
     ].filter((part) => {
       return part.length > 0;
     });

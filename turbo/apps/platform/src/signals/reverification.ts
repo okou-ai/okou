@@ -1,0 +1,77 @@
+import { orgContract } from "@okouai/api-contracts/client/org-routes";
+import { accept } from "../lib/accept.ts";
+import { apiClient$ } from "./api-client.ts";
+import { readClerkToken } from "./clerk-token.ts";
+import { command, state } from "ccstate";
+import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
+import { waitForToken } from "./utils.ts";
+
+type Prompt = () => Promise<void>;
+const presenter$ = state<{ prompt: Prompt } | null>(null);
+const pending$ = state<{ sessionId: string; result: Promise<void> } | null>(
+  null,
+);
+
+export const registerReverification$ = command(
+  ({ set }, prompt: Prompt | null) => {
+    set(presenter$, prompt ? { prompt } : null);
+  },
+);
+
+// Verification is a preflight only. Never hand an application mutation to
+// Clerk's retry handler, especially when several grants share one prompt.
+export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  const clerk = await get(clerk$);
+  signal.throwIfAborted();
+  const session = clerk.session;
+  const orgId = clerk.organization?.id;
+  if (!session) {
+    throw new Error("Sign in to verify your identity");
+  }
+  const assertActive = () => {
+    signal.throwIfAborted();
+    if (clerk.session?.id !== session.id || clerk.organization?.id !== orgId) {
+      throw new DOMException("Session changed", "AbortError");
+    }
+  };
+  assertActive();
+  // Clerk's in-memory factor age can be stale in a long-lived tab. Use
+  // the API's policy decision for this request, including direct consent links.
+  const policy = await accept(
+    get(apiClient$)(orgContract).reverification({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  assertActive();
+  if (!policy.body.required) {
+    return;
+  }
+  await set(ensureClerkUiLoaded$, signal);
+  assertActive();
+  let pending = get(pending$);
+  if (!pending || pending.sessionId !== session.id) {
+    const presenter = get(presenter$);
+    if (!presenter) {
+      throw new Error("Clerk verification is unavailable");
+    }
+    const show = async () => {
+      const [outcome] = await Promise.allSettled([presenter.prompt()]);
+      if (get(pending$)?.sessionId === session.id) {
+        set(pending$, null);
+      }
+      if (outcome.status === "rejected") {
+        throw outcome.reason;
+      }
+    };
+    const result = show();
+    pending = { sessionId: session.id, result };
+    set(pending$, pending);
+  }
+  await waitForToken(pending.result, signal);
+  assertActive();
+  if (!(await readClerkToken(clerk, signal, { skipCache: true }))) {
+    throw new Error("Session unavailable after verification");
+  }
+  assertActive();
+});

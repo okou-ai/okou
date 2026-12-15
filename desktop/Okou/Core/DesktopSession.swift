@@ -43,6 +43,7 @@ public protocol DesktopSessionSource: Sendable {
 
 public struct DesktopSessionState: Sendable {
   public var preparing = true
+  public var retryingConnection = false
   public var identity: DesktopSessionIdentity?
   public var canAuthenticateHost = false
   public var email = ""
@@ -122,7 +123,7 @@ public final class DesktopSessionCoordinator {
       recoveryAttempt = 0
       verifiedIdentity = nil
       state = DesktopSessionState()
-      state.preparing = !snapshot.loaded
+      state.preparing = !snapshot.loaded || (snapshot.active && snapshot.identity != nil)
       if previous?.identity != nil, retirementTask == nil {
         retirementTask = Task { await stopHost() }
       }
@@ -214,6 +215,7 @@ public final class DesktopSessionCoordinator {
       state.canAuthenticateHost = identity.organizationId != nil
       state.email = source.snapshot.email ?? email
       state.organizationName = name
+      state.retryingConnection = false
       state.preparing = false
       state.developerToolsAvailable = false
       if identity.organizationId != nil {
@@ -240,11 +242,13 @@ public final class DesktopSessionCoordinator {
     } catch is CancellationError {
     } catch {
       guard current == generation, !paused, !stopped else { return }
-      let authenticationFailed =
-        (error as? DesktopFailure)?.code == "unauthenticated"
+      let code = (error as? DesktopFailure)?.code
+      let authenticationFailed = code == "unauthenticated"
       if authenticationFailed { await invalidate(generation: current) }
       guard current == generation, !paused, !stopped else { return }
-      state.preparing = false
+      // A restored session still needs server verification before it can authorize the host.
+      state.retryingConnection = code == "network_error" || error is URLError
+      state.preparing = state.retryingConnection && !state.signedIn
       state.error = error.localizedDescription
       state.developerToolsAvailable = false
       publish()
@@ -323,7 +327,6 @@ public final class DesktopSessionCoordinator {
     observed = nil
     verifiedIdentity = nil
     state = DesktopSessionState()
-    state.preparing = !source.snapshot.loaded
     paused = false
     publish()
     await synchronize()

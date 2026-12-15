@@ -17,6 +17,8 @@ import ai.okou.android.chat.BankingCardKey
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationHistoryService
 import ai.okou.android.chat.ConversationRoute
@@ -24,7 +26,7 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalBankingActions
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.bankingBlock
 import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
@@ -69,14 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -87,7 +86,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -888,22 +886,22 @@ internal class OkouLiveTransitionEffectsTest {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
             val store = ViewModelStore()
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
+            val cards = compose.runOnUiThread {
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            bankingActions =
                                 BankingActionModel(
                                     api.service,
                                     api.composer.service,
-                                    emptyFlow(),
                                     {},
                                     { throw it },
-                                )
-                            }
-                        },
-                    )[BankingActionModel::class]
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { store.put("cards", it) }
             }
+            val model = checkNotNull(cards.bankingActions)
             val cardKey =
                 BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             var interactive by mutableStateOf(false)
@@ -923,7 +921,7 @@ internal class OkouLiveTransitionEffectsTest {
                     OkouTheme(dark = false) {
                         CompositionLocalProvider(
                             LocalDestinationInteractive provides interactive,
-                            LocalBankingActions provides model,
+                            LocalConversationActionCards provides cards,
                         ) {
                             BankingActionCard(bankingBlock, "message")
                         }

@@ -17,6 +17,7 @@ enum class KnownRunFailureReason(val wireValue: String) {
     INVALID_CREDENTIALS("invalid_credentials"),
     TERMS_ACCEPTANCE_REQUIRED("terms_acceptance_required"),
     ACCOUNT_VERIFICATION_REQUIRED("account_verification_required"),
+    GOOGLE_ACCOUNT_VERIFICATION_REQUIRED("google_account_verification_required"),
     CONTEXT_WINDOW_EXCEEDED("context_window_exceeded"),
     INPUT_TOO_LARGE("input_too_large"),
     PROVIDER_IMAGE_TOO_LARGE("provider_image_too_large"),

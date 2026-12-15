@@ -343,7 +343,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
                 assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
             }
             awaitText("Selected: 0")
-            compose.runOnIdle { assertNull(ready.composer.draftImageVisit) }
+            compose.runOnIdle { assertNull(ready.composer.draftPreviewVisit) }
 
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntilExactlyOneExists(thumbnail, 10_000)

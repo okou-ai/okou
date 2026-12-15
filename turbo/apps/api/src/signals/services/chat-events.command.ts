@@ -9,7 +9,7 @@ import {
 } from "./voice-clips.service";
 import {
   publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
+  publishCommittedChatThreadEvents$,
 } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -89,7 +89,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
-import { literal, object, uuid, type infer as zInfer } from "zod";
+import { literal, object, uuid } from "zod";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   normalChatInputConditionalValues,
@@ -117,7 +117,6 @@ import {
   bestEffort,
   joinAll,
   joinAllInOrder,
-  safeSync,
   settle,
   settleIncludingAbort,
 } from "../utils";
@@ -156,12 +155,8 @@ import { chatEventTypeIn } from "./chat-event-type.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
   prepareChatEvent,
-  prepareChatEventReplacement,
   chatEventInsertSql,
   chatEventReplacementInsertSql,
-  chatEventReplacementTargetSchema,
-  chatEventReplacementTargetSql,
-  requireChatEventReplacementTarget,
   type NewChatEvent,
 } from "./chat-event.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
@@ -1574,8 +1569,6 @@ interface NormalSendInput {
   readonly thread: SendThread;
   readonly event: ReturnType<typeof normalSendEvent>;
   readonly attachFileMetadata: readonly ResolvedChatAttachment[];
-  /** The follow-up captured by an existing thread's revocation check. */
-  readonly replacementTarget: NormalReplacementTarget | undefined;
 }
 
 /** Prepare ordinary write facts without capturing the transaction owner. */
@@ -1592,7 +1585,6 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
     relationSource:
       args.auth.tokenType === "agent" ? input.chatRunSource : null,
     queueInput: { chatThreadId: thread.threadId, orgId: args.orgId },
-    replacementTarget: input.replacementTarget,
     existingPlan: existing && {
       ...existing,
       where: threadCondition,
@@ -1781,50 +1773,25 @@ function normalSendPublicAssetWrite(
 }
 
 type NormalInputPlan = ReturnType<typeof normalSendInputPlan>;
-type NormalPreparedEvent =
-  | { readonly ok: true; readonly value: ReturnType<typeof prepareChatEvent> }
-  | { readonly ok: false; readonly error: unknown };
-function prepareNormalPublicationEvent(
-  event: NormalInputPlan["event"],
-  target: readonly zInfer<typeof chatEventReplacementTargetSchema>[] | null,
-): NormalPreparedEvent {
-  const result = safeSync(() => {
-    return target === null
-      ? prepareChatEvent(event)
-      : prepareChatEventReplacement(
-          requireChatEventReplacementTarget(target),
-          event,
-        );
-  });
-  return "ok" in result
-    ? { ok: true, value: result.ok }
-    : { ok: false, error: result.error };
-}
 function normalSendBasePublication(
   args: NormalSendArgs,
   input: NormalInputPlan,
-  target: readonly zInfer<typeof chatEventReplacementTargetSchema>[] | null,
 ) {
   const { thread, event } = input;
-  const prepared = prepareNormalPublicationEvent(event, target);
+  const prepared = prepareChatEvent(event);
   const guards: NormalChatInputGuard[] = [];
   const failures: NormalSendPublicationFailure[] = [];
   if (thread.kind === "new") {
-    guards.push({
-      condition: sql`NOT EXISTS (SELECT 1 FROM normal_send_thread)`,
-      token: normalSendFailureToken("THREAD"),
-    });
-  }
-  if (!prepared.ok) {
-    const token = normalSendFailureToken("EVENT");
-    failures.push({ token, error: prepared.error });
-    guards.push({ condition: sql`true`, token });
-  }
-  if (thread.kind === "new") {
-    guards.push({
-      condition: sql`NOT (${normalChatInputWritten})`,
-      token: normalSendFailureToken("INPUT"),
-    });
+    guards.push(
+      {
+        condition: sql`NOT EXISTS (SELECT 1 FROM normal_send_thread)`,
+        token: normalSendFailureToken("THREAD"),
+      },
+      {
+        condition: sql`NOT (${normalChatInputWritten})`,
+        token: normalSendFailureToken("INPUT"),
+      },
+    );
   }
   const resultToken = normalSendFailureToken("RESULT");
   guards.push({
@@ -1993,12 +1960,11 @@ function normalSendFinalWrites(
 function normalSendPreparedPublication(
   args: NormalSendArgs,
   input: NormalInputPlan,
-  target: readonly zInfer<typeof chatEventReplacementTargetSchema>[] | null,
   claimId: string,
   requestInput: EnqueuedChatInputFacts,
 ) {
   const thread = input.thread;
-  const base = normalSendBasePublication(args, input, target);
+  const base = normalSendBasePublication(args, input);
   const capture = normalSendCaptureWrites(args, input, base.after);
   const assets = normalSendAssetWrites(args, input, capture.after);
   const source = input.relationSource;
@@ -2012,12 +1978,10 @@ function normalSendPreparedPublication(
           createsThread: thread.kind === "new",
         }
       : undefined;
-  const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
-  const contextType = prompt?.contextType;
+  const prompt = base.prepared.row;
+  const contextType = prompt.contextType;
   const enqueuedPreparation =
     thread.kind === "existing" &&
-    target === null &&
-    prompt !== undefined &&
     (contextType === "web" ||
       (contextType === "agent_run" &&
         requestInput.sourceAutonomyBudget !== undefined))
@@ -2031,7 +1995,6 @@ function normalSendPreparedPublication(
       orgId: args.orgId,
       userId: args.userId,
       row: prompt,
-      conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
       threadLock: base.threadPublication?.lock,
       threadWrite: base.threadPublication?.write,
@@ -2170,26 +2133,11 @@ const appendNormalSendInput$ = command(
     signal: AbortSignal,
   ) => {
     const { input, requestInput, context, admitPrefetch } = plan;
-    const db = set(writeDb$);
-    // An existing thread's follow-up was captured by its revocation check and
-    // chat events are immutable, so only a new thread's revocation reads here.
-    const target =
-      input.replacementTarget === undefined
-        ? args.body.revokesEventId
-          ? parseRawRows(
-              chatEventReplacementTargetSchema,
-              await db.execute(
-                chatEventReplacementTargetSql(args.body.revokesEventId),
-              ),
-            )
-          : null
-        : [input.replacementTarget];
     signal.throwIfAborted();
     const claimId = randomUUID();
     const prepared = normalSendPreparedPublication(
       args,
       input,
-      target,
       claimId,
       requestInput,
     );
@@ -2532,59 +2480,11 @@ function preparedNormalSendEvent(
  * budget, templates, session, and context and publishes rejections as
  * `input.rejected`. The direct message's sidebar touch runs after the pick.
  */
-function settledNormalSendResponse(
-  body: NormalSendBody,
-  threadId: string,
-  createdAt: Date | null,
-) {
-  if (createdAt === null) {
-    // Caller-supplied follow-up IDs resolve their receipt before this fast
-    // path. A server-generated ID cannot collide on its ID, so a follow-up
-    // conflict here is the revoke edge taken concurrently.
-    return body.revokesEventId && body.clientEventId === undefined
-      ? conflict("Recommended follow-up has already been used")
-      : acceptedSendResponse(threadId, nowDate(), true);
-  }
-  return acceptedSendResponse(threadId, createdAt, false);
+function settledNormalSendResponse(threadId: string, createdAt: Date | null) {
+  return createdAt === null
+    ? acceptedSendResponse(threadId, nowDate(), true)
+    : acceptedSendResponse(threadId, createdAt, false);
 }
-function followupRevokerResponse(
-  threadId: string,
-  clientEventId: string | undefined,
-  revoker: { readonly id: string; readonly createdAt: Date },
-) {
-  // PostgreSQL returns UUIDs in lowercase.
-  return revoker.id === clientEventId?.toLowerCase()
-    ? acceptedSendResponse(threadId, revoker.createdAt, true)
-    : conflict("Recommended follow-up has already been used");
-}
-const resolveFollowupPublicationConflict$ = command(
-  async (
-    { get },
-    params: {
-      readonly threadId: string;
-      readonly revokesEventId: string;
-      readonly clientEventId: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    // The insert may have waited for a concurrent winner. Read the committed
-    // revoker in a fresh statement after the conflict has settled.
-    const [revoker] = await get(db$)
-      .select({ id: chatEvents.id, createdAt: chatEvents.createdAt })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, params.threadId),
-          eq(chatEvents.revokesEventId, params.revokesEventId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return revoker
-      ? followupRevokerResponse(params.threadId, params.clientEventId, revoker)
-      : duplicateClientEventIdResponse();
-  },
-);
 const prepareNormalSendModels$ = command(
   async ({ get }, context: AgentRunContextSignals, signal: AbortSignal) => {
     const [orgModels, memberModels, memberMetadata, featureSwitchContext] =
@@ -2613,37 +2513,6 @@ function forgedMcpSource(body: NormalSendBody): boolean {
   });
 }
 
-const startNormalSendRevocation$ = command(
-  (
-    { set },
-    args: {
-      readonly body: NormalSendBody;
-      readonly existingThread: Promise<ExistingSendThreadRow | null>;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
-    },
-    signal: AbortSignal,
-  ) => {
-    return settleIncludingAbort(async () => {
-      const existing = await args.existingThread;
-      signal.throwIfAborted();
-      if (!existing) {
-        return undefined;
-      }
-      return await measureChatEnqueue(
-        args.enqueueTiming,
-        "followup_validation",
-        () => {
-          return set(validateNormalRevocationTarget$, {
-            threadId: existing.id,
-            revokesEventId: args.body.revokesEventId,
-            clientEventId: args.body.clientEventId,
-          });
-        },
-      );
-    });
-  },
-);
-
 interface NormalSendAdmitPrefetch {
   /** Zero means preload can still start using only cached reads. */
   readonly claimForPublication: () => number | "preloaded";
@@ -2658,9 +2527,6 @@ interface NormalSendBootstrap {
     (typeof prepareNormalSendAuthorization$)["write"]
   >;
   readonly attachments?: NormalSendAttachmentPreparation;
-  readonly revocation?: ReturnType<
-    (typeof startNormalSendRevocation$)["write"]
-  >;
 }
 
 const prepareNormalSendAuthorization$ = command(
@@ -2956,21 +2822,6 @@ const startNormalSendReads$ = command(
       { ...args, context, existingThread, chatRunSource },
       signal,
     );
-    const revocation =
-      existingThread && body.revokesEventId
-        ? set(
-            startNormalSendRevocation$,
-            {
-              body,
-              existingThread,
-              enqueueTiming: args.enqueueTiming,
-            },
-            signal,
-          )
-        : undefined;
-    if (revocation) {
-      waitUntil(revocation);
-    }
     const admitPrefetch = set(
       startSpareIdleAdmitPrefetches$,
       {
@@ -2994,7 +2845,6 @@ const startNormalSendReads$ = command(
       inputId,
       admitPrefetch,
       ...attachmentPreparation,
-      revocation,
     };
   },
 );
@@ -3037,7 +2887,6 @@ const prepareNormalSendContext$ = command(
       admitPrefetch,
       authorize,
       attachments,
-      revocation,
     } = bootstrap;
     const args = request;
     const models = settle(set(prepareNormalSendModels$, context, signal));
@@ -3063,7 +2912,6 @@ const prepareNormalSendContext$ = command(
       inputId,
       admitPrefetch,
       attachments: attachments?.result,
-      revocation,
     };
   },
 );
@@ -3209,9 +3057,6 @@ function preparedNormalSendPublication(
   input: {
     readonly event: ReturnType<typeof preparedNormalSendEvent>;
     readonly attachFileMetadata: NormalSendInput["attachFileMetadata"];
-    readonly replacementTarget?: zInfer<
-      typeof chatEventReplacementTargetSchema
-    >;
   },
 ) {
   return {
@@ -3224,7 +3069,6 @@ function preparedNormalSendPublication(
         attachFileMetadata: input.attachFileMetadata,
         chatRunSource: prepared.chatRunSource,
         sourceAutonomyBudget: prepared.sourceAutonomyBudget,
-        replacementTarget: input.replacementTarget,
       },
       context: prepared.context,
       admitPrefetch: prepared.admitPrefetch,
@@ -3299,14 +3143,10 @@ const prepareNormalSendPublicationInput$ = command(
       if ("status" in resolvedThread) {
         return resolvedThread;
       }
-      const checkedRevocation = await prepared.revocation;
-      signal.throwIfAborted();
-      if (checkedRevocation && !checkedRevocation.ok) {
-        throw checkedRevocation.error;
-      }
-      const revocation = checkedRevocation?.value;
-      if (revocation && "status" in revocation) {
-        return revocation;
+      if (args.body.revokesEventId !== undefined) {
+        return badRequestMessage(
+          "Recommended follow-up is no longer available",
+        );
       }
       const input = await set(
         prepareNormalSendInput$,
@@ -3334,7 +3174,6 @@ const prepareNormalSendPublicationInput$ = command(
       return preparedNormalSendPublication(args, thread, prepared, {
         event,
         attachFileMetadata,
-        replacementTarget: revocation?.replacementTarget,
       });
     });
     const result = await (request.bootstrap
@@ -3389,21 +3228,6 @@ export const sendNormalEvent$ = command(
       );
     }
     const accepted = enqueued.value;
-    if (
-      accepted === null &&
-      args.body.revokesEventId &&
-      args.body.clientEventId !== undefined
-    ) {
-      return await set(
-        resolveFollowupPublicationConflict$,
-        {
-          clientEventId: args.body.clientEventId,
-          threadId: thread.threadId,
-          revokesEventId: args.body.revokesEventId,
-        },
-        signal,
-      );
-    }
     if (accepted) {
       args.onAcceptedDocument?.(publication.input.event.userMessage);
     }
@@ -3413,7 +3237,6 @@ export const sendNormalEvent$ = command(
       );
     }
     return settledNormalSendResponse(
-      args.body,
       thread.threadId,
       accepted?.createdAt ?? null,
     );
@@ -3578,32 +3401,6 @@ export const appendRecallChatEvent$ = command(
     return appendEventSuccess(resolved);
   },
 );
-type NormalReplacementTarget = zInfer<typeof chatEventReplacementTargetSchema>;
-/** An unused follow-up, reused by the publication instead of re-read. */
-interface NormalRevocationTarget {
-  readonly replacementTarget: NormalReplacementTarget;
-}
-const validateNormalRevocationTarget$ = command(
-  (
-    _ctx,
-    params: {
-      readonly threadId: string;
-      readonly revokesEventId: string | undefined;
-      readonly clientEventId: string | undefined;
-    },
-  ):
-    | NormalSendFailure
-    | CreatedChatEventResponse
-    | NormalRevocationTarget
-    | undefined => {
-    void params.threadId;
-    void params.clientEventId;
-    if (!params.revokesEventId) {
-      return undefined;
-    }
-    return badRequestMessage("Recommended follow-up is no longer available");
-  },
-);
 export const appendInterruptUserMessage$ = command(
   async (
     { set },
@@ -3735,50 +3532,37 @@ const assertOwnedThread$ = command(
     return undefined;
   },
 );
-export const recallChatEvent$ = command(
-  async ({ get, set }, body: RecallSendBody, signal: AbortSignal) => {
-    const { userId, orgId } = get(organizationAuthContext$);
+const commitOwnedControlChatEvent$ = command(
+  async (
+    { set },
+    scope: {
+      readonly threadId: string;
+      readonly userId: string;
+      readonly orgId: string;
+    },
+    append: () => Promise<AppendEventResult>,
+    signal: AbortSignal,
+  ) => {
     const ownership = await set(
       assertOwnedThread$,
-      body.threadId,
-      userId,
-      orgId,
+      scope.threadId,
+      scope.userId,
+      scope.orgId,
       signal,
     );
     signal.throwIfAborted();
     if (ownership) {
       return ownership;
     }
-    const result = await set(
-      appendRecallChatEvent$,
-      {
-        threadId: body.threadId,
-        revokesEventId: body.revokesEventId,
-        clientEventId: body.clientEventId,
-      },
-      signal,
-    );
+    const result = await append();
     signal.throwIfAborted();
     if (!result.ok) {
       return badRequestMessage(result.message);
     }
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId,
-          orgId,
-          threadId: body.threadId,
-        },
-        signal,
-      ),
-    );
     await set(
-      publishChatThreadMessageCreated$,
+      publishCommittedChatThreadEvents$,
       {
-        userId,
-        orgId,
-        threadId: body.threadId,
+        ...scope,
         ...(result.syncThroughSeqId !== undefined
           ? { syncThroughSeqId: result.syncThroughSeqId }
           : {}),
@@ -3789,10 +3573,31 @@ export const recallChatEvent$ = command(
     return {
       status: 201 as const,
       body: {
-        threadId: body.threadId,
+        threadId: scope.threadId,
         createdAt: result.createdAt.toISOString(),
       },
     };
+  },
+);
+export const recallChatEvent$ = command(
+  async ({ get, set }, body: RecallSendBody, signal: AbortSignal) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    return await set(
+      commitOwnedControlChatEvent$,
+      { threadId: body.threadId, userId, orgId },
+      () => {
+        return set(
+          appendRecallChatEvent$,
+          {
+            threadId: body.threadId,
+            revokesEventId: body.revokesEventId,
+            clientEventId: body.clientEventId,
+          },
+          signal,
+        );
+      },
+      signal,
+    );
   },
 );
 const handleInterruptSend$ = command(
@@ -3805,54 +3610,26 @@ const handleInterruptSend$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const ownership = await set(
-      assertOwnedThread$,
-      args.body.threadId,
-      args.userId,
-      args.orgId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (ownership) {
-      return ownership;
-    }
-    const result = await set(
-      appendInterruptUserMessage$,
-      {
-        threadId: args.body.threadId,
-        interruptsRunId: args.body.interruptsRunId,
-        clientEventId: args.body.clientEventId,
+    const response = await set(
+      commitOwnedControlChatEvent$,
+      { threadId: args.body.threadId, userId: args.userId, orgId: args.orgId },
+      () => {
+        return set(
+          appendInterruptUserMessage$,
+          {
+            threadId: args.body.threadId,
+            interruptsRunId: args.body.interruptsRunId,
+            clientEventId: args.body.clientEventId,
+          },
+          signal,
+        );
       },
       signal,
     );
     signal.throwIfAborted();
-    if (!result.ok) {
-      return badRequestMessage(result.message);
+    if (response.status !== 201) {
+      return response;
     }
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: args.userId,
-          orgId: args.orgId,
-          threadId: args.body.threadId,
-        },
-        signal,
-      ),
-    );
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.body.threadId,
-        ...(result.syncThroughSeqId !== undefined
-          ? { syncThroughSeqId: result.syncThroughSeqId }
-          : {}),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
     const cancelResult = await set(
       cancelRun$,
       {
@@ -3876,13 +3653,7 @@ const handleInterruptSend$ = command(
         ),
       );
     }
-    return {
-      status: 201 as const,
-      body: {
-        threadId: args.body.threadId,
-        createdAt: result.createdAt.toISOString(),
-      },
-    };
+    return response;
   },
 );
 export const handleSendChatEvent$ = command(

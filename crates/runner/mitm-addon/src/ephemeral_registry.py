@@ -1,5 +1,6 @@
 """Process-local egress policy and observations for non-Run sandboxes."""
 
+import json
 import math
 import re
 import threading
@@ -27,6 +28,15 @@ _MAX_RULES = 16
 _MAX_REQUESTS = 32
 _MAX_DENIED_COUNT = (1 << 32) - 1
 _MAX_ENTRIES = 256
+MAX_RESPONSE_BODY_BYTES = 16 * 1024
+_MAX_TOTAL_RESPONSE_BODY_JSON_BYTES = 32 * 1024
+# runner_control rejects control replies over 64 KiB; keep serialized requests
+# under 56 KiB so the JSON-RPC envelope always fits with margin.
+_MAX_REQUESTS_JSON_BYTES = 56 * 1024
+# Worst-case finish() growth for an in-flight slot (`status: null` -> int plus
+# optional `retryAfterSeconds <= 86400` [26 B] and `responseBodyTruncated: true`
+# [29 B] = 55 B). Reserving 64 B per pending slot keeps unregister() <= 56 KiB.
+_PENDING_FINISH_OVERHEAD_BYTES = 64
 _MAX_RETRY_AFTER_LENGTH = 128
 _MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 _TWO_DIGIT_YEAR_WINDOW = 50
@@ -55,6 +65,7 @@ _OPTIONAL_RULE_KEYS = {
     "exactPaths",
     "injectHeaders",
     "stripHeaders",
+    "captureResponseBody",
 }
 _PROTECTED_HEADERS = (
     frozenset(
@@ -172,6 +183,7 @@ class Rule:
     exact_paths: frozenset[str]
     inject_headers: tuple[tuple[bytes, bytes], ...] = field(repr=False)
     strip_headers: frozenset[bytes]
+    capture_response_body: bool = False
 
     def matches(self, host: str, port: int, method: str, path: str) -> bool:
         return (
@@ -260,6 +272,9 @@ def _rule(raw: object) -> Rule:
         ):
             raise ValueError("invalid injected header")
         headers[name] = value.encode("ascii")
+    capture_response_body = raw.get("captureResponseBody", False)
+    if type(capture_response_body) is not bool:
+        raise ValueError("invalid captureResponseBody")
     return Rule(
         host,
         port,
@@ -268,6 +283,7 @@ def _rule(raw: object) -> Rule:
         frozenset(exact_paths),
         tuple(sorted(headers.items())),
         frozenset(_header_name(name) for name in strip),
+        capture_response_body,
     )
 
 
@@ -287,6 +303,8 @@ class Observation(TypedDict):
     path: str
     status: int | None
     retryAfterSeconds: NotRequired[int]
+    responseBody: NotRequired[str]
+    responseBodyTruncated: NotRequired[bool]
 
 
 @dataclass(repr=False)
@@ -300,9 +318,16 @@ class Entry:
     requests: list[Observation] = field(default_factory=list)
     requests_truncated: bool = False
     denied_count: int = 0
+    response_body_json_bytes: int = 0
 
     def active_rules(self) -> tuple[Rule, ...] | None:
         return self.rules if time.monotonic() < self.expires_at else None
+
+
+def _projected_requests_json_bytes(requests: list[Observation]) -> int:
+    serialized_len = len(json.dumps(requests, separators=(",", ":"), allow_nan=False).encode())
+    pending_slots = sum(1 for item in requests if item["status"] is None)
+    return serialized_len + pending_slots * _PENDING_FINISH_OVERHEAD_BYTES
 
 
 class EphemeralRegistry:
@@ -354,7 +379,12 @@ class EphemeralRegistry:
                     raise RegistryFullError
                 self._registration += 1
                 self._entries[client_ip] = Entry(
-                    self._registration, task_id, client_ip, ttl, now + ttl / 1_000, rules
+                    self._registration,
+                    task_id,
+                    client_ip,
+                    ttl,
+                    now + ttl / 1_000,
+                    rules,
                 )
         return {"registered": True, "taskId": task_id, "clientIp": client_ip}
 
@@ -389,12 +419,21 @@ class EphemeralRegistry:
         with self._lock:
             if self.lookup(entry.client_ip) is not entry or entry.active_rules() is None:
                 return False, None
-            if len(entry.requests) >= _MAX_REQUESTS:
+            if entry.requests_truncated or len(entry.requests) >= _MAX_REQUESTS:
                 entry.requests_truncated = True
                 return True, None
-            index = len(entry.requests)
-            entry.requests.append({"host": host, "method": method, "path": path, "status": None})
-            return True, index
+            observation: Observation = {
+                "host": host,
+                "method": method,
+                "path": path,
+                "status": None,
+            }
+            entry.requests.append(observation)
+            if _projected_requests_json_bytes(entry.requests) > _MAX_REQUESTS_JSON_BYTES:
+                entry.requests.pop()
+                entry.requests_truncated = True
+                return True, None
+            return True, len(entry.requests) - 1
 
     def finish(
         self,
@@ -404,13 +443,41 @@ class EphemeralRegistry:
         status: int,
         *,
         retry_after_seconds: int | None = None,
+        response_body: str | None = None,
+        response_body_truncated: bool = False,
     ) -> None:
         with self._lock:
             entry = self.lookup(client_ip)
-            if entry is not None and entry.registration == registration:
-                entry.requests[index]["status"] = status
-                if retry_after_seconds is not None:
-                    entry.requests[index]["retryAfterSeconds"] = retry_after_seconds
+            if entry is None or entry.registration != registration:
+                return
+            observation = entry.requests[index]
+            observation["status"] = status
+            if retry_after_seconds is not None:
+                observation["retryAfterSeconds"] = retry_after_seconds
+            if response_body_truncated:
+                observation["responseBodyTruncated"] = True
+                return
+            if response_body is None:
+                return
+            body_utf8_len = len(response_body.encode("utf-8"))
+            # Match runner_control's compact ASCII JSON encoding so budget checks
+            # reflect exact control-frame wire size.
+            body_json_len = len(
+                json.dumps(response_body, separators=(",", ":"), allow_nan=False).encode()
+            )
+            if (
+                body_utf8_len > MAX_RESPONSE_BODY_BYTES
+                or entry.response_body_json_bytes + body_json_len
+                > _MAX_TOTAL_RESPONSE_BODY_JSON_BYTES
+            ):
+                observation["responseBodyTruncated"] = True
+                return
+            observation["responseBody"] = response_body
+            if _projected_requests_json_bytes(entry.requests) > _MAX_REQUESTS_JSON_BYTES:
+                del observation["responseBody"]
+                observation["responseBodyTruncated"] = True
+                return
+            entry.response_body_json_bytes += body_json_len
 
 
 registry = EphemeralRegistry()

@@ -1,16 +1,28 @@
 # Platform ccstate and Runtime Boundaries
 
-This guide defines Platform-specific request, asynchronous ownership, module
-state, and runtime import boundaries. Read the shared
-[ccstate references](../../.claude/skills/ccstate/SKILL.md) for reactive values,
-commands, lifecycle, HTTP, and React/DOM patterns; use [effects](../react.md#effects-and-ownership),
-[cache](../react.md#cache-and-resource-lifetimes), and [Platform testing](app-testing.md) when relevant.
-It complements [API ccstate](../api/api-ccstate.md), which owns server-side graph and
-database rules, rather than applying those API rules to browser code.
+For component lifetimes, stable refs, and cleanup, read
+[React effects](../react.md#effects-and-ownership) and
+[cache ownership](../react.md#cache-and-resource-lifetimes). Server graphs
+follow [API ccstate](../api/api-ccstate.md).
 
 Platform uses error severity throughout its ESLint policy. `--max-warnings 0`
 remains a guard against warnings introduced by dependencies. Oxlint owns the
 general rules; ESLint owns the custom lifecycle and import boundaries.
+
+## Signals and Commands
+
+Construct commands once in the module or the owning signal factory. When an
+identity selects a graph, let a `computed` derive that instance. Constructing a
+command inside another command is prohibited by `ccstate/no-command-in-command`.
+Pass changing values as arguments to an existing sub-command instead.
+Call `get` and `set` directly inside their callback. Never pass them to a
+helper, even through an object or closure.
+
+Use a computed read for data that should load on demand. Read its reactive
+inputs there so ccstate can memoize the result and invalidate it when they
+change. When a state value is itself a function, write
+`set(cleanup$, () => cleanupFn)`. Passing `cleanupFn` directly invokes it as
+an updater.
 
 ## Requests
 
@@ -32,7 +44,43 @@ general rules; ESLint owns the custom lifecycle and import boundaries.
   narrow infrastructure exceptions.
 - `signals/fetch.ts` only exposes API navigation/base signals.
 
+### Handling API responses
+
+Wrap each typed client call in [`accept`](../../turbo/apps/platform/src/lib/accept.ts)
+with a nonempty list of accepted statuses. Include an error status only when
+the contract gives it a domain outcome. For example, when a missing item is
+an expected result, narrow the response before using the body.
+
+```typescript
+const result = await accept(
+  client.get({ params: { id }, fetchOptions: { signal } }),
+  [200, 404],
+  signal,
+);
+return result.status === 404 ? null : result.body;
+```
+
+Let other failures propagate. The client and `accept` own error presentation,
+including the handling of 401 and forced upgrades. Avoid replacement toasts,
+manual retries, and catch-all empty results. Use `useLoadable` or
+`useLoadableSet` for [request state](../react.md#separate-loading-state-from-business-state).
+
 ## Asynchronous ownership
+
+Route setup owns `pageSignal$`. Read it in the component and pass the owner's
+signal as the final positional argument to asynchronous commands. Use the client's
+`fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
+call `signal.throwIfAborted()` before committing effects.
+
+Use a stable `resetSignal()` command for replaceable work. Starting with
+`set(reset$, pageSignal)` cancels the previous attempt and binds the new one
+to the page. A cancel action may call `set(reset$)` without starting work.
+A parentless attempt needs an explicit owner that cancels the last attempt.
+Long-running loops always need a parent.
+
+Await or return finite work. At a DOM callback that cannot await, use
+`detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves
+the work outside [test teardown](app-testing.md#test-context-and-cleanup).
 
 `ccstate/no-with-cleanup` prohibits new `withCleanup` usages. Existing references
 have next-line waivers dated `20261022`; remove the waiver with the reference and
@@ -89,6 +137,27 @@ background `setLoop` behaves like `setInterval`: a failed round is reported like
 detached work and the next round runs on schedule, never sooner than one
 second later. A realtime loop drops a failed notification and waits for the
 next one.
+
+### Debounced and Throttled Commands
+
+Create [scheduling wrappers](../../turbo/apps/platform/src/signals/utils.ts)
+once per owner, outside render and invocation. Await the scheduled command
+with the caller's signal last.
+
+```typescript
+const debouncedSearch$ = debounceCommand(search$, 300);
+const throttledCatchUp$ = throttleCommand(catchUp$, 1000);
+```
+
+- `debounceCommand` restarts the quiet interval on each call. Superseded
+  callers receive `AbortError`. Running work must honor its child signal.
+  Keep an explicit cancel path when closing the UI without another call.
+- `throttleCommand` runs an idle call immediately and serializes subsequent
+  calls. Calls during a busy interval share one trailing execution with the
+  latest arguments and a fixed deadline. Each caller can await its result.
+  Use the third argument to partition by key. By default callers in a bucket
+  share a lifetime. An explicit fourth-argument owner signal lets each caller
+  cancel its own wait independently of the shared execution.
 
 ## Active module state
 

@@ -17,6 +17,7 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 
 const context = testContext(),
   draft = "Outline the harbor launch.";
@@ -80,9 +81,9 @@ test("composer-task-chips-002 a launch deck sends its 16–20 slide setting and 
 });
 test("composer-task-chips-007 choosing an image recommendation replaces Presentation and sends the image template", async () => {
   const { editor, sent } = await home();
-  await press("Presentation");
+  await clickComposerAddMenuItem("Create");
   await fill(editor, draft);
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  const types = await screen.findByRole("tablist", { name: "Create" });
   click(await within(types).findByText("Image"));
   const shelf = await screen.findByRole("group", { name: "Image styles" });
   const pick = await findFastControl("button", /^Use template /i, shelf);

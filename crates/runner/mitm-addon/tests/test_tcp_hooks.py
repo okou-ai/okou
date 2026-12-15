@@ -17,7 +17,7 @@ from tests.deferred_callback_helpers import (
     capture_deferred_callbacks,
     run_deferred_callbacks,
 )
-from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.jsonl_log_helpers import jsonl_exists_after_flush, read_jsonl_entries_after_flush
 from tests.timestamp_helpers import assert_utc_millisecond_timestamp
 
 
@@ -146,8 +146,7 @@ class TestTcpLog:
         with mitm_ctx():
             mitm_addon.tcp_end(flow)
 
-        logging_utils.flush_log_path(log_path)
-        assert not Path(log_path).exists()
+        assert not jsonl_exists_after_flush(Path(log_path))
 
     def test_handles_missing_server_addr(self, tmp_path, mitm_ctx, real_tcp_flow):
         flow = real_tcp_flow()

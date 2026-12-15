@@ -9,7 +9,7 @@ Connect
    For per-service permissions check exec, respect deny and
    add --service exec when requesting access. Otherwise check accessAllowed.
    If approval is needed, run
-   okou remote request-access "$CONN_ID" --reason "<purpose>", share the exact
+   okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", share the exact
    approval URL and wait for owner approval. Recheck access before operating.
 2. Start an isolated session for this task:
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'

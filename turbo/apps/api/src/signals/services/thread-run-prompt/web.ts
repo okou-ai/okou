@@ -1,3 +1,4 @@
+import { createDeviceMentionPrompt } from "../device-mention.service";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { db$ } from "../../external/db";
@@ -16,7 +17,10 @@ import {
   buildWebChatAppendSystemPrompt,
   buildWebChatTurnContext,
 } from "../web-chat-session-prompt.service";
-import type { RunPrompt } from "../run-prompt-and-skills";
+import {
+  CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT,
+  type RunPrompt,
+} from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 import type { ThreadProjectContext } from "../thread-project-context.service";
 import {
@@ -27,9 +31,6 @@ import {
   createWorkspaceMentionPrompt,
   type WorkspaceMentionInput,
 } from "../workspace-mention.service";
-
-const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
-  "For locally generated images, upload each output you show via `okou web upload-file -f <path>`.";
 
 // Only claimed user messages and visible assistant output belong in a fork.
 // Read newest-first so long histories retain the reply the member chose.
@@ -115,7 +116,7 @@ function formatForkHistory(
 export function createWebThreadPrompt(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: Computed<Promise<BootstrapFeatureSwitchContext>>,
-  framework$: Computed<Promise<LaunchFramework>>,
+  framework$: Computed<Promise<LaunchFramework | "pi">>,
   projectContext$: Computed<Promise<ThreadProjectContext | null>>,
   actor: { readonly orgId: string; readonly userId: string },
 ): Computed<Promise<RunPrompt | null>> {
@@ -171,12 +172,14 @@ export function createWebThreadPrompt(
       projectContext,
       artifactPrompt,
       forkHistory,
+      devicePrompt,
     ] = await Promise.all([
       get(framework$),
       get(featureSwitches$),
       get(projectContext$),
       get(artifactPrompt$),
       get(forkHistory$),
+      get(createDeviceMentionPrompt({ ...actor, document: message })),
     ]);
     const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
     const triggerSource =
@@ -204,12 +207,14 @@ export function createWebThreadPrompt(
           projection.agentPrompt,
           artifactPrompt,
           workspaceMentionPrompt,
+          devicePrompt,
         ]
           .filter(Boolean)
           .join("\n\n"),
       },
       systemPromptVariables: {
-        ...(framework === "codex" && pickedEvent.chatThreadId
+        ...((framework === "codex" || framework === "pi") &&
+        pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
           : {}),
         integrationContext: buildWebChatAppendSystemPrompt({

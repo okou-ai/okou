@@ -16,7 +16,9 @@ import {
   isNotNull,
   isNull,
   lte,
+  type SQL,
 } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { enum as zEnum, type infer as zInfer } from "zod";
 
 import { command } from "ccstate";
@@ -43,15 +45,47 @@ interface DiscordExportArgs {
   readonly startedAt: Date;
 }
 
+interface DiscordExportTableSpec {
+  readonly table: PgTable;
+  readonly key: PgColumn;
+  readonly createdAt: PgColumn;
+  readonly row: Record<string, PgColumn>;
+}
+
 const PAGE_SIZE = 100;
 
-const readDiscordOauthAttemptsPage$ = command(
-  async ({ get }, args: DiscordExportArgs, signal: AbortSignal) => {
-    const db = get(db$);
-    const { userId, cursor, startedAt } = args;
-    const rows = await db
-      .select({
+function discordExportTable(kind: DiscordExportKind): DiscordExportTableSpec {
+  const tables: Record<DiscordExportKind, () => DiscordExportTableSpec> = {
+    "personal-consents": () => {
+      return {
+        table: discordOauthStates,
         key: discordOauthStates.id,
+        createdAt: discordOauthStates.createdAt,
+        row: {
+          id: discordOauthStates.id,
+          orgId: discordOauthStates.orgId,
+          userId: discordOauthStates.userId,
+          flow: discordOauthStates.flow,
+          guildId: discordOauthStates.verifiedGuildId,
+          discordUserId: discordOauthStates.verifiedDiscordUserId,
+          botUserId: discordOauthStates.verifiedBotUserId,
+          createdAt: discordOauthStates.createdAt,
+        },
+      };
+    },
+    "installation-consents": () => {
+      return {
+        table: discordOrgGrants,
+        key: discordOrgGrants.id,
+        createdAt: discordOrgGrants.createdAt,
+        row: getTableColumns(discordOrgGrants),
+      };
+    },
+    "oauth-attempts": () => {
+      return {
+        table: discordOauthStates,
+        key: discordOauthStates.id,
+        createdAt: discordOauthStates.createdAt,
         // Capability hashes and the OAuth redirect URI are not user content.
         row: {
           id: discordOauthStates.id,
@@ -63,253 +97,150 @@ const readDiscordOauthAttemptsPage$ = command(
           createdAt: discordOauthStates.createdAt,
           expiresAt: discordOauthStates.expiresAt,
         },
-      })
-      .from(discordOauthStates)
-      .where(
-        and(
-          eq(discordOauthStates.userId, userId),
-          isNotNull(discordOauthStates.completionTokenHash),
-          lte(discordOauthStates.createdAt, startedAt),
-          cursor ? gt(discordOauthStates.id, cursor) : undefined,
-        ),
-      )
-      .orderBy(asc(discordOauthStates.id))
-      .limit(PAGE_SIZE);
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
-/** Each page is account-scoped, including ingress accepted before a route exists. */
-const readDiscordInstallationsPage$ = command(
-  async ({ get }, args: DiscordExportArgs, signal: AbortSignal) => {
-    const db = get(db$);
-    const { userId, cursor, startedAt } = args;
-    const rows = await db
-      .select({
+      };
+    },
+    installations: () => {
+      return {
+        table: discordOrgInstallations,
         key: discordOrgInstallations.guildId,
+        createdAt: discordOrgInstallations.createdAt,
         row: getTableColumns(discordOrgInstallations),
-      })
-      .from(discordOrgInstallations)
-      .where(
-        and(
-          eq(discordOrgInstallations.installedByUserId, userId),
-          lte(discordOrgInstallations.createdAt, startedAt),
-          cursor ? gt(discordOrgInstallations.guildId, cursor) : undefined,
-        ),
-      )
-      .orderBy(asc(discordOrgInstallations.guildId))
-      .limit(PAGE_SIZE);
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
-const readDiscordConnectionsPage$ = command(
-  async ({ get }, args: DiscordExportArgs, signal: AbortSignal) => {
-    const db = get(db$);
-    const { userId, cursor, startedAt } = args;
-    const rows = await db
-      .select({
+      };
+    },
+    connections: () => {
+      return {
+        table: discordOrgConnections,
         key: discordOrgConnections.id,
+        createdAt: discordOrgConnections.createdAt,
         row: getTableColumns(discordOrgConnections),
-      })
-      .from(discordOrgConnections)
-      .where(
-        and(
-          eq(discordOrgConnections.userId, userId),
-          lte(discordOrgConnections.createdAt, startedAt),
-          cursor ? gt(discordOrgConnections.id, cursor) : undefined,
-        ),
-      )
-      .orderBy(asc(discordOrgConnections.id))
-      .limit(PAGE_SIZE);
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
-const readDiscordPersonalConsentsPage$ = command(
-  async ({ get }, args: DiscordExportArgs, signal: AbortSignal) => {
-    const db = get(db$);
-    const { userId, cursor, startedAt } = args;
-    const rows = await db
-      .select({
-        key: discordOauthStates.id,
+      };
+    },
+    "dm-preferences": () => {
+      return {
+        table: discordUserDmPreferences,
+        key: discordUserDmPreferences.discordUserId,
+        createdAt: discordUserDmPreferences.createdAt,
+        row: getTableColumns(discordUserDmPreferences),
+      };
+    },
+    routes: () => {
+      return {
+        table: discordChatThreadRoutes,
+        key: discordChatThreadRoutes.id,
+        createdAt: discordChatThreadRoutes.createdAt,
+        row: getTableColumns(discordChatThreadRoutes),
+      };
+    },
+    ingress: () => {
+      return {
+        table: discordChatIngress,
+        key: discordChatIngress.id,
+        createdAt: discordChatIngress.createdAt,
+        // Lease tokens authorize a worker claim and are not user content.
         row: {
-          id: discordOauthStates.id,
-          orgId: discordOauthStates.orgId,
-          userId: discordOauthStates.userId,
-          flow: discordOauthStates.flow,
-          guildId: discordOauthStates.verifiedGuildId,
-          discordUserId: discordOauthStates.verifiedDiscordUserId,
-          botUserId: discordOauthStates.verifiedBotUserId,
-          createdAt: discordOauthStates.createdAt,
+          id: discordChatIngress.id,
+          connectionId: discordChatIngress.connectionId,
+          routeId: discordChatIngress.routeId,
+          eventId: discordChatIngress.eventId,
+          messageId: discordChatIngress.messageId,
+          payload: discordChatIngress.payload,
+          status: discordChatIngress.status,
+          createdAt: discordChatIngress.createdAt,
+          updatedAt: discordChatIngress.updatedAt,
         },
-      })
-      .from(discordOauthStates)
-      .where(
-        and(
-          eq(discordOauthStates.userId, userId),
-          isNull(discordOauthStates.completionTokenHash),
-          lte(discordOauthStates.createdAt, startedAt),
-          cursor ? gt(discordOauthStates.id, cursor) : undefined,
-        ),
-      )
-      .orderBy(asc(discordOauthStates.id))
-      .limit(PAGE_SIZE);
-    signal.throwIfAborted();
-    return rows;
-  },
-);
+      };
+    },
+    contexts: () => {
+      return {
+        table: chatDiscordContext,
+        key: chatDiscordContext.id,
+        createdAt: chatDiscordContext.createdAt,
+        row: getTableColumns(chatDiscordContext),
+      };
+    },
+  };
+  return tables[kind]();
+}
 
-const readDiscordInstallationConsentsPage$ = command(
-  async ({ get }, args: DiscordExportArgs, signal: AbortSignal) => {
+const discordExportScope$ = command(
+  ({ get }, kind: DiscordExportKind, userId: string): SQL | undefined => {
     const db = get(db$);
-    const { userId, cursor, startedAt } = args;
-    const rows = await db
-      .select({
-        key: discordOrgGrants.id,
-        row: getTableColumns(discordOrgGrants),
-      })
-      .from(discordOrgGrants)
-      .where(
-        and(
-          eq(discordOrgGrants.initiatedByUserId, userId),
-          lte(discordOrgGrants.createdAt, startedAt),
-          cursor ? gt(discordOrgGrants.id, cursor) : undefined,
-        ),
-      )
-      .orderBy(asc(discordOrgGrants.id))
-      .limit(PAGE_SIZE);
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
-export const readDiscordUserExportPage$ = command(
-  async ({ get, set }, args: DiscordExportArgs, signal: AbortSignal) => {
-    const db = get(db$);
-    const { userId, cursor, startedAt } = args;
     const connections = db
       .select({ id: discordOrgConnections.id })
       .from(discordOrgConnections)
       .where(eq(discordOrgConnections.userId, userId));
-
-    const read = async () => {
-      switch (args.kind) {
-        case "personal-consents": {
-          return await set(readDiscordPersonalConsentsPage$, args, signal);
-        }
-        case "installation-consents": {
-          return await set(readDiscordInstallationConsentsPage$, args, signal);
-        }
-        case "oauth-attempts": {
-          return await set(readDiscordOauthAttemptsPage$, args, signal);
-        }
-        case "installations": {
-          return await set(readDiscordInstallationsPage$, args, signal);
-        }
-        case "connections": {
-          return await set(readDiscordConnectionsPage$, args, signal);
-        }
-        case "dm-preferences": {
-          return await db
-            .select({
-              key: discordUserDmPreferences.discordUserId,
-              row: getTableColumns(discordUserDmPreferences),
-            })
-            .from(discordUserDmPreferences)
-            .where(
-              and(
-                eq(discordUserDmPreferences.userId, userId),
-                lte(discordUserDmPreferences.createdAt, startedAt),
-                cursor
-                  ? gt(discordUserDmPreferences.discordUserId, cursor)
-                  : undefined,
-              ),
-            )
-            .orderBy(asc(discordUserDmPreferences.discordUserId))
-            .limit(PAGE_SIZE);
-        }
-        case "routes": {
-          return await db
-            .select({
-              key: discordChatThreadRoutes.id,
-              row: getTableColumns(discordChatThreadRoutes),
-            })
+    const scopes: Record<DiscordExportKind, () => SQL | undefined> = {
+      "personal-consents": () => {
+        return and(
+          eq(discordOauthStates.userId, userId),
+          isNull(discordOauthStates.completionTokenHash),
+        );
+      },
+      "installation-consents": () => {
+        return eq(discordOrgGrants.initiatedByUserId, userId);
+      },
+      "oauth-attempts": () => {
+        return and(
+          eq(discordOauthStates.userId, userId),
+          isNotNull(discordOauthStates.completionTokenHash),
+        );
+      },
+      installations: () => {
+        return eq(discordOrgInstallations.installedByUserId, userId);
+      },
+      connections: () => {
+        return eq(discordOrgConnections.userId, userId);
+      },
+      "dm-preferences": () => {
+        return eq(discordUserDmPreferences.userId, userId);
+      },
+      routes: () => {
+        return inArray(discordChatThreadRoutes.connectionId, connections);
+      },
+      ingress: () => {
+        return inArray(discordChatIngress.connectionId, connections);
+      },
+      contexts: () => {
+        return inArray(
+          chatDiscordContext.routeId,
+          db
+            .select({ id: discordChatThreadRoutes.id })
             .from(discordChatThreadRoutes)
-            .where(
-              and(
-                inArray(discordChatThreadRoutes.connectionId, connections),
-                lte(discordChatThreadRoutes.createdAt, startedAt),
-                cursor ? gt(discordChatThreadRoutes.id, cursor) : undefined,
-              ),
-            )
-            .orderBy(asc(discordChatThreadRoutes.id))
-            .limit(PAGE_SIZE);
-        }
-        case "ingress": {
-          return await db
-            .select({
-              key: discordChatIngress.id,
-              // Lease tokens authorize a worker claim and are not user content.
-              row: {
-                id: discordChatIngress.id,
-                connectionId: discordChatIngress.connectionId,
-                routeId: discordChatIngress.routeId,
-                eventId: discordChatIngress.eventId,
-                messageId: discordChatIngress.messageId,
-                payload: discordChatIngress.payload,
-                status: discordChatIngress.status,
-                createdAt: discordChatIngress.createdAt,
-                updatedAt: discordChatIngress.updatedAt,
-              },
-            })
-            .from(discordChatIngress)
-            .where(
-              and(
-                inArray(discordChatIngress.connectionId, connections),
-                lte(discordChatIngress.createdAt, startedAt),
-                cursor ? gt(discordChatIngress.id, cursor) : undefined,
-              ),
-            )
-            .orderBy(asc(discordChatIngress.id))
-            .limit(PAGE_SIZE);
-        }
-        case "contexts": {
-          return await db
-            .select({
-              key: chatDiscordContext.id,
-              row: getTableColumns(chatDiscordContext),
-            })
-            .from(chatDiscordContext)
-            .where(
-              and(
-                inArray(
-                  chatDiscordContext.routeId,
-                  db
-                    .select({ id: discordChatThreadRoutes.id })
-                    .from(discordChatThreadRoutes)
-                    .where(
-                      inArray(
-                        discordChatThreadRoutes.connectionId,
-                        connections,
-                      ),
-                    ),
-                ),
-                lte(chatDiscordContext.createdAt, startedAt),
-                cursor ? gt(chatDiscordContext.id, cursor) : undefined,
-              ),
-            )
-            .orderBy(asc(chatDiscordContext.id))
-            .limit(PAGE_SIZE);
-        }
-      }
+            .where(inArray(discordChatThreadRoutes.connectionId, connections)),
+        );
+      },
     };
-    const rows = await read();
+    return scopes[kind]();
+  },
+);
+
+/** Each page is account-scoped, including ingress accepted before a route exists. */
+export const readDiscordUserExportPage$ = command(
+  async (
+    { get, set },
+    args: DiscordExportArgs,
+    signal: AbortSignal,
+  ): Promise<
+    readonly { readonly key: string; readonly row: Record<string, unknown> }[]
+  > => {
+    const spec = discordExportTable(args.kind);
+    const scope = set(discordExportScope$, args.kind, args.userId);
+    const rows = await get(db$)
+      .select({ key: spec.key, row: spec.row })
+      .from(spec.table)
+      .where(
+        and(
+          scope,
+          lte(spec.createdAt, args.startedAt),
+          args.cursor ? gt(spec.key, args.cursor) : undefined,
+        ),
+      )
+      .orderBy(asc(spec.key))
+      .limit(PAGE_SIZE);
     signal.throwIfAborted();
-    return rows;
+    return rows.map(({ key, row }) => {
+      return { key: String(key), row };
+    });
   },
 );
 

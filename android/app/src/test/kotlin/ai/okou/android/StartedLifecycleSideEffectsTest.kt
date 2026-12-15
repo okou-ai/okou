@@ -34,6 +34,8 @@ import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationActionBlock
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeBody
 import ai.okou.android.chat.ConversationCodeCard
@@ -45,7 +47,7 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalMailDrafts
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftAttachment
 import ai.okou.android.chat.MailDraftBody
@@ -569,8 +571,8 @@ internal class StartedLifecycleSideEffectsTest {
         val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
         val store = ViewModelStore()
-        val model = compose.runOnUiThread {
-            testMailModel(
+        val cards = compose.runOnUiThread {
+            testMailCards(
                 store = store,
                 onGet = {
                     draftReads.incrementAndGet()
@@ -582,12 +584,13 @@ internal class StartedLifecycleSideEffectsTest {
                 },
             )
         }
+        val model = checkNotNull(cards.mailDrafts)
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
         try {
             compose.setContent {
                 MaterialTheme {
                     ScopedEntryLifecycleOwner(maxState) {
-                        CompositionLocalProvider(LocalMailDrafts provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             Column {
                                 MailReviewCard(
                                     block =
@@ -638,13 +641,16 @@ internal class StartedLifecycleSideEffectsTest {
         var downloadedFile: File? = null
         val store = ViewModelStore()
         val model = compose.runOnUiThread {
-            testMailModel(
-                store = store,
-                onDownloadPart = { _, _, file ->
-                    downloads.incrementAndGet()
-                    file.writeText("Release note")
-                    downloadedFile = file
-                },
+            checkNotNull(
+                testMailCards(
+                        store = store,
+                        onDownloadPart = { _, _, file ->
+                            downloads.incrementAndGet()
+                            file.writeText("Release note")
+                            downloadedFile = file
+                        },
+                    )
+                    .mailDrafts,
             )
         }
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
@@ -1412,14 +1418,14 @@ internal class StartedLifecycleSideEffectsTest {
             provider = MailDraftProvider.GMAIL,
         )
 
-    private fun testMailModel(
+    private fun testMailCards(
         store: ViewModelStore,
         onGet: suspend (String) -> MailDraft = { testMailDraft() },
         onPart: suspend (String, String) -> ByteArray = { _, _ -> tinyPngBytes() },
         onDownloadPart: suspend (String, String, File) -> Unit = { _, _, file ->
             file.writeText("ok")
         },
-    ): MailDraftModel {
+    ): ConversationActionCards {
         val service =
             object : MailDraftService {
                 override suspend fun get(id: String): MailDraft = onGet(id)
@@ -1444,7 +1450,12 @@ internal class StartedLifecycleSideEffectsTest {
                 ) = onDownloadPart(id, partId, file)
             }
         val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        return MailDraftModel(service, switches, { throw it }).also { store.put("mail", it) }
+        return ConversationActionCards.forTesting { scope ->
+                ConversationActionCardStores(
+                    mailDrafts = MailDraftModel(service, switches, { throw it }, scope),
+                )
+            }
+            .also { store.put("cards", it) }
     }
 
     private fun tinyPngBytes(): ByteArray {

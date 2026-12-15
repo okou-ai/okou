@@ -10,7 +10,9 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -69,10 +71,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { throw AssertionError(it) })
 
             model.activate(failingIds)
             runCurrent()
@@ -133,13 +132,13 @@ class MailDraftConcurrencyTest {
                     })
                     .also { store.put("switches", it) }
             val model =
-                MailDraftModel(
-                        service,
-                        featureSwitches = switches,
-                        onSessionFailure = { throw AssertionError(it) },
-                        changes = changes,
-                    )
-                    .also { store.put("mail", it) }
+                createModel(
+                    store,
+                    service,
+                    switches,
+                    onSessionFailure = { throw AssertionError(it) },
+                    changes = changes,
+                )
 
             model.observeSwitches()
             // First attempt fails transiently; virtual time advances to the bounded retry, which
@@ -214,10 +213,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { sessionFailures += it })
 
             model.activate(listOf(firstMailId, secondMailId))
             runCurrent()
@@ -282,10 +278,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { sessionFailures += it })
 
             assertTrue(
                 runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
@@ -365,10 +358,7 @@ class MailDraftConcurrencyTest {
                     WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                         store.put("switches", it)
                     }
-                val model =
-                    MailDraftModel(service, switches, { throw AssertionError(it) }).also {
-                        store.put("mail", it)
-                    }
+                val model = createModel(store, service, switches, { throw AssertionError(it) })
 
                 model.activateBatch(mailBatchId)
                 model.activate(listOf(firstMailId, secondMailId))
@@ -402,4 +392,27 @@ class MailDraftConcurrencyTest {
                 Dispatchers.resetMain()
             }
         }
+
+    private fun createModel(
+        store: ViewModelStore,
+        service: MailDraftService,
+        switches: WorkspaceFeatureSwitches,
+        onSessionFailure: (ApiFailure) -> Unit,
+        changes: Flow<ChatChanges> = emptyFlow(),
+    ): MailDraftModel {
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    mailDrafts =
+                        MailDraftModel(
+                            service,
+                            featureSwitches = switches,
+                            onSessionFailure = onSessionFailure,
+                            scope = scope,
+                        ),
+                )
+            }
+        store.put("mail", cards)
+        return checkNotNull(cards.mailDrafts)
+    }
 }

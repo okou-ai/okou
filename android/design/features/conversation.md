@@ -475,17 +475,27 @@ stale cache, only suggestions below a hidden reply, or background content.
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
 unseen. Bind submission, retry, readback and receipts to the original
-boundary. A later manual mark unread takes precedence over an older
-automatic request or snapshot. Keep temporary state in memory and
-use bounded safe retry. Terminal failure or unknown result silently
-removes just that unconfirmed read, using latest confirmed and newer
-user operations. Manual read toggles use list feedback.
+boundary. A manual mark unread takes precedence over older automatic
+requests and snapshots and stops automatic reads for the current visit.
+On the next visit, acknowledge displayed replies normally, even if the
+chat reopened while the manual action was pending.
+
+Keep temporary state in memory and use bounded safe retry. Terminal
+failure or unknown result silently removes just that unconfirmed read,
+using latest confirmed and newer user operations. Manual read toggles
+use list feedback.
 
 Verify by showing reply A, observing optimistic removal, then receiving
 B while A's request is pending and B is offscreen. A's acknowledgement
 and retry leave B in Unread and its Project count. Viewing B marks B
 read. Repeat with a subsequent manual mark unread and with final
 automatic-read failure.
+
+Return to Inbox while A's acknowledgement is pending, mark the chat
+unread and reopen it before the acknowledgement arrives. Verify that
+the manual write follows A's acknowledgement and B stays unread until
+displayed. If B was already displayed on the new visit while the write
+was pending, acknowledge B once the write finishes.
 
 ## Run activity and turn summaries
 
@@ -755,6 +765,7 @@ recovery-operation failure.
 | Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                                   |
 | Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                       |
 | Claude account verification required                    | Explain the required Anthropic verification.                                                                                                |
+| Google account verification required                    | Ask the user to open Antigravity with the same Google account, complete verification and try again. No automatic retry or reconnect action. |
 | Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                                   |
 | Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                     |
 
@@ -1336,6 +1347,12 @@ IDs when available. For banking, built-in connections and permissions, Web
 and Android share the same IDs for the same link in the same assistant event.
 A later event with identical text starts a separate request.
 
+Open one card sheet or confirmation at a time, even for repeated links.
+Keep the review and its live status available when the source scrolls out of
+view. On keyboard dismissal, return focus to the initiating action when it
+is still available. Leaving the chat closes its overlays and clears unsent
+form input. A submitted action or protected verification can still finish.
+
 Check the original input receipt before sending and after an uncertain write.
 Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
 or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
@@ -1581,8 +1598,16 @@ Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
 Distinguish loading from failure.
-Open attachments with the native preview and an explicit viewer handoff
-when applicable. Use the same media type in the attachment row and preview.
+Open previewable attachments (images, PDFs, video, audio, and UTF-8 text,
+Markdown, JSON, CSV, TSV, and log files up to `256 KiB` within the attachment
+size limit) in the shared full-screen local viewer above the review modal on
+all window sizes, keeping the full-screen container stable across download
+loading and failure and offering toolbar `Save` and `Share` actions once the
+temporary file is ready. Keep unpreviewable or over-limit attachments
+(`> 256 KiB` text, `> 512 MiB` attachments, HTML, archives, and other binary
+files) in the `SettingsSheet` file preview with `Save` and `Open with`
+handoff, and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
+media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
@@ -1844,8 +1869,9 @@ remains editable if the initial preflight fails or the first write is confirmed
 to have made no change. Show the local expiration date and time for each active
 timed grant. When it expires in an open review, update the decision and
 available actions. Refresh a visible review when a targeted connector changes.
-Keep the review open during a policy refresh, with
-confirmation disabled until the current decisions arrive. If a target is
+Keep the review open and retain the chosen duration when the window pauses.
+Refresh policies on return. During any policy refresh, keep the review open
+and disable confirmation until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
@@ -1999,7 +2025,8 @@ progress, or show a write failure when the request remains pending or the
 re-read fails. Offer `Check status` when the server reports `Applying` or when
 follow-up delivery is unconfirmed. Distinguish applied, cancelled, changed,
 uncertain, expired and unavailable outcomes. Refresh visible requests on return
-to the foreground and on remote changes. A settled request with a missing
+to the foreground and on remote changes. Keep known request details visible
+while refreshing and after a temporary read failure. A settled request with a missing
 follow-up can continue the conversation using the original event identity. Keep
 a confirmed rejection or revocation for that input on foreground and remote
 refreshes.
@@ -2138,6 +2165,12 @@ when retrying the same input.
 
 ### Action card acceptance
 
+- Open browser input, an elicitation form, bank account selection, a permission
+  review and a Codex reset in turn. Move the source off screen. Verify there
+  is still one usable surface and that a changed account or permission cannot
+  be confirmed against stale details. Dismiss and reopen from a repeated link.
+  Route to another chat and verify no overlay or focus follows the navigation.
+
 - Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
@@ -2221,10 +2254,15 @@ when retrying the same input.
   Hold mail reconnect verification, stop the app, and verify automatic
   retries resume in the foreground with the same receipt.
 - Replace a Gmail draft attachment with the same name and size. Verify that
-  an open preview reloads. Repeat the replacement just before tapping Send
-  and verify the panel shows the changed draft for review before sending.
-  Open a PNG attachment served as `application/octet-stream` and verify
-  that the review shows an inline image.
+  an open preview reloads in place without stale content. Repeat the
+  replacement just before tapping Send and verify the panel shows the changed
+  draft for review before sending. Open a PNG attachment served as
+  `application/octet-stream` and verify that it opens in the full-screen
+  zoomable image viewer with image Save/Share actions, and verify PDF, video,
+  audio, and Markdown/text mail attachments open in their shared full-screen
+  local viewers while unpreviewable or over-limit attachments (such as `.zip`
+  or `> 256 KiB` text) stay in `SettingsSheet` and a single Back returns to
+  `MailReviewPanel`.
 - Open a styled email with a document head, a link, a list, a quote, a CID
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct

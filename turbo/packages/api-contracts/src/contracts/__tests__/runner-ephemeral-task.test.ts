@@ -83,6 +83,18 @@ describe("Runner ephemeral task contracts", () => {
       ephemeralEgressRuleSchema.safeParse({ ...rule, extra: true }).success,
     ).toBe(false);
     expect(
+      ephemeralEgressRuleSchema.safeParse({
+        ...rule,
+        captureResponseBody: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      ephemeralEgressRuleSchema.safeParse({
+        ...rule,
+        captureResponseBody: "yes",
+      }).success,
+    ).toBe(false);
+    expect(
       ephemeralTaskRequestSchema.safeParse({
         ...validRequest,
         egress: {
@@ -157,6 +169,35 @@ describe("Runner ephemeral task contracts", () => {
         }).success,
       ).toBe(success);
     }
+    expect(
+      ephemeralEgressObservationSchema.parse({
+        ...observation,
+        status: 200,
+        responseBody: "x".repeat(16 * 1024),
+      }),
+    ).toEqual({
+      ...observation,
+      status: 200,
+      responseBody: "x".repeat(16 * 1024),
+    });
+    expect(
+      ephemeralEgressObservationSchema.safeParse({
+        ...observation,
+        status: 200,
+        responseBody: "x".repeat(16 * 1024 + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      ephemeralEgressObservationSchema.parse({
+        ...observation,
+        status: 200,
+        responseBodyTruncated: true,
+      }),
+    ).toEqual({
+      ...observation,
+      status: 200,
+      responseBodyTruncated: true,
+    });
     expect(
       ephemeralTaskResponseSchema.parse({
         ...response,

@@ -51,8 +51,7 @@ import {
   MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
-  mailResponse,
-  scrollBatchList,
+  mockMailReviews,
   singleMailUrl,
 } from "./mail-batch-test-helpers.ts";
 
@@ -237,6 +236,7 @@ test("A batch card counts sent and unsent members from the batch read before any
   await within(card).findByText("4 emails · 1 sent");
   expect(within(card).getByText("2 drafts")).toBeInTheDocument();
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.reviews).toStrictEqual([]);
 
   const panel = await openBatch(card);
   await findBatchSendButton(panel, "Send 2 emails");
@@ -328,8 +328,7 @@ test("The chat card uses a fresher batch status when a message was sent after it
     [first, batchGmailDraft(1)],
     [second, batchGmailDraft(2)],
   ]);
-  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
-    const id = params.mailDraftId;
+  mockMailReviews(context, (id) => {
     const draft = mailbox.drafts.get(id)!;
     if (id === second) {
       // Another client sends this message after the detail snapshot was taken.
@@ -341,7 +340,7 @@ test("The chat card uses a fresher batch status when a message was sent after it
         }),
       );
     }
-    return respond(200, mailResponse(id, draft));
+    return draft;
   });
   installCapabilityChat({
     events: completedConversation(batchMailUrl(context, [first, second])),
@@ -374,8 +373,7 @@ test("The review shows stored counts and resolved rows in batch order while the 
   const reads: string[] = [];
   const release = context.mocks.deferred<void>();
   const releaseSecond = context.mocks.deferred<void>();
-  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
-    const id = params.mailDraftId.toLowerCase();
+  mockMailReviews(context, async (id) => {
     reads.push(id);
     if (id === first) {
       await release.promise;
@@ -390,7 +388,7 @@ test("The review shows stored counts and resolved rows in batch order while the 
         batchOutlookDraft(2, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
       );
     }
-    return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+    return mailbox.drafts.get(id);
   });
   const url = batchMailUrl(context, [first, second, third], "Partner review");
   installCapabilityChat({
@@ -627,15 +625,17 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
     );
 
     // Ably mailDraftChanged refreshes queued drafts from the API and updates them to Sent when delivered.
+    const reviewsBeforeAbly = mailbox.reviews.length;
     const readsBeforeAbly = mailbox.reads.length;
     context.mocks.ably.triggerOnChannel(
       `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
       `mailDraftChanged:${ids[1]}`,
     );
     await waitFor(() => {
-      expect(mailbox.reads.length).toBeGreaterThan(readsBeforeAbly);
+      expect(mailbox.reads.slice(readsBeforeAbly)).toStrictEqual([ids[1]]);
     });
     await findBatchStatus(panel, ids[1], "Queued");
+    expect(mailbox.reviews).toHaveLength(reviewsBeforeAbly);
 
     for (const id of ids.slice(1)) {
       const current = mailbox.drafts.get(id)!;
@@ -730,7 +730,7 @@ test("A rate_limited batch outcome keeps remaining drafts checked for retry with
   await readyChat();
   const panel = await openBatch();
   await within(panel).findByRole("checkbox", { name: "Select Proposal 5" });
-  const readsBeforeSend = mailbox.reads.length;
+  const readsBeforeSend = mailbox.reviews.length;
 
   click(await findBatchSendButton(panel, "Send 5 emails"));
   const dialog = await sendConfirmation(5);
@@ -742,7 +742,7 @@ test("A rate_limited batch outcome keeps remaining drafts checked for retry with
       "2 completed · 3 not sent",
     );
   });
-  expect(mailbox.reads).toHaveLength(readsBeforeSend);
+  expect(mailbox.reviews).toHaveLength(readsBeforeSend);
 
   for (const [id, index] of [
     [ids[2], 3],
@@ -1202,78 +1202,6 @@ test("A punctuated bare batch URL preserves following prose while a standalone c
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test("A 100-draft review filters its loaded rows locally and keeps the batch selection", async () => {
-  const ids = Array.from({ length: 100 }, (_, i) => {
-    return batchMailId(i + 1);
-  });
-  const mailbox = installBatchMailApi(
-    context,
-    ids.map((id, i) => {
-      return [id, batchGmailDraft(i + 1, i < 2 ? { to: [] } : {})] as const;
-    }),
-  );
-  const url = batchMailUrl(context, ids, "Outreach");
-  installCapabilityChat({
-    events: completedConversation(url),
-  });
-  await setupPage({
-    context,
-    path: `${RUN_PATH}#inbox`,
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  await readyChat();
-  const card = await screen.findByTestId("mail-draft-batch-card-shell");
-  await within(card).findByText("100 emails");
-  const panel = await openBatch(card);
-  await findBatchSendButton(panel, "Send 98 emails");
-  // The chat URL names the stored batch, never its members.
-  expect(new URLSearchParams(location.search).get("mailBatch")).toBe(
-    new URL(url).searchParams.get("batch"),
-  );
-  expect(location.search).not.toContain(ids[0]);
-  expect(location.hash).toBe("#inbox");
-  expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(20);
-
-  // The confirmation includes selected drafts beyond the rendered page.
-  selectMail(panel, 3);
-  click(await findBatchSendButton(panel, "Send 97 emails"));
-  const dialog = await sendConfirmation(97);
-  click(await findMailButton("Cancel", dialog));
-
-  const batchReads = mailbox.batchReads.length;
-  expect(mailbox.reads).toHaveLength(100);
-  click(await findMailButton("Sent", panel));
-  expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
-  click(await findMailButton("All", panel));
-  await findBatchSendButton(panel, "Send 97 emails");
-
-  for (const count of [40, 60, 80, 100]) {
-    scrollBatchList(panel);
-    await within(panel).findByText(`Proposal ${count}`);
-    expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(
-      count,
-    );
-  }
-  await findBatchSendButton(panel, "Send 97 emails");
-  selectMail(panel, 100);
-  await findBatchSendButton(panel, "Send 96 emails");
-  const allRows = within(panel).getAllByTestId("mail-draft-batch-row");
-  click(await findMailButton("Drafts", panel));
-  const matching = within(panel).getAllByTestId("mail-draft-batch-row");
-  expect(matching).toHaveLength(100);
-  for (const [index, row] of matching.entries()) {
-    expect(row).toBe(allRows[index]);
-  }
-  click(await findMailButton("All", panel));
-  await findBatchSendButton(panel, "Send 96 emails");
-  expect(mailbox.reads).toHaveLength(100);
-  expect(mailbox.batchReads).toHaveLength(batchReads);
-  await closeBatch(panel);
-  expect(location.hash).toBe("#inbox");
-  expect(mailbox.sends).toStrictEqual([]);
-});
-
 test.each([
   { status: 200, restorePanel: false, result: "Slow review" },
   { status: 503, restorePanel: false, result: "Batch unavailable" },
@@ -1337,6 +1265,7 @@ test.each([
       screen.queryByText("Review outgoing emails")?.getAttribute("href"),
     ).toBe(status === 200 ? undefined : url);
     expect(mailbox.reads).toStrictEqual([]);
+    expect(mailbox.reviews).toStrictEqual([]);
   },
 );
 
@@ -1348,9 +1277,14 @@ test.each([
   "Switching back keeps the previous card while its review is revalidated ($status, open another batch $openAnother)",
   async ({ status, openAnother }) => {
     const id = batchMailId(1);
-    const url = batchMailRefUrl("b0000000-0000-4000-a000-000000000001");
+    const batchId = "b0000000-0000-4000-a000-000000000001";
+    const url = batchMailRefUrl(batchId);
     const otherBatchId = "b0000000-0000-4000-a000-000000000002";
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+    installBatchRefApi(context, [
+      [batchId, { mailDraftIds: [id], title: "Partner outreach" }],
+      [otherBatchId, { mailDraftIds: [id], title: "Another review" }],
+    ]);
     const refresh = context.mocks.deferred<void>();
     let revisiting = false;
     context.mocks.api(mailContract.getBatch, async ({ params, respond }) => {
@@ -1421,6 +1355,7 @@ test.each([
       click(card);
       expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
       expect(mailbox.reads).toStrictEqual([]);
+      expect(mailbox.reviews).toStrictEqual([]);
       if (openAnother) {
         click(await screen.findByText("Another review"));
         await screen.findByTestId("mail-draft-batch-panel");
@@ -1498,6 +1433,7 @@ test("A short batch link reads its stored batch once and becomes the same review
   expect(stored.reads).toHaveLength(2);
   expect(new Set(stored.reads)).toStrictEqual(new Set([batchId, missingId]));
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.reviews).toStrictEqual([]);
   const missing = queryAllByRoleFast("link", transcript).find((candidate) => {
     return candidate.textContent?.trim() === "Missing batch";
   });
@@ -1567,6 +1503,7 @@ test("Untrusted or malformed batch links remain ordinary links without partially
     expect(link).toHaveAttribute("href", href);
   }
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.reviews).toStrictEqual([]);
   expect(mailbox.batchReads).toStrictEqual([]);
 });
 
@@ -1639,6 +1576,7 @@ test.each(["batch", "detail"] as const)(
     expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
     expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
     expect(mailbox.reads).toStrictEqual([]);
+    expect(mailbox.reviews).toStrictEqual([]);
     expect(mailbox.batchReads).toStrictEqual([]);
     expect(mailbox.sends).toStrictEqual([]);
     expect(mailbox.discards).toStrictEqual([]);

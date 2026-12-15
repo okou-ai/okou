@@ -17,6 +17,7 @@ import {
   inArray,
   type SQL,
 } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { randomUUID } from "node:crypto";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -34,6 +35,7 @@ import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import {
   prepareDirectRunDispatch$,
   dispatchPreparedRun$,
+  type DirectRunDispatchResult,
 } from "./direct-run-dispatch.service";
 import {
   prepareExecutionBundleUrls$,
@@ -157,12 +159,37 @@ function captureThreadClaim(
   });
 }
 
+function claimableQueuedThreadCondition(orgId: string, at: Date) {
+  return and(
+    eq(queuedChatThreads.orgId, orgId),
+    or(
+      isNull(queuedChatThreads.claimExpiresAt),
+      lte(queuedChatThreads.claimExpiresAt, at),
+    ),
+    notExists(
+      new QueryBuilder()
+        .select({ runId: activeAgentRuns.runId })
+        .from(activeAgentRuns)
+        .where(
+          eq(activeAgentRuns.chatThreadId, queuedChatThreads.chatThreadId),
+        ),
+    ),
+  );
+}
+
+function claimIdentityCondition(claim: LeasedThreadClaim) {
+  return and(
+    eq(queuedChatThreads.orgId, claim.orgId),
+    eq(queuedChatThreads.chatThreadId, claim.chatThreadId),
+    eq(queuedChatThreads.claimId, claim.claimId),
+  );
+}
+
 function nextOrgThread(
   database: ReturnType<(typeof writeDb$)["write"]>,
   input: PickInput,
   at: Date,
 ) {
-  const { orgId } = input;
   const after = input.after ?? null;
   return database
     .select({
@@ -172,18 +199,14 @@ function nextOrgThread(
     .from(queuedChatThreads)
     .where(
       and(
-        eq(queuedChatThreads.orgId, orgId),
-        or(
-          isNull(queuedChatThreads.claimExpiresAt),
-          lte(queuedChatThreads.claimExpiresAt, at),
-        ),
+        claimableQueuedThreadCondition(input.orgId, at),
         input.proactiveOnly
           ? inArray(
               queuedChatThreads.chatThreadId,
               database
                 .select({ id: proactiveSchedules.chatThreadId })
                 .from(proactiveSchedules)
-                .where(eq(proactiveSchedules.orgId, orgId)),
+                .where(eq(proactiveSchedules.orgId, input.orgId)),
             )
           : undefined,
         after === null
@@ -200,14 +223,6 @@ function nextOrgThread(
           : notInArray(queuedChatThreads.chatThreadId, [
               ...after.visitedThreadIds,
             ]),
-        notExists(
-          database
-            .select({ runId: activeAgentRuns.runId })
-            .from(activeAgentRuns)
-            .where(
-              eq(activeAgentRuns.chatThreadId, queuedChatThreads.chatThreadId),
-            ),
-        ),
       ),
     )
     .orderBy(
@@ -237,23 +252,8 @@ async function leaseQueuedThread(
         and(
           eq(chatThreads.id, queuedChatThreads.chatThreadId),
           eq(chatThreads.orgId, orgId),
-          eq(queuedChatThreads.orgId, orgId),
           threadIdCondition,
-          or(
-            isNull(queuedChatThreads.claimExpiresAt),
-            lte(queuedChatThreads.claimExpiresAt, at),
-          ),
-          notExists(
-            database
-              .select({ runId: activeAgentRuns.runId })
-              .from(activeAgentRuns)
-              .where(
-                eq(
-                  activeAgentRuns.chatThreadId,
-                  queuedChatThreads.chatThreadId,
-                ),
-              ),
-          ),
+          claimableQueuedThreadCondition(orgId, at),
         ),
       )
       .returning({
@@ -368,38 +368,28 @@ function createPickObjects() {
     async ({ set }, input: PickInput, signal: AbortSignal) => {
       const { orgId } = input;
       const published = input.publishedLease;
+      let claim: LeasedThreadClaim | null;
+      let cursor = input.after ?? null;
       if (
         published?.orgId === orgId &&
         published.chatThreadId === input.chatThreadId &&
         published.claimExpiresAt.getTime() > nowDate().getTime()
       ) {
-        const claim = captureThreadClaim(published, input);
-        set(claimReceipts$, (previous) => {
-          return [...previous, claim];
-        });
-        signal.throwIfAborted();
-        return { claim, cursor: input.after ?? null };
+        claim = captureThreadClaim(published, input);
+      } else {
+        const claimId = randomUUID();
+        // eslint-disable-next-line api/signal-check-await -- Keep the committed lease receipt before propagating cancellation.
+        const leased = await leaseQueuedThread(
+          set(writeDb$),
+          input,
+          nowDate(),
+          claimId,
+        );
+        cursor = leased.cursor;
+        claim = leased.row
+          ? captureThreadClaim({ ...leased.row, orgId, claimId }, input)
+          : null;
       }
-      const claimId = randomUUID();
-      // eslint-disable-next-line api/signal-check-await -- Keep the committed lease receipt before propagating cancellation.
-      const { row, cursor } = await leaseQueuedThread(
-        set(writeDb$),
-        input,
-        nowDate(),
-        claimId,
-      );
-      const claim: LeasedThreadClaim | null = row
-        ? captureThreadClaim(
-            {
-              orgId,
-              chatThreadId: row.chatThreadId,
-              claimId,
-              queuedAt: row.queuedAt,
-              userId: row.userId,
-            },
-            input,
-          )
-        : null;
       if (claim) {
         // Preserve the actual SQL receipt before observing cancellation.
         set(claimReceipts$, (previous) => {
@@ -421,13 +411,7 @@ function createPickObjects() {
       const [row] = await set(writeDb$)
         .update(queuedChatThreads)
         .set({ claimId: null, claimExpiresAt: null })
-        .where(
-          and(
-            eq(queuedChatThreads.orgId, claim.orgId),
-            eq(queuedChatThreads.chatThreadId, claim.chatThreadId),
-            eq(queuedChatThreads.claimId, claim.claimId),
-          ),
-        )
+        .where(claimIdentityCondition(claim))
         .returning({ chatThreadId: queuedChatThreads.chatThreadId });
       signal.throwIfAborted();
       return row !== undefined;
@@ -514,9 +498,7 @@ function createPickObjects() {
         .delete(queuedChatThreads)
         .where(
           and(
-            eq(queuedChatThreads.orgId, claim.orgId),
-            eq(queuedChatThreads.chatThreadId, claim.chatThreadId),
-            eq(queuedChatThreads.claimId, claim.claimId),
+            claimIdentityCondition(claim),
             eq(queuedChatThreads.queuedAt, claim.queuedAt),
           ),
         )
@@ -537,22 +519,22 @@ function createPickObjects() {
       resolveFirstPostHandoff: (() => void) | undefined,
       signal: AbortSignal,
     ) => {
-      const dispatched = await (async () => {
-        if (preparation.kind === "failed") {
-          return preparation.result;
-        }
+      let dispatched: DirectRunDispatchResult;
+      if (preparation.kind === "failed") {
+        dispatched = preparation.result;
+      } else {
         // Signed URLs are already in the payload. Persisting reusable URLs can
         // proceed independently of ownership and delivery.
         waitUntil(
           set(publishDirectRunCache$, preparation.cachePublication, signal),
         );
-        return await set(
+        dispatched = await set(
           dispatchPreparedRun$,
           { ...preparation.delivery, resolveFirstPostHandoff },
           signal,
         );
-      })();
-      signal.throwIfAborted();
+        signal.throwIfAborted();
+      }
       // Schedule the released slots before the caller runs terminal callbacks.
       if (dispatched.terminal !== null) {
         set(
@@ -789,30 +771,10 @@ export const pickOrgQueuedChatThreads$ = command(
     input: { readonly orgId: string },
     signal: AbortSignal,
   ): Promise<number> => {
-    const database = set(writeDb$);
-    const [snapshot] = await database
+    const [snapshot] = await set(writeDb$)
       .select({ count: count() })
       .from(queuedChatThreads)
-      .where(
-        and(
-          eq(queuedChatThreads.orgId, input.orgId),
-          or(
-            isNull(queuedChatThreads.claimExpiresAt),
-            lte(queuedChatThreads.claimExpiresAt, nowDate()),
-          ),
-          notExists(
-            database
-              .select({ runId: activeAgentRuns.runId })
-              .from(activeAgentRuns)
-              .where(
-                eq(
-                  activeAgentRuns.chatThreadId,
-                  queuedChatThreads.chatThreadId,
-                ),
-              ),
-          ),
-        ),
-      );
+      .where(claimableQueuedThreadCondition(input.orgId, nowDate()));
     signal.throwIfAborted();
     if (!snapshot) {
       throw new Error("Queued chat thread count returned no row");

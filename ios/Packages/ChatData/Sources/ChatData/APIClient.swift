@@ -70,6 +70,7 @@ public struct APIClient: Sendable {
   private let distribution: @Sendable () async -> ClientDistribution
   private let clientVersion: String
   private let clientSessionId = UUID().uuidString.lowercased()
+  private let challenge: (@Sendable () async throws -> Void)?
   private let bearerToken: @Sendable () async throws -> String
   private let session: URLSession
 
@@ -79,6 +80,7 @@ public struct APIClient: Sendable {
     session: URLSession = .shared,
     member: WorkspaceMemberID? = nil,
     distribution: @escaping @Sendable () async -> ClientDistribution = { .unknown },
+    reverify: (@Sendable () async throws -> Void)? = nil,
     bearerToken: @escaping @Sendable () async throws -> String
   ) {
     self.baseURL = baseURL
@@ -86,7 +88,19 @@ public struct APIClient: Sendable {
     self.clientVersion = clientVersion
     self.distribution = distribution
     self.session = session
+    self.challenge = reverify
     self.bearerToken = bearerToken
+  }
+
+  private struct VerificationPolicy: Decodable, Sendable {
+    let required: Bool
+  }
+
+  func reverify() async throws {
+    guard let challenge else { return }
+    let policy: VerificationPolicy = try await request("/api/org/reverification")
+    try Task.checkCancellation()
+    if policy.required { try await challenge() }
   }
 
   public func request<Response: Decodable & Sendable>(

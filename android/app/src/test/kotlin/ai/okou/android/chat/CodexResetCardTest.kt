@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,6 +44,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -93,7 +96,13 @@ class CodexResetCardTest {
                     else -> null
                 }
             }
-            render(fixture, "[Reset usage]($resetLink)", fontScale = 2f)
+            val visible = mutableStateOf(true)
+            render(
+                fixture,
+                "[Reset usage]($resetLink)",
+                fontScale = 2f,
+                showCard = { visible.value },
+            )
             waitFor(identity)
             compose.onNodeWithText("Weekly quota").performScrollTo().assertIsDisplayed()
             val reset = hasText("Reset usage") and hasClickAction()
@@ -102,8 +111,14 @@ class CodexResetCardTest {
             assertTrue(bounds.right <= 320.dp && bounds.bottom - bounds.top >= 48.dp)
             tap("Reset usage")
             waitFor("This uses one reset credit for $identity.")
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithText(identity).assertDoesNotExist()
+            compose.onNodeWithText("This uses one reset credit for $identity.").assertIsDisplayed()
+            compose.runOnIdle { visible.value = true }
             tap("Cancel", fromDialog = true)
             assertTrue(writes.isEmpty())
+            compose.waitUntilAtLeastOneExists(reset and isEnabled(), 10_000)
+            compose.onNode(reset).performScrollTo()
             tap("Reset usage")
             tap("Reset usage", fromDialog = true)
             waitFor("The original reset is still unconfirmed.")
@@ -326,30 +341,36 @@ class CodexResetCardTest {
         markdown: String,
         fontScale: Float = 1f,
         invalidations: Flow<Unit> = emptyFlow(),
+        showCard: () -> Boolean = { true },
     ) {
         compose.setContent {
-            val model = viewModel {
-                CodexResetModel(
-                    fixture.service.conversationActions,
-                    {},
-                    invalidations = invalidations,
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    invalidations.map { ChatChanges(runModels = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        codexResets =
+                            CodexResetModel(fixture.service.conversationActions, {}, scope),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalCodexResets provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, fontScale),
             ) {
                 OkouTheme(dark = false) {
-                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        HistoryMarkdown(
-                            source = markdown,
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "assistant-message",
-                            artifactTurnKey = "assistant-message",
-                            actionContext = ConversationActionContext(threadId),
-                        )
-                    }
+                    ConversationCardOverlayHost(cards)
+                    if (showCard())
+                        Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                            HistoryMarkdown(
+                                source = markdown,
+                                style = MaterialTheme.typography.bodyLarge,
+                                artifacts = null,
+                                messageId = "assistant-message",
+                                artifactTurnKey = "assistant-message",
+                                actionContext = ConversationActionContext(threadId),
+                            )
+                        }
                 }
             }
         }
