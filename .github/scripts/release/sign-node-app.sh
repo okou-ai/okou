@@ -18,5 +18,12 @@ export OKOU_DESKTOP_NOTARIZE_API_KEY_PATH="$work/AuthKey_${OKOU_DESKTOP_NOTARIZE
 printf '%s' "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 -D > "$OKOU_DESKTOP_NOTARIZE_API_KEY_PATH"
 unset MACOS_CERTIFICATE_P12_BASE64 MACOS_CERTIFICATE_PASSWORD MACOS_KEYCHAIN_PASSWORD APP_STORE_CONNECT_API_KEY_BASE64
 umask 022
-python3 desktop/scripts/node_app.py "$TARGET_TRIPLE" "$RUNNER_TEMP/node.zip" \
-  --sign 'Developer ID Application: Max & Zoe, Inc. (C5UWSXYB67)'
+identity='Developer ID Application: Max & Zoe, Inc. (C5UWSXYB67)'
+python3 desktop/scripts/node_app.py "$TARGET_TRIPLE" "$RUNNER_TEMP/node.zip" --sign "$identity"
+
+# The signed LaunchAgent consults the CLI to pick up a verified update at startup.
+OKOU_NODE_APP_ZIP="$RUNNER_TEMP/node.zip" cargo build --release --locked \
+  --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
+cli="crates/target/$TARGET_TRIPLE/release/okou-node"
+codesign --force --sign "$identity" --identifier ai.okou.node.cli --options runtime --timestamp "$cli"
+codesign --verify --strict "$cli"

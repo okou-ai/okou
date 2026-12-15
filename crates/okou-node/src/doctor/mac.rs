@@ -90,6 +90,43 @@ pub(crate) fn helpers() -> io::Result<PathBuf> {
     Err(io::Error::other("No application bundle"))
 }
 
+// launchd keeps the loaded program even after install rewrites the plist.
+// Check the live job before suggesting another round of privacy prompts.
+#[cfg(all(target_os = "macos", bundled_node_app))]
+pub(super) async fn check_launch_agent(report: &mut Report) -> io::Result<()> {
+    use crate::service::{LaunchdSession, service_file};
+    let service = service_file(&super::home_dir()?)?;
+    let session = LaunchdSession::current(service.name)?;
+    let target = format!("{}/{}/{}", session.domain, super::uid(), service.name);
+    let result = Command::new("/bin/launchctl")
+        .args(["print", &target])
+        .output()
+        .await?;
+    if result.status.success() {
+        check_program(
+            report,
+            &String::from_utf8_lossy(&result.stdout),
+            &std::env::current_exe()?,
+        );
+    }
+    Ok(())
+}
+
+#[cfg(any(all(target_os = "macos", bundled_node_app), test))]
+fn check_program(report: &mut Report, job: &str, cli: &std::path::Path) {
+    let program = job
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("program = "));
+    if program.is_some_and(|p| std::path::Path::new(p) == cli) {
+        report.guide = false;
+        report.lines.retain(|line| !line.starts_with("NEXT "));
+        report.issue(
+            "LaunchAgent",
+            "macOS attributes permissions to the CLI. Run okou-node install with your original options, then reload the LaunchAgent when idle and run okou-node doctor --fix.",
+        );
+    }
+}
+
 pub(crate) async fn register_host() -> io::Result<()> {
     output(Command::new(helpers()?.join("okou-screen")).arg("--register-host")).await?;
     Ok(())
@@ -264,6 +301,32 @@ pub(super) async fn recover(service: &super::ServiceFile) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loaded_cli_requires_a_reload_before_offering_app_permissions() {
+        let cli = std::path::Path::new("/Users/test user/.local/bin/okou-node");
+        let mut report = Report {
+            guide: true,
+            ..Report::default()
+        };
+        report.line("NEXT", "Permission setup", "Review Okou Node.app");
+        let job = "program = /Users/test user/.local/bin/Okou Node.app/Contents/MacOS/okou-node\n";
+        check_program(&mut report, job, cli);
+        assert!(report.guide);
+        check_program(
+            &mut report,
+            &format!("\tprogram = {}\n", cli.display()),
+            cli,
+        );
+        assert!(!report.guide);
+        assert_eq!(report.issues, 1);
+        assert!(
+            report
+                .lines
+                .iter()
+                .any(|line| line.contains("reload the LaunchAgent"))
+        );
+    }
+
     #[test]
     fn lock_and_unlock_keep_screen_transport_and_change_only_automation() {
         let mut screen = Screen {

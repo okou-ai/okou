@@ -1308,10 +1308,11 @@ jobs:
           set -euo pipefail
           cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
 
-      - name: Sign and notarize the standalone Node application
+      - name: Sign the standalone Node application and its update CLI
         if: runner.os == 'macOS'
         env:
           TARGET_TRIPLE: ${{ matrix.target }}
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
@@ -1320,13 +1321,9 @@ jobs:
           OKOU_DESKTOP_NOTARIZE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
         run: bash .github/scripts/release/sign-node-app.sh
 
-      - name: Embed the verified service bundle in the macOS CLI
-        if: runner.os == 'macOS'
-        env:
-          TARGET_TRIPLE: ${{ matrix.target }}
-          MACOSX_DEPLOYMENT_TARGET: "14.0"
-          OKOU_NODE_APP_ZIP: ${{ runner.temp }}/node.zip
-        run: cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
+      - name: Check the signed standalone LaunchAgent
+        if: runner.os == 'macOS' && matrix.smoke_test
+        run: bash desktop/scripts/test_node_launch_agent.sh "crates/target/${{ matrix.target }}/release/okou-node"
 
       - name: Smoke test native binary
         if: ${{ matrix.smoke_test }}

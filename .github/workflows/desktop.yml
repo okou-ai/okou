@@ -260,13 +260,18 @@ jobs:
           cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
           workspace="$(mktemp -d)"
           cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
-          for mode in foreground service; do
+          for mode in foreground service install; do
             args=(run)
             if [[ "$mode" == service ]]; then args+=(--service); fi
+            if [[ "$mode" == install ]]; then args=(install --no-start); fi
             if HOME="$workspace" "$workspace/okou-node" "${args[@]}" 2>"$workspace/result"; then
               exit 1
             fi
-            grep -F 'Invalid Okou Node.app signature' "$workspace/result"
+            if [[ "$mode" == install ]]; then
+              grep -F 'Invalid Okou Node CLI signature' "$workspace/result"
+            else
+              grep -F 'Invalid Okou Node.app signature' "$workspace/result"
+            fi
             test ! -e "$workspace/Okou Node.app"
           done
 
