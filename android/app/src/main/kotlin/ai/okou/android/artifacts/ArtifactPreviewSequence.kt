@@ -382,7 +382,7 @@ private fun ArtifactPreviewSequenceContent(
             export.onLinkCopyFeedback(
                 CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
             )
-            chatReturn?.consumeUnavailable(selected)
+            chatReturn.consumeUnavailable(selected)
         }
     }
     if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {

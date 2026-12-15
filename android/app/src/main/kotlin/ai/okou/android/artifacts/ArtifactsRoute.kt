@@ -355,7 +355,7 @@ internal fun ArtifactSelectionPreview(
                     export.onLinkCopyFeedback(
                         CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
                     )
-                    chatReturn?.consumeUnavailable(id)
+                    chatReturn.consumeUnavailable(id)
                 }
             }
             val source =

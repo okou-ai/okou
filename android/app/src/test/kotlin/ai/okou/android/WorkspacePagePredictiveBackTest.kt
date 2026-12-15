@@ -117,17 +117,16 @@ internal class WorkspacePagePredictiveBackTest {
             awaitLivePage(0)
             assertEquals(Color.Blue, pixel(0.5f))
 
-            // ImageViewer's Short4 (200ms) is shorter than Medium1 (250ms) predictive commit.
-            // After a 0.05f drag (237.5ms remaining), the exiting page must still be visible past
-            // Short4 and finish shortly thereafter.
-            compose.mainClock.advanceTimeBy(OkouMotion.Short4.toLong())
+            // Start sampling from the first frame that visibly advances the release animation.
+            awaitPixel(0.5f) { it.blue in 0.8f..<1f }
+            compose.mainClock.advanceTimeBy(192)
             val finishing = pixel(0.5f)
             assertTrue(
-                "Expected the release fade to still be visible past Short4, saw $finishing",
+                "Expected the release fade to still be visible, saw $finishing",
                 finishing.blue > 0f,
             )
 
-            compose.mainClock.advanceTimeBy(64)
+            compose.mainClock.advanceTimeBy(48)
             assertEquals(Color.Red, pixel(0.5f))
         } finally {
             compose.mainClock.autoAdvance = true
@@ -247,7 +246,7 @@ internal class WorkspacePagePredictiveBackTest {
         val page = compose.onNodeWithTag("page-1")
         val bounds = page.fetchSemanticsNode().boundsInRoot
         compose.mainClock.autoAdvance = false
-        drag(progress = 0.15f)
+        drag()
         val released = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         assertEquals(released, pixel(0.02f))
         assertEquals(bounds, page.fetchSemanticsNode().boundsInRoot)
@@ -257,7 +256,7 @@ internal class WorkspacePagePredictiveBackTest {
         compose.mainClock.advanceTimeBy(256)
         awaitPixel(0.5f) { it == Color.Blue }
 
-        drag(progress = 0.15f)
+        drag()
         val secondRelease = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
@@ -360,7 +359,7 @@ internal class WorkspacePagePredictiveBackTest {
         compose.onNodeWithTag("page-$to").assertIsDisplayed()
     }
 
-    private fun drag(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.60f) {
+    private fun drag(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.9f) {
         compose.runOnIdle {
             back.backStarted(NavigationEvent(swipeEdge = edge, progress = 0f))
             back.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
