@@ -664,7 +664,13 @@
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
     },
-    "title": "安全稽核日誌"
+    "title": "安全稽核日誌",
+    "upgrade": {
+      "action": "升級至 Team",
+      "description": "目前方案僅顯示最近 3 筆記錄。",
+      "memberHint": "請聯絡工作區管理員升級至 Team。",
+      "title": "查看完整稽核記錄"
+    }
   },
   "auth": {
     "documentTitles": {

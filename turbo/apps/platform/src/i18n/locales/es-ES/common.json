@@ -669,7 +669,13 @@
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Registro de auditoría de seguridad"
+    "title": "Registro de auditoría de seguridad",
+    "upgrade": {
+      "action": "Mejorar a Team",
+      "description": "Tu plan solo muestra los 3 eventos más recientes.",
+      "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
+      "title": "Ver el registro de auditoría completo"
+    }
   },
   "auth": {
     "documentTitles": {

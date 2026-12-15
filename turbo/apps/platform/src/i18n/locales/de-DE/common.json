@@ -665,7 +665,13 @@
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "title": "Sicherheitsauditprotokoll"
+    "title": "Sicherheitsauditprotokoll",
+    "upgrade": {
+      "action": "Auf Team upgraden",
+      "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
+      "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
+      "title": "Vollständiges Auditprotokoll ansehen"
+    }
   },
   "auth": {
     "documentTitles": {
