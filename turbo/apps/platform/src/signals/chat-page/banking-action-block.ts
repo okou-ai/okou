@@ -267,8 +267,9 @@ function createBankingUiSignals(): Pick<
 
 export function createBankingSignals(
   descriptor: BankingActionDescriptor,
+  sharedStatusSignals?: ReturnType<typeof createBankingStatusSignals>,
 ): BankingSignals {
-  const statusSignals = createBankingStatusSignals();
+  const statusSignals = sharedStatusSignals ?? createBankingStatusSignals();
   const mutationSignals = createBankingMutationSignals(
     descriptor,
     statusSignals.refresh$,
@@ -326,13 +327,34 @@ export function createBankingSignals(
 export function createBankingCardSignalsRegistry(
   receipts$: CardInputReceipts,
 ): BankingCardSignalsRegistry {
-  return createCardSignalsRegistry(
+  const sharedStatusSignals = createBankingStatusSignals();
+  const sharedSubscribe$ = createBankingSubscription(
+    sharedStatusSignals.refresh$,
+  );
+  const subscribed$ = state(false);
+  const registry = createCardSignalsRegistry(
     bankingActionResourceKey,
     (descriptor) => {
-      return createBankingSignals(withCardReceipt(descriptor, receipts$));
-    },
-    (signals) => {
-      return signals.subscribe$;
+      return createBankingSignals(
+        withCardReceipt(descriptor, receipts$),
+        sharedStatusSignals,
+      );
     },
   );
+  const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
+    signal.throwIfAborted();
+    if (get(registry.values$).length === 0 || get(subscribed$)) {
+      return;
+    }
+    set(subscribed$, true);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(subscribed$, false);
+      },
+      { once: true },
+    );
+    set(sharedSubscribe$, signal);
+  });
+  return { ...registry, subscribe$ };
 }

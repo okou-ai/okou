@@ -807,7 +807,6 @@ async function postSlackUserNotice(args: {
   readonly channelType: SlackChannelType;
   readonly slackUserId: string;
   readonly threadTs: string;
-  readonly ephemeralThreadTs?: string;
   readonly text: string;
   readonly blocks?: SlackAnyBlock[];
 }): Promise<void> {
@@ -822,7 +821,6 @@ async function postSlackUserNotice(args: {
   const result = await args.client.postEphemeral({
     channel: args.channelId,
     user: args.slackUserId,
-    threadTs: args.ephemeralThreadTs,
     text: args.text,
     blocks: args.blocks,
   });

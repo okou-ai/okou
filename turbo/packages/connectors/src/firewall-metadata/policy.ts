@@ -78,17 +78,6 @@ export function expandFirewallMetadataDefaultPolicy(
   };
 }
 
-export function findFirewallMetadataPermission(
-  metadata: FirewallPermissionPolicyMetadata,
-  name: string,
-): FirewallPermissionPolicyMetadata["permissions"][number] | null {
-  return (
-    metadata.permissions.find((permission) => {
-      return permission.name === name;
-    }) ?? null
-  );
-}
-
 export function groupFirewallMetadataPermissionsByCategory<
   T extends { name: string },
 >(

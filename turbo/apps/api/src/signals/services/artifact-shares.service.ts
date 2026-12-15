@@ -249,7 +249,6 @@ const authorizedLegacySharePolicy$ = command(
     args: {
       readonly id: string;
       readonly userId?: string;
-      readonly expectedTarget?: ArtifactShareTarget;
       readonly allowPrivateOwner?: boolean;
       readonly allowPublic?: boolean;
       readonly publicToken?: string;
@@ -266,9 +265,6 @@ const authorizedLegacySharePolicy$ = command(
       !policy ||
       (policy.status !== "active" &&
         !(args.allowPrivateOwner && policy.ownerId === args.userId)) ||
-      (args.expectedTarget &&
-        (policy.target.kind !== args.expectedTarget.kind ||
-          policy.target.id !== args.expectedTarget.id)) ||
       (args.publicToken !== undefined &&
         (policy.audience !== "public" ||
           policy.publicToken !== args.publicToken)) ||
@@ -302,7 +298,6 @@ export const resolveArtifactShare$ = command(
     args: {
       readonly id: string;
       readonly userId: string;
-      readonly expectedTarget?: ArtifactShareTarget;
       readonly allowPrivateOwner?: boolean;
     },
     signal: AbortSignal,

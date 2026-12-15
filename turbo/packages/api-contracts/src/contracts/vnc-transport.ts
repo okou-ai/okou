@@ -1,17 +1,7 @@
-import {
-  array,
-  discriminatedUnion,
-  literal,
-  object,
-  string,
-  union,
-  uuid,
-  enum as zEnum,
-} from "zod";
+import { discriminatedUnion, literal, object, string, union, uuid } from "zod";
 
 export const VNC_HOST_MAX_LENGTH = 253;
 export const VNC_CA_BUNDLE_MAX_LENGTH = 65_536;
-export const VNC_CA_CERTIFICATES_MAX_COUNT = 8;
 
 export const vncTrustSchema = discriminatedUnion("mode", [
   object({ mode: literal("system") }).strict(),
@@ -53,12 +43,6 @@ export const vncKdcTransportSchema = discriminatedUnion("type", [
   access,
   tailscale,
 ]);
-export const vncTransportSchema = discriminatedUnion("type", [
-  direct,
-  ssh,
-  access.extend({ originTls: vncOriginTlsSchema.optional() }),
-  tailscale,
-]);
 
 export const vncKdcTransportMetadataSchema = union([
   direct,
@@ -76,14 +60,3 @@ export const vncTransportMetadataSchema = union([
   tailscale,
   detachedTailscale,
 ]);
-
-export const vncNetworkHostReferenceSchema = object({
-  id: uuid(),
-  displayName: string(),
-  roles: array(zEnum(["rfb", "kdc"]))
-    .min(1)
-    .max(2)
-    .refine((roles) => {
-      return new Set(roles).size === roles.length;
-    }),
-}).strict();

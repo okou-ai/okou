@@ -7,7 +7,6 @@ import type {
   RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
-  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
@@ -150,19 +149,6 @@ export const selectedRemoteDeviceId$ = computed((get) => {
   return selected.success ? selected.data : undefined;
 });
 
-export interface LastAddedDeviceConnection {
-  readonly deviceId: string;
-  readonly kind: RemoteDeviceConnectionKind;
-  readonly id: string;
-  readonly displayName: string;
-}
-
-const lastAddedConnection$ = state<LastAddedDeviceConnection | null>(null);
-
-export const lastAddedDeviceConnection$ = computed((get) => {
-  return get(lastAddedConnection$);
-});
-
 const inlineRenameDraft$ = state<{
   readonly deviceId: string;
   readonly name: string;
@@ -179,7 +165,6 @@ export const updateInlineDeviceRename$ = command(
 );
 
 export const closeDeviceDetails$ = command(({ get, set }) => {
-  set(lastAddedConnection$, null);
   set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");

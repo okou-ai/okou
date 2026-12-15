@@ -5,10 +5,6 @@ import { escapeUTF8 as escapeHtml } from "entities";
 
 import { emailUserLinks } from "@okouai/db/schema/email-integration";
 import {
-  notifyMailSubjectSchema,
-  notifyMailTextSchema,
-} from "@okouai/api-contracts/contracts/notifications";
-import {
   renderAgentMorningBriefEmail,
   renderAgentNotificationEmail,
 } from "../../lib/agent-notification-email-renderer";
@@ -19,16 +15,6 @@ import { command } from "ccstate";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { Webhook } from "svix";
-import {
-  array,
-  discriminatedUnion,
-  literal,
-  number,
-  object,
-  string,
-  url as zUrl,
-  type output,
-} from "zod";
 
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
@@ -49,79 +35,75 @@ const USER_CACHE_TTL_MS = 900_000;
 export const CREDIT_LOW_BALANCE_EMAIL_SUBJECT =
   "Your credit balance is running low";
 
-const emailAttachmentSchema = object({
-  filename: string(),
-  contentType: string(),
-  path: zUrl(),
-}).strict();
+export interface EmailAttachment {
+  readonly filename: string;
+  readonly contentType: string;
+  readonly path: string;
+}
 
-export const emailTemplateSchema = discriminatedUnion("template", [
-  object({
-    template: literal("artifact-invitation"),
-    props: object({
-      inviterName: string(),
-      email: string(),
-      artifactUrl: zUrl(),
-      canEdit: literal(true).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("hosted-site-invitation"),
-    props: object({
-      inviterName: string(),
-      email: string(),
-      siteUrl: zUrl(),
-      canEdit: literal(true).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("email-channel"),
-    props: object({
-      text: string(),
-      userLinkId: string().optional(),
-      attachments: array(emailAttachmentSchema).max(1).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("agent-morning-brief"),
-    props: object({
-      subject: notifyMailSubjectSchema,
-      text: notifyMailTextSchema,
-      runUrl: zUrl().max(1024),
-      manageUrl: zUrl().max(1024),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("agent-notification"),
-    props: object({
-      subject: notifyMailSubjectSchema,
-      text: notifyMailTextSchema,
-      runUrl: zUrl().max(1024),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("data-export-ready"),
-    props: object({
-      downloadUrl: string(),
-      expiresAt: string(),
-      artifactCount: number(),
-      unsubscribeUrl: string().optional(),
-    }),
-  }),
-  object({
-    template: literal("credit-low-balance"),
-    props: object({
-      orgName: string(),
-      remainingCredits: number(),
-      thresholdCredits: number(),
-      billingUrl: string(),
-      unsubscribeUrl: string().optional(),
-    }),
-  }),
-]);
-
-export type EmailTemplate = output<typeof emailTemplateSchema>;
-export type EmailAttachment = output<typeof emailAttachmentSchema>;
+export type EmailTemplate =
+  | {
+      readonly template: "artifact-invitation";
+      readonly props: {
+        readonly inviterName: string;
+        readonly email: string;
+        readonly artifactUrl: string;
+        readonly canEdit?: true;
+      };
+    }
+  | {
+      readonly template: "hosted-site-invitation";
+      readonly props: {
+        readonly inviterName: string;
+        readonly email: string;
+        readonly siteUrl: string;
+        readonly canEdit?: true;
+      };
+    }
+  | {
+      readonly template: "email-channel";
+      readonly props: {
+        readonly text: string;
+        readonly userLinkId?: string;
+        readonly attachments?: readonly EmailAttachment[];
+      };
+    }
+  | {
+      readonly template: "agent-morning-brief";
+      readonly props: {
+        readonly subject: string;
+        readonly text: string;
+        readonly runUrl: string;
+        readonly manageUrl: string;
+      };
+    }
+  | {
+      readonly template: "agent-notification";
+      readonly props: {
+        readonly subject: string;
+        readonly text: string;
+        readonly runUrl: string;
+      };
+    }
+  | {
+      readonly template: "data-export-ready";
+      readonly props: {
+        readonly downloadUrl: string;
+        readonly expiresAt: string;
+        readonly artifactCount: number;
+        readonly unsubscribeUrl?: string;
+      };
+    }
+  | {
+      readonly template: "credit-low-balance";
+      readonly props: {
+        readonly orgName: string;
+        readonly remainingCredits: number;
+        readonly thresholdCredits: number;
+        readonly billingUrl: string;
+        readonly unsubscribeUrl?: string;
+      };
+    };
 
 export interface OutboundEmail {
   readonly id?: string;

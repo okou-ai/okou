@@ -13,8 +13,12 @@ import {
   chatThreadFollowups,
 } from "@okouai/db/schema/chat-thread-followup";
 import { command } from "ccstate";
-import { and, desc, eq, not } from "drizzle-orm";
+import { and, desc, eq, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import {
+  nullableDriverValueDecoder,
+  pgBooleanDecoder,
+} from "../../lib/db-structured-result";
 import { singleton } from "../../lib/singleton";
 import { writeDb$ } from "../external/db";
 import { awaitWithSignal } from "../utils";
@@ -199,32 +203,43 @@ const loadStoredFollowupOrOmission$ = command(
   ): Promise<FollowupResult | null> => {
     const db = set(writeDb$);
     const [stored] = await db
-      .select(storedFollowupSelection)
+      .select({
+        ...storedFollowupSelection,
+        omitted: sql`false`.mapWith(pgBooleanDecoder),
+      })
       .from(chatThreadFollowups)
       .where(
         and(
           eq(chatThreadFollowups.userEventId, request.userEventId),
           eq(chatThreadFollowups.threadId, request.threadId),
         ),
-      );
+      )
+      .unionAll(
+        db
+          .select({
+            prompt: sql`''`.mapWith(chatThreadFollowups.prompt),
+            kind: sql`'talk'`.mapWith(chatThreadFollowups.kind),
+            generationType: sql`null`.mapWith(
+              nullableDriverValueDecoder(chatThreadFollowups.generationType),
+            ),
+            omitted: sql`true`.mapWith(pgBooleanDecoder),
+          })
+          .from(chatThreadFollowupOmissions)
+          .where(
+            and(
+              eq(chatThreadFollowupOmissions.userEventId, request.userEventId),
+              eq(chatThreadFollowupOmissions.threadId, request.threadId),
+            ),
+          ),
+      )
+      .limit(1);
     signal.throwIfAborted();
-    if (stored) {
-      return availableResponse(request.userEventId, storedFollowup(stored));
+    if (!stored) {
+      return null;
     }
-    const [omitted] = await db
-      .select({ userEventId: chatThreadFollowupOmissions.userEventId })
-      .from(chatThreadFollowupOmissions)
-      .where(
-        and(
-          eq(chatThreadFollowupOmissions.userEventId, request.userEventId),
-          eq(chatThreadFollowupOmissions.threadId, request.threadId),
-        ),
-      );
-    signal.throwIfAborted();
-    if (omitted) {
-      return emptyResponse(request.userEventId, "unavailable");
-    }
-    return null;
+    return stored.omitted
+      ? emptyResponse(request.userEventId, "unavailable")
+      : availableResponse(request.userEventId, storedFollowup(stored));
   },
 );
 

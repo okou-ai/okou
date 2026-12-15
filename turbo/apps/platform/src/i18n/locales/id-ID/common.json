@@ -5074,8 +5074,6 @@
     "ask": "Tanya",
     "authorizedCount": "{{value}} diizinkan",
     "cancel": "Batal",
-    "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
-    "connectionAddedBadge": "Ditambahkan",
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",

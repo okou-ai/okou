@@ -11,7 +11,6 @@ import type {
   ConnectorEnvBindings,
   ConnectorGrantConfig,
   ConnectorGrantOutputBindings,
-  ConnectorManualGrantFieldConfig,
   ConnectorOutputValueRef,
   ConnectorPlatformSecretName,
   ConnectorRefreshTokenInputBindings,
@@ -29,118 +28,6 @@ const CONNECTOR_SECRET_REF_PREFIX = "$secrets.";
 const CONNECTOR_VARIABLE_REF_PREFIX = "$vars.";
 const DEFAULT_AUTH_CODE_CALLBACK_ORIGIN: ConnectorAuthCodeCallbackOrigin =
   "web";
-
-export interface ConnectorManualGrantFieldNames {
-  readonly secrets: readonly string[];
-  readonly variables: readonly string[];
-}
-
-function manualGrantFieldNames(
-  fields: Record<string, ConnectorManualGrantFieldConfig>,
-): ConnectorManualGrantFieldNames {
-  const secretNames: string[] = [];
-  const variableNames: string[] = [];
-  for (const [name, cfg] of Object.entries(fields)) {
-    if (cfg.storage === "variable") {
-      variableNames.push(name);
-    } else {
-      secretNames.push(name);
-    }
-  }
-  return { secrets: secretNames, variables: variableNames };
-}
-
-export function connectorAuthMethodManualGrantFieldNames(
-  method: ConnectorAuthMethodRuntimeConfig,
-): ConnectorManualGrantFieldNames | null {
-  return method.grant.kind === "manual"
-    ? manualGrantFieldNames(method.grant.fields)
-    : null;
-}
-
-function addConnectorPrivateValueRef(
-  valueRef: ConnectorOutputValueRef,
-  privateNames: Set<string>,
-): void {
-  if (isConnectorSecretValueRef(valueRef)) {
-    privateNames.add(connectorSecretNameFromValueRef(valueRef));
-    return;
-  }
-  privateNames.add(connectorVariableNameFromValueRef(valueRef));
-}
-
-function addAccessPrivateNames(
-  access: ConnectorAccessConfig,
-  privateNames: Set<string>,
-): void {
-  if ("envBindings" in access) {
-    for (const [envName, binding] of Object.entries(access.envBindings)) {
-      privateNames.add(envName);
-      addConnectorPrivateValueRef(
-        typeof binding === "string" ? binding : binding.valueRef,
-        privateNames,
-      );
-    }
-    for (const platformSecret of access.platformSecrets ?? []) {
-      privateNames.add(platformSecret);
-    }
-  }
-  if (access.kind === "refresh-token" || access.kind === "automatic") {
-    for (const valueRef of Object.values(access.inputs)) {
-      addConnectorPrivateValueRef(valueRef, privateNames);
-    }
-    for (const valueRef of Object.values(access.outputs)) {
-      addConnectorPrivateValueRef(valueRef, privateNames);
-    }
-  }
-  if (access.kind === "refresh-token") {
-    for (const refreshableSecret of access.refreshableSecrets) {
-      privateNames.add(refreshableSecret);
-    }
-  }
-}
-
-/**
- * Returns implementation-owned names that must not leak into public form ids.
- */
-export function connectorAuthMethodPrivateNames(
-  method: ConnectorAuthMethodRuntimeConfig,
-): readonly string[] {
-  const privateNames = new Set<string>([
-    ...method.storage.secrets,
-    ...method.storage.variables,
-  ]);
-
-  if (method.grant.kind === "manual") {
-    for (const fieldName of Object.keys(method.grant.fields)) {
-      privateNames.add(fieldName);
-    }
-  }
-  if ("outputs" in method.grant) {
-    for (const valueRef of Object.values(method.grant.outputs)) {
-      addConnectorPrivateValueRef(valueRef, privateNames);
-    }
-  }
-
-  addAccessPrivateNames(method.access, privateNames);
-
-  if (method.revoke.kind === "token-revoke") {
-    for (const valueRef of Object.values(method.revoke.inputs)) {
-      addConnectorPrivateValueRef(valueRef, privateNames);
-    }
-  }
-
-  if (method.client !== undefined) {
-    if ("clientIdEnv" in method.client) {
-      privateNames.add(method.client.clientIdEnv);
-    }
-    if ("clientSecretEnv" in method.client) {
-      privateNames.add(method.client.clientSecretEnv);
-    }
-  }
-
-  return [...privateNames];
-}
 
 function connectorAccessEnvBindings(
   access: ConnectorAccessConfig,
@@ -456,13 +343,6 @@ export function connectorAuthMethodGrantMetadata(
   }
 }
 
-export function getConnectorGrantOutputTarget(
-  metadata: ConnectorAuthMethodGrantMetadata,
-  outputName: string,
-): ConnectorOutputTarget | undefined {
-  return metadata.outputs[outputName]?.target;
-}
-
 function connectorRevokeInputMetadataMap(
   inputs: ConnectorRevokeInputBindings,
 ): Record<string, ConnectorRevokeInputMetadata> {
@@ -488,15 +368,6 @@ export function connectorAuthMethodRevokeMetadata(
         inputs: {},
       };
   }
-}
-
-export function getConnectorRefreshOutputTarget(
-  metadata: ConnectorAuthMethodAccessMetadata,
-  outputName: string,
-): ConnectorOutputTarget | undefined {
-  return metadata.kind === "refresh-token"
-    ? metadata.outputs[outputName]?.target
-    : undefined;
 }
 
 export function getConnectorRuntimeBindingSecretName(
@@ -626,12 +497,6 @@ export function connectorAuthMethodRuntimeMetadata(
       platformSecrets,
     }),
   };
-}
-
-export function connectorAuthMethodEnvBindings(
-  method: ConnectorAuthMethodRuntimeConfig,
-): ConnectorRuntimeEnvBindings {
-  return connectorAccessRuntimeEnvBindings(method.access);
 }
 
 export function connectorAuthCodeGrantCallbackOrigin(

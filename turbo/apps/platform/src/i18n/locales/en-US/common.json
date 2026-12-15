@@ -5103,8 +5103,6 @@
     "ask": "Ask",
     "authorizedCount": "{{value}} authorized",
     "cancel": "Cancel",
-    "connectionAddedAccessNudge": "{{connection}} saved. Change access above when you want Okou to use this device.",
-    "connectionAddedBadge": "Added",
     "connections": "Connections",
     "continuationFailed": "Device access was granted. The task could not continue.",
     "continueTask": "Continue task",

@@ -119,14 +119,6 @@ export function getModelProviderRefreshMetadata(
   return MODEL_PROVIDER_REFRESH_METADATA[providerKey];
 }
 
-export function isModelProviderRefreshConfigured(args: {
-  readonly providerKey: ModelProviderRefreshProviderKey;
-  readonly currentEnv: ProviderEnv;
-}): boolean {
-  const access = MODEL_PROVIDER_REFRESH_PROVIDERS[args.providerKey].access;
-  return Boolean(access.resolveAuthClient(args.currentEnv));
-}
-
 export async function refreshModelProviderAccess<
   ProviderKey extends ModelProviderRefreshProviderKey,
 >(
@@ -154,50 +146,4 @@ export async function refreshModelProviderAccess<
     },
     signal,
   );
-}
-
-export async function refreshPreparedModelProviderAccess(
-  args: {
-    readonly providerKey: ModelProviderRefreshProviderKey;
-    readonly currentEnv: ProviderEnv;
-    readonly inputs: Readonly<Record<string, string>>;
-  },
-  signal: AbortSignal,
-): Promise<
-  ModelProviderAuthProviderRefreshResult<
-    Readonly<Record<string, string | undefined>>
-  >
-> {
-  switch (args.providerKey) {
-    case "codex-oauth-token": {
-      return await refreshModelProviderAccess(
-        {
-          providerKey: args.providerKey,
-          currentEnv: args.currentEnv,
-          inputs: {
-            refreshToken: requiredModelProviderRefreshInput({
-              providerKey: args.providerKey,
-              inputs: args.inputs,
-              inputName: "refreshToken",
-            }),
-          },
-        },
-        signal,
-      );
-    }
-  }
-}
-
-function requiredModelProviderRefreshInput(args: {
-  readonly providerKey: ModelProviderRefreshProviderKey;
-  readonly inputs: Readonly<Record<string, string>>;
-  readonly inputName: string;
-}): string {
-  const value = args.inputs[args.inputName];
-  if (value === undefined) {
-    throw new Error(
-      `${args.providerKey} refresh input ${args.inputName} missing after refresh state validation`,
-    );
-  }
-  return value;
 }

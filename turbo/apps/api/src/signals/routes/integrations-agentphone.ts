@@ -538,18 +538,36 @@ const startLink$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notConfigured();
   }
 
-  if (await set(loadAgentPhoneUserLink$, auth, signal)) {
-    return connectConflict("org-linked");
-  }
-
-  const [existingPhoneLink] = await get(db$)
-    .select({ id: agentphoneUserLinks.id })
+  const existingLinks = await get(db$)
+    .select({
+      orgId: agentphoneUserLinks.orgId,
+      userId: agentphoneUserLinks.userId,
+      phoneHandle: agentphoneUserLinks.phoneHandle,
+    })
     .from(agentphoneUserLinks)
-    .where(eq(agentphoneUserLinks.phoneHandle, phoneHandle))
-    .limit(1);
+    .where(
+      or(
+        and(
+          eq(agentphoneUserLinks.orgId, auth.orgId),
+          eq(agentphoneUserLinks.userId, auth.userId),
+        ),
+        eq(agentphoneUserLinks.phoneHandle, phoneHandle),
+      ),
+    );
   signal.throwIfAborted();
 
-  if (existingPhoneLink) {
+  if (
+    existingLinks.some((row) => {
+      return row.orgId === auth.orgId && row.userId === auth.userId;
+    })
+  ) {
+    return connectConflict("org-linked");
+  }
+  if (
+    existingLinks.some((row) => {
+      return row.phoneHandle === phoneHandle;
+    })
+  ) {
     return connectConflict("phone-handle-linked");
   }
 
