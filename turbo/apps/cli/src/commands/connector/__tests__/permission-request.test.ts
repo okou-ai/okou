@@ -166,7 +166,7 @@ describe("okou connector permission-request command", () => {
     mockConsoleError.mockClear();
   });
 
-  it("explains custom unknown-endpoint outcomes in permission-request help", async () => {
+  it("explains callback authorship and custom unknown-endpoint outcomes in permission-request help", async () => {
     const previous = permissionRequestCommand.configureOutput();
     let help = "";
     permissionRequestCommand.configureOutput({
@@ -183,6 +183,8 @@ describe("okou connector permission-request command", () => {
       permissionRequestCommand.configureOutput(previous);
     }
     const text = help.replace(/\s+/gu, " ");
+    expect(text).toContain("--callback-prompt as the next user message");
+    expect(text).toContain("in the user's language and voice");
     expect(text).toContain("Neither label alone means access was denied");
     expect(text).toContain("allow needs no additional permission approval");
     expect(text).toContain(

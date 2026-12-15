@@ -208,7 +208,7 @@ async function outputPermissionRequestMessage(
 
 const callbackPromptOption = new Option(
   "--callback-prompt <prompt>",
-  `Required for Web Chat approval links. Describe what to resume after approval (max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
+  `Required for Web Chat approval links. Write the next message in the user's voice (max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
 );
 if (!currentPermissionCallbackThread()) {
   callbackPromptOption.hideHelp();
@@ -261,9 +261,13 @@ For several diagnosed operations use --batch-file <path>. The JSON array contain
 The CLI rechecks every item, skips already allowed grants and returns one batch link.
 The user chooses the grant duration on the confirmation page.
 
-In Web Chat, supply --callback-prompt with the task and next step after approval.
-Keep it concise and free of secrets. Use one approval link per turn. Batch related
-permissions with --batch-file or request separate actions in successive turns.
+After approval, Web Chat posts --callback-prompt as the next user message.
+Write one short line in the user's language and voice asking to resume the task.
+Avoid assistant status updates, internal instructions and secrets.
+Example: --callback-prompt "Please run the three tests and summarize the results."
+
+Use one approval link per turn. Batch related permissions with --batch-file
+or request separate actions in successive turns.
 Return the URL verbatim with all query parameters and end the turn.
 Accounts and authorization resolve from your workspace execution context; switching
 accounts never resets permissions. Browser/Computer Use consent remains separate.
