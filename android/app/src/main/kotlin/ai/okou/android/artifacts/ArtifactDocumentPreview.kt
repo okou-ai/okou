@@ -109,7 +109,21 @@ internal data class ArtifactChatReturn(
     val openingFocus: String? = null,
     val chatUnavailable: Boolean = false,
 ) {
-    fun hasPendingFocus(id: String): Boolean = artifactId == id && openingFocus != null
+    fun isStale(
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    ): Boolean = unavailable || (revision != null && hasContent && revision != markdownRevision)
+
+    fun hasPendingFocus(
+        id: String,
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    ): Boolean =
+        artifactId == id &&
+            openingFocus != null &&
+            !isStale(markdownRevision, hasContent, unavailable)
 }
 
 internal interface ArtifactChatReturnChannel {

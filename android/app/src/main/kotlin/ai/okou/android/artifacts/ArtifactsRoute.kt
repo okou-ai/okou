@@ -342,7 +342,13 @@ internal fun ArtifactSelectionPreview(
             LaunchedWhenInteractive(chatReturn, id) { chatReturn?.onArtifactSelected(id) }
             val unavailableChat =
                 chatReturn?.pending?.takeIf {
-                    it.chatUnavailable && it.artifactId == id && !previewUnavailable
+                    it.chatUnavailable &&
+                        it.artifactId == id &&
+                        !it.isStale(
+                            previewMarkdownRevision,
+                            previewHasContent,
+                            previewUnavailable,
+                        )
                 }
             LaunchedWhenInteractive(unavailableChat) {
                 if (unavailableChat != null) {

@@ -371,7 +371,11 @@ private fun ArtifactPreviewSequenceContent(
             allowDocumentOverlay &&
                 it.chatUnavailable &&
                 it.artifactId == selected &&
-                !currentUnavailableForReturn
+                !it.isStale(
+                    currentMarkdown?.revision,
+                    currentHasContent,
+                    currentUnavailableForReturn,
+                )
         }
     LaunchedWhenInteractive(unavailableChat) {
         if (unavailableChat != null) {
@@ -655,6 +659,9 @@ private fun ArtifactPreviewSequenceContent(
                             if (active && visit.hasPaging) {
                                 val viewportFocus = remember { FocusRequester() }
                                 val activated = rememberDestinationActivated()
+                                val pageUnavailable =
+                                    problem != null ||
+                                        (preview?.content == null && preview?.problem != null)
                                 val restoringDocument =
                                     actions?.restoring == true ||
                                         (allowDocumentOverlay &&
@@ -663,6 +670,9 @@ private fun ArtifactPreviewSequenceContent(
                                                     ?.pending
                                                     ?.hasPendingFocus(
                                                         entry.source,
+                                                        markdown?.revision,
+                                                        preview?.content != null,
+                                                        pageUnavailable,
                                                     ) == true))
                                 val focusOnEntry =
                                     remember(activated) {

@@ -191,7 +191,30 @@ internal class WorkspaceNavigationRoutesTest {
         // Consuming unavailable feedback first keeps focus return pending.
         state.beginHubDetour(origin)
         assertTrue(state.completeHubDetour(chatUnavailable = true))
-        assertTrue(state.hub.pending?.hasPendingFocus("art-1") == true)
+        assertTrue(
+            state.hub.pending?.hasPendingFocus(
+                "art-1",
+                markdownRevision = rev,
+                hasContent = true,
+                unavailable = false,
+            ) == true,
+        )
+        assertFalse(
+            state.hub.pending?.hasPendingFocus(
+                "art-1",
+                markdownRevision = "rev-2".encodeUtf8(),
+                hasContent = true,
+                unavailable = false,
+            ) == true,
+        )
+        assertFalse(
+            state.hub.pending?.hasPendingFocus(
+                "art-1",
+                markdownRevision = rev,
+                hasContent = false,
+                unavailable = true,
+            ) == true,
+        )
         assertTrue(state.hub.pending?.chatUnavailable == true)
 
         state.hub.consumeUnavailable("art-1")
@@ -217,7 +240,28 @@ internal class WorkspaceNavigationRoutesTest {
 
         state.beginHubDetour(sourceOrigin)
         assertTrue(state.completeHubDetour())
-        assertFalse(state.hub.pending?.hasPendingFocus("art-1") == true)
+        assertFalse(
+            state.hub.pending?.hasPendingFocus(
+                "art-1",
+                markdownRevision = null,
+                hasContent = true,
+                unavailable = false,
+            ) == true,
+        )
+        assertFalse(
+            state.hub.pending?.isStale(
+                markdownRevision = "rev-2".encodeUtf8(),
+                hasContent = true,
+                unavailable = false,
+            ) == true,
+        )
+        assertTrue(
+            state.hub.pending?.isStale(
+                markdownRevision = null,
+                hasContent = false,
+                unavailable = true,
+            ) == true,
+        )
         state.hub.clearSourceChat("art-1")
         assertNull(state.hub.pending)
 

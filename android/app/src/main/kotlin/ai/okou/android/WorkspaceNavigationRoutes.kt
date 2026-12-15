@@ -301,10 +301,7 @@ internal class WorkspaceDocumentChatReturnState {
             val current = pending ?: return
             if (
                 current.artifactId == artifactId &&
-                    (unavailable ||
-                        (current.revision != null &&
-                            hasContent &&
-                            current.revision != markdownRevision))
+                    current.isStale(markdownRevision, hasContent, unavailable)
             ) {
                 pending = null
             }
