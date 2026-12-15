@@ -145,10 +145,8 @@ export const reconcileRunEstimates$ = command(
           isNotNull(usageEvent.processedAt),
           isNotNull(usageEvent.creditsCharged),
           isNull(usageEvent.billingError),
-          or(
-            isNull(usageEvent.threadId),
-            eq(usageEvent.threadId, runEstimates.chatThreadId),
-          ),
+          isNotNull(usageEvent.threadId),
+          eq(usageEvent.threadId, runEstimates.chatThreadId),
         )})`,
       );
 

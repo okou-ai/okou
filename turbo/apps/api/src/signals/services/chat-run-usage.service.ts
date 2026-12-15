@@ -10,10 +10,8 @@ import {
   eq,
   inArray,
   isNotNull,
-  isNull,
   max,
   notExists,
-  or,
   sql,
   sum,
 } from "drizzle-orm";
@@ -76,10 +74,7 @@ function settledTurnUsageQuery(args: ThreadTurnUsageScope) {
         eq(usageEvent.status, "processed"),
         isNotNull(usageEvent.processedAt),
         inArray(usageEvent.runId, [...args.chatEventIds]),
-        // Rollout fallback (DB vs API): pre-Release-1 hot usage_event rows
-        // have thread_id IS NULL while chat_events PK join enforces ownership.
-        // Remove in PR 2 after the 4-day compaction window drains old hot rows.
-        or(isNull(usageEvent.threadId), eq(usageEvent.threadId, args.threadId)),
+        eq(usageEvent.threadId, args.threadId),
         notExists(
           query
             .select({ runId: activeAgentRuns.runId })
