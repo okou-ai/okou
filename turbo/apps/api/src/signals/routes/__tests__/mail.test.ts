@@ -1437,6 +1437,149 @@ describe("mail draft batches", () => {
     );
   }
 
+  const storedPreview = {
+    subject: "Attachment review",
+    recipientPreview: { field: "to", first: "recipient@example.com", count: 1 },
+  };
+
+  async function review(user: ApiTestUser, mailDraftIds: string[]) {
+    const response = await rawRequest("/api/mail/drafts/review", {
+      method: "POST",
+      headers: { ...as(user), "content-type": "application/json" },
+      body: JSON.stringify({ mailDraftIds }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+    if (!(response.body instanceof Blob)) {
+      throw new Error("Expected a streamed response");
+    }
+    return (await response.body.text())
+      .trim()
+      .split("\n")
+      .map((line): unknown => {
+        return JSON.parse(line);
+      });
+  }
+
+  it("mail-090 reads Outlook review headers without body or attachment requests", async () => {
+    const { actor, outlook, thread } = await outlookMember();
+    const message = outlookMessageResource("outlook-review");
+    mockOutlook(outlook.token, {
+      messages: {
+        "outlook-review": () => {
+          return HttpResponse.json(message);
+        },
+      },
+    });
+    const { mailDraftId } = await linkedOutlook(actor, thread.id, message.id);
+    const requests: string[] = [];
+    server.use(
+      http.get(`${OUTLOOK_GRAPH}/messages/:messageId`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get("$select") ?? "");
+        return HttpResponse.json({ ...message, body: undefined });
+      }),
+      http.get(`${OUTLOOK_GRAPH}/messages/:messageId/attachments`, () => {
+        requests.push("attachments");
+        return HttpResponse.json({ value: [] });
+      }),
+    );
+    await expect(review(actor, [mailDraftId])).resolves.toMatchObject([
+      {
+        mailDraftId,
+        draft: {
+          provider: "outlook",
+          status: "draft",
+          subject: message.subject,
+          to: ["recipient@example.com"],
+        },
+      },
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("toRecipients");
+    expect(requests[0]).not.toContain("body");
+  });
+
+  it("mail-089 reviews only owned headers, isolates failures and refreshes stored previews", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, {
+      "r-ok": gmailJson("r-ok"),
+      "r-error": gmailJson("r-error"),
+    });
+    const first = await linked(actor, thread.id, "r-ok");
+    const second = await linked(actor, thread.id, "r-error");
+    const ids = [first.mailDraftId, second.mailDraftId];
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: ids,
+      title: "Review",
+    });
+    const formats: string[] = [];
+    server.use(
+      http.get(`${GMAIL}/drafts/:draftId`, ({ request, params }) => {
+        formats.push(new URL(request.url).searchParams.get("format") ?? "");
+        if (params.draftId === "r-error") {
+          return new HttpResponse(null, { status: 500 });
+        }
+        return HttpResponse.json({
+          id: "r-ok",
+          message: {
+            id: "edited",
+            threadId: "thread",
+            payload: {
+              headers: [
+                { name: "Cc", value: "one@example.com, two@example.com" },
+                { name: "Subject", value: "Edited" },
+              ],
+            },
+          },
+        });
+      }),
+    );
+    const foreign = bdd.user();
+    await expect(review(foreign, [first.mailDraftId])).resolves.toStrictEqual([
+      { mailDraftId: first.mailDraftId, draft: null },
+    ]);
+    expect(formats).toStrictEqual([]);
+    const missing = randomUUID();
+    const items = await review(actor, [...ids, missing, first.mailDraftId]);
+    expect(items).toHaveLength(3);
+    expect(items).toContainEqual({ mailDraftId: missing, draft: null });
+    expect(items).toContainEqual({
+      mailDraftId: second.mailDraftId,
+      draft: null,
+      failed: true,
+    });
+    expect(items).toContainEqual({
+      mailDraftId: first.mailDraftId,
+      draft: {
+        provider: "gmail",
+        status: "draft",
+        accessStatus: "ready",
+        detailAvailable: true,
+        subject: "Edited",
+        to: [],
+        cc: ["one@example.com", "two@example.com"],
+        bcc: [],
+      },
+    });
+    expect(formats).toStrictEqual(["metadata", "metadata"]);
+    await expect(readBatch(actor, batchId)).resolves.toMatchObject({
+      body: {
+        drafts: [
+          {
+            subject: "Edited",
+            recipientPreview: {
+              first: "one@example.com",
+              field: "cc",
+              count: 2,
+            },
+          },
+          storedPreview,
+        ],
+      },
+    });
+  });
+
   it("mail-076 stores an ordered, normalized batch behind a short review link", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     const { actor, gmail, thread } = await gmailMember();
@@ -1465,8 +1608,18 @@ describe("mail draft batches", () => {
     expect(read.body).toStrictEqual({
       title: "Partner review",
       drafts: [
-        { mailDraftId: second.mailDraftId, provider: "gmail", status: "draft" },
-        { mailDraftId: first.mailDraftId, provider: "gmail", status: "draft" },
+        {
+          mailDraftId: second.mailDraftId,
+          provider: "gmail",
+          status: "draft",
+          ...storedPreview,
+        },
+        {
+          mailDraftId: first.mailDraftId,
+          provider: "gmail",
+          status: "draft",
+          ...storedPreview,
+        },
       ],
     });
   });
@@ -1600,16 +1753,19 @@ describe("mail draft batches", () => {
             {
               mailDraftId: sent.mailDraftId,
               provider: "gmail",
+              ...storedPreview,
               status: "sent",
             },
             {
               mailDraftId: unsent.mailDraftId,
               provider: "gmail",
+              ...storedPreview,
               status: "draft",
             },
             {
               mailDraftId: discarded.mailDraftId,
               provider: "gmail",
+              ...storedPreview,
               status: "deleted",
             },
             { mailDraftId: removed.mailDraftId, provider: null, status: null },
@@ -3513,7 +3669,18 @@ describe("mail bounce checks", () => {
       [200],
     );
     expect(read.body.drafts).toStrictEqual([
-      { mailDraftId, provider: "gmail", status: "sent", bounced: true },
+      {
+        mailDraftId,
+        provider: "gmail",
+        status: "sent",
+        bounced: true,
+        subject: "Attachment review",
+        recipientPreview: {
+          first: "recipient@example.com",
+          field: "to",
+          count: 1,
+        },
+      },
     ]);
     const listed = await listThread(actor, thread.id);
     expect(listed.status).toBe(200);

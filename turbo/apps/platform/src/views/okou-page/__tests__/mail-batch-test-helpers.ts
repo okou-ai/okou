@@ -105,6 +105,7 @@ export function batchMailRefUrl(batchId: string): string {
 function mockBatchReads(
   context: TestContext,
   drafts: ReadonlyMap<string, MailDraft>,
+  withPreviews = false,
 ): string[] {
   const reads: string[] = [];
   context.mocks.api(mailContract.getBatch, ({ params, respond }) => {
@@ -121,6 +122,7 @@ function mockBatchReads(
         const draft = drafts.get(mailDraftId);
         return {
           mailDraftId,
+          subject: withPreviews ? draft?.subject : undefined,
           provider: draft?.provider ?? null,
           status: draft?.status ?? null,
           ...(draft?.bounces?.length ? { bounced: true } : {}),
@@ -212,6 +214,7 @@ export function mailResponse(id: string, draft: MailDraft) {
 export function installBatchMailApi(
   context: TestContext,
   initial: Iterable<readonly [string, MailDraft]>,
+  { withPreviews = false } = {},
 ) {
   const drafts = new Map(initial);
   const reads: string[] = [];
@@ -273,7 +276,7 @@ export function installBatchMailApi(
     return respond(204);
   });
 
-  const batchReads = mockBatchReads(context, drafts);
+  const batchReads = mockBatchReads(context, drafts, withPreviews);
 
   return { drafts, reads, sends, discards, batchReads };
 }

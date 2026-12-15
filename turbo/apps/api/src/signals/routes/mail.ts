@@ -19,7 +19,7 @@ import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -32,6 +32,7 @@ import {
   listThreadMail$,
   sendMailDraft$,
   sendMailDrafts$,
+  reviewMailDrafts$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -199,6 +200,53 @@ const getBatchInner$ = command(async ({ get, set }) => {
     ? notFound("Mail draft batch not found")
     : { status: 200 as const, body: batch };
 });
+
+const reviewDraftsBody$ = bodyResultOf(mailContract.reviewDrafts);
+const reviewDraftsInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { orgId, userId } = get(organizationAuthContext$);
+    const body = await get(reviewDraftsBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const cancelled = new AbortController();
+    const owner = AbortSignal.any([
+      signal,
+      get(request$).raw.signal,
+      cancelled.signal,
+    ]);
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await set(
+          reviewMailDrafts$,
+          {
+            orgId,
+            userId,
+            mailDraftIds: body.data.mailDraftIds,
+            emit(item) {
+              owner.throwIfAborted();
+              controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
+            },
+          },
+          owner,
+        );
+        controller.close();
+      },
+      cancel() {
+        cancelled.abort();
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "application/x-ndjson",
+        "Cache-Control": "private, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  },
+);
 
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
 const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -380,6 +428,10 @@ export const mailRoutes: readonly RouteEntry[] = [
     route: mailContract.getBatch,
     handler: authRoute(mailDraftHumanAuth, getBatchInner$),
     responseTransforms: mailDraftBatchGetIosTransforms,
+  },
+  {
+    route: mailContract.reviewDrafts,
+    handler: authRoute(mailDraftHumanAuth, reviewDraftsInner$),
   },
   {
     route: mailContract.getDraft,

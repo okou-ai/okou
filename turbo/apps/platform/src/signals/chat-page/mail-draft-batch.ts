@@ -8,11 +8,11 @@ import {
 } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
-  MailDraft,
   MailDraftBatchMember,
   MailProvider,
   StoredMailDraftBatch,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
@@ -24,9 +24,10 @@ import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
-import type {
-  MailDraftCardSignalsRegistry,
-  MailDraftSignals,
+import {
+  isMailDraftReady,
+  type MailDraftCardSignalsRegistry,
+  type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
   mailDraftBatchDescriptor,
@@ -93,7 +94,7 @@ function mailDraftBatchCardPreview(
 
 function memberStatus(
   stored: MemberStatus | undefined,
-  local: MailDraft | null | undefined,
+  local: MailReviewDraft | null | undefined,
 ): MemberStatus {
   if (local) {
     return {
@@ -122,13 +123,13 @@ const recentBatchPreviews$ = computed((get) => {
 
 export interface MailDraftBatchRow extends MailSelectionItem {
   readonly signals: MailDraftSignals;
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
   /**
    * The last draft this row could read. A confirmed discard clears `draft`;
    * the row keeps showing who the email was for instead of an empty subject.
    * Display only: selection and actions read `draft`.
    */
-  readonly snapshot: MailDraft | null;
+  readonly snapshot: MailReviewDraft | null;
   readonly ready: boolean;
   readonly discardable: boolean;
   readonly readFailed: boolean;
@@ -202,17 +203,19 @@ interface BatchRegistration extends MailDraftBatchDescriptor {
   readonly storedBatch$: State<StoredMailDraftBatch | null | undefined>;
 }
 
-function createMailDraftBatchRow(signals: MailDraftSignals) {
-  let snapshot: MailDraft | null = null;
+function createMailDraftBatchRow(
+  signals: MailDraftSignals,
+  reviewHeaders: boolean,
+) {
+  let snapshot: MailReviewDraft | null = null;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return null;
     }
     const attempt = get(signals.attempt$);
-    const [draftResult, readyResult] = await Promise.allSettled([
-      get(signals.draft$),
-      get(signals.ready$),
-    ] as const);
+    const [draftResult] = await Promise.allSettled([
+      get(reviewHeaders ? signals.review$ : signals.draft$),
+    ]);
     const draft = draftResult.status === "fulfilled" ? draftResult.value : null;
     if (draft) {
       snapshot = draft;
@@ -223,7 +226,7 @@ function createMailDraftBatchRow(signals: MailDraftSignals) {
       draft,
       snapshot,
       status: draft?.status ?? null,
-      ready: readyResult.status === "fulfilled" && readyResult.value,
+      ready: attempt === "idle" && isMailDraftReady(draft),
       discardable:
         draft?.status === "draft" &&
         draft.detailAvailable &&
@@ -389,12 +392,19 @@ function createBatchRowsRef() {
   );
 }
 
-function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
+function createMailDraftBatchList({ drafts, members }: BatchRegistration) {
+  // Older APIs return status-only members and do not serve the review endpoint.
+  const reviewHeaders = members.some((member) => {
+    return member.subject !== undefined;
+  });
   const filter$ = state<ThreadMailFilter>("all");
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
   const rowById = new Map(
     drafts.map((signals) => {
-      return [signals.mailDraftId, createMailDraftBatchRow(signals)] as const;
+      return [
+        signals.mailDraftId,
+        createMailDraftBatchRow(signals, reviewHeaders),
+      ] as const;
     }),
   );
   const rows$ = computed(async (get) => {
@@ -483,7 +493,7 @@ function createMailDraftBatchSignals(
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchSignals {
   const { drafts } = descriptor;
-  const list = createMailDraftBatchList(drafts);
+  const list = createMailDraftBatchList(descriptor);
   const initialSelection = new Set<string>();
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);

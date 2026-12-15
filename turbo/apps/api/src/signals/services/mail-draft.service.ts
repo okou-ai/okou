@@ -16,6 +16,11 @@ import {
   type StoredMailDraftBatch,
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailRecipientPreview } from "@okouai/db/jsonb-contracts/mail-draft";
+import {
+  mailReviewDraftSchema,
+  type MailReviewDraft,
+} from "@okouai/api-contracts/validators/mail";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -50,6 +55,7 @@ import {
 } from "zod";
 import { delay } from "signal-timers";
 
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   pgBooleanDecoder,
@@ -168,6 +174,12 @@ const gmailMessagePartSchema: ZodType<GmailMessagePart> = lazy(() => {
   });
 });
 
+const gmailHeaderPayloadSchema = object({
+  headers: array(object({ name: string(), value: string() })),
+}).transform(({ headers }): GmailMessagePart => {
+  return { headers, partId: "", mimeType: "", filename: "", body: { size: 0 } };
+});
+
 const gmailDraftResourceSchema = object({
   id: string(),
   message: object({
@@ -181,6 +193,13 @@ const gmailMessageResourceSchema = object({
   id: string(),
   threadId: string(),
   payload: gmailMessagePartSchema,
+});
+
+const gmailHeaderMessageSchema = gmailMessageResourceSchema.extend({
+  payload: gmailHeaderPayloadSchema,
+});
+const gmailHeaderDraftSchema = gmailDraftResourceSchema.extend({
+  message: gmailHeaderMessageSchema,
 });
 
 const gmailSentResourceSchema = object({
@@ -754,6 +773,7 @@ export const getMailDraftBatch$ = command(
     const memberThreads = alias(chatThreads, "member_threads");
     const rows = await db
       .select({
+        recipientPreview: mailDrafts.recipientPreview,
         batchTitle: mailDraftBatches.title,
         batchMailDraftIds: mailDraftBatches.mailDraftIds,
         ...storedMailDraftColumns(mailDrafts.chatThreadId),
@@ -793,7 +813,14 @@ export const getMailDraftBatch$ = command(
     const members = new Map(
       rows.flatMap((stored) => {
         const row = mailDraftRow(stored);
-        return row ? [[row.id, row] as const] : [];
+        return row
+          ? [
+              [
+                row.id,
+                { ...row, recipientPreview: stored.recipientPreview },
+              ] as const,
+            ]
+          : [];
       }),
     );
     return {
@@ -804,6 +831,12 @@ export const getMailDraftBatch$ = command(
           mailDraftId,
           provider: member?.provider ?? null,
           status: member?.status ?? null,
+          ...(member
+            ? {
+                subject: member.subject,
+                recipientPreview: member.recipientPreview ?? undefined,
+              }
+            : {}),
           ...(member?.bounces?.length ? { bounced: true } : {}),
         };
       }),
@@ -859,6 +892,14 @@ function mailDraftRow(
     status: status.data,
     senderAddress: row.senderAddress,
     subject: row.subject,
+  };
+}
+
+function recipientPreview({ to, cc, bcc }: MailDetails): MailRecipientPreview {
+  return {
+    field: to.length ? "to" : cc.length ? "cc" : "bcc",
+    first: to[0] ?? cc[0] ?? bcc[0] ?? "",
+    count: to.length + cc.length + bcc.length,
   };
 }
 
@@ -1292,27 +1333,34 @@ async function gmailGetResource<T>(
 
 async function gmailGetDraftResource(
   args: {
+    readonly headersOnly?: boolean;
     readonly accessToken: string;
     readonly gmailDraftId: string;
   },
   signal: AbortSignal,
 ): Promise<zInfer<typeof gmailDraftResourceSchema> | null> {
-  const response = await gmailFetchResponse({
-    accessToken: args.accessToken,
-    url: `${GMAIL_API_BASE}/drafts/${encodeURIComponent(args.gmailDraftId)}?format=full`,
-    statuses: [200, 404],
-  });
+  const response = await gmailFetchResponse(
+    {
+      accessToken: args.accessToken,
+      url: `${GMAIL_API_BASE}/drafts/${encodeURIComponent(args.gmailDraftId)}?format=${args.headersOnly ? "metadata" : "full"}`,
+      statuses: [200, 404],
+    },
+    signal,
+  );
   if (response.status === 404) {
     return null;
   }
   if (!response.ok) {
     await handleGmailDraftReadFailure(response, signal);
   }
-  return gmailDraftResourceSchema.parse(await response.json());
+  return (
+    args.headersOnly ? gmailHeaderDraftSchema : gmailDraftResourceSchema
+  ).parse(await response.json());
 }
 
 async function gmailGetDraft(
   args: {
+    readonly headersOnly?: boolean;
     readonly accessToken: string;
     readonly gmailDraftId: string;
     readonly fallbackSender: {
@@ -1369,21 +1417,28 @@ async function gmailSendLinkedDraft(
 
 async function gmailGetMessageResource(
   args: {
+    readonly headersOnly?: boolean;
     readonly accessToken: string;
     readonly gmailMessageId: string;
   },
-  _signal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<zInfer<typeof gmailMessageResourceSchema> | null> {
-  return await gmailGetResource({
-    accessToken: args.accessToken,
-    url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}?format=full`,
-    schema: gmailMessageResourceSchema,
-    errorSummary: "Failed to read sent Gmail message",
-  });
+  return await gmailGetResource(
+    {
+      accessToken: args.accessToken,
+      url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}?format=${args.headersOnly ? "metadata" : "full"}`,
+      schema: args.headersOnly
+        ? gmailHeaderMessageSchema
+        : gmailMessageResourceSchema,
+      errorSummary: "Failed to read sent Gmail message",
+    },
+    signal,
+  );
 }
 
 async function gmailGetMessage(
   args: {
+    readonly headersOnly?: boolean;
     readonly accessToken: string;
     readonly gmailMessageId: string;
     readonly fallbackSender: {
@@ -1775,6 +1830,7 @@ const persistLinkedDraft$ = command(
         status: "draft",
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
+        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         createdAt,
         updatedAt: createdAt,
@@ -1874,6 +1930,7 @@ const updateRowFromDraft$ = command(
         ...mailIdentityValues(args.row.provider, args.mail),
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
+        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         updatedAt,
       })
@@ -1894,12 +1951,17 @@ const updateRowFromDraft$ = command(
 const loadOutlookDraftDetails$ = command(
   async (
     { set },
-    args: { readonly row: MailDraftRow; readonly access: MailAccess },
+    args: {
+      readonly row: MailDraftRow;
+      readonly access: MailAccess;
+      readonly headersOnly?: boolean;
+    },
     signal: AbortSignal,
   ): Promise<MailDraftReadResult> => {
     const settled = await settle(
       outlookGetMessage(
         {
+          headersOnly: args.headersOnly,
           accessToken: args.access.accessToken,
           messageId: args.row.messageId,
           fallbackSender: fallbackSenderFor(args.access.connection),
@@ -1963,6 +2025,7 @@ const publishOutlookMessage$ = command(
         ...mailIdentityValues("outlook", args.mail),
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
+        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         ...(status === "sent" || status === "sending"
           ? {
@@ -2185,12 +2248,17 @@ const deleteOutlookDraft$ = command(
 const loadGmailDraftDetails$ = command(
   async (
     { set },
-    args: { readonly row: MailDraftRow; readonly access: MailAccess },
+    args: {
+      readonly row: MailDraftRow;
+      readonly access: MailAccess;
+      readonly headersOnly?: boolean;
+    },
     signal: AbortSignal,
   ): Promise<MailDraftReadResult> => {
     const settled = await settle(
       gmailGetDraft(
         {
+          headersOnly: args.headersOnly,
           accessToken: args.access.accessToken,
           gmailDraftId: args.row.draftId,
           fallbackSender: fallbackSenderFor(args.access.connection),
@@ -2243,10 +2311,9 @@ const loadMailDraftDetails$ = command(
   async (
     { set },
     args: {
-      readonly snapshot: ConnectorRuntimeSelection;
-      readonly orgId: string;
-      readonly userId: string;
       readonly row: MailDraftRow;
+      readonly access: () => Promise<MailAccess | MailAccessFailure>;
+      readonly headersOnly?: boolean;
     },
     signal: AbortSignal,
   ): Promise<MailDraftReadResult> => {
@@ -2256,10 +2323,15 @@ const loadMailDraftDetails$ = command(
         responseDraft({ row: args.row, details: null, detailAvailable: false }),
       );
     }
-    const access = await set(accessForRow$, args, signal);
+    const access = await args.access();
+    signal.throwIfAborted();
     if (args.row.provider === "outlook") {
       return access.kind === "ok"
-        ? await set(loadOutlookDraftDetails$, { row: args.row, access }, signal)
+        ? await set(
+            loadOutlookDraftDetails$,
+            { row: args.row, access, headersOnly: args.headersOnly },
+            signal,
+          )
         : accessReconnectDraftResult(args.row, access);
     }
 
@@ -2281,6 +2353,7 @@ const loadMailDraftDetails$ = command(
             {
               accessToken: access.accessToken,
               gmailMessageId: sentGmailMessageId,
+              headersOnly: args.headersOnly,
               fallbackSender: {
                 address: access.connection.externalEmail,
                 name: access.connection.externalUsername,
@@ -2320,7 +2393,11 @@ const loadMailDraftDetails$ = command(
     if (access.kind !== "ok") {
       return accessReconnectDraftResult(args.row, access);
     }
-    return await set(loadGmailDraftDetails$, { row: args.row, access }, signal);
+    return await set(
+      loadGmailDraftDetails$,
+      { row: args.row, access, headersOnly: args.headersOnly },
+      signal,
+    );
   },
 );
 
@@ -2688,10 +2765,10 @@ export const getMailDraft$ = command(
     return await set(
       loadMailDraftDetails$,
       {
-        snapshot,
-        orgId: args.orgId,
-        userId: args.userId,
         row,
+        access: () => {
+          return set(accessForRow$, { ...args, snapshot, row }, signal);
+        },
       },
       signal,
     );
@@ -2911,6 +2988,7 @@ const markGmailSent$ = command(
         sentGmailMessageId: args.sent.messageId,
         senderName: args.current.details.fromName ?? null,
         senderAddress: args.current.details.from,
+        recipientPreview: recipientPreview(args.current.details),
         subject: args.current.details.subject,
         sentAt,
         updatedAt: sentAt,
@@ -3358,6 +3436,102 @@ const loadOwnedMailDraftsById$ = command(
       }
     }
     return rowById;
+  },
+);
+
+/** One ownership lookup, with credentials shared only within this request.
+ * Promise entries coalesce the first concurrent reads for the same account. */
+export const reviewMailDrafts$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftIds: readonly string[];
+      readonly emit: (item: {
+        mailDraftId: string;
+        draft: MailReviewDraft | null;
+        failed?: true;
+      }) => void;
+    },
+    signal: AbortSignal,
+  ) => {
+    const ids = [
+      ...new Set(
+        args.mailDraftIds.map((id) => {
+          return id.toLowerCase();
+        }),
+      ),
+    ];
+    const rows = await set(
+      loadOwnedMailDraftsById$,
+      { ...args, mailDraftIds: ids },
+      signal,
+    );
+    const catalogs = new Map<
+      MailProvider,
+      Promise<ConnectorRuntimeSelection>
+    >();
+    const accounts = new Map<string, Promise<MailAccess | MailAccessFailure>>();
+    const accessFor = (row: MailDraftRow) => {
+      const key =
+        row.provider +
+        ":" +
+        (row.connectorId ?? row.senderAddress.toLowerCase());
+      let access = accounts.get(key);
+      if (!access) {
+        const catalog =
+          catalogs.get(row.provider) ?? set(loadMailCatalog$, row.provider);
+        catalogs.set(row.provider, catalog);
+        access = (async () => {
+          const snapshot = await catalog;
+          signal.throwIfAborted();
+          return await set(
+            accessForRow$,
+            { row, snapshot, orgId: args.orgId, userId: args.userId },
+            signal,
+          );
+        })();
+        accounts.set(key, access);
+      }
+      return access;
+    };
+    await mapConcurrent(ids, 8, async (mailDraftId) => {
+      signal.throwIfAborted();
+      const row = rows.get(mailDraftId);
+      if (!row) {
+        args.emit({ mailDraftId, draft: null });
+        return;
+      }
+      const result = await settle(
+        set(
+          loadMailDraftDetails$,
+          {
+            row,
+            headersOnly: true,
+            access: () => {
+              return accessFor(row);
+            },
+          },
+          signal,
+        ),
+        signal,
+      );
+      if (result.ok && result.value.kind === "ok") {
+        args.emit({
+          mailDraftId,
+          draft: mailReviewDraftSchema.parse(result.value.mailDraft),
+        });
+      } else {
+        if (!result.ok) {
+          L.warn("Mail review member read failed", {
+            mailDraftId,
+            error: result.error,
+          });
+        }
+        args.emit({ mailDraftId, draft: null, failed: true });
+      }
+    });
   },
 );
 

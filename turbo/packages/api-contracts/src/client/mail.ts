@@ -27,6 +27,16 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       409: true,
     },
   },
+  reviewDrafts: {
+    method: "POST",
+    path: "/api/mail/drafts/review",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+    },
+  },
   getDraft: {
     method: "GET",
     path: "/api/mail/drafts/:mailDraftId",

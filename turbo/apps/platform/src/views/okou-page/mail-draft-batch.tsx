@@ -3,6 +3,7 @@ import type {
   MailDraft,
   MailDraftBatchMember,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
   Button,
   buttonVariants,
@@ -89,6 +90,7 @@ export function MailDraftBatchPanel({
             key={member.mailDraftId}
             row$={signals.rowById.get(member.mailDraftId)!}
             resolved={"signals" in member ? member : undefined}
+            preview={"signals" in member ? undefined : member}
             signals={signals}
           />
         ),
@@ -293,7 +295,9 @@ function MailDraftBatchListRow({
   signals,
   row$,
   resolved,
+  preview,
 }: BatchProps & {
+  readonly preview: MailDraftBatchMember | undefined;
   readonly row$: Computed<Promise<MailDraftBatchRow | null>>;
   readonly resolved: MailDraftBatchRow | undefined;
 }) {
@@ -305,12 +309,52 @@ function MailDraftBatchListRow({
   return row ? (
     <MailDraftBatchEmail row={row} signals={signals} />
   ) : (
-    <MailDraftBatchRowSkeleton />
+    <PendingMailDraftBatchRow preview={preview} title={signals.title} />
   );
 }
 
 /** One row's resting geometry: checkbox column and two text lines, 57px. */
-function MailDraftBatchRowSkeleton() {
+function PendingMailDraftBatchRow({
+  preview,
+  title,
+}: {
+  readonly preview: MailDraftBatchMember | undefined;
+  readonly title: string;
+}) {
+  const recipient = useRecipientPreview(preview?.recipientPreview);
+  if (
+    preview?.subject !== undefined &&
+    (preview.recipientPreview || preview.subject)
+  ) {
+    return (
+      <div
+        aria-busy="true"
+        className="flex items-center gap-2 border-b border-border/60 py-1.5 last:border-b-0"
+      >
+        {preview.status === "sent" || preview.status === "deleted" ? (
+          <span className="size-4 shrink-0" aria-hidden="true" />
+        ) : (
+          <Checkbox
+            disabled
+            aria-label={preview.subject || recipient.text}
+            className={BATCH_CHECKBOX_CLASS_NAME}
+          />
+        )}
+        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-2 py-1 text-muted-foreground">
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium">
+              {preview.recipientPreview ? recipient.text : preview.subject}
+            </div>
+            {preview.recipientPreview && preview.subject !== title ? (
+              <div className="truncate text-xs">{preview.subject}</div>
+            ) : null}
+          </div>
+        </div>
+        <MailDraftBatchEmailStatus preview={preview} />
+      </div>
+    );
+  }
   return (
     <div
       aria-busy="true"
@@ -363,30 +407,45 @@ interface BatchEmailViewProps extends BatchEmailProps {
 
 type BatchStatusTone = Parameters<typeof MailDraftStatusBadge>[0]["status"];
 
-function MailDraftBatchEmailStatus({
-  row,
-  state,
-}: {
-  readonly row: MailDraftBatchRow;
-  readonly state: BatchEmailState;
-}) {
+type BatchStatusProps =
+  | { readonly row: MailDraftBatchRow; readonly state: BatchEmailState }
+  | { readonly preview: MailDraftBatchMember };
+
+function batchStatusFields(props: BatchStatusProps) {
+  if ("preview" in props) {
+    return { status: props.preview.status, bounced: props.preview.bounced };
+  }
+  const { draft, discarded, queued, unknown, attempt, outcome } = props.state;
+  return {
+    status: discarded ? "deleted" : queued ? "queued" : draft?.status,
+    bounced: Boolean(draft?.bounces?.length),
+    reconnect: draft?.accessStatus === "reconnect",
+    readFailed: props.row.readFailed,
+    unknown,
+    attempt,
+    outcome,
+  };
+}
+
+function MailDraftBatchEmailStatus(props: BatchStatusProps) {
   const { t } = useTranslation();
-  const { draft, sent, queued, discarded, unknown, attempt, outcome } = state;
+  const { status, bounced, reconnect, readFailed, unknown, attempt, outcome } =
+    batchStatusFields(props);
   let label: string;
   let tone: BatchStatusTone;
   let busy = false;
   let queuedBadge = false;
-  if (draft?.bounces?.length) {
+  if (bounced) {
     label = t(($) => {
       return $.chat.mail.status.bounced;
     });
     tone = "bounced";
-  } else if (sent) {
+  } else if (status === "sent") {
     label = t(($) => {
       return $.chat.mail.status.sent;
     });
     tone = "sent";
-  } else if (discarded) {
+  } else if (status === "deleted") {
     label = t(($) => {
       return $.chat.mail.batch.discarded;
     });
@@ -402,13 +461,13 @@ function MailDraftBatchEmailStatus({
     });
     tone = "deleted";
     busy = true;
-  } else if (attempt === "sending" || draft?.status === "sending") {
+  } else if (attempt === "sending" || status === "sending") {
     label = t(($) => {
       return $.chat.mail.status.sending;
     });
     tone = "sending";
     busy = true;
-  } else if (queued) {
+  } else if (status === "queued") {
     label = t(($) => {
       return $.chat.mail.status.queued;
     });
@@ -419,17 +478,17 @@ function MailDraftBatchEmailStatus({
       return $.chat.mail.batch.failed;
     });
     tone = "failed";
-  } else if (draft?.accessStatus === "reconnect") {
+  } else if (reconnect) {
     label = t(($) => {
       return $.chat.mail.needReconnect;
     });
     tone = "reconnect";
-  } else if (row.readFailed) {
+  } else if (readFailed) {
     label = t(($) => {
       return $.chat.mail.manager.loadError;
     });
     tone = "unknown";
-  } else if (!draft) {
+  } else if (!status) {
     label = t(($) => {
       return $.chat.mail.unavailable;
     });
@@ -470,22 +529,22 @@ function MailDraftBatchEmailStatus({
  * The collapsed row names its first recipient and counts the rest, like the
  * single email card. A first recipient that is only Cc or Bcc keeps its label.
  */
-function useBatchRecipientSummary(draft: MailDraft | null) {
-  const { t } = useTranslation();
+function useBatchRecipientSummary(draft: MailReviewDraft | null) {
   const to = draft?.to ?? [];
   const cc = draft?.cc ?? [];
   const bcc = draft?.bcc ?? [];
-  const total = to.length + cc.length + bcc.length;
-  let first: string | undefined = to[0];
-  if (!first && cc[0]) {
-    first = `${t(($) => {
-      return $.chat.mail.cc;
-    })} ${cc[0]}`;
-  } else if (!first && bcc[0]) {
-    first = `${t(($) => {
-      return $.chat.mail.bcc;
-    })} ${bcc[0]}`;
-  }
+  return useRecipientPreview({
+    field: to.length ? "to" : cc.length ? "cc" : "bcc",
+    first: to[0] ?? cc[0] ?? bcc[0] ?? "",
+    count: to.length + cc.length + bcc.length,
+  });
+}
+
+function useRecipientPreview(
+  preview: MailDraftBatchMember["recipientPreview"],
+) {
+  const { t } = useTranslation();
+  const first = preview?.first;
   if (!first) {
     return {
       text: t(($) => {
@@ -494,7 +553,16 @@ function useBatchRecipientSummary(draft: MailDraft | null) {
       missing: true,
     };
   }
-  return { text: total > 1 ? `${first} +${total - 1}` : first, missing: false };
+  const label =
+    preview.field === "to"
+      ? first
+      : `${t(($) => {
+          return preview.field === "cc" ? $.chat.mail.cc : $.chat.mail.bcc;
+        })} ${first}`;
+  return {
+    text: preview.count > 1 ? `${label} +${preview.count - 1}` : label,
+    missing: false,
+  };
 }
 
 function useBatchRowIdentity(
@@ -628,7 +696,11 @@ function MailDraftBatchEmailActions({
   const refresh = useSet(row.signals.reloadDraft$);
   const signal = useGet(pageSignal$);
   const { draft, unknown, discarded, sent, discardable, ready } = state;
-  const providerUrl = draft ? getMailDraftProviderUrl(draft) : undefined;
+  const detail = useLoadable(row.signals.draft$);
+  const providerUrl =
+    detail.state === "hasData" && detail.data
+      ? getMailDraftProviderUrl(detail.data)
+      : undefined;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {/* The icon, not the button padding, lines up with the text column. */}
@@ -700,7 +772,7 @@ function MailDraftBatchEmailActions({
   );
 }
 
-function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
+function BatchRecipientLines({ draft }: { readonly draft: MailReviewDraft }) {
   const { t } = useTranslation();
   return (
     <>
@@ -765,8 +837,14 @@ function MailDraftBatchEmailDetails({
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
 }) {
-  // A discarded row collapses with the content it had, not an unavailable notice.
-  const draft = state.draft ?? (state.discarded ? row.snapshot : null);
+  const detail = useLastLoadable(row.signals.draft$);
+  if (detail.state === "loading") {
+    return <Skeleton className="h-16 w-full rounded" />;
+  }
+  if (detail.state === "hasError") {
+    return <BatchUnavailableDetails draft={state.draft} readFailed />;
+  }
+  const draft = detail.data;
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
@@ -832,7 +910,7 @@ function BatchUnavailableDetails({
   draft,
   readFailed,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
   readonly readFailed: boolean;
 }) {
   const { t } = useTranslation();
@@ -1024,7 +1102,7 @@ function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
 function BatchConfirmationRecipient({
   draft,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
 }) {
   const summary = useBatchRecipientSummary(draft);
   return (
@@ -1082,7 +1160,7 @@ function BatchConfirmationHeading({
 }: {
   readonly sending: boolean;
   readonly quantity: number;
-  readonly singleDraft: MailDraft | null | undefined;
+  readonly singleDraft: MailReviewDraft | null | undefined;
 }) {
   const { t } = useTranslation();
   return (

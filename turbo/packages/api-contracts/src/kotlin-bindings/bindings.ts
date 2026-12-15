@@ -1292,6 +1292,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],
+    readSchema: mailContract.getBatch.responses[200].extend({
+      drafts: mailContract.getBatch.responses[200].shape.drafts.element
+        .omit({ subject: true, recipientPreview: true })
+        .array(),
+    }),
     direction: "output",
   },
   {

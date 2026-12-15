@@ -12,7 +12,10 @@ import type {
   MailDraftStatus,
   MailProvider,
 } from "@okouai/api-contracts/contracts/mail";
-import type { MailDraftBounces } from "../jsonb-contracts/mail-draft";
+import type {
+  MailDraftBounces,
+  MailRecipientPreview,
+} from "../jsonb-contracts/mail-draft";
 import { chatThreads } from "./chat-thread";
 import { connectors } from "./connector";
 
@@ -44,6 +47,7 @@ export const mailDrafts = pgTable(
     senderName: text("sender_name"),
     senderAddress: text("sender_address"),
     subject: text("subject"),
+    recipientPreview: jsonb("recipient_preview").$type<MailRecipientPreview>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     sentAt: timestamp("sent_at"),

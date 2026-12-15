@@ -1,0 +1,1 @@
+ALTER TABLE "mail_drafts" ADD COLUMN "recipient_preview" jsonb;

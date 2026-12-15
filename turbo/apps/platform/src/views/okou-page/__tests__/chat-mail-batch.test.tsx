@@ -1211,7 +1211,25 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
     ids.map((id, i) => {
       return [id, batchGmailDraft(i + 1, i < 2 ? { to: [] } : {})] as const;
     }),
+    { withPreviews: true },
   );
+  const reviews: string[][] = [];
+  context.mocks.api(mailContract.reviewDrafts, ({ body, respond }) => {
+    reviews.push(body.mailDraftIds);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder();
+        for (const mailDraftId of body.mailDraftIds) {
+          const draft = mailbox.drafts.get(mailDraftId);
+          controller.enqueue(
+            encoder.encode(JSON.stringify({ mailDraftId, draft }) + "\n"),
+          );
+        }
+        controller.close();
+      },
+    });
+    return respond(200, stream);
+  });
   const url = batchMailUrl(context, ids, "Outreach");
   installCapabilityChat({
     events: completedConversation(url),
@@ -1242,7 +1260,8 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   click(await findMailButton("Cancel", dialog));
 
   const batchReads = mailbox.batchReads.length;
-  expect(mailbox.reads).toHaveLength(100);
+  expect(reviews).toStrictEqual([ids]);
+  expect(mailbox.reads).toStrictEqual([]);
   click(await findMailButton("Sent", panel));
   expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
   click(await findMailButton("All", panel));
@@ -1267,10 +1286,17 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   }
   click(await findMailButton("All", panel));
   await findBatchSendButton(panel, "Send 96 emails");
-  expect(mailbox.reads).toHaveLength(100);
+  expect(reviews).toStrictEqual([ids]);
+  expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.batchReads).toHaveLength(batchReads);
   await closeBatch(panel);
   expect(location.hash).toBe("#inbox");
+  const reopened = await openBatch(card);
+  await findBatchSendButton(reopened, "Send 96 emails");
+  await waitFor(() => {
+    expect(reviews).toStrictEqual([ids, ids]);
+  });
+  expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.sends).toStrictEqual([]);
 });
 

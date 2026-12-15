@@ -14,20 +14,27 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import {
+  mailProviderSchema,
+  mailDraftStatusSchema,
+  mailReviewDraftSchema,
+  MAIL_REVIEW_LIMIT,
+} from "../validators/mail";
+import type {
+  mailBounceSchema,
+  mailBounceReasonSchema,
+} from "../validators/mail";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
+export {
+  mailProviderSchema,
+  mailDraftStatusSchema,
+  mailBounceSchema,
+  mailBounceReasonSchema,
+} from "../validators/mail";
+
 const c = initContract();
-
-export const mailProviderSchema = zEnum(["gmail", "outlook"]);
-
-export const mailDraftStatusSchema = zEnum([
-  "draft",
-  "queued",
-  "sending",
-  "sent",
-  "deleted",
-]);
 
 export const mailAttachmentSchema = object({
   filename: string(),
@@ -42,45 +49,19 @@ export const mailInlineImageSchema = object({
   alt: string(),
 });
 
-/** Why delivery to a recipient failed, from the bounce's SMTP status code. */
-export const mailBounceReasonSchema = zEnum([
-  "address_not_found",
-  "domain_not_found",
-  "mailbox_full",
-  "rejected",
-  "sending_limit",
-  "undeliverable",
-]);
-
-/** A recipient that a delivery status notification reported as failed. */
-export const mailBounceSchema = object({
-  recipient: string(),
-  reason: mailBounceReasonSchema,
-  bouncedAt: string(),
-});
-
-const mailDraftBaseSchema = object({
+const mailDraftBaseSchema = mailReviewDraftSchema.extend({
   from: email(),
   fromName: string().optional(),
-  to: array(email()),
-  cc: array(email()),
-  bcc: array(email()),
-  subject: string(),
   body: string(),
   bodyHtml: string().optional(),
   inlineImages: array(mailInlineImageSchema).optional(),
-  accessStatus: zEnum(["ready", "reconnect"]).optional(),
   reconnectConnectionId: uuid().optional(),
   replyTo: string().optional(),
   inReplyTo: string().optional(),
   references: array(string()),
-  status: mailDraftStatusSchema,
-  detailAvailable: boolean(),
   createdAt: string(),
   updatedAt: string(),
   sentAt: string().optional(),
-  /** Present only after a sent email bounced for at least one recipient. */
-  bounces: array(mailBounceSchema).optional(),
 });
 
 const gmailMailDraftSchema = mailDraftBaseSchema.extend({
@@ -150,6 +131,12 @@ const mailDraftBatchMemberSchema = object({
   mailDraftId: uuid(),
   provider: mailProviderSchema.nullable(),
   status: mailDraftStatusSchema.nullable(),
+  subject: string().optional(),
+  recipientPreview: object({
+    first: string(),
+    field: zEnum(["to", "cc", "bcc"]),
+    count: number().int().nonnegative(),
+  }).optional(),
   bounced: boolean().optional(),
 });
 
@@ -227,6 +214,22 @@ export const mailContract = c.router({
       409: apiErrorSchema,
     },
     summary: "Link an existing email draft to a web chat thread",
+  },
+  reviewDrafts: {
+    method: "POST",
+    path: "/api/mail/drafts/review",
+    headers: authHeadersSchema,
+    body: object({ mailDraftIds: array(uuid()).min(1).max(MAIL_REVIEW_LIMIT) }),
+    responses: {
+      200: c.otherResponse({
+        contentType: "application/x-ndjson",
+        body: c.type<ReadableStream<Uint8Array>>(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Stream verified email headers as each mailbox read finishes",
   },
   getDraft: {
     method: "GET",
