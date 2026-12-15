@@ -32,9 +32,6 @@ internal sealed interface ViewerMediaSource {
     val onRenewMediaAccess: (suspend () -> HttpUrl?)?
         get() = null
 
-    val onLocalFileFailed: (() -> Unit)?
-        get() = null
-
     data class Remote(
         override val preview: ArtifactPreviewState?,
         override val model: ArtifactCatalogModel?,
@@ -53,7 +50,7 @@ internal sealed interface ViewerMediaSource {
         val localFile: File,
         override val thumbnail: Bitmap? = null,
         override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-        override val onLocalFileFailed: (() -> Unit)? = null,
+        val onLocalFileFailed: (() -> Unit)? = null,
     ) : ViewerMediaSource
 }
 

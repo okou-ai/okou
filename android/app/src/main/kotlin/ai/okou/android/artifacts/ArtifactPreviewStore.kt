@@ -45,6 +45,19 @@ internal class PreviewSlot(val isOverlay: Boolean) {
             addAll(adjacentIds)
         }
 
+    fun switchSelection(id: String?, sourceChatId: String?, retainPrevious: Boolean): String? {
+        val previous = selectedId
+        if (retainPrevious) {
+            if (previous != null && previous != id) adjacentIds.add(previous)
+            if (id != null) adjacentIds.remove(id)
+        } else {
+            adjacentIds.clear()
+        }
+        selectedId = id
+        this.sourceChatId = if (id == null) null else sourceChatId
+        return previous
+    }
+
     fun clear() {
         selectedId = null
         sourceChatId = null
@@ -379,7 +392,6 @@ internal class ArtifactPreviewStore(
         if (documentReturn?.artifactId != id) {
             documentReturn = null
         }
-        val previousSelectedId = rootSlot.selectedId
         val retainNeighbors = id != null && previewVisit != null
         val reused = id?.let { activePreviews[it] }
         val deactivatedIds = mutableSetOf<String>()
@@ -394,22 +406,10 @@ internal class ArtifactPreviewStore(
                 }
             }
             activePreviews.clear()
-            rootSlot.adjacentIds.clear()
-        } else {
-            if (previousSelectedId != null && previousSelectedId != id) {
-                rootSlot.adjacentIds.add(previousSelectedId)
-            }
-            rootSlot.adjacentIds.remove(id)
         }
-        rootSlot.selectedId = id
-        rootSlot.sourceChatId = if (id == null) null else sourceChatId
+        val previousSelectedId = rootSlot.switchSelection(id, sourceChatId, retainNeighbors)
         if (id != null) {
-            mountedPreviews.remove(id)
-            activePreviews[id] =
-                reused?.let { existing ->
-                    if (sourceChatId != null) existing.copy(sourceChatId = sourceChatId)
-                    else existing
-                } ?: initialPreviewRecord(id, item, sourceChatId, rootSlot)
+            activatePreview(rootSlot, id, item, sourceChatId, reused)
         }
         clearStaleSaveResult()
         for (deactivatedId in deactivatedIds) {
@@ -429,13 +429,9 @@ internal class ArtifactPreviewStore(
         sourceChatId: String? = null,
         overlay: Boolean = false,
     ) {
-        if (overlay) {
-            if (overlayPreviewVisit === visit) {
-                selectOverlay(id, item, sourceChatId)
-            }
-        } else if (overlayPreviewVisit === visit) {
+        if (overlayPreviewVisit === visit) {
             selectOverlay(id, item, sourceChatId)
-        } else {
+        } else if (!overlay) {
             select(id, item, sourceChatId)
         }
     }
@@ -450,13 +446,7 @@ internal class ArtifactPreviewStore(
             return
         }
         clearSaveConfirmation()
-        val previousOverlayId = overlaySlot.selectedId
-        if (previousOverlayId != null && previousOverlayId != id) {
-            overlaySlot.adjacentIds.add(previousOverlayId)
-        }
-        overlaySlot.adjacentIds.remove(id)
-        overlaySlot.selectedId = id
-        overlaySlot.sourceChatId = sourceChatId
+        val previousOverlayId = overlaySlot.switchSelection(id, sourceChatId, retainPrevious = true)
         val effectiveChatId = sourceChatId ?: contextChatId(overlaySlot)
         if (effectiveChatId != null && effectiveChatId in historyUnavailableThreads()) {
             if (!rootSlot.contains(id) || activePreviews[id] == null) {
@@ -471,22 +461,28 @@ internal class ArtifactPreviewStore(
             }
             return
         }
-        val reused = activePreviews[id]
-        mountedPreviews.remove(id)
-        activePreviews[id] =
-            reused?.let { existing ->
-                if (!rootSlot.contains(id) && sourceChatId != null) {
-                    existing.copy(sourceChatId = sourceChatId)
-                } else {
-                    existing
-                }
-            } ?: initialPreviewRecord(id, item, sourceChatId, overlaySlot)
+        activatePreview(overlaySlot, id, item, sourceChatId)
         clearStaleSaveResult()
         previewObservers.sync(id)
         if (previousOverlayId != null && previousOverlayId != id) {
             previewObservers.sync(previousOverlayId)
         }
         readPreview(id)
+    }
+
+    private fun activatePreview(
+        slot: PreviewSlot,
+        id: String,
+        item: ArtifactItem?,
+        sourceChatId: String?,
+        reused: PreviewRecord? = activePreviews[id],
+    ) {
+        mountedPreviews.remove(id)
+        val updateSourceChat = sourceChatId != null && (!slot.isOverlay || !rootSlot.contains(id))
+        activePreviews[id] =
+            reused?.let { existing ->
+                if (updateSourceChat) existing.copy(sourceChatId = sourceChatId) else existing
+            } ?: initialPreviewRecord(id, item, sourceChatId, slot)
     }
 
     private fun selectSameInSlot(

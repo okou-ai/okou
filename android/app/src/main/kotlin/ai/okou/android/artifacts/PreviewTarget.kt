@@ -32,23 +32,17 @@ internal sealed interface PreviewTarget {
 
     data class Artifact(override val rawId: String) : PreviewTarget
 
-    val knownKind: ArtifactKind?
+    val directKind: ArtifactKind?
         get() =
             when (this) {
                 is ChatAttachment -> kind
                 is ExternalMedia -> kind
-                is MessageLink -> artifact.kind
+                is MessageLink,
                 is Artifact -> null
             }
 
-    val isImage: Boolean
-        get() = knownKind == ArtifactKind.Image
-
     val isVideo: Boolean
-        get() = knownKind?.isVideoKind == true
-
-    val isPdf: Boolean
-        get() = knownKind == ArtifactKind.Pdf
+        get() = (directKind ?: (this as? MessageLink)?.artifact?.kind)?.isVideoKind == true
 
     val isVisualChatAttachment: Boolean
         get() = this is ChatAttachment && (kind == ArtifactKind.Image || kind == ArtifactKind.Video)

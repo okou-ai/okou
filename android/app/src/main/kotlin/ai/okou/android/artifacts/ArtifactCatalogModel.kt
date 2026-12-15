@@ -70,14 +70,7 @@ internal data class ArtifactPreviewState(
         get() = access?.linkSource ?: info?.linkSource
 
     private val resolvedKind: ArtifactKind?
-        get() =
-            item?.kind
-                ?: when (val target = parsePreviewTarget(id)) {
-                    is PreviewTarget.ExternalMedia -> target.kind
-                    is PreviewTarget.ChatAttachment -> target.kind
-                    is PreviewTarget.MessageLink,
-                    is PreviewTarget.Artifact -> null
-                }
+        get() = item?.kind ?: parsePreviewTarget(id).directKind
 
     val isVideo: Boolean
         get() = resolvedKind?.isVideoKind == true

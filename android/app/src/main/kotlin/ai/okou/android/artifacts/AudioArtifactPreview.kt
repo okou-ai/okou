@@ -21,26 +21,17 @@ internal fun AudioArtifactPreview(
     failed: Boolean,
     onPlaybackFailure: () -> Unit,
     paging: Boolean = false,
-    hybridReadability: LocalFileReadability? = null,
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
-    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
-    val resolvedHybridReadability = hybridReadability ?: rememberLocalFileReadability(hybridLocal)
-    val checkingLocal =
-        source is ViewerMediaSource.Hybrid &&
-            resolvedHybridReadability == LocalFileReadability.Checking
     val readableLocal =
         when (source) {
             is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
-            is ViewerMediaSource.Hybrid ->
-                source.localFile.takeIf {
-                    resolvedHybridReadability == LocalFileReadability.Readable
-                }
+            is ViewerMediaSource.Hybrid -> source.localFile
             is ViewerMediaSource.Remote -> null
         }
     val controller =
         rememberArtifactMediaPlayer(
-            content = content.takeUnless { checkingLocal },
+            content = content,
             video = false,
             active = active,
             paging = paging,

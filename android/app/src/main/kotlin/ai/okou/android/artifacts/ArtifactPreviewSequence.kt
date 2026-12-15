@@ -61,14 +61,7 @@ internal data class ArtifactPreviewEntry(
     val diagram: MermaidDiagramVisit? = null,
 ) {
     private val knownKind: ArtifactKind?
-        get() =
-            item?.kind
-                ?: when (val target = parsePreviewTarget(source)) {
-                    is PreviewTarget.ExternalMedia -> target.kind
-                    is PreviewTarget.ChatAttachment -> target.kind
-                    is PreviewTarget.MessageLink,
-                    is PreviewTarget.Artifact -> null
-                }
+        get() = item?.kind ?: parsePreviewTarget(source).directKind
 
     val isVideo: Boolean
         get() = knownKind?.isVideoKind == true
@@ -258,6 +251,12 @@ internal fun ChatArtifactSequence(
     )
 }
 
+internal data class StandalonePreviewOptions(
+    val fallbackMode: ArtifactPreviewMode,
+    val startupLoading: Boolean? = null,
+    val startupBackFocus: ArtifactPreviewBackFocus? = null,
+)
+
 @Composable
 internal fun ArtifactPreviewSequence(
     model: ArtifactCatalogModel,
@@ -274,10 +273,7 @@ internal fun ArtifactPreviewSequence(
     allowDocumentOverlay: Boolean = true,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
-    standalone: Boolean = false,
-    fallbackMode: ArtifactPreviewMode? = null,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
+    standalone: StandalonePreviewOptions? = null,
 ) {
     val content: @Composable () -> Unit = {
         ArtifactPreviewSequenceContent(
@@ -296,12 +292,9 @@ internal fun ArtifactPreviewSequence(
             onReplaceDocumentVisit = onReplaceDocumentVisit,
             chatReturn = chatReturn,
             standalone = standalone,
-            fallbackMode = fallbackMode,
-            startupLoading = startupLoading,
-            startupBackFocus = startupBackFocus,
         )
     }
-    if (allowDocumentOverlay && (standalone || visit.canHostDocumentOverlay)) {
+    if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
         ArtifactDocumentHost(model, wide, content)
     } else {
         content()
@@ -324,11 +317,9 @@ private fun ArtifactPreviewSequenceContent(
     allowDocumentOverlay: Boolean,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
     chatReturn: ArtifactChatReturnChannel?,
-    standalone: Boolean,
-    fallbackMode: ArtifactPreviewMode?,
-    startupLoading: Boolean?,
-    startupBackFocus: ArtifactPreviewBackFocus?,
+    standalone: StandalonePreviewOptions?,
 ) {
+    val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
@@ -340,8 +331,9 @@ private fun ArtifactPreviewSequenceContent(
     val current by
         remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
-    val revoked = if (standalone) null else model.previewVisitProblem(selected)
-    val mode = resolveArtifactPreviewMode(current, fallbackMode ?: selectedEntry.previewMode)
+    val revoked = if (isStandalone) null else model.previewVisitProblem(selected)
+    val mode =
+        resolveArtifactPreviewMode(current, standalone?.fallbackMode ?: selectedEntry.previewMode)
     val image = mode == ArtifactPreviewMode.Image
     val pdf = mode == ArtifactPreviewMode.Pdf
     val presentation = mode == ArtifactPreviewMode.Presentation
@@ -408,7 +400,7 @@ private fun ArtifactPreviewSequenceContent(
     LaunchedWhenInteractive(chatReturn, allowDocumentOverlay, selected) {
         if (allowDocumentOverlay) chatReturn?.onArtifactSelected(selected)
     }
-    if (!standalone) {
+    if (!isStandalone) {
         LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
             if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
             visit.selectedIndex = settledPage
@@ -470,7 +462,7 @@ private fun ArtifactPreviewSequenceContent(
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
-    val mediaSourceAvailable = if (standalone) !currentUnavailable else revoked == null
+    val mediaSourceAvailable = if (isStandalone) !currentUnavailable else revoked == null
     val mediaSource =
         sourceChat(current).takeIf {
             fullScreenMedia && mediaSourceAvailable && effectiveSource != null
@@ -498,7 +490,7 @@ private fun ArtifactPreviewSequenceContent(
             onOpenInBrowser != null
     val restoreToolbarFocus =
         (restoreSourceFocus && fullViewport) || browserFocus.shouldRestore(hasMediaActions)
-    ArtifactPreviewVisitPages(standalone, visit.readingHistory) { pageScope ->
+    ArtifactPreviewVisitPages(isStandalone, visit.readingHistory) { pageScope ->
         ImageViewerGroup(
             pager,
             wide,
@@ -535,7 +527,7 @@ private fun ArtifactPreviewSequenceContent(
                         scopeTitle = scopeTitle,
                         imageActions = image,
                         wideDetailInset = !fullViewport,
-                        startupBackFocus = startupBackFocus,
+                        startupBackFocus = standalone?.startupBackFocus,
                         onOpenInBrowser = onOpenInBrowser,
                     )
                 }
@@ -546,19 +538,20 @@ private fun ArtifactPreviewSequenceContent(
             val read by
                 remember(model, entry.source) { model.observePreview(entry.source) }
                     .collectAsStateWithLifecycle()
-            val problem = if (standalone) null else model.previewVisitProblem(entry.source)
+            val problem = if (isStandalone) null else model.previewVisitProblem(entry.source)
             val preview =
                 if (problem == null || read?.problem != null) read
                 else
                     read?.copy(content = null, access = null, problem = problem)
                         ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
-            val entryMode = resolveArtifactPreviewMode(preview, fallbackMode ?: entry.previewMode)
+            val entryMode =
+                resolveArtifactPreviewMode(preview, standalone?.fallbackMode ?: entry.previewMode)
             val pageChrome =
                 ViewerPageChrome(
                     saveResult = export.result.takeIf { active },
                     sharing = active && export.sharing,
                     shareSnackbar = export.snackbar.takeIf { active },
-                    startupLoading = startupLoading.takeIf { active },
+                    startupLoading = standalone?.startupLoading?.takeIf { active },
                 )
             pageScope.Page(index) {
                 Box(modifier) {
@@ -578,11 +571,11 @@ private fun ArtifactPreviewSequenceContent(
                                 remember(visit, index) { visit.consumeInitialAutoPlay(index) }
                             } else false
                         val mediaState =
-                            if (!standalone && entryMode == ArtifactPreviewMode.Video) {
+                            if (!isStandalone && entryMode == ArtifactPreviewMode.Video) {
                                 remember(visit, id) { visit.mediaState(id) }
                             } else null
                         val scrollPosition =
-                            if (!standalone && entryMode == ArtifactPreviewMode.Presentation) {
+                            if (!isStandalone && entryMode == ArtifactPreviewMode.Presentation) {
                                 remember(visit, id) { visit.webScrollState(id) }
                             } else null
                         val restoreSourceViewport =
@@ -600,26 +593,17 @@ private fun ArtifactPreviewSequenceContent(
                                 ArtifactPreviewMode.Standard -> null
                             }
                         val mediaSource =
-                            if (effectiveLocalFile != null) {
-                                ViewerMediaSource.Hybrid(
-                                    preview = preview,
-                                    model = model,
-                                    localFile = effectiveLocalFile,
-                                    thumbnail = thumbnail,
-                                    onRenewMediaAccess = { model.renewMediaAccess(id) },
-                                    onLocalFileFailed =
-                                        if (entryMode == ArtifactPreviewMode.Pdf) {
-                                            { model.fallbackFromLocalPdf(id) }
-                                        } else null,
-                                )
-                            } else {
-                                ViewerMediaSource.Remote(
-                                    preview = preview,
-                                    model = model,
-                                    thumbnail = thumbnail,
-                                    onRenewMediaAccess = { model.renewMediaAccess(id) },
-                                )
-                            }
+                            viewerMediaSource(
+                                id = id,
+                                preview = preview,
+                                model = model,
+                                localFile = effectiveLocalFile,
+                                thumbnail = thumbnail,
+                                onLocalFileFailed =
+                                    if (entryMode == ArtifactPreviewMode.Pdf) {
+                                        { model.fallbackFromLocalPdf(id) }
+                                    } else null,
+                            )
                         ArtifactPreviewViewportBody(
                             mode = entryMode,
                             source = mediaSource,
@@ -643,7 +627,7 @@ private fun ArtifactPreviewSequenceContent(
                                                 (entryMode == ArtifactPreviewMode.Presentation &&
                                                     (browserFocus.returned ||
                                                         browserFocus.restorePending)) ||
-                                                startupBackFocus?.isFocused == true)
+                                                standalone?.startupBackFocus?.isFocused == true)
                                     },
                                     onViewportFocusRestored =
                                         if (restoreSourceViewport) finishSourceReturn else null,
@@ -662,7 +646,7 @@ private fun ArtifactPreviewSequenceContent(
                     } else {
                         val label = preview?.item?.title ?: entry.description
                         val showSource =
-                            !standalone ||
+                            !isStandalone ||
                                 preview?.isHosted == true ||
                                 !preview?.problem.isImageUnavailable
                         val source =
@@ -721,27 +705,19 @@ private fun ArtifactPreviewSequenceContent(
                                 )
                             } else Modifier
                         val audioMediaState =
-                            if (standalone) null
+                            if (isStandalone) null
                             else remember(visit, entry.source) { visit.mediaState(entry.source) }
                         val position = rememberScrollState()
                         val previewState =
-                            if (standalone) preview
+                            if (isStandalone) preview
                             else preview ?: ArtifactPreviewState(entry.source, entry.item)
                         val previewSource =
-                            if (entry.localFile != null) {
-                                ViewerMediaSource.Hybrid(
-                                    preview = previewState,
-                                    model = model,
-                                    localFile = entry.localFile,
-                                    onRenewMediaAccess = { model.renewMediaAccess(entry.source) },
-                                )
-                            } else {
-                                ViewerMediaSource.Remote(
-                                    preview = previewState,
-                                    model = model,
-                                    onRenewMediaAccess = { model.renewMediaAccess(entry.source) },
-                                )
-                            }
+                            viewerMediaSource(
+                                id = entry.source,
+                                preview = previewState,
+                                model = model,
+                                localFile = entry.localFile,
+                            )
                         ArtifactPreview(
                             source = previewSource,
                             position = position,
@@ -760,7 +736,7 @@ private fun ArtifactPreviewSequenceContent(
                             mediaState = audioMediaState,
                         )
                     }
-                    if (!standalone && active && index == visit.entries.lastIndex) {
+                    if (!isStandalone && active && index == visit.entries.lastIndex) {
                         PreviewEdgeFeedback(
                             visit.edge,
                             Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -771,6 +747,32 @@ private fun ArtifactPreviewSequenceContent(
         }
     }
 }
+
+private fun viewerMediaSource(
+    id: String,
+    preview: ArtifactPreviewState?,
+    model: ArtifactCatalogModel,
+    localFile: File?,
+    thumbnail: Bitmap? = null,
+    onLocalFileFailed: (() -> Unit)? = null,
+): ViewerMediaSource =
+    if (localFile != null) {
+        ViewerMediaSource.Hybrid(
+            preview = preview,
+            model = model,
+            localFile = localFile,
+            thumbnail = thumbnail,
+            onRenewMediaAccess = { model.renewMediaAccess(id) },
+            onLocalFileFailed = onLocalFileFailed,
+        )
+    } else {
+        ViewerMediaSource.Remote(
+            preview = preview,
+            model = model,
+            thumbnail = thumbnail,
+            onRenewMediaAccess = { model.renewMediaAccess(id) },
+        )
+    }
 
 private class PreviewPageScope(
     private val render: @Composable (Int, @Composable () -> Unit) -> Unit,

@@ -261,7 +261,8 @@ internal fun PdfViewerPage(
     val browserUnavailable = stringResource(R.string.browser_unavailable)
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
     val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
-    val currentOnLocalFileFailed by rememberUpdatedState(source.onLocalFileFailed)
+    val currentOnLocalFileFailed by
+        rememberUpdatedState((source as? ViewerMediaSource.Hybrid)?.onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailableLocal = localState is LocalFileState.Unavailable
@@ -323,13 +324,12 @@ internal fun PdfViewerPage(
         if (!request.passwordAttempt) {
             loadState = PdfDocumentLoadState.Loading
         }
-        val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
-        if (!readable) {
+        suspend fun handleOpenFailure(unreadableLocal: Boolean = false) {
             if (usingLocal && source is ViewerMediaSource.Hybrid) {
                 localFailed = true
                 currentOnLocalFileFailed?.invoke()
                     ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
-            } else if (source is ViewerMediaSource.Local) {
+            } else if (unreadableLocal && source is ViewerMediaSource.Local) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {
                 if (pinnedSource != null && preview != null) {
@@ -337,6 +337,10 @@ internal fun PdfViewerPage(
                 }
                 loadState = PdfDocumentLoadState.OpenFailed
             }
+        }
+        val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+        if (!readable) {
+            handleOpenFailure(unreadableLocal = true)
             return@LaunchedEffect
         }
         var opened: PdfDocument? = null
@@ -368,16 +372,7 @@ internal fun PdfViewerPage(
                 }
         } catch (_: Exception) {
             opened?.close()
-            if (usingLocal && source is ViewerMediaSource.Hybrid) {
-                localFailed = true
-                currentOnLocalFileFailed?.invoke()
-                    ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
-            } else {
-                if (pinnedSource != null && preview != null) {
-                    model?.discardUnreadablePdf(preview.id, pinnedSource)
-                }
-                loadState = PdfDocumentLoadState.OpenFailed
-            }
+            handleOpenFailure()
         }
     }
 

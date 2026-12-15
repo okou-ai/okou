@@ -51,53 +51,54 @@ class PreviewArchitectureTest {
         val imageTarget = parsePreviewTarget(imageRef.attachmentPreviewId())
         assertTrue(imageTarget is PreviewTarget.ChatAttachment)
         assertEquals(imageRef, (imageTarget as PreviewTarget.ChatAttachment).attachment)
-        assertEquals(ArtifactKind.Image, imageTarget.knownKind)
-        assertTrue(imageTarget.isImage)
+        assertEquals(ArtifactKind.Image, imageTarget.directKind)
         assertFalse(imageTarget.isVideo)
-        assertFalse(imageTarget.isPdf)
         assertTrue(imageTarget.isVisualChatAttachment)
         assertEquals(imageRef.attachmentPreviewId(), imageTarget.inlineRevokeSource)
 
         val videoRef = ChatAttachmentReference("att-2", "clip.mp4", "video/mp4")
         val videoTarget = parsePreviewTarget(videoRef.attachmentPreviewId())
-        assertEquals(ArtifactKind.Video, videoTarget.knownKind)
+        assertEquals(ArtifactKind.Video, videoTarget.directKind)
         assertTrue(videoTarget.isVideo)
         assertTrue(videoTarget.isVisualChatAttachment)
 
         val pdfRef = ChatAttachmentReference("att-3", "spec.pdf", "application/pdf")
         val pdfTarget = parsePreviewTarget(pdfRef.attachmentPreviewId())
-        assertEquals(ArtifactKind.Pdf, pdfTarget.knownKind)
-        assertTrue(pdfTarget.isPdf)
+        assertEquals(ArtifactKind.Pdf, pdfTarget.directKind)
+        assertFalse(pdfTarget.isVideo)
         assertFalse(pdfTarget.isVisualChatAttachment)
 
         val externalPhotoId = externalMediaPreviewId("https://cdn.example.test/photo.jpg")
         val externalPhoto = parsePreviewTarget(externalPhotoId)
         assertTrue(externalPhoto is PreviewTarget.ExternalMedia)
-        assertTrue(externalPhoto.isImage)
         assertFalse(externalPhoto.isVideo)
-        assertEquals(ArtifactKind.Image, externalPhoto.knownKind)
+        assertEquals(ArtifactKind.Image, externalPhoto.directKind)
         assertEquals(externalPhotoId, externalPhoto.inlineRevokeSource)
 
         val externalClipId = externalMediaPreviewId("https://cdn.example.test/demo.mp4".toHttpUrl())
         val externalClip = parsePreviewTarget(externalClipId)
         assertTrue(externalClip is PreviewTarget.ExternalMedia)
         assertTrue(externalClip.isVideo)
-        assertFalse(externalClip.isImage)
-        assertEquals(ArtifactKind.Video, externalClip.knownKind)
+        assertEquals(ArtifactKind.Video, externalClip.directKind)
 
         val publishedLink = "https://a.okou.io/abc1234567.png"
         val messageTarget = parsePreviewTarget(publishedLink)
         assertTrue(messageTarget is PreviewTarget.MessageLink)
-        assertEquals(ArtifactKind.Image, messageTarget.knownKind)
+        assertNull(messageTarget.directKind)
+        assertFalse(messageTarget.isVideo)
         assertEquals(externalMediaPreviewId(publishedLink), messageTarget.inlineRevokeSource)
+
+        val publishedVideoLink = "https://a.okou.io/abc1234567.mp4"
+        val messageVideoTarget = parsePreviewTarget(publishedVideoLink)
+        assertTrue(messageVideoTarget is PreviewTarget.MessageLink)
+        assertNull(messageVideoTarget.directKind)
+        assertTrue(messageVideoTarget.isVideo)
 
         val artifactId = "10000000-1000-4000-8000-000000000001"
         val artifactTarget = parsePreviewTarget(artifactId)
         assertEquals(PreviewTarget.Artifact(artifactId), artifactTarget)
-        assertNull(artifactTarget.knownKind)
-        assertFalse(artifactTarget.isImage)
+        assertNull(artifactTarget.directKind)
         assertFalse(artifactTarget.isVideo)
-        assertFalse(artifactTarget.isPdf)
         assertNull(artifactTarget.inlineRevokeSource)
     }
 
@@ -181,13 +182,18 @@ class PreviewArchitectureTest {
     @Test
     fun previewSlotAndStoreIsolateRootAndOverlayLifecycle() {
         val slot = PreviewSlot(isOverlay = false)
-        slot.selectedId = "a"
-        slot.sourceChatId = "chat-1"
+        assertNull(slot.switchSelection("a", "chat-1", retainPrevious = true))
         slot.adjacentIds.addAll(listOf("b", "c"))
         assertTrue(slot.contains("a"))
         assertTrue(slot.contains("b"))
         assertFalse(slot.contains("d"))
         assertEquals(setOf("a", "b", "c"), slot.allIds())
+        assertEquals("a", slot.switchSelection("b", "chat-2", retainPrevious = true))
+        assertEquals("b", slot.selectedId)
+        assertEquals("chat-2", slot.sourceChatId)
+        assertEquals(setOf("b", "c", "a"), slot.allIds())
+        assertEquals("b", slot.switchSelection("d", null, retainPrevious = false))
+        assertEquals(setOf("d"), slot.allIds())
         slot.clear()
         assertNull(slot.selectedId)
         assertNull(slot.sourceChatId)

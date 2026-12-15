@@ -311,10 +311,12 @@ internal fun ArtifactSelectionPreview(
             onSource = onSource,
             scopeTitle = scopeTitle,
             chatReturn = chatReturn,
-            standalone = true,
-            fallbackMode = openingMode,
-            startupLoading = startupLoading,
-            startupBackFocus = startupBackFocus,
+            standalone =
+                StandalonePreviewOptions(
+                    fallbackMode = openingMode,
+                    startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
+                ),
         )
     }
 }

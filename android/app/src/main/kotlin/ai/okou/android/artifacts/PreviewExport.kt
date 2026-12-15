@@ -105,8 +105,8 @@ internal fun ArtifactSaveResult.toShareFailureMessageRes(): Int? =
 internal class LocalPreviewExport(
     val snackbar: SnackbarHostState,
     val enabled: Boolean,
-    val sharingKey: String?,
-    val saveResult: Pair<String, ArtifactSaveResult>?,
+    private val sharingKey: String?,
+    private val saveResult: Pair<String, ArtifactSaveResult>?,
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
 ) {
@@ -145,7 +145,6 @@ internal fun rememberLocalPreviewExport(
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
 
-    val currentActiveKey by rememberUpdatedState(activeKey)
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
     val currentAcceptSaveDestination by rememberUpdatedState(acceptSaveDestination)
@@ -235,14 +234,6 @@ internal fun rememberLocalPreviewExport(
                         }
                     val message = outcome.toShareFailureMessageRes()
                     if (message != null && currentShouldReportShareFailure(key)) {
-                        val active = saveResult
-                        if (
-                            active != null &&
-                                active.first == currentActiveKey &&
-                                active.second == ArtifactSaveResult.Saved
-                        ) {
-                            saveResult = null
-                        }
                         currentActionFailures.add(FeedbackReceipt(message))
                     }
                 }

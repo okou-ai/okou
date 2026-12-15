@@ -251,8 +251,8 @@ class ArtifactPresentationAndAvatarTest {
                                 page = page,
                                 saveLauncher = saveLauncher,
                                 scopeTitle = "Presentations",
-                                standalone = true,
-                                fallbackMode = ArtifactPreviewMode.Presentation,
+                                standalone =
+                                    StandalonePreviewOptions(ArtifactPreviewMode.Presentation),
                             )
                         }
                     }
@@ -997,8 +997,8 @@ class ArtifactPresentationAndAvatarTest {
                                 page = page,
                                 saveLauncher = saveLauncher,
                                 scopeTitle = "Presentations",
-                                standalone = true,
-                                fallbackMode = ArtifactPreviewMode.Presentation,
+                                standalone =
+                                    StandalonePreviewOptions(ArtifactPreviewMode.Presentation),
                             )
                         }
                     }
@@ -1192,8 +1192,10 @@ class ArtifactPresentationAndAvatarTest {
                                             page = page,
                                             saveLauncher = saveLauncher,
                                             scopeTitle = "Presentations",
-                                            standalone = true,
-                                            fallbackMode = ArtifactPreviewMode.Presentation,
+                                            standalone =
+                                                StandalonePreviewOptions(
+                                                    ArtifactPreviewMode.Presentation,
+                                                ),
                                         )
                                     }
                                 },
@@ -1295,8 +1297,8 @@ class ArtifactPresentationAndAvatarTest {
                                 page = page,
                                 saveLauncher = saveLauncher,
                                 scopeTitle = "Presentations",
-                                standalone = true,
-                                fallbackMode = ArtifactPreviewMode.Presentation,
+                                standalone =
+                                    StandalonePreviewOptions(ArtifactPreviewMode.Presentation),
                             )
                         }
                     }

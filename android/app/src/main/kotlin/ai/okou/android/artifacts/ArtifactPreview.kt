@@ -383,24 +383,14 @@ internal fun ArtifactExportFeedback(
         ),
     ) {
         if (saveResult?.second == ArtifactSaveResult.Saved) {
-            ArtifactSavedFeedback(snackbar, saveResult, dismissSaved)
+            PaneFeedbackResult(snackbar, saveResult, stringResource(R.string.artifact_saved)) {
+                dismissSaved(saveResult)
+            }
         } else if (copyResult != null) {
             PaneFeedbackResult(snackbar, copyResult, stringResource(copyResult.value)) {
                 dismissCopied(copyResult)
             }
         }
-    }
-}
-
-@Composable
-internal fun ArtifactSavedFeedback(
-    state: SnackbarHostState,
-    result: Pair<String, ArtifactSaveResult>?,
-    onConsumed: (Pair<String, ArtifactSaveResult>) -> Unit,
-) {
-    if (result?.second != ArtifactSaveResult.Saved) return
-    PaneFeedbackResult(state, result, stringResource(R.string.artifact_saved)) {
-        onConsumed(result)
     }
 }
 
@@ -416,7 +406,7 @@ internal fun ArtifactActionFeedback(state: SnackbarHostState, modifier: Modifier
 }
 
 @Composable
-internal fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
+private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(label),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -527,14 +517,22 @@ private fun PreviewContent(
         checkingLocalAudio -> Unit
         (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
             key(preview.id) {
+                val audioSource =
+                    if (source is ViewerMediaSource.Hybrid && !readableLocalAudio) {
+                        ViewerMediaSource.Remote(
+                            preview = source.preview,
+                            model = source.model,
+                            thumbnail = source.thumbnail,
+                            onRenewMediaAccess = source.onRenewMediaAccess,
+                        )
+                    } else source
                 AudioMediaPreview(
-                    source = source,
+                    source = audioSource,
                     content = content as? ArtifactContent.Media,
                     active = active,
                     paging = paging,
                     problem = problem,
                     mediaState = mediaState,
-                    hybridReadability = localReadability,
                     modifier = surface,
                 )
             }
@@ -626,7 +624,6 @@ private fun AudioMediaPreview(
     paging: Boolean,
     problem: ArtifactProblem?,
     mediaState: ArtifactPreviewMediaState?,
-    hybridReadability: LocalFileReadability,
     modifier: Modifier,
 ) {
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
@@ -655,7 +652,6 @@ private fun AudioMediaPreview(
                 failed = failed,
                 onPlaybackFailure = onPlaybackFailure,
                 paging = paging,
-                hybridReadability = hybridReadability,
             )
         }
     }
