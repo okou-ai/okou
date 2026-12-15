@@ -1136,7 +1136,7 @@ const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
 
 const webhookSubscriptionUsageBodySchema = object({
   accountId: uuid().optional(),
-  endpoint: literal("usage"),
+  endpoint: zEnum(["usage", "load_code_assist", "quota_summary"]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
   responseBody: string()

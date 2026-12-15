@@ -27,11 +27,12 @@ import {
   prepareCodexEphemeralResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
+import { readCodexEphemeralUsage$ } from "./codex-ephemeral-usage.service";
+import { readAntigravityEphemeralUsage$ } from "./antigravity-ephemeral-usage.service";
 import {
-  readCodexEphemeralUsage$,
   selectOfficialEphemeralRunnerTargets$,
-  type CodexEphemeralUsageMetrics,
-} from "./codex-ephemeral-usage.service";
+  type EphemeralUsageMetrics,
+} from "./ephemeral-subscription-usage-runner";
 import { logger } from "../../lib/log";
 import {
   now,
@@ -143,8 +144,9 @@ export function buildUsageCacheSnapshot(
 interface RefreshProviderArgs {
   readonly credentials: PersonalSubscriptionAccountCiphertexts;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly codexRunnerTargets?: readonly RunnerControlTarget[];
-  readonly metrics?: CodexEphemeralUsageMetrics;
+  readonly ephemeralRunnerTargets?: readonly RunnerControlTarget[];
+  readonly codexMetrics?: EphemeralUsageMetrics;
+  readonly antigravityMetrics?: EphemeralUsageMetrics;
 }
 
 const readAntigravityUsage$ = command(
@@ -156,18 +158,29 @@ const readAntigravityUsage$ = command(
       accountId: account.id,
       featureSwitchContext: args.featureSwitchContext,
     };
+    const useEphemeral = isFeatureEnabled(
+      FeatureSwitchKey.SandboxSubscriptionUsage,
+      args.featureSwitchContext,
+    );
+    const fetchMetadata = (accessToken: string) => {
+      return useEphemeral
+        ? set(
+            readAntigravityEphemeralUsage$,
+            {
+              accessToken,
+              runnerTargets: args.ephemeralRunnerTargets,
+              metrics: args.antigravityMetrics,
+            },
+            signal,
+          )
+        : fetchAntigravitySubscriptionMetadata({ accessToken }, signal);
+    };
     const grant = await set(
       refreshAntigravityAccessToken$,
       { ...scope, prefetchedCiphertexts: args.credentials },
       signal,
     );
-    const first = await settle(
-      fetchAntigravitySubscriptionMetadata(
-        { accessToken: grant.accessToken },
-        signal,
-      ),
-      signal,
-    );
+    const first = await settle(fetchMetadata(grant.accessToken), signal);
     if (first.ok) {
       return first.value;
     }
@@ -185,10 +198,7 @@ const readAntigravityUsage$ = command(
       { ...scope, forceRefresh: true },
       signal,
     );
-    return await fetchAntigravitySubscriptionMetadata(
-      { accessToken: renewed.accessToken },
-      signal,
-    );
+    return await fetchMetadata(renewed.accessToken);
   },
 );
 
@@ -263,8 +273,8 @@ const readProviderUsage$ = command(
             accountId,
             idToken,
             expiry: resetCreditRead.expiry,
-            runnerTargets: args.codexRunnerTargets,
-            metrics: args.metrics,
+            runnerTargets: args.ephemeralRunnerTargets,
+            metrics: args.codexMetrics,
           },
           signal,
         );
@@ -569,8 +579,9 @@ const refreshCandidateBatch$ = command(
       readonly candidates: readonly AccountRow[];
       readonly startedAtMs: number;
       readonly featureSwitchContext: FeatureSwitchContext;
-      readonly codexRunnerTargets?: readonly RunnerControlTarget[];
-      readonly metrics: CodexEphemeralUsageMetrics;
+      readonly ephemeralRunnerTargets?: readonly RunnerControlTarget[];
+      readonly codexMetrics: EphemeralUsageMetrics;
+      readonly antigravityMetrics: EphemeralUsageMetrics;
     },
     signal: AbortSignal,
   ): Promise<AccountRow | undefined> => {
@@ -579,8 +590,9 @@ const refreshCandidateBatch$ = command(
       candidates,
       startedAtMs,
       featureSwitchContext,
-      codexRunnerTargets,
-      metrics,
+      ephemeralRunnerTargets,
+      codexMetrics,
+      antigravityMetrics,
     } = args;
     const pendingRead: PendingRead = {
       id: randomUUID(),
@@ -610,8 +622,9 @@ const refreshCandidateBatch$ = command(
             pendingRead,
             credentials,
             featureSwitchContext: started.featureSwitchContext,
-            codexRunnerTargets,
-            metrics,
+            ephemeralRunnerTargets,
+            codexMetrics,
+            antigravityMetrics,
           },
           signal,
         ),
@@ -633,8 +646,9 @@ const refreshCandidatesBounded$ = command(
       readonly request: SubscriptionRequest;
       readonly candidates: readonly AccountRow[];
       readonly featureSwitchContext: FeatureSwitchContext;
-      readonly codexRunnerTargets?: readonly RunnerControlTarget[];
-      readonly metrics: CodexEphemeralUsageMetrics;
+      readonly ephemeralRunnerTargets?: readonly RunnerControlTarget[];
+      readonly codexMetrics: EphemeralUsageMetrics;
+      readonly antigravityMetrics: EphemeralUsageMetrics;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -663,6 +677,68 @@ const refreshCandidatesBounded$ = command(
   },
 );
 
+function logProviderRefreshSummary(args: {
+  readonly providerLabel: "codex" | "antigravity";
+  readonly mode: "ephemeral" | "direct" | undefined;
+  readonly metrics: EphemeralUsageMetrics;
+  readonly dueCount: number;
+  readonly forceRefresh: boolean;
+  readonly listLatencyMs: number;
+}): void {
+  if (!args.mode) {
+    return;
+  }
+  L.debug(`${args.providerLabel} subscription usage refresh summary`, {
+    mode: args.mode,
+    dueCount: args.dueCount,
+    forceRefresh: args.forceRefresh,
+    ...(args.mode === "ephemeral"
+      ? {
+          isolatedLaunches: args.metrics.isolatedLaunches,
+          providerCalls: args.metrics.providerCalls,
+        }
+      : {}),
+    listLatencyMs: args.listLatencyMs,
+  });
+}
+
+function logProviderRefreshSummaries(args: {
+  readonly due: ReadonlyMap<string, AccountRow>;
+  readonly codexMode: "ephemeral" | "direct" | undefined;
+  readonly antigravityMode: "ephemeral" | "direct" | undefined;
+  readonly codexMetrics: EphemeralUsageMetrics;
+  readonly antigravityMetrics: EphemeralUsageMetrics;
+  readonly forceRefresh: boolean;
+  readonly startedAtMs: number;
+}): void {
+  let codexDueCount = 0;
+  let antigravityDueCount = 0;
+  for (const account of args.due.values()) {
+    if (account.type === "codex-oauth-token") {
+      codexDueCount += 1;
+    } else if (account.type === "antigravity") {
+      antigravityDueCount += 1;
+    }
+  }
+  const listLatencyMs = Math.max(0, now() - args.startedAtMs);
+  logProviderRefreshSummary({
+    providerLabel: "codex",
+    mode: args.codexMode,
+    metrics: args.codexMetrics,
+    dueCount: codexDueCount,
+    forceRefresh: args.forceRefresh,
+    listLatencyMs,
+  });
+  logProviderRefreshSummary({
+    providerLabel: "antigravity",
+    mode: args.antigravityMode,
+    metrics: args.antigravityMetrics,
+    dueCount: antigravityDueCount,
+    forceRefresh: args.forceRefresh,
+    listLatencyMs,
+  });
+}
+
 const refreshDueSubscriptions$ = command(
   async (
     { get, set },
@@ -687,11 +763,19 @@ const refreshDueSubscriptions$ = command(
     const hasCodexCandidates = candidates.some((account) => {
       return account.type === "codex-oauth-token";
     });
-    const metrics: CodexEphemeralUsageMetrics = {
+    const hasAntigravityCandidates = candidates.some((account) => {
+      return account.type === "antigravity";
+    });
+    const codexMetrics: EphemeralUsageMetrics = {
+      isolatedLaunches: 0,
+      providerCalls: 0,
+    };
+    const antigravityMetrics: EphemeralUsageMetrics = {
       isolatedLaunches: 0,
       providerCalls: 0,
     };
     let codexMode: "ephemeral" | "direct" | undefined;
+    let antigravityMode: "ephemeral" | "direct" | undefined;
     let detail: AccountRow | undefined;
 
     if (candidates.length > 0) {
@@ -699,16 +783,18 @@ const refreshDueSubscriptions$ = command(
         request.featureSwitchContext ??
         (await get(userFeatureSwitchContext(request.orgId, request.userId)));
       signal.throwIfAborted();
+      const sandboxUsageEnabled = isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      );
       if (hasCodexCandidates) {
-        codexMode = isFeatureEnabled(
-          FeatureSwitchKey.SandboxSubscriptionUsage,
-          featureSwitchContext,
-        )
-          ? "ephemeral"
-          : "direct";
+        codexMode = sandboxUsageEnabled ? "ephemeral" : "direct";
       }
-      const codexRunnerTargets =
-        codexMode === "ephemeral"
+      if (hasAntigravityCandidates) {
+        antigravityMode = sandboxUsageEnabled ? "ephemeral" : "direct";
+      }
+      const ephemeralRunnerTargets =
+        sandboxUsageEnabled && (hasCodexCandidates || hasAntigravityCandidates)
           ? await set(selectOfficialEphemeralRunnerTargets$, signal)
           : undefined;
 
@@ -723,8 +809,9 @@ const refreshDueSubscriptions$ = command(
             candidates,
             startedAtMs,
             featureSwitchContext,
-            codexRunnerTargets,
-            metrics,
+            ephemeralRunnerTargets,
+            codexMetrics,
+            antigravityMetrics,
           },
           signal,
         );
@@ -735,28 +822,24 @@ const refreshDueSubscriptions$ = command(
             request,
             candidates,
             featureSwitchContext,
-            codexRunnerTargets,
-            metrics,
+            ephemeralRunnerTargets,
+            codexMetrics,
+            antigravityMetrics,
           },
           signal,
         );
       }
     }
 
-    if (codexMode) {
-      L.debug("codex subscription usage refresh summary", {
-        mode: codexMode,
-        dueCount: due.size,
-        forceRefresh: request.forceRefresh,
-        ...(codexMode === "ephemeral"
-          ? {
-              isolatedLaunches: metrics.isolatedLaunches,
-              providerCalls: metrics.providerCalls,
-            }
-          : {}),
-        listLatencyMs: Math.max(0, now() - startedAtMs),
-      });
-    }
+    logProviderRefreshSummaries({
+      due,
+      codexMode,
+      antigravityMode,
+      codexMetrics,
+      antigravityMetrics,
+      forceRefresh: request.forceRefresh,
+      startedAtMs,
+    });
 
     if (detail) {
       return [storedSubscription(detail)];
