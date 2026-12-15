@@ -97,8 +97,10 @@ Home, and reuse can carry the same files into another generation.
    intent is unclear, stop and resolve it with the owner.
 2. Before retiring an ordinary bundle, identify all consumers of the reference
    being updated. Pause affected work and let outstanding Runs and writebacks
-   finish. Save local edits and additions outside the disposable Home and
-   record deliberate deletions. **A version change cleans the managed mount.**
+   finish. Have each owner record deliberate deletions and back up local edits,
+   additions and pending writebacks from every managed mount in the affected
+   Home. Store backups outside that Home.
+   **A version change cleans the managed mount.**
    Proceed only for an isolated mount with owner approval and recoverable edits.
    Leave unrelated Home files, cache metadata and other mounts alone.
 3. Rebuild from the verified complete source through the owning publisher.
@@ -111,8 +113,14 @@ Home, and reuse can carry the same files into another generation.
    original prefix and the previously missing files, reconcile saved changes
    with the owner, then verify reuse on the following Run. A cold cache can
    require a download of the new bundle on each host. Matching healthy inputs
-   need no forced download. If apply fails, keep the backup and verify the
-   source before retrying. Cleanup and extraction are not transactional.
+   need no forced download.
+
+**Stop after a failed or cancelled Run.** Cleanup and extraction are not
+transactional. If Runner publishes that Home after a nonzero exit or
+cancellation, it marks both previous and current managed paths as tainted.
+Reusing that Home can clean and reload even unchanged mounts, including
+Memory. Before retrying, verify the source, keep the backups and check with
+each owner for any new edits or pending writes that still need saving.
 
 **Writeback requires separate recovery.** An existing Memory directory can
 pass a root check with files missing. Preserve pending changes and compare
