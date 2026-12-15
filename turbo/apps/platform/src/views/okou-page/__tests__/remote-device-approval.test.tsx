@@ -1634,10 +1634,7 @@ test("a malformed device approval URL explains why access cannot be granted", as
 
 async function openDeviceList(entry: string) {
   if (entry === "connections") {
-    click(await findFastControl("button", "More actions"));
-    click(
-      await within(await screen.findByRole("menu")).findByText("Remote access"),
-    );
+    click(await findFastControl("button", "Remote access"));
   } else {
     click(await findFastControl("button", "Connectors"));
     click(await findFastControl("button", /Remote devices/));
