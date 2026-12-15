@@ -45,13 +45,12 @@ internal class ConnectorCardSession(
     val onAccepted: (String) -> Unit,
     val onSessionFailure: (ApiFailure) -> Unit,
     val scope: CoroutineScope,
+    val ownerOf: (String) -> ConnectorCardStore<*>?,
     val history: StateFlow<ConversationUiState>? = null,
     val overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
 ) {
-    data class Key(val store: ConnectorCardStore<*>, val id: String)
-
     val continuation = ChatActionContinuation(composer, history)
-    val cards = ConversationCardTracker<Key>(scope)
+    val cards = ConversationCardTracker<String>(scope)
 
     init {
         if (history != null) {
@@ -61,8 +60,8 @@ internal class ConnectorCardSession(
                     .distinctUntilChanged()
                     .collect { (threadId, receipts) ->
                         if (threadId == null || receipts.isNullOrEmpty()) return@collect
-                        for (key in cards.visibleKeys) {
-                            key.store.reconcileReceipt(key.id, threadId, receipts[key.id])
+                        for (id in cards.visibleKeys) {
+                            ownerOf(id)?.reconcileReceipt(id, threadId, receipts[id])
                         }
                     }
             }
@@ -92,15 +91,12 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
 
     protected abstract suspend fun verifyFollowup(entry: E): E
 
-    private fun key(id: String) = ConnectorCardSession.Key(this, id)
-
-    protected fun isVisible(id: String) = cards.isVisible(key(id))
+    protected fun isVisible(id: String) = cards.isVisible(id)
 
     protected fun refreshVisible(matches: (String, E) -> Boolean) {
-        for (key in cards.visibleKeys) {
-            if (key.store !== this) continue
-            val entry = entries.value[key.id] ?: continue
-            if (matches(key.id, entry)) prepare(key.id, entry.request)
+        for (id in cards.visibleKeys) {
+            val entry = entries.value[id] ?: continue
+            if (matches(id, entry)) prepare(id, entry.request)
         }
     }
 
@@ -127,16 +123,26 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
         if (reconciled != entry) put(id, reconciled)
     }
 
-    internal fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!cards.activate(key(id))) return
+    // A member link can supply an existing authorization receipt ID. Count every mounted
+    // copy, but only the original store may prepare the request or consume its receipt.
+    internal fun activate(id: String, request: ConnectorConversationRequest): Boolean {
+        val first = cards.activate(id)
+        val owner = session.ownerOf(id)
+        if (owner != null && owner !== this) return false
+        if (!first) return true
         // Start any outstanding receipt check before projecting a queued row as sent.
         prepare(id, request)
         val entry = entries.value[id]
         if (entry?.request == request && reconcileEntry(id, entry) != entry) put(id, entry)
+        return true
     }
 
-    open fun deactivate(id: String) {
-        if (cards.deactivate(key(id))) pruneInactive(id)
+    fun deactivate(id: String) {
+        if (cards.deactivate(id)) session.ownerOf(id)?.onHidden(id)
+    }
+
+    protected open fun onHidden(id: String) {
+        pruneInactive(id)
     }
 
     private fun prepare(id: String, request: ConnectorConversationRequest) {
@@ -148,7 +154,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
                 return
             }
             entry.followup == FollowupState.Sending -> {
-                cards.requestPending(key(id))
+                cards.requestPending(id)
                 return
             }
             entry.followup.isSettled -> return
@@ -157,7 +163,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
             Phase.Reading,
             Phase.CheckingPolicy,
             Phase.Applying -> {
-                cards.requestPending(key(id))
+                cards.requestPending(id)
                 return
             }
             Phase.Initial,
@@ -224,7 +230,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
     }
 
     protected fun drainRefresh(id: String, request: ConnectorConversationRequest) {
-        if (cards.takePending(key(id)) && isVisible(id)) {
+        if (cards.takePending(id) && isVisible(id)) {
             prepare(id, request)
         }
         pruneInactive(id)
@@ -280,7 +286,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
                         id,
                         input,
                         cards.visible,
-                        key(id),
+                        id,
                         recheck,
                     ) {
                         verified = verifyFollowup(verified)
@@ -324,7 +330,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
         // A receipt can arrive while the card is still busy.
         val settled = reconcileEntry(id, entry)
         mutable.update { if (it[id] == settled) it else it + (id to settled) }
-        cards.markActive(key(id))
+        cards.markActive(id)
         return settled
     }
 
@@ -332,8 +338,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
 
     protected fun pruneInactive(id: String) {
         val entry = entries.value[id] ?: return
-        if (isVisible(id) || hasOpenPanel(id) || id in followups || cards.hasPending(key(id)))
-            return
+        if (isVisible(id) || hasOpenPanel(id) || id in followups || cards.hasPending(id)) return
         val review = session.overlays.active.value
         val retain =
             when {
@@ -346,8 +351,8 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
                 review is ConversationCardOverlay.Permissions && review.id == id -> true
                 else -> entry.retainWhenHidden
             }
-        val evicted = cards.keyToEvict(key(id), retain) ?: return
-        evicted.store.remove(evicted.id)
+        val evicted = cards.keyToEvict(id, retain) ?: return
+        session.ownerOf(evicted)?.remove(evicted)
     }
 
     private fun remove(id: String) {

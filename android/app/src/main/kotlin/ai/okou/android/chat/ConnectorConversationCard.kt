@@ -8,7 +8,10 @@ import androidx.annotation.StringRes
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -43,15 +46,17 @@ internal fun ConnectorConversationCard(
 }
 
 @Composable
-internal fun ActivateConnectorCard(
+internal fun rememberConnectorCardRegistration(
     id: String,
     request: ConnectorConversationRequest,
     model: ConnectorCardStore<*>,
-) {
+): Boolean {
+    var accepted by remember(id, model, request) { mutableStateOf(true) }
     LifecycleResumeEffect(id, model, request) {
-        model.activate(id, request)
+        accepted = model.activate(id, request)
         onPauseOrDispose { model.deactivate(id) }
     }
+    return accepted
 }
 
 @Composable

@@ -153,7 +153,9 @@ internal fun ConnectorPolicyApprovalStore.activeEntry(
     id: String,
     request: ConnectorConversationRequest,
 ): ConnectorPolicyApprovalStore.Entry? {
-    ActivateConnectorCard(id, request, this)
+    if (!rememberConnectorCardRegistration(id, request, this)) {
+        return ConnectorPolicyApprovalStore.Entry(request, Phase.Unavailable)
+    }
     val entry by
         remember(this, id) { observeEntry(id) }
             .collectAsStateWithLifecycle(remember(this, id) { currentEntry(id) })

@@ -21,8 +21,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -160,9 +158,9 @@ internal class ConnectorPolicyApprovalStore(
         }
     }
 
-    override fun deactivate(id: String) {
-        super.deactivate(id)
-        if (!isVisible(id)) permissionExpiries.remove(id)?.cancel()
+    override fun onHidden(id: String) {
+        permissionExpiries.remove(id)?.cancel()
+        super.onHidden(id)
     }
 
     override fun initial(request: ConnectorConversationRequest) = Entry(request)

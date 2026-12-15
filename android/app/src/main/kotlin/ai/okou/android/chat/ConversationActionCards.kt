@@ -65,7 +65,15 @@ internal class ConnectorCardStores(
 ) {
     val overlays = overlayAuthorization.overlays
     private val session =
-        ConnectorCardSession(composer, onAccepted, onSessionFailure, scope, history, overlays)
+        ConnectorCardSession(
+            composer,
+            onAccepted,
+            onSessionFailure,
+            scope,
+            ::ownerOf,
+            history,
+            overlays,
+        )
     val policy =
         ConnectorPolicyApprovalStore(
             service,
@@ -83,6 +91,13 @@ internal class ConnectorCardStores(
             policy::refreshCustomMembers,
             monotonicClock,
         )
+
+    private fun ownerOf(id: String): ConnectorCardStore<*>? =
+        when (id) {
+            in authorization.entries.value -> authorization
+            in policy.entries.value -> policy
+            else -> null
+        }
 }
 
 internal data class ConversationActionCardStores(
