@@ -135,6 +135,40 @@ class TestWaitsTest {
     }
 
     @Test
+    fun shadowedNamesReferToDifferentScenariosAndRules() {
+        checkLines(
+            """
+            fun example() {
+                val scenario = ui.activityRule.scenario
+                fun pauseOther(scenario: ActivityScenario<OtherActivity>) {
+                    scenario.moveToState(State.CREATED)
+                    ui.waitForIdle()
+                }
+                val checkOther = { ui: ComposeTestRule ->
+                    scenario.moveToState(State.STARTED)
+                    ui.runOnIdle { check(loaded) }
+                }
+                for (scenario in others) {
+                    scenario.moveToState(State.CREATED)
+                    ui.waitForIdle()
+                }
+                scenario.moveToState(State.STARTED)
+                pairs.forEach { (_, scenario) -> scenario.moveToState(State.RESUMED) }
+                ui.waitForIdle()
+                scenario.moveToState(State.RESUMED)
+                class Other(val scenario: ActivityScenario<OtherActivity>)
+                fun pauseCaptured() {
+                    scenario.moveToState(State.STARTED)
+                    ui.waitForIdle()
+                }
+            }
+            """,
+            17,
+            22,
+        )
+    }
+
+    @Test
     fun parenthesesPreserveTheScenarioAndState() {
         checkLines(
             """

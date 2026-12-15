@@ -493,11 +493,12 @@ the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
 waits in the same block after moving the rule's Activity to `STARTED`,
 `CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
 `val` aliases, using the last state in a chain of `moveToState` calls. A move
-to a dynamic state clears the known pause. The check tracks lifecycle moves
-separately inside local functions and lambdas stored in local properties.
-It visits calls in string templates and ignores literal text. It does not
-resolve types or follow control flow across blocks and helpers. Review those
-transitions manually.
+to a dynamic state clears the known pause. Local functions and lambdas stored
+in local properties track lifecycle moves separately. A local declaration or
+explicit parameter can shadow a rule or scenario without changing the outer
+binding. The check visits calls in string templates and ignores literal text.
+It does not resolve types or follow control flow across blocks and helpers.
+Review those transitions manually.
 
 ### Saved-state policy
 
