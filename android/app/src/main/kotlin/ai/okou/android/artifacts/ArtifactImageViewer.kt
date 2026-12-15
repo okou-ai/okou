@@ -195,9 +195,8 @@ internal fun ImageViewerPage(
     viewer: ArtifactImageViewerState?,
     modifier: Modifier,
     animationScale: Float,
-    localFile: File? = null,
+    localFile: LocalFileState? = null,
     thumbnail: Bitmap? = null,
-    unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
     preserveEntryFocus: () -> Boolean = { false },
@@ -213,7 +212,7 @@ internal fun ImageViewerPage(
     val focusOnEntry: (() -> Boolean)? =
         if (remember(adjacent) { preserveEntryFocus() }) null else ({ !preserveEntryFocus() })
     val showEarlySkeleton = remember { adjacent }
-    val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
+    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val source = (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
@@ -223,7 +222,8 @@ internal fun ImageViewerPage(
         val pin = sourceFile?.pin?.invoke()
         onDispose { pin?.close() }
     }
-    val data = (sourceFile?.file ?: localFile).takeUnless { unavailable || originalUnavailable }
+    val localReady = (localFile as? LocalFileState.Ready)?.file
+    val data = (sourceFile?.file ?: localReady).takeUnless { unavailable || originalUnavailable }
     val decoded =
         data
             ?.takeIf { imageSize.width > 0 && imageSize.height > 0 }
@@ -324,7 +324,7 @@ internal fun ImageViewerPage(
         when {
             startupLoading != null -> waiting && startupLoading
             model == null || localFile != null ->
-                rememberPreparationSkeleton(preparing = waiting, preparationScope = localFile)
+                rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
         }
     val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)

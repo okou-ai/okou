@@ -27,6 +27,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
@@ -1503,7 +1504,7 @@ internal class OkouLiveTransitionTest {
                         openUploaded = {},
                         remoteImages = null,
                         threadId = CHAT_PERSONAL,
-                        openLocalImages = { _, _ -> },
+                        openLocalPreview = {},
                         restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                         onImageFocusRestored = { imageFocusRestored++ },
                     )
@@ -1547,7 +1548,7 @@ internal class OkouLiveTransitionTest {
             compose.activityRule.scenario.recreate()
             var interactive by mutableStateOf(true)
             var restorePending by mutableStateOf(false)
-            var unavailableLocal by mutableStateOf(false)
+            var localFile by mutableStateOf<LocalFileState?>(null)
             var restored = 0
             val preview =
                 ArtifactPreviewState(
@@ -1581,7 +1582,7 @@ internal class OkouLiveTransitionTest {
                                 viewer = null,
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 animationScale = 0f,
-                                unavailableLocal = unavailableLocal,
+                                localFile = localFile,
                                 pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
                                 focusForPaging = true,
                                 onViewportFocusRestored =
@@ -1628,7 +1629,7 @@ internal class OkouLiveTransitionTest {
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sibling.assertIsFocused()
-            compose.runOnIdle { unavailableLocal = true }
+            compose.runOnIdle { localFile = LocalFileState.Unavailable }
             compose.waitForIdle()
             compose.onNodeWithContentDescription(unavailableLabel).assertIsFocused()
 

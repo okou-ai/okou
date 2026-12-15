@@ -93,7 +93,6 @@ import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
 import androidx.pdf.view.PdfView
 import java.io.Closeable
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -265,9 +264,7 @@ internal fun PdfViewerPage(
     modifier: Modifier,
     active: Boolean = true,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: File? = null,
-    loadingLocal: Boolean = false,
-    unavailableLocal: Boolean = false,
+    localFile: LocalFileState? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
     preserveEntryFocus: () -> Boolean = { false },
@@ -292,13 +289,16 @@ internal fun PdfViewerPage(
     val currentOnLocalFileFailed by rememberUpdatedState(onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
+    val unavailableLocal = localFile is LocalFileState.Unavailable
+    val loadingLocal = localFile is LocalFileState.Loading
+    val localReady = (localFile as? LocalFileState.Ready)?.file
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val destinationActivated = rememberDestinationActivated()
     val shouldOpen = active && destinationActivated
     val sourceFile = (preview?.content as? ArtifactContent.Pdf)?.source.takeUnless { unavailable }
     val pinnedSource = remember(sourceFile) { sourceFile?.let(::PinnedPdfSource) }?.pinned
-    var localFailed by remember(localFile) { mutableStateOf(false) }
-    val activeLocal = localFile?.takeUnless { unavailable || localFailed }
+    var localFailed by remember(localReady) { mutableStateOf(false) }
+    val activeLocal = localReady?.takeUnless { unavailable || localFailed }
     val activeFile = (activeLocal ?: pinnedSource?.file).takeUnless { unavailable }
     val usingLocal = activeLocal != null && activeFile === activeLocal
     val documentKey: Any? =
@@ -432,7 +432,7 @@ internal fun PdfViewerPage(
             model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
-                    preparationScope = localFile,
+                    preparationScope = localReady,
                 )
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
         }

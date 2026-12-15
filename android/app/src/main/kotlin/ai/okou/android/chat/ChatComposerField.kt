@@ -816,12 +816,8 @@ internal fun ChatComposerField(
             restoreSendFocus = false
         }
     }
-    val imageVisit =
-        model.draftImageVisit?.takeIf {
-            it.targetKey == target.key && it.draftKey == draftKey
-        }
-    val fileVisit =
-        model.draftFileVisit?.takeIf {
+    val previewVisit =
+        model.draftPreviewVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
@@ -942,26 +938,27 @@ internal fun ChatComposerField(
                             attachments,
                             progress,
                             reselect = {
-                                if (editingEnabled)
+                                if (editingEnabled) {
+                                    val resolvedType = it.resolvedContentType()
                                     attachmentPicker?.pick(
-                                        it.contentType.isAttachmentImage ||
-                                            it.contentType.isAttachmentVideo,
+                                        resolvedType.isAttachmentImage ||
+                                            resolvedType.isAttachmentVideo,
                                         draftKey,
                                         target.key,
                                         it.key,
                                     )
+                                }
                             },
                             openUploaded = openUploaded,
                             remoteImages = attachmentImages,
                             threadId = target.threadId.orEmpty(),
-                            openLocalImages = { keys, start ->
+                            openLocalPreview = { previewTarget ->
                                 if (restoreImageKeyboard) keyboard?.hide()
-                                model.showDraftImages(
-                                    ChatDraftImageVisit(
+                                model.showDraftPreview(
+                                    ChatDraftPreviewVisit(
                                         target.key,
                                         draftKey,
-                                        keys,
-                                        start,
+                                        previewTarget,
                                         restoreImageKeyboard,
                                     ),
                                 )
@@ -971,21 +968,6 @@ internal fun ChatComposerField(
                             editAvailable = editingEnabled,
                             horizontalContentPadding = horizontalPadding,
                             dismissToken = dismissOverlaysToken,
-                            openLocalFile = { attachment, kind ->
-                                if (restoreImageKeyboard) keyboard?.hide()
-                                model.showDraftFile(
-                                    ChatDraftFileVisit(
-                                        target.key,
-                                        draftKey,
-                                        attachment.key,
-                                        kind,
-                                        attachment.filename,
-                                        attachment.resolvedContentType(),
-                                        attachment.size,
-                                        restoreImageKeyboard,
-                                    ),
-                                )
-                            },
                         )
                     }
                 }
@@ -1362,33 +1344,18 @@ internal fun ChatComposerField(
             }
         }
     }
-    if (imageVisit != null) {
-        key(imageVisit) {
-            ChatDraftImageViewer(
+    if (previewVisit != null) {
+        key(previewVisit) {
+            ChatDraftPreviewViewer(
                 model,
                 target,
-                imageVisit,
+                previewVisit,
                 attachments,
                 listPaneWidth?.dp,
             ) {
-                model.showDraftImages(null)
-                if (imageVisit.restoreKeyboard) restoreKeyboard = true
-                else returnImage = imageVisit.keys[imageVisit.start]
-            }
-        }
-    }
-    if (fileVisit != null) {
-        key(fileVisit) {
-            ChatDraftFileViewer(
-                model,
-                target,
-                fileVisit,
-                attachments,
-                listPaneWidth?.dp,
-            ) {
-                model.showDraftFile(null)
-                if (fileVisit.restoreKeyboard) restoreKeyboard = true
-                else returnImage = fileVisit.key
+                model.showDraftPreview(null)
+                if (previewVisit.restoreKeyboard) restoreKeyboard = true
+                else returnImage = previewVisit.target.returnKey
             }
         }
     }
