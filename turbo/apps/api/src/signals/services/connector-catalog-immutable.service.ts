@@ -1,5 +1,8 @@
 import { servingCatalogCondition } from "./catalog-generation";
-import { connectorCatalogEntryColumns } from "@okouai/connectors/connector-catalog/entry-columns";
+import {
+  connectorCatalogEntryColumns,
+  type CatalogEntry,
+} from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -7,7 +10,6 @@ import {
   connectorCatalogEntries,
   connectorCatalogVersions,
 } from "@okouai/db/runtime/connector-catalog";
-import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 const IMMUTABLE_CATALOG_ENTRY_INSERT_BATCH_SIZE = 100;
@@ -31,11 +33,7 @@ export const prepareImmutableCatalogEntries$ = command(
   async (
     { set },
     args: {
-      readonly artifact: Pick<ConnectorCatalogArtifact, "connectors">;
-      readonly definitions?: ReadonlyMap<
-        string,
-        import("@okouai/connectors/connector-catalog/artifacts/v5").CatalogPermissionDefinition
-      >;
+      readonly artifact: { readonly connectors: readonly CatalogEntry[] };
       readonly hash: string;
     },
     signal: AbortSignal,
@@ -90,8 +88,6 @@ export const prepareImmutableCatalogEntries$ = command(
                 hash: args.hash,
                 slug: connector.slug,
                 ...connectorCatalogEntryColumns(connector),
-                permissionDefinition:
-                  args.definitions?.get(connector.slug) ?? null,
               };
             }),
         )

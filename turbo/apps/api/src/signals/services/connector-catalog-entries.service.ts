@@ -59,7 +59,7 @@ import {
 import { catalogIdentityFromCapture } from "./connector-catalog-view";
 import {
   connectorCatalogExecutionColumns,
-  connectorCatalogExecutionEntryColumns,
+  runCatalogEntrySchema,
   connectorCatalogSkillSourceVersionId,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
@@ -127,11 +127,7 @@ const catalogIdentityDecoder = zodDriverValueDecoder(
 export const bootstrapCatalogEntriesSchema = array(
   object({
     usesTools: boolean(),
-    entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
-      object({
-        skillSourceVersionId: string().nullable(),
-      }),
-    ),
+    entry: runCatalogEntrySchema,
     skillPublication: contextProjectionSchema(
       connectorCatalogSkillPublicationColumns,
     ),
@@ -244,7 +240,12 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
     .select({
       payload: sql`jsonb_build_object(
         'usesTools', ${toolPolicyCondition},
-        'entry', ${contextJsonProjection(connectorCatalogExecutionEntryColumns)} || jsonb_build_object(
+        'entry', jsonb_build_object(
+          'slug', ${connectorCatalogExecutionColumns.slug},
+          'label', ${connectorCatalogExecutionColumns.label},
+          'authMethods', ${connectorCatalogExecutionColumns.authMethods},
+          'mcp', ${connectorCatalogExecutionColumns.mcp},
+          'firewall', ${connectorCatalogExecutionColumns.firewall},
           'skillSourceVersionId', ${connectorCatalogSkillSourceVersionId}
         ),
         'skillPublication', ${contextJsonProjection(connectorCatalogSkillPublicationColumns)}
@@ -530,15 +531,8 @@ export interface RunConnectorCatalogCapture {
 }
 
 interface FetchedRunCatalogRow {
-  readonly usesTools?: boolean;
-  readonly entry: {
-    readonly slug: string;
-    readonly authMethods: typeof connectorCatalogEntries.$inferSelect.authMethods;
-    readonly mcp: typeof connectorCatalogEntries.$inferSelect.mcp;
-    readonly label: string;
-    readonly skillSourceVersionId: string | null;
-    readonly firewall: typeof connectorCatalogEntries.$inferSelect.firewall;
-  };
+  readonly usesTools: boolean;
+  readonly entry: Parameters<typeof materializeConnectorCatalogExecutionRow>[0];
   readonly skillPublication: CatalogSkillPublication;
 }
 
@@ -583,7 +577,7 @@ function populateGenerationCacheFromRows(args: {
       const execution = materializeConnectorCatalogExecutionRow(entry);
       return {
         execution,
-        usesTools: usesTools ?? false,
+        usesTools,
         skillPublication:
           skillPublication.sourceVersionId !== null ? skillPublication : null,
       };

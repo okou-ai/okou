@@ -7,8 +7,8 @@ import {
   type FirewallConfig,
 } from "../../firewall-types";
 
+import type { CatalogValidationView } from "./v5";
 import type {
-  ConnectorCatalogArtifact,
   ConnectorCatalogArtifactConnector,
   ConnectorCatalogAuthMethod,
 } from "./artifacts";
@@ -122,7 +122,7 @@ function sourceGrant(method: ConnectorCatalogAuthMethod): ConnectorGrantSource {
   }
 }
 
-function validateConnectorSemantics(artifact: ConnectorCatalogArtifact): void {
+function validateConnectorSemantics(artifact: CatalogValidationView): void {
   const catalogSource = catalogSourceSchema.parse({
     catalogVersion: artifact.catalogVersion,
     categoryMetadata: artifact.categoryMetadata,
@@ -442,7 +442,7 @@ function validateMcpFirewall(
   }
 }
 
-function validateFirewallSemantics(artifact: ConnectorCatalogArtifact): void {
+function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
     validateMcpFirewall(connector);
     if (connector.firewall.kind === "none") {
@@ -478,7 +478,7 @@ function validateFirewallSemantics(artifact: ConnectorCatalogArtifact): void {
 }
 
 export function validateConnectorCatalogArtifact(
-  artifact: ConnectorCatalogArtifact,
+  artifact: CatalogValidationView,
 ): void {
   validateConnectorSemantics(artifact);
   validateFirewallSemantics(artifact);

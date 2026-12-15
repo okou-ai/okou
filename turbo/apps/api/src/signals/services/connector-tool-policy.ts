@@ -1,15 +1,13 @@
 import { command, computed, type Computed } from "ccstate";
-import { eq, and, asc, isNotNull } from "drizzle-orm";
+import { eq, and, asc, isNotNull, count, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
-import type {
-  PublicConnectorCatalogPermissionDetail,
-  PublicConnectorCatalogPermissionSummary,
-} from "@okouai/api-contracts/contracts/connector-catalog";
+import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { db$ } from "../external/db";
 import {
   toolPolicyCondition,
@@ -19,28 +17,6 @@ import {
   type MemberRoute,
   type ToolView,
 } from "./connector-tool-route";
-
-// Do not let an unclassified Gmail mutation bypass draft review by asking
-// for a tool grant. Existing trusted mail flows have their own authorization.
-export function productAllowsTool(slug: string, name: string) {
-  if (slug !== "gmail" || name === "get_send_as" || name === "list_send_as") {
-    return true;
-  }
-  return (
-    /^(?:get|list|search|read|create|update|delete|trash|untrash|modify|batch_modify|archive|mark|unmark|label|unlabel|add|remove|move|apply|download|restore)_/u.test(
-      name,
-    ) &&
-    !/(?:send|forward|reply|dispatch|deliver|redirect|execute|batch_request)/iu.test(
-      name,
-    )
-  );
-}
-
-function eligiblePresets(slug: string, policy: ToolPolicy) {
-  return Object.entries(policy.tools).filter(([name]) => {
-    return productAllowsTool(slug, name);
-  });
-}
 
 export function presetServer(policy: ToolPolicy, name: string) {
   const preset = Object.hasOwn(policy.tools, name)
@@ -216,55 +192,40 @@ export function withToolPermissions(
   };
 }
 
-// Overlay the requesting member's summary only after the immutable catalog
-// cache lookup. Never return a personal name to a different catalog reader.
-export const memberToolSummaries$ = command(
-  async ({ get }, member: { orgId: string; userId: string }, hash: string) => {
+// The immutable summary already counts presets. Count only the member's
+// additional names, including expired/reset tools that still appear as denied.
+export const personalToolCounts$ = command(
+  async (
+    { get },
+    member: { orgId: string; userId: string },
+    hash: string,
+    slug?: string,
+  ) => {
     const rows = await get(db$)
-      .select({
-        slug: connectorCatalogEntries.slug,
-        definition: connectorCatalogEntries.permissionDefinition,
-        personal: grants.permission,
-      })
-      .from(connectorCatalogEntries)
-      .leftJoin(
-        grants,
+      .select({ slug: connectorCatalogEntries.slug, total: count() })
+      .from(grants)
+      .innerJoin(
+        connectorCatalogEntries,
+        and(
+          eq(connectorCatalogEntries.hash, hash),
+          eq(connectorCatalogEntries.slug, grants.connectorSlug),
+        ),
+      )
+      .where(
         and(
           eq(grants.orgId, member.orgId),
           eq(grants.userId, member.userId),
-          eq(grants.connectorSlug, connectorCatalogEntries.slug),
           eq(grants.toolOrigin, "personal"),
+          slug === undefined ? undefined : eq(grants.connectorSlug, slug),
+          toolPolicyCondition,
+          sql`not (${connectorCatalogEntries.firewall}->'tools' ? ${grants.permission})`,
         ),
       )
-      .where(and(eq(connectorCatalogEntries.hash, hash), toolPolicyCondition));
-    const summaries = new Map<
-      string,
-      PublicConnectorCatalogPermissionSummary
-    >();
-    for (const { slug, definition, personal } of rows) {
-      if (definition?.kind !== "mcp-tools") {
-        continue;
-      }
-      let summary = summaries.get(slug);
-      if (!summary) {
-        const presets = eligiblePresets(slug, definition);
-        summary = {
-          hasPermissions: presets.length > 0,
-          permissionCount: presets.length,
-          hasCategories: presets.some(([, tool]) => {
-            return Boolean(tool.category);
-          }),
-          hasDefaultPolicyOverrides: presets.some(([, tool]) => {
-            return tool.defaultPolicy === "allow";
-          }),
-        };
-        summaries.set(slug, summary);
-      }
-      if (personal && !Object.hasOwn(definition.tools, personal)) {
-        summary.hasPermissions = true;
-        summary.permissionCount++;
-      }
-    }
-    return summaries;
+      .groupBy(connectorCatalogEntries.slug);
+    return new Map(
+      rows.map(({ slug, total }) => {
+        return [slug, total];
+      }),
+    );
   },
 );

@@ -1,7 +1,7 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   toolDetail,
-  memberToolSummaries$,
+  personalToolCounts$,
   withToolPermissions,
 } from "../services/connector-tool-policy";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -100,23 +100,43 @@ const connectorCatalogRequestContext$ = command(async ({ get }) => {
   };
 });
 
+function withPersonalTools<
+  T extends Pick<
+    ConnectorCatalogDisplayConnector,
+    "slug" | "permissionSummary"
+  >,
+>(entry: T, counts: ReadonlyMap<string, number>) {
+  const extra = counts.get(entry.slug);
+  if (!extra) {
+    return entry;
+  }
+  const { permissionSummary } = entry;
+  return {
+    ...entry,
+    permissionSummary: {
+      ...permissionSummary,
+      hasPermissions: true,
+      permissionCount: permissionSummary.permissionCount + extra,
+    },
+  };
+}
+
 const memberDisplayCatalog$ = command(async ({ get, set }) => {
   const snapshot = await set(loadAcceptedDisplayConnectorCatalogSnapshot$);
   if (snapshot.identity.schemaVersion !== 5) {
     return snapshot;
   }
   const { orgId, userId } = get(organizationAuthContext$);
-  const summaries = await set(
-    memberToolSummaries$,
+  const counts = await set(
+    personalToolCounts$,
     { orgId, userId },
     snapshot.identity.catalogDigest,
   );
-  if (!summaries.size) {
+  if (!counts.size) {
     return snapshot;
   }
   const connectors = snapshot.artifact.connectors.map((entry) => {
-    const summary = summaries.get(entry.slug);
-    return summary ? { ...entry, permissionSummary: summary } : entry;
+    return withPersonalTools(entry, counts);
   });
   return {
     ...snapshot,
@@ -152,7 +172,7 @@ const listConnectorCatalogInner$ = command(
 );
 
 const loadDisplayCatalogSlugs$ = command(
-  async ({ get, set }, slugs: readonly ConnectorSlug[]) => {
+  async ({ get }, slugs: readonly ConnectorSlug[]) => {
     const rows = await get(db$)
       .select({
         current: {
@@ -164,7 +184,7 @@ const loadDisplayCatalogSlugs$ = command(
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(connectorCatalogCurrentWhere());
-    const source = connectorCatalogSlugSourceFromRows(
+    return connectorCatalogSlugSourceFromRows(
       rows.map((row) => {
         return {
           current: row.current,
@@ -176,26 +196,6 @@ const loadDisplayCatalogSlugs$ = command(
       }),
       slugs,
     );
-    const current = rows[0]?.current;
-    if (current?.schemaVersion !== 5) {
-      return source;
-    }
-    const { orgId, userId } = get(organizationAuthContext$);
-    const summaries = await set(
-      memberToolSummaries$,
-      { orgId, userId },
-      current.hash,
-    );
-    return {
-      ...source,
-      connectors: source.connectors.map((entry) => {
-        return {
-          ...entry,
-          permissionSummary:
-            summaries.get(entry.slug) ?? entry.permissionSummary,
-        };
-      }),
-    };
   },
 );
 
@@ -328,11 +328,22 @@ const getConnectorCatalogInner$ = command(
         const catalog = await set(loadDisplayCatalogSlugs$, [
           params.connectorSlug,
         ]);
-        return publicConnectorCatalogStatusFromSource({
+        const item = publicConnectorCatalogStatusFromSource({
           catalog,
           connectorSlug: params.connectorSlug,
           featureStates,
         });
+        if (!item || catalog.identity.schemaVersion !== 5) {
+          return item;
+        }
+        const { orgId, userId } = get(organizationAuthContext$);
+        const counts = await set(
+          personalToolCounts$,
+          { orgId, userId },
+          catalog.identity.catalogDigest,
+          item.slug,
+        );
+        return withPersonalTools(item, counts);
       })(),
       signal,
     );

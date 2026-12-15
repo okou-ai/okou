@@ -30,11 +30,15 @@ import {
 import {
   connectorCatalogCompatibilityColumns,
   connectorCatalogRuntimeColumns,
+  runCatalogEntrySchema,
   materializeConnectorCatalogCompatibilityRow,
   materializeConnectorCatalogRuntimeRow,
   type ConnectorCatalogResolutionConnector,
 } from "./connector-catalog-columns";
-import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import { command, computed } from "ccstate";
 import {
@@ -194,7 +198,9 @@ export function connectorRuntimeAuthSelectionReadPlan(args: {
           ),
         firewall:
           sql`CASE WHEN ${firewallEntry} THEN ${connectorCatalogRuntimeColumns.firewall} END`.mapWith(
-            nullableDriverValueDecoder(connectorCatalogEntries.firewall),
+            zodDriverValueDecoder(
+              runCatalogEntrySchema.shape.firewall.nullable(),
+            ),
           ),
       },
     },
@@ -216,8 +222,7 @@ export function connectorRuntimeAuthSelectionFromRows(
         typeof materializeConnectorCatalogCompatibilityRow
       >[0]["mcp"];
       readonly label: string | null;
-      readonly firewall:
-        typeof connectorCatalogEntries.$inferSelect.firewall | null;
+      readonly firewall: ConnectorCatalogResolutionConnector["firewall"] | null;
     } | null;
   }[],
   requestedConnectorSlugs: readonly string[],

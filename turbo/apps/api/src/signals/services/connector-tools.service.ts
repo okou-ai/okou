@@ -1,3 +1,4 @@
+import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { randomUUID } from "node:crypto";
 import { settleIncludingAbort } from "../utils";
 import type { Client } from "@modelcontextprotocol/client";
@@ -22,7 +23,6 @@ import {
 import {
   currentToolRoute$,
   effectiveToolRule,
-  productAllowsTool,
   toolRulesWhere,
   type StoredToolRule,
 } from "./connector-tool-policy";

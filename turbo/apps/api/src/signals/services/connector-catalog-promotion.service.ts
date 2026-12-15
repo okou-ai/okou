@@ -5,7 +5,7 @@ import type { CatalogPromotion } from "@okouai/api-contracts/contracts/cron";
 import {
   CATALOG_V5,
   CATALOG_V5_ACTIVE_KEY,
-  type CatalogPermissionDefinition,
+  serviceMcp,
 } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import {
   CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
@@ -70,29 +70,25 @@ const prepareCatalog$ = command(
         return [row.slug, row];
       }),
     );
-    const definitions = new Map<string, CatalogPermissionDefinition>();
-    const normalized = [];
-    for (const { connector, definition } of candidate.entries) {
+    for (const connector of candidate.entries) {
       const old = prior.get(connector.slug);
       prior.delete(connector.slug);
-      definitions.set(connector.slug, definition);
       if (
         old &&
         (!isDeepStrictEqual(old.authMethods, connector.authMethods) ||
-          !isDeepStrictEqual(old.mcp, connector.mcp ?? null))
+          !isDeepStrictEqual(old.mcp, serviceMcp(connector) ?? null))
       ) {
         return null;
       }
       // Only an explicit tool policy can replace an existing HTTP firewall and Skill.
       if (
         old &&
-        definition.kind !== "mcp-tools" &&
+        connector.permissions.kind !== "mcp-tools" &&
         (!isDeepStrictEqual(old.firewall, connector.firewall) ||
           !isDeepStrictEqual(old.skill, connector.skill))
       ) {
         return null;
       }
-      normalized.push(connector);
     }
     if (prior.size) {
       return null;
@@ -100,7 +96,7 @@ const prepareCatalog$ = command(
     const hash = request.catalogHash;
     await set(
       prepareImmutableCatalogEntries$,
-      { artifact: { connectors: normalized }, hash, definitions },
+      { artifact: { connectors: candidate.entries }, hash },
       signal,
     );
     await set(prepareConnectorCatalogSkillBundles$, hash, signal);

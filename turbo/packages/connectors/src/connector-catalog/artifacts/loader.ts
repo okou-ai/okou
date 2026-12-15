@@ -24,7 +24,12 @@ import {
   type ConnectorCatalogRelationshipRule,
 } from "./relationship-error";
 
-import { CATALOG_V5, catalogV5Schema, normalizeCatalogV5Connector } from "./v5";
+import {
+  CATALOG_V5,
+  catalogV5Schema,
+  serviceCatalog,
+  type CatalogValidationView,
+} from "./v5";
 
 const ACTIVE_POINTER_MAX_BYTES = 16 * 1024;
 
@@ -180,12 +185,9 @@ function parseAndValidateCatalog(args: {
   return artifact;
 }
 
-function validateRelationships(
-  artifact: ConnectorCatalogArtifact,
-  permissions?: ReadonlyMap<string, unknown>,
-) {
+function validateRelationships(artifact: CatalogValidationView) {
   const publicProjection = attempt(() => {
-    validateConnectorCatalogPublicProjection(artifact, permissions);
+    validateConnectorCatalogPublicProjection(artifact);
   });
   if (!("ok" in publicProjection)) {
     fail("public-leakage");
@@ -271,7 +273,7 @@ export function validateConnectorCatalogCandidateBytes(args: {
   };
 }
 
-/** Validate v5 bytes before normalizing the storage projection. Never accept v4 wire syntax here. */
+/** Validate v5 bytes without changing the server map that will be persisted. */
 export function validateCatalogV5Candidate(args: {
   readonly pointer: ConnectorCatalogActivePointer;
   readonly rawBytes: Uint8Array;
@@ -288,33 +290,6 @@ export function validateCatalogV5Candidate(args: {
   );
   if (artifact.catalogVersion !== pointer.catalogVersion)
     fail("invalid-reference");
-  const entries = artifact.connectors.map(normalizeCatalogV5Connector);
-  validateRelationships(
-    {
-      ...artifact,
-      artifactSchemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      connectors: entries.map((row) => {
-        return row.connector;
-      }),
-    },
-    new Map(
-      entries.flatMap(({ connector, definition }) => {
-        return definition.kind === "mcp-tools"
-          ? [
-              [
-                connector.slug,
-                Object.entries(definition.tools).map(([name, value]) => {
-                  return {
-                    name,
-                    description: value.description,
-                    category: value.category,
-                  };
-                }),
-              ] as const,
-            ]
-          : [];
-      }),
-    ),
-  );
-  return { entries, pointer };
+  validateRelationships(serviceCatalog(artifact));
+  return { entries: artifact.connectors, pointer };
 }

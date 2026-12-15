@@ -3,10 +3,10 @@ import type {
   ApplyConnectorPermissions,
   ConnectorPermissions,
 } from "@okouai/api-contracts/contracts/connector-permissions";
+import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   currentToolRoute$,
   presetServer,
-  productAllowsTool,
   routeForOwner,
 } from "./connector-tool-policy";
 import type { ToolOwner, ToolView } from "./connector-tool-route";

@@ -11,6 +11,7 @@ import {
   artifactConnectorFields,
   validSkillStorage,
   connectorCatalogArtifactSchema,
+  type ConnectorCatalogArtifact,
   type ConnectorCatalogArtifactConnector,
 } from "./artifacts";
 import {
@@ -59,13 +60,11 @@ const permissionSchema = discriminatedUnion("kind", [
   }).strict(),
 ]);
 
-export type ToolPolicy = Extract<
+export type ToolFirewall = Extract<
   Infer<typeof permissionSchema>,
   { kind: "mcp-tools" }
-> &
-  Infer<typeof mcp>;
-export type CatalogPermissionDefinition =
-  ToolPolicy | { kind: "none" } | { kind: "http" };
+>;
+export type ToolPolicy = ToolFirewall & Infer<typeof mcp>;
 
 interface Protocol {
   mcp?: Infer<typeof mcp>;
@@ -198,23 +197,25 @@ export const catalogV5Schema = object({
 
 export type CatalogV5Connector = Infer<typeof connectorArtifactV5Schema>;
 
-/** Preserve the exact Automatic resource. Private servers never enter a public endpoint DTO. */
-export function normalizeCatalogV5Connector(entry: CatalogV5Connector): {
-  connector: ConnectorCatalogArtifactConnector;
-  definition: CatalogPermissionDefinition;
-} {
-  const { mcp: protocol, permissions, ...fields } = entry;
-  if (permissions.kind === "http")
-    return { connector: fields, definition: permissions };
-  if (!protocol) throw new Error("Missing MCP servers");
-  if (permissions.kind === "mcp-tools") {
-    return {
-      connector: fields,
-      definition: { ...permissions, servers: protocol.servers },
-    };
-  }
-  const [server] = Object.values(protocol.servers);
-  if (!server || Object.keys(protocol.servers).length !== 1)
-    throw new Error("Ambiguous service endpoint");
-  return { connector: { ...fields, mcp: server }, definition: permissions };
+/** Only service-level MCP has a direct endpoint. Tool servers stay on the API. */
+export function serviceMcp(
+  entry: CatalogV5Connector,
+): ConnectorCatalogArtifactConnector["mcp"] {
+  if (entry.permissions.kind !== "none") return undefined;
+  // validProtocol requires exactly one server for this mode.
+  if (!entry.mcp) throw new Error("Missing service endpoint");
+  return Object.values(entry.mcp.servers)[0];
 }
+
+/** Validate the actual release version with only its service endpoints visible. */
+export function serviceCatalog(artifact: Infer<typeof catalogV5Schema>) {
+  return {
+    ...artifact,
+    connectors: artifact.connectors.map((entry) => {
+      return { ...entry, mcp: serviceMcp(entry) };
+    }),
+  };
+}
+
+export type CatalogValidationView =
+  ConnectorCatalogArtifact | ReturnType<typeof serviceCatalog>;

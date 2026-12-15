@@ -4,7 +4,7 @@ import {
   connectorCatalogEntries as entries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq, not, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
 import {
   nullableDriverValueDecoder,
@@ -51,16 +51,20 @@ export function currentToolRevision(owner: ToolOwner) {
 }
 
 export const toolPolicyCondition =
-  sql`${entries.permissionDefinition}->>'kind' is not distinct from 'mcp-tools'`.mapWith(
+  sql`${entries.firewall}->>'kind' is not distinct from 'mcp-tools'`.mapWith(
     pgBooleanDecoder,
   );
-export const httpPolicyCondition = not(toolPolicyCondition);
+export const httpPolicyCondition = sql`${entries.firewall}->>'kind' in ('none','generated')`;
 
 export function toolRouteSelection(owner: ToolOwner) {
   return {
     columns: {
-      schemaVersion: connectorCatalog.schemaVersion,
-      definition: entries.permissionDefinition,
+      // Do not transfer HTTP rules when checking an account's tool route.
+      firewall:
+        sql`case when ${httpPolicyCondition} then null else ${entries.firewall} end`.mapWith(
+          nullableDriverValueDecoder(entries.firewall),
+        ),
+      mcp: entries.mcp,
       catalogHash: connectorCatalog.hash,
       revision:
         sql`case when ${toolPolicyCondition} then ${currentToolRevision(owner)} end`.mapWith(
@@ -91,8 +95,8 @@ export type MemberRoute = ToolView | { kind: "http" } | { kind: "unavailable" };
 export function memberRoute(
   row:
     | {
-        readonly schemaVersion: number;
-        readonly definition: typeof entries.$inferSelect.permissionDefinition;
+        readonly firewall: typeof entries.$inferSelect.firewall | null;
+        readonly mcp: typeof entries.$inferSelect.mcp;
         readonly catalogHash: string;
         readonly revision: string | null;
         readonly binding: string | null;
@@ -102,19 +106,19 @@ export function memberRoute(
   if (!row) {
     return { kind: "unavailable" };
   }
-  if (
-    row.schemaVersion === 4 ||
-    row.definition?.kind === "http" ||
-    row.definition?.kind === "none"
-  ) {
+  if (row.firewall === null) {
     return { kind: "http" };
   }
-  if (row.definition?.kind !== "mcp-tools") {
+  if (
+    row.firewall.kind !== "mcp-tools" ||
+    !row.mcp ||
+    !("servers" in row.mcp)
+  ) {
     return { kind: "unavailable" };
   }
   return {
     kind: "tools",
-    policy: row.definition,
+    policy: { ...row.firewall, servers: row.mcp.servers },
     // A disconnected catalog preview has no member revision to read or edit.
     revision: row.revision ?? uuidv5(row.catalogHash, uuidv5.URL),
     binding: row.binding,
@@ -124,6 +128,10 @@ export function memberRoute(
 
 /** The final credential boundary also sees previously issued Runner manifests. */
 export function rawAccessAllowed(slug: string): SQL {
-  return sql`not exists (select 1 from ${connectorCatalog} c join ${entries} e on e.hash=c.hash and e.slug=${slug}
-    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5)`;
+  return sql`not exists (
+    select 1 from ${connectorCatalog}
+    join ${entries} on ${entries.hash} = ${connectorCatalog.hash}
+    where ${entries.slug} = ${slug} and ${toolPolicyCondition}
+      and ${connectorCatalog.schemaVersion} = 5
+  )`;
 }

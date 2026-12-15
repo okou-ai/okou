@@ -1,24 +1,55 @@
+import { toolPolicyCondition } from "./connector-tool-route";
 import { servingCatalogCondition } from "./catalog-generation";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import {
+  connectorCatalogArtifactConnectorSchema,
+  type ConnectorCatalogArtifactConnector,
+} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
+import { object, string } from "zod";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
+  zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 
 // Narrow projections share the required column contract with the writer.
 const entry = connectorCatalogEntries;
 
+const { slug, authMethods, label, firewall, mcp } =
+  connectorCatalogArtifactConnectorSchema.shape;
+export const runCatalogEntrySchema = object({
+  slug,
+  authMethods,
+  mcp: mcp.unwrap().nullable(),
+  label,
+  firewall,
+  skillSourceVersionId: string().nullable(),
+});
+
+// Only a service endpoint belongs in public metadata, Runner snapshots or
+// OAuth discovery. The validated v5 service map has exactly one entry.
+// #56599 removes the flat v4 endpoint arm once v4 readers have drained.
+const serviceMcp = sql`case
+  when ${entry.mcp} is null then null
+  when ${entry.firewall}->>'kind' = 'generated' then
+    case when ${entry.mcp} ? 'endpoint' then ${entry.mcp}
+         else jsonb_path_query_first(${entry.mcp}, '$.servers.*') end
+  end`.mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp));
+const httpFirewall = sql`case when ${toolPolicyCondition}
+  then '{"kind":"none"}'::jsonb else ${entry.firewall} end`.mapWith(
+  zodDriverValueDecoder(firewall),
+);
+
 export const connectorCatalogCompatibilityColumns = Object.freeze({
   slug: entry.slug,
   authMethods: entry.authMethods,
-  mcp: entry.mcp,
+  mcp: serviceMcp,
 });
 
 const metadataColumns = Object.freeze({
@@ -55,17 +86,13 @@ const skillSourceVersionId = connectorCatalogSkillSourceVersionId.as(
 export const connectorCatalogRuntimeColumns = Object.freeze({
   ...metadataColumns,
   skillSourceVersionId,
-  firewall: entry.firewall,
-});
-
-export const connectorCatalogExecutionEntryColumns = Object.freeze({
-  ...connectorCatalogCompatibilityColumns,
-  label: entry.label,
-  firewall: entry.firewall,
+  firewall: httpFirewall,
 });
 
 export const connectorCatalogExecutionColumns = Object.freeze({
-  ...connectorCatalogExecutionEntryColumns,
+  ...connectorCatalogCompatibilityColumns,
+  label: entry.label,
+  firewall: httpFirewall,
   skillSourceVersionId,
 });
 
@@ -105,7 +132,7 @@ export type ConnectorCatalogExecutionConnector = Pick<
 const catalogRuntimeColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
-  firewall: entry.firewall,
+  firewall: httpFirewall,
 });
 
 export function acceptedCatalogIdentityReadPlan() {

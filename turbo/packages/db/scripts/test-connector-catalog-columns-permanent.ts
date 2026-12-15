@@ -636,7 +636,6 @@ export async function validatePermanentConnectorCatalogColumns(
           hash,
           slug: connector.slug,
           ...connectorCatalogEntryColumns(connector),
-          permissionDefinition: null,
           skillContentBundle: null,
           skillContentBundleSourceVersionId: null,
         };

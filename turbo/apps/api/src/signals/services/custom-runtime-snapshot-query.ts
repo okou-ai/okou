@@ -15,8 +15,13 @@ import {
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
+  zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { connectorCatalogSkillSourceVersionId } from "./connector-catalog-columns";
+import {
+  connectorCatalogRuntimeColumns,
+  connectorCatalogSkillSourceVersionId,
+  runCatalogEntrySchema,
+} from "./connector-catalog-columns";
 import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
@@ -161,7 +166,7 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.authMethods))
     .as("catalog_authMethods"),
   catalog_mcp: sql`NULL::jsonb`
-    .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.mcp))
+    .mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp))
     .as("catalog_mcp"),
   catalog_label: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -185,7 +190,9 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("catalog_skillSourceVersionId"),
   catalog_firewall: sql`NULL::jsonb`
-    .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.firewall))
+    .mapWith(
+      zodDriverValueDecoder(runCatalogEntrySchema.shape.firewall.nullable()),
+    )
     .as("catalog_firewall"),
   account_authMethod: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -457,7 +464,7 @@ function customRuntimeCatalogRows(
       catalog_hash: connectorCatalog.hash,
       catalog_slug: connectorCatalogEntries.slug,
       catalog_authMethods: connectorCatalogEntries.authMethods,
-      catalog_mcp: connectorCatalogEntries.mcp,
+      catalog_mcp: connectorCatalogRuntimeColumns.mcp.as("catalog_mcp"),
       catalog_label: connectorCatalogEntries.label,
       catalog_description: connectorCatalogEntries.description,
       catalog_category: connectorCatalogEntries.category,
@@ -467,7 +474,8 @@ function customRuntimeCatalogRows(
       catalog_skillSourceVersionId: connectorCatalogSkillSourceVersionId.as(
         "catalog_skillSourceVersionId",
       ),
-      catalog_firewall: connectorCatalogEntries.firewall,
+      catalog_firewall:
+        connectorCatalogRuntimeColumns.firewall.as("catalog_firewall"),
     })
     .from(connectorCatalog)
     .leftJoin(

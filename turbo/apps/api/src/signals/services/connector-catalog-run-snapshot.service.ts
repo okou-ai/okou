@@ -2,7 +2,6 @@ import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bun
 import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  connectorCatalogArtifactConnectorSchema,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
@@ -38,6 +37,7 @@ import {
 import { settle, settleIncludingAbort } from "../utils";
 import {
   connectorCatalogExecutionColumns,
+  runCatalogEntrySchema,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
@@ -54,18 +54,10 @@ const log = logger("connector-catalog:run-snapshot");
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 
-const { slug, authMethods, label, firewall, mcp } =
-  connectorCatalogArtifactConnectorSchema.shape;
+const { slug } = runCatalogEntrySchema.shape;
 const runCatalogRowSchema = object({
   usesTools: boolean().optional(),
-  entry: object({
-    slug,
-    authMethods,
-    mcp: mcp.unwrap().nullable(),
-    label,
-    firewall,
-    skillSourceVersionId: string().nullable(),
-  }),
+  entry: runCatalogEntrySchema,
   skillPublication: object({
     bundle: contentBundleSchema.nullable(),
     sourceVersionId: string().nullable(),
@@ -86,7 +78,7 @@ interface CatalogCapture {
 }
 
 export interface RunCatalogSnapshot extends CatalogCapture {
-  readonly rows: ReadonlyMap<string, RunCatalogRow>;
+  readonly rows: ReadonlyMap<string, Required<RunCatalogRow>>;
   readonly absentSlugs: ReadonlySet<string>;
   readonly coveredSlugs: readonly string[];
 }
@@ -257,22 +249,25 @@ async function decodeSnapshot(
   ) {
     throw new Error("Invalid Run catalog snapshot coverage");
   }
-  const rows = new Map<string, RunCatalogRow>();
+  const rows = new Map<string, Required<RunCatalogRow>>();
   for (const [index, payload] of decoded.entries.entries()) {
     if (index > 0 && index % DECODE_BATCH_SIZE === 0) {
       // Keep validation of unrelated slugs from monopolizing the event loop.
       await setImmediate(undefined, { signal });
     }
     const row = runCatalogRowSchema.parse(payload);
+    // #56599 removes the v4 exception. A missing v5 discriminator must
+    // invalidate the snapshot before it reaches the shared generation cache.
+    const usesTools = decoded.schemaVersion === 4 ? false : row.usesTools;
     if (
-      (capture.schemaVersion === 5 && row.usesTools === undefined) ||
+      usesTools === undefined ||
       rows.has(row.entry.slug) ||
       absentSlugs.has(row.entry.slug) ||
       !hasPreparedSkill(row)
     ) {
       throw new Error("Invalid Run catalog snapshot entry");
     }
-    rows.set(row.entry.slug, row);
+    rows.set(row.entry.slug, { ...row, usesTools });
   }
   return {
     ...capture,

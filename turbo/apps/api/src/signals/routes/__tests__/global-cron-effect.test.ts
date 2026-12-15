@@ -1426,7 +1426,28 @@ describe("Connector tool catalog promotion", () => {
       catalog.get({ headers, params: { connectorSlug: "gmail" } }),
       [200],
     );
-    expect(status.body.connector.permissionSummary.permissionCount).toBe(2);
+    expect(status.body.connector.permissionSummary).toStrictEqual({
+      hasPermissions: true,
+      permissionCount: 2,
+      hasCategories: true,
+      hasDefaultPolicyOverrides: true,
+    });
+    expect(status.body.connector.mcp).toBeUndefined();
+    const listing = await accept(catalog.list({ headers }), [200]);
+    const bySlug = new Map(
+      listing.body.connectors.map((entry) => {
+        return [entry.slug, entry];
+      }),
+    );
+    expect(bySlug.get("google-drive")?.permissionSummary.permissionCount).toBe(
+      2,
+    );
+    expect(bySlug.get("google-drive")?.mcp).toBeUndefined();
+    expect(bySlug.get("automatic-mcp-query")?.mcp).toStrictEqual({
+      transport: "streamable-http",
+      endpoint:
+        "https://automatic-mcp.example.test/server?login&tag=one&tag=two&empty=&encoded=a%20b&literal=a+b&slash=%2f",
+    });
     expect(detail.body.permissions.categories).toStrictEqual({
       categories: { search_threads: "Mail", trash_message: "Other" },
       displayOrder: ["Mail", "Other"],
@@ -2086,7 +2107,21 @@ describe("Connector tool catalog promotion", () => {
         expiresAt: new Date(at + 86_400_000).toISOString(),
       },
     ]);
+    const summaryCount = async () => {
+      const response = await accept(
+        permissions.get({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      );
+      return response.body.connector.permissionSummary.permissionCount;
+    };
     const personal = await detail();
+    await expect(summaryCount()).resolves.toBe(3);
+    const listing = await accept(permissions.list({ headers }), [200]);
+    expect(
+      listing.body.connectors.find((entry) => {
+        return entry.slug === "gmail";
+      })?.permissionSummary.permissionCount,
+    ).toBe(3);
     expect(
       personal.permissions
         .map((tool) => {
@@ -2114,6 +2149,7 @@ describe("Connector tool catalog promotion", () => {
     const sessions = createRouteMocks(context).clerk;
     sessions.session(second.userId, second.orgId, second.orgRole);
     const other = await detail();
+    await expect(summaryCount()).resolves.toBe(2);
     expect(other.permissions).not.toContainEqual(
       expect.objectContaining({ name: invoke.toolName }),
     );

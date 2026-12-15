@@ -2,7 +2,6 @@ import { jsonb, text } from "drizzle-orm/pg-core";
 import { connectorSkillBundleColumns } from "./connector-skill-bundle";
 import type {
   ImmutableConnectorCatalogIcon,
-  ImmutableConnectorPermissionDefinition,
   ImmutableConnectorCatalogAuthMethods,
   ImmutableConnectorCatalogMcp,
   ImmutableConnectorCatalogSkill,
@@ -30,9 +29,6 @@ export function connectorCatalogColumns() {
     firewall: jsonb("firewall")
       .$type<ImmutableConnectorCatalogFirewall>()
       .notNull(),
-    permissionDefinition: jsonb(
-      "permission_definition",
-    ).$type<ImmutableConnectorPermissionDefinition>(),
     permissionSummary: jsonb("permission_summary")
       .$type<ImmutableConnectorCatalogPermissionSummary>()
       .notNull(),

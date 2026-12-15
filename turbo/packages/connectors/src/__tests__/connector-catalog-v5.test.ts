@@ -4,12 +4,13 @@ import { describe, it, expect } from "vitest";
 import { connectorCatalogArtifactSchema } from "../connector-catalog/artifacts/artifacts";
 import {
   connectorArtifactV5Schema,
-  normalizeCatalogV5Connector,
+  serviceMcp,
 } from "../connector-catalog/artifacts/v5";
 import {
   parseConnectorCatalogActivePointer,
   validateCatalogV5Candidate,
 } from "../connector-catalog/artifacts/loader";
+import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
 
 function catalog() {
   const value: unknown = JSON.parse(
@@ -66,20 +67,26 @@ function toolEntry() {
     },
   };
 }
+function release(artifact: {
+  catalogVersion: string;
+  connectors: readonly unknown[];
+}) {
+  const rawBytes = Buffer.from(JSON.stringify(artifact));
+  const { catalogVersion } = artifact;
+  const bytes = Buffer.from(
+    JSON.stringify({
+      catalogVersion,
+      catalogKey: "connectors/v5/releases/" + catalogVersion + "/catalog.json",
+      catalogDigest:
+        "sha256:" + createHash("sha256").update(rawBytes).digest("hex"),
+    }),
+  );
+  return { rawBytes, bytes };
+}
 describe("Catalog v5", () => {
   it("verifies the release digest without interpreting a v5 pointer as a v4 upgrade", () => {
     const artifact = catalog();
-    const rawBytes = Buffer.from(JSON.stringify(artifact));
-    const { catalogVersion } = artifact;
-    const bytes = Buffer.from(
-      JSON.stringify({
-        catalogVersion,
-        catalogKey:
-          "connectors/v5/releases/" + catalogVersion + "/catalog.json",
-        catalogDigest:
-          "sha256:" + createHash("sha256").update(rawBytes).digest("hex"),
-      }),
-    );
+    const { rawBytes, bytes } = release(artifact);
     expect(() => {
       return parseConnectorCatalogActivePointer(bytes);
     }).toThrow();
@@ -87,18 +94,18 @@ describe("Catalog v5", () => {
     const { entries } = validateCatalogV5Candidate({ pointer, rawBytes });
     expect(
       entries.map((e) => {
-        return e.connector.slug;
+        return e.slug;
       }),
     ).toStrictEqual(
       artifact.connectors.map((e) => {
         return e.slug;
       }),
     );
-    expect(
-      entries.find((e) => {
-        return e.definition.kind === "none";
-      })?.connector.mcp?.endpoint,
-    ).toBe("https://mcp.plaud.ai/mcp");
+    const direct = entries.find((e) => {
+      return e.permissions.kind === "none";
+    });
+    if (!direct) throw new Error("Missing service connector");
+    expect(serviceMcp(direct)?.endpoint).toBe("https://mcp.plaud.ai/mcp");
     expect(() => {
       return validateCatalogV5Candidate({
         pointer,
@@ -111,29 +118,63 @@ describe("Catalog v5", () => {
       return c.slug === "plaud-mcp";
     });
     const endpoint = "https://mcp.plaud.ai/mcp?region=eu%2Fwest&product=test";
-    const normalized = normalizeCatalogV5Connector(
-      connectorArtifactV5Schema.parse({
-        ...entry,
-        skill: toolEntry().skill,
-        mcp: {
-          servers: { service: { transport: "streamable-http", endpoint } },
-        },
-      }),
-    );
-    expect(normalized.connector.mcp?.endpoint).toBe(endpoint);
-    expect(normalized.connector.skill.kind).toBe("bundled");
+    const direct = connectorArtifactV5Schema.parse({
+      ...entry,
+      skill: toolEntry().skill,
+      mcp: {
+        servers: { service: { transport: "streamable-http", endpoint } },
+      },
+    });
+    const stored = connectorCatalogEntryColumns(direct);
+    expect(stored.mcp).toEqual({
+      servers: { service: { transport: "streamable-http", endpoint } },
+    });
+    expect(serviceMcp(direct)?.endpoint).toBe(endpoint);
+    expect(stored.skill.kind).toBe("bundled");
+    expect(stored.permissionSummary.hasPermissions).toBe(false);
   });
   it("resolves an exact name on one of two servers, without exporting a direct MCP target", () => {
     const fixture = toolEntry();
-    const normalized = normalizeCatalogV5Connector(
-      connectorArtifactV5Schema.parse(fixture),
-    );
-    expect(normalized.connector.mcp).toBeUndefined();
-    expect(normalized.definition).toStrictEqual({
-      ...fixture.permissions,
-      ...fixture.mcp,
+    const entry = connectorArtifactV5Schema.parse(fixture);
+    const stored = connectorCatalogEntryColumns(entry);
+    expect(serviceMcp(entry)).toBeUndefined();
+    expect(stored.mcp).toStrictEqual(fixture.mcp);
+    expect(stored.firewall).toStrictEqual(fixture.permissions);
+    expect(stored.authMethods).toStrictEqual(fixture.authMethods);
+    expect(stored.permissionSummary).toStrictEqual({
+      hasPermissions: true,
+      permissionCount: 2,
+      hasCategories: false,
+      hasDefaultPolicyOverrides: true,
     });
-    expect(normalized.connector.authMethods).toStrictEqual(fixture.authMethods);
+  });
+  it("rejects a private binding in a public tool description", () => {
+    const entry = toolEntry();
+    const privateName = entry.authMethods[0]?.storage.secrets[0];
+    if (!privateName) throw new Error("Missing secret binding");
+    const { tools } = entry.permissions;
+    const { rawBytes, bytes } = release({
+      ...catalog(),
+      connectors: [
+        {
+          ...entry,
+          permissions: {
+            ...entry.permissions,
+            tools: {
+              ...tools,
+              read_doc: {
+                ...tools.read_doc,
+                description: "Look up " + privateName,
+              },
+            },
+          },
+        },
+      ],
+    });
+    const pointer = parseConnectorCatalogActivePointer(bytes, 5);
+    expect(() => {
+      return validateCatalogV5Candidate({ pointer, rawBytes });
+    }).toThrow("public-leakage");
   });
   it("rejects a tool account whose refreshable access token has no runtime binding", () => {
     const entry = toolEntry();
