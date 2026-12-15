@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.2](https://github.com/okou-ai/okou/compare/okou-node-v1.19.1...okou-node-v1.19.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **okou-node:** share worker caches, refresh rotated keys, and unblock pty input ([#56444](https://github.com/okou-ai/okou/issues/56444)) ([0577099](https://github.com/okou-ai/okou/commit/0577099a81fea6021a8f2714a5eb21d558033ffa))
+
 ## [1.19.1](https://github.com/okou-ai/okou/compare/okou-node-v1.19.0...okou-node-v1.19.1) (2026-12-14)
 
 

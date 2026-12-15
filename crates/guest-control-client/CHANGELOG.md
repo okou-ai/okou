@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.50](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.49...guest-control-client-v0.24.50) (2026-12-15)
+
+
+### Documentation
+
+* **guest-control-client:** clarify response timeouts for promoted storage batches ([#56536](https://github.com/okou-ai/okou/issues/56536)) ([41632cd](https://github.com/okou-ai/okou/commit/41632cd4ec2d9d2ef74295dcdba972ba35f4762c))
+
 ## [0.24.49](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.48...guest-control-client-v0.24.49) (2026-12-15)
 
 ## [0.24.48](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.47...guest-control-client-v0.24.48) (2026-12-14)

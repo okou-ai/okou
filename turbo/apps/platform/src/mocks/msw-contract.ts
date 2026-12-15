@@ -276,6 +276,20 @@ function createBoundMockApi(context?: SignalContextLike) {
       ) {
         return new HttpResponse(null, { status: result.status });
       }
+      if (result.body instanceof ReadableStream) {
+        const response = route.responses[result.status];
+        if (
+          response &&
+          typeof response === "object" &&
+          "contentType" in response &&
+          typeof response.contentType === "string"
+        ) {
+          return new HttpResponse(result.body, {
+            status: result.status,
+            headers: { "Content-Type": response.contentType },
+          });
+        }
+      }
       return HttpResponse.json(result.body, { status: result.status });
     });
   };
