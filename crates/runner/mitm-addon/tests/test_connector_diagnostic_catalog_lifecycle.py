@@ -12,6 +12,7 @@ from mitmproxy.websocket import WebSocketData
 import builtin_connector_diagnostics
 import flow_metadata_keys as metadata_keys
 import mitm_addon
+import registry
 import request_classification
 import state_file
 from tests.connector_diagnostic_helpers import (
@@ -19,7 +20,11 @@ from tests.connector_diagnostic_helpers import (
     write_connector_diagnostic_catalog_cache,
 )
 from tests.flow_helpers import header_map, response_stream
-from tests.request_handler_helpers import _sandbox_without_firewalls, _write_registry
+from tests.request_handler_helpers import (
+    _sandbox_without_firewalls,
+    _single_firewall_sandbox,
+    _write_registry,
+)
 from tests.requestheaders_helpers import await_requestheaders_result
 
 _CONNECTOR_DIAGNOSTIC_PRIVATE_PREFIX = "_connector_diagnostic_"
@@ -263,6 +268,64 @@ def test_websocket_end_releases_pinned_connector_diagnostic_state_at_entry(
         mitm_addon.websocket_end(flow)
 
     _assert_connector_diagnostic_state_released(flow)
+
+
+async def test_allow_reuses_active_names_until_registry_replacement(tmp_path, real_flow, mitm_ctx):
+    class CountingFirewalls(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    cache_path = write_connector_diagnostic_catalog_cache(
+        tmp_path, firewalls=_catalog("catalog-a", "CATALOG_A_TOKEN")
+    )
+    # The owner is active, but its runtime base does not match the catalog host.
+    registry_path = _write_registry(
+        tmp_path,
+        sandbox_info=_single_firewall_sandbox(
+            tmp_path,
+            firewall_name="catalog-a",
+            api_entry={"base": "https://runtime.example.com", "auth": {"headers": {}}},
+            network_policy=None,
+            sandbox_fields={"captureNetworkBodies": True},
+        ),
+    )
+    success = real_flow(with_response=False, client_ip="10.200.0.5", host="catalog.example.com")
+    uploading = _flow(real_flow)
+    later = _flow(real_flow)
+    with mitm_ctx(
+        registry_path=str(registry_path),
+        builtin_firewall_catalog_cache_path=str(cache_path),
+    ):
+        sandbox = registry.get_sandbox_info("10.200.0.5", str(registry_path))
+        assert sandbox is not None
+        firewalls = CountingFirewalls(sandbox["firewalls"])
+        sandbox["firewalls"] = firewalls
+
+        assert mitm_addon.requestheaders(success) is None
+        await mitm_addon.request(success)
+        success.response = tutils.tresp(status_code=200, content=b"ok")
+        mitm_addon.response(success)
+        assert success.response.content == b"ok"
+        _assert_connector_diagnostic_state_released(success)
+
+        record_connector_diagnostic_requestheaders_context(uploading)
+        assert firewalls.scans <= 1
+        _capture_registry(tmp_path)
+        await mitm_addon.request(later)
+
+        # An early response still uses the owner's membership from upload start.
+        uploading.response = tutils.tresp(status_code=401, content=b"upstream")
+        mitm_addon.response(uploading)
+        assert uploading.response.content == b"upstream"
+        _assert_connector_diagnostic_state_released(uploading)
+
+        later.response = tutils.tresp(status_code=403, content=b"upstream")
+        mitm_addon.response(later)
+        assert _response_connector(later) == "catalog-a"
+        _assert_connector_diagnostic_state_released(later)
 
 
 async def test_later_flow_observes_atomic_catalog_replacement(

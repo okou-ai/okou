@@ -283,7 +283,7 @@ class FirewallBlock:
 
 @dataclass(frozen=True)
 class FirewallAllow:
-    sandbox_info: dict
+    sandbox_info: registry.RegistrySandboxInfo
     firewall_allow: matching.FirewallAllow
     builtin_firewall_catalog_snapshot: registry_firewalls.BuiltinFirewallCatalogSnapshot | None
     platform_connector_auth: bool = False
@@ -312,7 +312,7 @@ class PublicDestinationDenied:
 
 @dataclass(frozen=True)
 class Allow:
-    sandbox_info: dict
+    sandbox_info: registry.RegistrySandboxInfo
     builtin_firewall_catalog_snapshot: registry_firewalls.BuiltinFirewallCatalogSnapshot | None
     is_asterisk_form: bool
     kind: Literal["allow"] = field(init=False, default="allow")
