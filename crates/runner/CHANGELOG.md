@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.270.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.22...runner-rs-v0.270.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+
+### Bug Fixes
+
+* **runner:** enforce the service cleanup verification deadline ([#56645](https://github.com/okou-ai/okou/issues/56645)) ([6f486ea](https://github.com/okou-ai/okou/commit/6f486eaef71d1c53869903b2cd49f268c49f3fb8))
+
+
+### Refactoring
+
+* **runner:** split the codex catalog url once per request preparation ([#56688](https://github.com/okou-ai/okou/issues/56688)) ([67783d9](https://github.com/okou-ai/okou/commit/67783d9c10bcaa1c1d6e94889e6389407a0f0d23))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.21...runner-rs-v0.269.22) (2026-12-15)
 
 
