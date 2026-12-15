@@ -1,9 +1,11 @@
 package ai.okou.android.push
 
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequestNotificationsItem
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
@@ -418,7 +420,7 @@ class AndroidPushRegistrarTest {
             renewed++
             "fresh-jwt"
         }
-        val service = CanonicalAndroidPushService(origin, auth)
+        val service = CanonicalAndroidPushService(origin, auth, appVersion = TEST_APP_VERSION)
         try {
             server.enqueue(
                 MockResponse()
@@ -450,6 +452,7 @@ class AndroidPushRegistrarTest {
             val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-push-registrations", first.path)
+            assertEquals(TEST_APP_VERSION, first.getHeader(ApiHeaders.VERSION_HEADER))
             assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
 
             val second = server.requireRequest()
@@ -880,7 +883,7 @@ class AndroidPushRegistrarTest {
             renewed++
             "fresh-jwt"
         }
-        val service = CanonicalAndroidPushService(origin, auth)
+        val service = CanonicalAndroidPushService(origin, auth, appVersion = TEST_APP_VERSION)
         try {
             server.enqueue(
                 MockResponse()
@@ -957,7 +960,7 @@ class AndroidPushRegistrarTest {
             TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a")).apply {
                 sessionTokenAction = { _, sessionId -> "jwt-$sessionId" }
             }
-        val service = CanonicalAndroidPushService(origin, auth)
+        val service = CanonicalAndroidPushService(origin, auth, appVersion = TEST_APP_VERSION)
         val scopeJob = SupervisorJob()
         val scope = CoroutineScope(Dispatchers.Default + scopeJob)
         val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")

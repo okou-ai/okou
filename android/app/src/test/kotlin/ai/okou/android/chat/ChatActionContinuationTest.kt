@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.CanonicalWorkspaceSession
@@ -188,12 +189,24 @@ class ChatActionContinuationTest {
                     MockResponse().setResponseCode(401)
                 } else respond(request)
             }
-            CanonicalWorkspaceSession(api.identity, tokens, { error("No images expected") }).use {
+            val session =
+                CanonicalWorkspaceSession(
+                    api.identity,
+                    tokens,
+                    { error("No images expected") },
+                    TEST_APP_VERSION,
+                )
+            session.use {
                 val id = "11111111-1111-4111-8111-111111111111"
                 val sort = "22222222-2222-4222-8222-222222222222"
                 assertEquals(
                     FollowupDelivery.Sent,
-                    ChatActionContinuation(it).sendIfAllowed(CHAT_PERSONAL, id, "Continue", sort) {
+                    ChatActionContinuation(it).sendIfAllowed(
+                        CHAT_PERSONAL,
+                        id,
+                        "Continue",
+                        sort,
+                    ) {
                         true
                     },
                 )

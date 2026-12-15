@@ -36,26 +36,28 @@ class BuildMetadataTest {
     }
 
     @Test
-    fun installedVersionCodeIncludesTheMajorVersionCode() {
+    fun installedVersionIncludesTheNameAndMajorVersionCode() {
         val versionCode = 4_294_979_641L
         val manager = app.packageManager
         val installed =
             manager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0L))
+        installed.versionName = "2.8.10"
         installed.longVersionCode = versionCode
         shadowOf(manager).installPackage(installed)
 
-        assertEquals(versionCode, installedVersionCode(app))
+        assertEquals(InstalledVersion("2.8.10", versionCode), readInstalledVersion(app))
     }
 
     @Test
     @Config(sdk = [28])
     @Suppress("DEPRECATION")
-    fun installedVersionCodeSupportsApi28() {
+    fun installedVersionSupportsApi28() {
         val manager = app.packageManager
         val installed = manager.getPackageInfo(app.packageName, 0)
+        installed.versionName = "1.10.7"
         installed.longVersionCode = 12_345L
         shadowOf(manager).installPackage(installed)
 
-        assertEquals(12_345L, installedVersionCode(app))
+        assertEquals(InstalledVersion("1.10.7", 12_345L), readInstalledVersion(app))
     }
 }

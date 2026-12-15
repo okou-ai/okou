@@ -60,6 +60,8 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
 open class OkouApplication : Application(), SingletonImageLoader.Factory {
+    internal val installedVersion by lazy { readInstalledVersion(this) }
+
     protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
     private val applicationScope by lazy {
@@ -141,14 +143,14 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             AndroidUpdateClient(
                 this,
                 BuildConfig.API_ORIGIN.toHttpUrl(),
-                BuildConfig.VERSION_NAME,
+                installedVersion.name,
                 File(cacheDir, "updates"),
             ),
             FileUpdateStore(
                 File(noBackupFilesDir, "updates"),
                 legacyDirectory = File(filesDir, "updates"),
             ),
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             Build.VERSION.SDK_INT,
             clock = MemorySnapshotClock,
         )
@@ -183,6 +185,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         CanonicalAndroidPushService(
             BuildConfig.API_ORIGIN,
             authentication,
+            appVersion = installedVersion.name,
             onUpdateRequired = updates::requireUpdate,
         )
     }
@@ -248,6 +251,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             identity,
             tokens,
             imageContext = { this },
+            appVersion = installedVersion.name,
             // Locale.getDefault() may be the previous member's app language, not the device
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),

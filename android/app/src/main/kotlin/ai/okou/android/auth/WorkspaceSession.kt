@@ -211,6 +211,7 @@ class CanonicalWorkspaceSession(
     private val identity: WorkspaceIdentity,
     tokens: WorkspaceTokenProvider,
     imageContext: () -> android.content.Context,
+    appVersion: String,
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
@@ -252,7 +253,7 @@ class CanonicalWorkspaceSession(
         ApiClient(
             identity.apiOrigin.toHttpUrl(),
             tokens,
-            version = BuildConfig.VERSION_NAME,
+            version = appVersion,
             onUpdateRequired = onUpdateRequired,
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
