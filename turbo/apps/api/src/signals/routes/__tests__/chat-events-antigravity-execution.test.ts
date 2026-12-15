@@ -2041,7 +2041,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "admits antigravity:quota-summary and _refreshSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
+    "admits antigravity:quota-summary and _sandboxSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, orgId, owner, provision } = prepareAntigravityMember();
@@ -2080,7 +2080,7 @@ describe("Antigravity execution", () => {
           [200],
         );
 
-        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set both flags.
+        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
         await updateFeatureSwitchesForUser(
           context,
           { ...actor, orgId },
@@ -2109,7 +2109,6 @@ describe("Antigravity execution", () => {
         });
         expect(due.execution.featureFlags).toStrictEqual({
           [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-          _refreshSubscriptionUsage: true,
         });
       });
     },

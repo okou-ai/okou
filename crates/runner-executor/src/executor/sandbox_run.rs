@@ -2486,13 +2486,11 @@ fn should_observe_subscription_usage(
     cli_agent_type: &str,
     feature_flags: Option<&std::collections::HashMap<String, bool>>,
 ) -> bool {
-    let flag_enabled =
-        |key: &str| feature_flags.and_then(|flags| flags.get(key)).copied() == Some(true);
-    if !flag_enabled("_sandboxSubscriptionUsage") {
-        return false;
-    }
-    cli_agent_type == "codex"
-        || (cli_agent_type == "antigravity" && flag_enabled("_refreshSubscriptionUsage"))
+    matches!(cli_agent_type, "codex" | "antigravity")
+        && feature_flags
+            .and_then(|flags| flags.get("_sandboxSubscriptionUsage"))
+            .copied()
+            == Some(true)
 }
 
 #[cfg(test)]
@@ -2502,42 +2500,14 @@ mod subscription_usage_observation_tests {
     use super::should_observe_subscription_usage;
 
     #[test]
-    fn codex_observation_depends_only_on_sandbox_subscription_usage_switch() {
+    fn observation_requires_supported_provider_and_sandbox_subscription_usage_flag() {
         let on = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
         let off = HashMap::from([("_sandboxSubscriptionUsage".to_string(), false)]);
-        let refresh_only = HashMap::from([("_refreshSubscriptionUsage".to_string(), true)]);
-        assert!(should_observe_subscription_usage("codex", Some(&on)));
-        assert!(!should_observe_subscription_usage("codex", Some(&off)));
-        assert!(!should_observe_subscription_usage(
-            "codex",
-            Some(&refresh_only)
-        ));
-        assert!(!should_observe_subscription_usage("codex", None));
-    }
-
-    #[test]
-    fn antigravity_observation_requires_shared_switch_and_due_flag() {
-        let due_and_on = HashMap::from([
-            ("_sandboxSubscriptionUsage".to_string(), true),
-            ("_refreshSubscriptionUsage".to_string(), true),
-        ]);
-        let not_due = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
-        let due_only = HashMap::from([("_refreshSubscriptionUsage".to_string(), true)]);
-        assert!(should_observe_subscription_usage(
-            "antigravity",
-            Some(&due_and_on)
-        ));
-        assert!(!should_observe_subscription_usage(
-            "antigravity",
-            Some(&not_due)
-        ));
-        assert!(!should_observe_subscription_usage(
-            "antigravity",
-            Some(&due_only)
-        ));
-        assert!(!should_observe_subscription_usage(
-            "claude",
-            Some(&due_and_on)
-        ));
+        for provider in ["codex", "antigravity"] {
+            assert!(should_observe_subscription_usage(provider, Some(&on)));
+            assert!(!should_observe_subscription_usage(provider, Some(&off)));
+            assert!(!should_observe_subscription_usage(provider, None));
+        }
+        assert!(!should_observe_subscription_usage("claude", Some(&on)));
     }
 }

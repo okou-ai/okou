@@ -27,9 +27,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::workload_containment::WorkloadContainment;
 
-/// ExecutionContext feature flag requesting one background Codex usage probe
-/// during a running sandbox turn.
-pub(crate) const REFRESH_SUBSCRIPTION_USAGE_FEATURE_FLAG: &str = "_refreshSubscriptionUsage";
+/// ExecutionContext feature flag requesting running-sandbox subscription-usage
+/// collection (including one background Codex usage probe during the turn).
+pub(crate) const SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG: &str = "_sandboxSubscriptionUsage";
 
 const RUNNING_SANDBOX_TRIGGER_TIMEOUT: Duration = Duration::from_secs(14);
 const RUNNING_SANDBOX_CLEANUP_GRACE: Duration = Duration::from_secs(1);

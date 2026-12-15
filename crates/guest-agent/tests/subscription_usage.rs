@@ -1594,7 +1594,7 @@ struct RunningSandboxLaunch<'a> {
     ca_cert_path: Option<&'a Path>,
     temp_parent: &'a Path,
     oauth_mode: bool,
-    refresh_flag: bool,
+    sandbox_subscription_usage_flag: bool,
     extra_user_env: &'a [(&'a str, &'a str)],
 }
 
@@ -1608,10 +1608,10 @@ fn spawn_running_sandbox_turn(
     fs::create_dir_all(&home)?;
     fs::create_dir_all(&payload_dir)?;
 
-    let feature_flags = if launch.refresh_flag {
-        r#"{"_sandboxSubscriptionUsage":true,"_refreshSubscriptionUsage":true}"#.to_string()
-    } else {
+    let feature_flags = if launch.sandbox_subscription_usage_flag {
         r#"{"_sandboxSubscriptionUsage":true}"#.to_string()
+    } else {
+        "{}".to_string()
     };
     let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
     fs::write(
@@ -1724,7 +1724,7 @@ async fn running_sandbox_background_trigger_gating_and_cleanup() -> TestResult {
         "rate_limit_reset_credits": { "available_count": 2 }
     });
 
-    // 1. OAuth mode + _refreshSubscriptionUsage triggers one background /wham/usage probe
+    // 1. OAuth mode + _sandboxSubscriptionUsage triggers one background /wham/usage probe
     //    with excludeResetCreditDetails=true (no /rate-limit-reset-credits call).
     {
         let https = ControlledHttpsServer::start(
@@ -1747,7 +1747,7 @@ async fn running_sandbox_background_trigger_gating_and_cleanup() -> TestResult {
                 ca_cert_path: Some(&https.ca_cert_path),
                 temp_parent: temp_parent.path(),
                 oauth_mode: true,
-                refresh_flag: true,
+                sandbox_subscription_usage_flag: true,
                 extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &release_str)],
             },
         )?;
@@ -1783,8 +1783,8 @@ async fn running_sandbox_background_trigger_gating_and_cleanup() -> TestResult {
         assert_dir_empty(temp_parent.path())?;
     }
 
-    // 2. Without _refreshSubscriptionUsage OR without OAuth mode, zero background probes spawn.
-    for (run_id, oauth_mode, refresh_flag) in [
+    // 2. Without _sandboxSubscriptionUsage OR without OAuth mode, zero background probes spawn.
+    for (run_id, oauth_mode, sandbox_subscription_usage_flag) in [
         ("bg-trigger-flag-off", true, false),
         ("bg-trigger-non-oauth", false, true),
     ] {
@@ -1806,7 +1806,7 @@ async fn running_sandbox_background_trigger_gating_and_cleanup() -> TestResult {
                 ca_cert_path: Some(&https.ca_cert_path),
                 temp_parent: temp_parent.path(),
                 oauth_mode,
-                refresh_flag,
+                sandbox_subscription_usage_flag,
                 extra_user_env: &[("FAKE_MAIN_WAIT_MS", "250")],
             },
         )?;
@@ -1863,7 +1863,7 @@ wait
                 ca_cert_path: None,
                 temp_parent: temp_parent.path(),
                 oauth_mode: true,
-                refresh_flag: true,
+                sandbox_subscription_usage_flag: true,
                 extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &ready_str)],
             },
         )?;

@@ -487,7 +487,7 @@ describe("Unified MITM subscription usage webhook", () => {
   );
 
   it(
-    "emits _refreshSubscriptionUsage only when cache is due, populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL, and rolls back cleanly when disabled",
+    "emits _sandboxSubscriptionUsage only when cache is due, populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL, and rolls back cleanly when disabled",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
@@ -545,11 +545,10 @@ describe("Unified MITM subscription usage webhook", () => {
       ephemeralCalls = 0;
       directCalls = 0;
 
-      // Empty cache -> Run admission emits both _sandboxSubscriptionUsage and _refreshSubscriptionUsage.
+      // Empty cache -> Run admission emits _sandboxSubscriptionUsage.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
       expect(run1.execution.featureFlags).toStrictEqual({
         [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        _refreshSubscriptionUsage: true,
       });
 
       const published = await publishUsage(run1.execution.firewallToken, {
@@ -568,11 +567,9 @@ describe("Unified MITM subscription usage webhook", () => {
       });
       expect(published).toStrictEqual({ status: "published" });
 
-      // Fresh cache -> next Run admission enables host MITM observation without triggering a background probe.
+      // Fresh cache -> next Run admission omits _sandboxSubscriptionUsage.
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
-      expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(run2.execution.featureFlags).toBeUndefined();
 
       // List reads receive fresh snapshot with 0 EphemeralTask and 0 direct reads.
       const item = await listSubscription(actor, account.providerId);
@@ -598,7 +595,7 @@ describe("Unified MITM subscription usage webhook", () => {
         12,
       );
 
-      // Host-observed 401 arms 60m cooldown -> Run admission omits _refreshSubscriptionUsage
+      // Host-observed 401 arms 60m cooldown -> Run admission omits _sandboxSubscriptionUsage
       // even after the 5m cache TTL expires.
       mockNow(start + FIVE_MINUTES_MS + 2000);
       await expect(
@@ -612,9 +609,7 @@ describe("Unified MITM subscription usage webhook", () => {
       mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await refreshRunnerHeartbeat();
       const run3 = await launchCodexRun(actor, tokens, "Cooldown Codex run");
-      expect(run3.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(run3.execution.featureFlags).toBeUndefined();
 
       // Disabling the flag ignores running-sandbox webhooks and rolls back
       // immediately to direct API reads.
@@ -1271,7 +1266,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       ephemeralCalls = 0;
       directCalls = 0;
 
-      // Empty cache -> due-only admission grants antigravity:quota-summary and sets both flags.
+      // Empty cache -> due-only admission grants antigravity:quota-summary and sets _sandboxSubscriptionUsage.
       const run1 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1284,7 +1279,6 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       });
       expect(run1.execution.featureFlags).toStrictEqual({
         [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        _refreshSubscriptionUsage: true,
       });
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
@@ -1339,7 +1333,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
 
-      // Fresh cache -> next Run admission keeps antigravity:quota-summary in deny and omits _refreshSubscriptionUsage.
+      // Fresh cache -> next Run admission keeps antigravity:quota-summary in deny and omits _sandboxSubscriptionUsage.
       const run2 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1348,9 +1342,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       expect(
         run2.execution.networkPolicies?.["model-provider:antigravity"]?.deny,
       ).toContain("antigravity:quota-summary");
-      expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(run2.execution.featureFlags).toBeUndefined();
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
       // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.
@@ -1521,9 +1513,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         runCooldown.execution.networkPolicies?.["model-provider:antigravity"]
           ?.deny,
       ).toContain("antigravity:quota-summary");
-      expect(runCooldown.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(runCooldown.execution.featureFlags).toBeUndefined();
 
       const staleDuringCooldown = await listSubscription(actor, accountId);
       expect(ephemeralCalls).toBe(0);
