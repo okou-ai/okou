@@ -1,5 +1,6 @@
 import { matchShortcut, isEditableTarget } from "@okouai/ui";
 import { onDomEventFn } from "../signals/utils.ts";
+import { captureKeyboardShortcut } from "./posthog.ts";
 
 type GlobalShortcutCallback = (e: KeyboardEvent) => void | Promise<void>;
 
@@ -60,6 +61,9 @@ export function setupGlobalShortcut(
         }
         e.preventDefault();
         e.stopPropagation();
+        if (!e.repeat) {
+          captureKeyboardShortcut(shortcut);
+        }
         return binding.run(e);
       }
     }
