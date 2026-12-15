@@ -206,7 +206,10 @@ enables screenshots and capture. Remote Desktop requires both. Current
 sharing recipients can access the desktop subject to the existing access
 policy. After SSH or unattended setup, run `okou-node doctor --fix` locally
 as the same user. Select the application identified by the running host
-in **System Settings → Privacy & Security**. Return to the terminal to
+in **System Settings → Privacy & Security**. If the recording pane has
+two sections, enable the app in the upper **Screen & System Audio Recording**
+section. **System Audio Recording Only** cannot capture the screen.
+Return to the terminal to
 recheck. Allow up to 15 seconds for capability changes to propagate.
 
 A locked session limits GUI automation. Locking alone does not revoke

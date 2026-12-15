@@ -159,17 +159,26 @@ pub(super) async fn probe(
             return;
         }
     }
-    if request != Request::Guide && report.guide {
+    if report.guide {
         let app = if embedded {
             "Okou.app"
         } else {
             "Okou Node.app"
         };
-        report.line(
-            "NEXT",
-            "Permission setup",
-            &format!("Run okou-node doctor --fix in a local interactive terminal on this Mac. Review {app} in System Settings > Privacy & Security."),
-        );
+        if request != Request::Guide {
+            report.line(
+                "NEXT",
+                "Permission setup",
+                &format!("Run okou-node doctor --fix in a local interactive terminal on this Mac. Review {app} in System Settings > Privacy & Security."),
+            );
+        }
+        if !screen.recording {
+            report.line(
+                "NEXT",
+                "Screen Recording",
+                &format!("Enable {app} under Screen & System Audio Recording (upper section). System Audio Recording Only cannot capture the screen."),
+            );
+        }
     }
     if request == Request::Guide
         && report.guide

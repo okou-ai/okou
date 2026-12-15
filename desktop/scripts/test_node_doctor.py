@@ -67,6 +67,8 @@ def check_transitions(node, home, env):
                 while b"node.screen.v2 enabled locally" not in output:
                     assert select.select([master], [], [], 10)[0], output
                     output += os.read(master, 4096)
+                assert b"Enable Okou Node.app under Screen & System Audio Recording" in output, output
+                assert b"System Audio Recording Only" in output, output
                 assert b"press Return to recheck" in output, output
                 assert process.wait(timeout=5) == 1  # offline fixture
             finally:
@@ -90,6 +92,7 @@ def check_transitions(node, home, env):
         assert result.returncode == 1
         assert "node.screen.v2 enabled locally" in result.stdout
         assert "Screen Recording granted" in result.stdout
+        assert "System Audio Recording Only" not in result.stdout
         assert ("Screen locked" in result.stdout) == locked
         assert "Missing." not in result.stdout
         assert marker.read_text() == "requested\n"
