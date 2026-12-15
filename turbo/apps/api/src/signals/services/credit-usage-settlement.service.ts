@@ -23,8 +23,8 @@ import {
   UsageSettlementSnapshotConflict,
   requiredSettlementDebit,
   type PreparedUsageBatch,
-  reportCommittedSettlementPricing,
 } from "./credit-usage-batch";
+import { priceUsageEvents } from "./credit-usage-pricing";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
@@ -223,7 +223,7 @@ export const settleOrgUsage$ = command(
     }
     const { result, startedAt } = outcome.value;
     if (result.work.pendingEvents) {
-      reportCommittedSettlementPricing(args.orgId, batch);
+      priceUsageEvents(batch.records, batch.prices, args.orgId);
     }
     return completeSettlementReceipt(result, startedAt);
   },

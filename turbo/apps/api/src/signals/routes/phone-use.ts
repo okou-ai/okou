@@ -17,6 +17,7 @@ import {
   inArray,
   lte,
   not,
+  notExists,
   or,
   sql,
   type SQL,
@@ -1002,7 +1003,7 @@ const activeNativeRun$ = command(
 );
 const claimPhoneOperation$ = command(
   async (
-    { get, set },
+    { set },
     device: typeof devices.$inferSelect,
     claim: {
       readonly threadId?: string;
@@ -1011,20 +1012,8 @@ const claimPhoneOperation$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const [running] = await get(db$)
-      .select({ id: operations.id })
-      .from(operations)
-      .where(
-        and(
-          eq(operations.deviceId, device.id),
-          inArray(operations.status, ["running", "approval_required"]),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (running) {
-      return { status: 200 as const, body: { operation: null } };
-    }
+    const db = set(writeDb$);
+    const now = nowDate();
     const liveGrant = and(
       phoneOperationDeviceAuthority(device, true, claim.threadId),
       claim.activeRunId ? eq(operations.runId, claim.activeRunId) : undefined,
@@ -1032,34 +1021,38 @@ const claimPhoneOperation$ = command(
         ? eq(operations.grantId, claim.activeGrantId)
         : undefined,
     );
-    const [candidate] = await get(db$)
-      .select()
+    const candidateId = db
+      .select({ id: operations.id })
       .from(operations)
       .where(
         and(
           eq(operations.deviceId, device.id),
           eq(operations.status, "queued"),
-          gt(operations.expiresAt, nowDate()),
+          gt(operations.expiresAt, now),
           liveGrant,
         ),
       )
       .orderBy(asc(operations.createdAt))
       .limit(1);
-    signal.throwIfAborted();
-    if (!candidate) {
-      return { status: 200 as const, body: { operation: null } };
-    }
-    const [row] = await set(writeDb$)
+    const [row] = await db
       .update(operations)
       .set({ status: "running", claimedGeneration: device.generation })
       .where(
         and(
-          liveGrant,
-          eq(operations.id, candidate.id),
-          eq(operations.status, "queued"),
-          gt(operations.expiresAt, nowDate()),
+          inArray(operations.id, candidateId),
+          notExists(
+            db
+              .select({ id: operations.id })
+              .from(operations)
+              .where(
+                and(
+                  eq(operations.deviceId, device.id),
+                  inArray(operations.status, ["running", "approval_required"]),
+                ),
+              ),
+          ),
           exists(
-            get(db$)
+            db
               .select({ id: devices.id })
               .from(devices)
               .where(

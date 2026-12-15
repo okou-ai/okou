@@ -290,7 +290,6 @@ export async function downloadAttachmentUrl(
 
 export async function copyAttachmentLinkToClipboard(
   url: string,
-  toastId?: string | number,
   signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
@@ -301,7 +300,6 @@ export async function copyAttachmentLinkToClipboard(
       i18n.t(($) => {
         return $.artifacts.toasts.linkCopied;
       }),
-      { id: toastId },
     );
     return;
   }
@@ -309,6 +307,5 @@ export async function copyAttachmentLinkToClipboard(
     i18n.t(($) => {
       return $.artifacts.toasts.copyLinkFailed;
     }),
-    { id: toastId },
   );
 }

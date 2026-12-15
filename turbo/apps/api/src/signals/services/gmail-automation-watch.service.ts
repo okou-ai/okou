@@ -49,8 +49,6 @@ type EnsureGmailWatchResult =
 type GmailWatchReconcileResult =
   | { readonly kind: "unchanged" }
   | { readonly kind: "renewed" }
-  | { readonly kind: "stopped" }
-  | { readonly kind: "local_removed" }
   | { readonly kind: "failed" };
 
 export type GmailWatchStateRow = typeof gmailWatchStates.$inferSelect;
@@ -355,7 +353,7 @@ export const reconcileGmailPhysicalScope$ = command(
     });
     await set(removeInactiveGmailWatchStates$, args, signal);
     if (active.length === 0) {
-      return states.length === 0 ? { kind: "unchanged" } : { kind: "stopped" };
+      return { kind: "unchanged" };
     }
     const renewBefore = args.renewBefore;
     if (
@@ -367,9 +365,7 @@ export const reconcileGmailPhysicalScope$ = command(
         );
       })
     ) {
-      return active.length === states.length
-        ? { kind: "unchanged" }
-        : { kind: "local_removed" };
+      return { kind: "unchanged" };
     }
     let source: (typeof active)[number] | null = null;
     let access: GmailAccess | null = null;

@@ -174,9 +174,7 @@ export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
  * Coalesce rapid search input into one discovery lookup after a quiet pause.
  * Direct URL or state changes that bypass `scheduleKeyword$` resolve without waiting.
  */
-export function createDebouncedConnectorKeyword(
-  delayMs = CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
-) {
+export function createDebouncedConnectorKeyword() {
   const pending$ = state<{
     readonly keyword: string;
     readonly promise: Promise<string>;
@@ -188,7 +186,10 @@ export function createDebouncedConnectorKeyword(
       return keyword;
     },
   );
-  const schedule$ = debounceCommand(resolveKeyword$, delayMs);
+  const schedule$ = debounceCommand(
+    resolveKeyword$,
+    CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
+  );
 
   const scheduleKeyword$ = command(
     ({ set }, keyword: string, signal: AbortSignal): void => {

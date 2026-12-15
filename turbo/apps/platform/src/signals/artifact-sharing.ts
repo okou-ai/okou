@@ -312,7 +312,7 @@ function createArtifactShareSession(source: ArtifactShareSource) {
     if (!details?.status) {
       set(open$, false);
       if (details) {
-        await copyAttachmentLinkToClipboard(details.copyUrl, undefined, signal);
+        await copyAttachmentLinkToClipboard(details.copyUrl, signal);
       }
     }
   });

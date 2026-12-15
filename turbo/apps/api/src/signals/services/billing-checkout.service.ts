@@ -233,10 +233,8 @@ function knownPriceIdsForTier(
 }
 
 /** Legacy prices remain available only for existing-subscription management. */
-export function activeLegacyPlanPriceId(
-  tier: SubscriptionCheckoutTier,
-): string | undefined {
-  return legacyPriceIdsForTier(tier)?.[0];
+export function activeLegacyPlanPriceId(): string | undefined {
+  return legacyPriceIdsForTier("pro")?.[0];
 }
 
 export function activeUsagePackPlanPriceId(
@@ -498,7 +496,6 @@ export const previewExistingBillingCreditPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: billing.customerId,
         subscriptionId: billing.subscriptionId,
       },
@@ -645,7 +642,6 @@ export const confirmExistingBillingCreditPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: billing.customerId,
         subscriptionId: billing.subscriptionId,
       },
@@ -967,7 +963,6 @@ export const previewInitialConcurrencyPurchase$ = command(
         subscriptionId,
         priceId: args.priceId,
         quantity: args.quantity,
-        mode: "absolute",
         hasScheduledConcurrencyChange: false,
       },
       signal,

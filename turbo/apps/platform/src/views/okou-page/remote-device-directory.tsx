@@ -136,13 +136,10 @@ import { shouldHandleLinkClick } from "../router/link-click.ts";
 
 export const directoryParams = Object.freeze({ scope: "remote-control" });
 
-export function deviceLink(deviceId?: string, keywords?: string) {
+export function deviceLink(deviceId?: string) {
   const searchParams = new URLSearchParams(directoryParams);
   if (deviceId) {
     searchParams.set("remoteDevice", deviceId);
-  }
-  if (keywords) {
-    searchParams.set("keywords", keywords);
   }
   return { searchParams };
 }

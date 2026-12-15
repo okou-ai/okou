@@ -3284,23 +3284,12 @@ const reconcileMigration$ = command(
       };
     }
     if (!legacyMigrationShape(migration, subscription)) {
-      if (
-        await (async () => {
-          const failedMigration = migration;
-          const completedAt = nowDate();
-          const plan = changedMigrationFailureWritePlan(
-            failedMigration,
-            completedAt,
-          );
-          const failed = await db
-            .update(usagePackSubscriptionMigrations)
-            .set(plan.values)
-            .where(plan.condition);
-          return Boolean(failed.rowCount);
-        })()
-      ) {
-        return { status: "failed", orgId: migration.orgId };
-      }
+      const plan = changedMigrationFailureWritePlan(migration, nowDate());
+      await db
+        .update(usagePackSubscriptionMigrations)
+        .set(plan.values)
+        .where(plan.condition);
+      signal.throwIfAborted();
       return { status: "failed", orgId: migration.orgId };
     }
     if (migration.status === "applying" || migration.status === "revising") {

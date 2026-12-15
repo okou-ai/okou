@@ -212,18 +212,20 @@ const syncCurrentMemberLimit$ = command(
       }
     }
     const match = samePolicy(orgId, saved);
-    const [confirmed] =
+    const confirmed =
       actual === target && confirmedPolicy
-        ? await db.select({ orgId: plans.orgId }).from(plans).where(match)
-        : await db
-            .update(plans)
-            .set({
-              clerkMemberLimitBeforeFree: previous,
-              clerkSyncedFreeMemberLimit: marker,
-              clerkMemberLimitWriteTarget: null,
-            })
-            .where(match)
-            .returning({ orgId: plans.orgId });
+        ? (await db.select({ orgId: plans.orgId }).from(plans).where(match))
+            .length > 0
+        : ((
+            await db
+              .update(plans)
+              .set({
+                clerkMemberLimitBeforeFree: previous,
+                clerkSyncedFreeMemberLimit: marker,
+                clerkMemberLimitWriteTarget: null,
+              })
+              .where(match)
+          ).rowCount ?? 0) > 0;
     signal.throwIfAborted();
     if (confirmed) {
       return { ...access, limit: free ? target : null };

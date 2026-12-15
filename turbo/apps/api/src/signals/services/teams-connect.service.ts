@@ -641,7 +641,6 @@ export const publishTeamsChanged$ = command(
     args: {
       readonly orgId?: string | null;
       readonly userIds?: readonly string[];
-      readonly payload?: unknown;
     },
     signal: AbortSignal,
   ): Promise<void> => {

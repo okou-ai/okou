@@ -37,7 +37,7 @@ import {
 } from "./connector-catalog-compatibility.service";
 import {
   connectorRuntimeCatalogDetail,
-  materializeConnectorRuntimeConnector,
+  runtimeConnector,
   materializeConnectorRuntimeLookup,
   uniqueSortedConnectorSlugs,
   type ConnectorRuntimeCatalogDetail,
@@ -591,11 +591,11 @@ function populateGenerationCacheFromRows(args: {
   for (const { execution, skillPublication } of materializedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
-      runtimeConnector: materializeConnectorRuntimeConnector({
-        connector: execution,
+      runtimeConnector: runtimeConnector(
+        execution,
         filteredMethodKeys,
-        catalogDetail: connectorRuntimeCatalogDetail(execution),
-      }),
+        connectorRuntimeCatalogDetail(execution),
+      ),
       skillPublication,
     };
     resolvedBySlug.set(execution.slug, cachedEntry);

@@ -1454,9 +1454,7 @@ function connectorTokenOutputMetadataForAuthMethod(args: {
 
     case "manual":
     case "managed":
-    case "none": {
-      return undefined;
-    }
+    case "none":
     case "automatic": {
       return undefined;
     }

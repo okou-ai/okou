@@ -1,16 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { command, computed } from "ccstate";
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { backgroundJobDatabaseNow } from "./background-job.service";
 import {
@@ -53,7 +44,6 @@ type StartUserExportResult =
       readonly kind: "accepted";
       readonly jobId: string;
       readonly status: ActiveExportJobStatus;
-      readonly shouldExecute: boolean;
     }
   | { readonly kind: "rate_limited" };
 
@@ -311,9 +301,6 @@ export const startUserExport$ = command(
       .select({
         id: claimed.id,
         status: claimed.status,
-        shouldExecute: exists(db.select().from(scheduled))
-          .mapWith(pgBooleanDecoder)
-          .as("should_execute"),
       })
       .from(claimed)
       .unionAll(
@@ -321,9 +308,6 @@ export const startUserExport$ = command(
           .select({
             id: active.id,
             status: active.status,
-            shouldExecute: sql`false`
-              .mapWith(pgBooleanDecoder)
-              .as("should_execute"),
           })
           .from(active),
       )
@@ -343,7 +327,6 @@ export const startUserExport$ = command(
       kind: "accepted",
       jobId: admitted.id,
       status: activeExportJobStatusSchema.parse(admitted.status),
-      shouldExecute: admitted.shouldExecute,
     };
   },
 );
@@ -412,7 +395,6 @@ export const userExportReadyEmail$ = command(
       readonly userId: string;
       readonly downloadUrl: string;
       readonly expiresAt: Date;
-      readonly artifactCount: number;
     },
     signal: AbortSignal,
   ): Promise<OutboundEmail> => {
@@ -436,21 +418,14 @@ export const userExportReadyEmail$ = command(
         props: {
           downloadUrl: args.downloadUrl,
           expiresAt: formattedExpiry,
-          artifactCount: args.artifactCount,
         },
       },
     };
   },
 );
 
-function exportStartResponse(
-  result: Extract<StartUserExportResult, { readonly kind: "accepted" }>,
-): UserExportStartResponse {
-  return { jobId: result.jobId, status: result.status };
-}
-
 export function toUserExportStartResponse(
   result: Extract<StartUserExportResult, { readonly kind: "accepted" }>,
 ): UserExportStartResponse {
-  return exportStartResponse(result);
+  return { jobId: result.jobId, status: result.status };
 }

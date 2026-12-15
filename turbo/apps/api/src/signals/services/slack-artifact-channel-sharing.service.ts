@@ -122,7 +122,6 @@ interface ChannelCoverage {
   readonly recipients: readonly ArtifactChannelRecipient[];
   readonly unresolved: readonly string[];
   readonly unconfirmed: number;
-  readonly pendingInvitations: number;
   readonly complete: boolean;
   readonly senderIsMember: boolean;
 }
@@ -150,7 +149,6 @@ const channelCoverage$ = command(
         recipients: [],
         unresolved: [],
         unconfirmed: 0,
-        pendingInvitations: 0,
         complete: listed.ok,
         senderIsMember: false,
       };
@@ -216,11 +214,7 @@ const channelCoverage$ = command(
     const unresolved: string[] = [];
     const seen = new Set<string>();
     let unconfirmed = 0;
-    let pendingInvitations = 0;
     for (const member of access) {
-      if (member.kind === "invited") {
-        pendingInvitations++;
-      }
       if (member.kind === "unknown") {
         unresolved.push(member.memberId);
       }
@@ -237,7 +231,6 @@ const channelCoverage$ = command(
       recipients,
       unresolved,
       unconfirmed,
-      pendingInvitations,
       complete: true,
       senderIsMember: true,
     };
@@ -249,8 +242,7 @@ function everyoneCanView(coverage: ChannelCoverage): boolean {
     coverage.complete &&
     coverage.senderIsMember &&
     coverage.recipients.length === 0 &&
-    coverage.unresolved.length === 0 &&
-    coverage.pendingInvitations === 0
+    coverage.unresolved.length === 0
   );
 }
 
@@ -391,10 +383,7 @@ export const promptSlackArtifactChannelSharing$ = command(
         title: resource.title,
         audience: resource.audience,
         missing: coverage.recipients.length - coverage.unconfirmed,
-        unknown:
-          coverage.unresolved.length +
-          coverage.unconfirmed +
-          coverage.pendingInvitations,
+        unknown: coverage.unresolved.length + coverage.unconfirmed,
       });
       const result = await actor.client.postEphemeral({
         channel: args.channelId,

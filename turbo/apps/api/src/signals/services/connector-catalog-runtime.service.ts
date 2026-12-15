@@ -595,7 +595,7 @@ function runtimeConnectorMethods(
   return { methods, authoredVisibleMethodIds };
 }
 
-function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
+export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
   connector: ConnectorCatalogExecutionConnector,
   filteredMethodKeys: ReadonlySet<string>,
   catalogConnector: Detail,
@@ -610,20 +610,6 @@ function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
     ),
     skillSourceVersionId: connector.skillSourceVersionId,
   };
-}
-
-export function materializeConnectorRuntimeConnector<
-  Detail extends ConnectorRuntimeCatalogDetail,
->(args: {
-  readonly connector: ConnectorCatalogExecutionConnector;
-  readonly filteredMethodKeys: ReadonlySet<string>;
-  readonly catalogDetail: Detail;
-}): ConnectorRuntimeConnector<Detail> {
-  return runtimeConnector(
-    args.connector,
-    args.filteredMethodKeys,
-    args.catalogDetail,
-  );
 }
 
 export function connectorRuntimeCatalogDetail(

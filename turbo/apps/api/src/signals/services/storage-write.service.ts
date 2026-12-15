@@ -98,13 +98,6 @@ type PrepareStorageResponse =
     }
   | StorageErrorResponse;
 
-function payloadTooLarge(message: string): StorageErrorResponse {
-  return {
-    status: 413,
-    body: { error: { message, code: "PAYLOAD_TOO_LARGE" } },
-  };
-}
-
 function storageServiceNotConfigured(): StorageErrorResponse {
   return {
     status: 500,
@@ -326,7 +319,7 @@ const createStorageUploadResponse$ = command(
           args.bucket,
           archiveKey,
           "application/gzip",
-          { usePublicEndpoint: true },
+          undefined,
           signal,
         ),
       ),
@@ -335,7 +328,7 @@ const createStorageUploadResponse$ = command(
           args.bucket,
           manifestKey,
           "application/json",
-          { usePublicEndpoint: true },
+          undefined,
           signal,
         ),
       ),
@@ -546,9 +539,15 @@ const prepareStorageUploadForStorage$ = command(
   ): Promise<PrepareStorageResponse> => {
     const declaredSize = totalSize(files);
     if (declaredSize > MAX_FILE_SIZE_BYTES) {
-      return payloadTooLarge(
-        "Upload rejected: total file size exceeds 100MB limit",
-      );
+      return {
+        status: 413,
+        body: {
+          error: {
+            message: "Upload rejected: total file size exceeds 100MB limit",
+            code: "PAYLOAD_TOO_LARGE",
+          },
+        },
+      };
     }
 
     const storage = await set(refreshOwnedStorage$, owner, signal);

@@ -374,7 +374,6 @@ export const prepareArtifactContentEdit$ = command(
         staged.key,
         file.contentType,
         {
-          usePublicEndpoint: true,
           contentLength: size,
           immutableChecksum: headers["x-amz-checksum-sha256"],
         },

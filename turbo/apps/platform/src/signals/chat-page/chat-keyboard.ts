@@ -13,7 +13,6 @@ import {
   clearChatThreadEmojiFromThreadMeta$,
   openRenameChatThreadDialogFromThreadMeta$,
   setChatThreadEmojiFromThreadMeta$,
-  type RenameChatThreadDialogRequest,
 } from "./chat-thread-rename.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
@@ -200,192 +199,125 @@ function menuThreadId(target: EventTarget | null): string | null {
   );
 }
 
-function setupChatPageGlobalShortcutListener(
-  {
-    actions,
-    doc,
-  }: {
-    actions: ChatPageShortcutActions;
-    doc: Document;
-  },
-  signal: AbortSignal,
-): void {
-  setupGlobalShortcut(createChatPageShortcutBindings(actions), signal, {
-    doc,
-  });
-}
-
-const setFocusedThreadEmoji$ = command(
-  async (
-    { set },
-    args: {
-      thread: ChatPanelSignals;
-      emoji: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    await set(
-      setChatThreadEmojiFromThreadMeta$,
-      {
-        threadId: args.thread.threadId,
-        emoji: args.emoji,
-      },
-      signal,
-    );
-  },
-);
-
-const clearFocusedThreadEmoji$ = command(
-  async ({ set }, args: { thread: ChatPanelSignals }, signal: AbortSignal) => {
-    await set(
-      clearChatThreadEmojiFromThreadMeta$,
-      {
-        threadId: args.thread.threadId,
-      },
-      signal,
-    );
-  },
-);
-
 const setupChatPageShortcutActions$ = command(
   (
     { get, set },
     { doc, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
     signal: AbortSignal,
   ) => {
-    setupChatPageGlobalShortcutListener(
-      {
-        actions: {
-          canToggleThreadState: (event) => {
-            return !event.isComposing && event.keyCode !== 229;
-          },
-          clearEmoji: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(clearFocusedThreadEmoji$, { thread }, signal);
-            }
-          },
-          openEmojiMenu: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(openFocusedThreadEmojiMenu$, { thread }, signal);
-            }
-          },
-          renameThread: async (event) => {
-            const thread = focusedThread();
-            const threadId =
-              menuThreadId(event.target) ??
-              thread?.threadId ??
-              get(currentChatThreadId$);
-            if (threadId) {
-              const request = await set(
-                renameDialogRequestForThread$,
-                thread?.threadId === threadId ? thread : null,
-                threadId,
-                signal,
-              );
-              await set(
-                openRenameChatThreadDialogFromThreadMeta$,
-                request,
-                signal,
-              );
-            }
-          },
-          navigateNext: () => {
-            return navigateFocusedThread("next");
-          },
-          navigatePrev: () => {
-            return navigateFocusedThread("prev");
-          },
-          scrollBottom: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(scrollCurrentThread$, thread, "bottom", signal);
-            }
-          },
-          scrollTop: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(scrollCurrentThread$, thread, "top", signal);
-            }
-          },
-          setEmoji: async (emoji) => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(setFocusedThreadEmoji$, { thread, emoji }, signal);
-            }
-          },
-          toggleVoiceInput: () => {
-            const thread = focusedThread();
-            if (thread) {
-              set(thread.composer.voice.toggle$);
-            }
-          },
-          toggleThreadPin: async (event) => {
-            if (event.repeat) {
-              return;
-            }
-            const thread = focusedThread();
-            const threadId = menuThreadId(event.target) ?? thread?.threadId;
-            if (threadId) {
-              await set(
-                get(chatThreadMetaMap$).get(threadId)?.pinnedAt
-                  ? unpinChatThread$
-                  : pinChatThread$,
-                threadId,
-                signal,
-              );
-            }
-          },
-          toggleThreadArchive: async (event) => {
-            if (event.repeat) {
-              return;
-            }
-            const thread = focusedThread();
-            const threadId = menuThreadId(event.target) ?? thread?.threadId;
-            if (threadId) {
-              await set(
-                setChatThreadArchivedWithFeedback$,
-                {
-                  threadId,
-                  archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
-                },
-                signal,
-              );
-            }
-          },
+    setupGlobalShortcut(
+      createChatPageShortcutBindings({
+        canToggleThreadState: (event) => {
+          return !event.isComposing && event.keyCode !== 229;
         },
-        doc,
-      },
+        clearEmoji: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(
+              clearChatThreadEmojiFromThreadMeta$,
+              { threadId: thread.threadId },
+              signal,
+            );
+          }
+        },
+        openEmojiMenu: () => {
+          const thread = focusedThread();
+          if (thread) {
+            set(openChatThreadEmojiMenu$, {
+              threadId: thread.threadId,
+              title: get(thread.threadMeta$)?.title,
+            });
+          }
+        },
+        renameThread: async (event) => {
+          const thread = focusedThread();
+          const threadId =
+            menuThreadId(event.target) ??
+            thread?.threadId ??
+            get(currentChatThreadId$);
+          if (threadId) {
+            const threadMeta =
+              thread?.threadId === threadId
+                ? get(thread.threadMeta$)
+                : (get(chatThreadMetaMap$).get(threadId) ?? null);
+            await set(
+              openRenameChatThreadDialogFromThreadMeta$,
+              { threadId, title: threadMeta?.title },
+              signal,
+            );
+          }
+        },
+        navigateNext: () => {
+          return navigateFocusedThread("next");
+        },
+        navigatePrev: () => {
+          return navigateFocusedThread("prev");
+        },
+        scrollBottom: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(scrollCurrentThread$, thread, "bottom", signal);
+          }
+        },
+        scrollTop: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(scrollCurrentThread$, thread, "top", signal);
+          }
+        },
+        setEmoji: async (emoji) => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(
+              setChatThreadEmojiFromThreadMeta$,
+              { threadId: thread.threadId, emoji },
+              signal,
+            );
+          }
+        },
+        toggleVoiceInput: () => {
+          const thread = focusedThread();
+          if (thread) {
+            set(thread.composer.voice.toggle$);
+          }
+        },
+        toggleThreadPin: async (event) => {
+          if (event.repeat) {
+            return;
+          }
+          const thread = focusedThread();
+          const threadId = menuThreadId(event.target) ?? thread?.threadId;
+          if (threadId) {
+            await set(
+              get(chatThreadMetaMap$).get(threadId)?.pinnedAt
+                ? unpinChatThread$
+                : pinChatThread$,
+              threadId,
+              signal,
+            );
+          }
+        },
+        toggleThreadArchive: async (event) => {
+          if (event.repeat) {
+            return;
+          }
+          const thread = focusedThread();
+          const threadId = menuThreadId(event.target) ?? thread?.threadId;
+          if (threadId) {
+            await set(
+              setChatThreadArchivedWithFeedback$,
+              {
+                threadId,
+                archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
+              },
+              signal,
+            );
+          }
+        },
+      }),
       signal,
+      { doc },
     );
-  },
-);
-
-const openFocusedThreadEmojiMenu$ = command(
-  ({ get, set }, args: { thread: ChatPanelSignals }, _signal: AbortSignal) => {
-    const threadMeta = get(args.thread.threadMeta$);
-    set(openChatThreadEmojiMenu$, {
-      threadId: args.thread.threadId,
-      title: threadMeta?.title,
-    });
-  },
-);
-
-const renameDialogRequestForThread$ = command(
-  (
-    { get },
-    thread: ChatPanelSignals | null,
-    threadId: string,
-    _signal: AbortSignal,
-  ): RenameChatThreadDialogRequest => {
-    const threadMeta = thread
-      ? get(thread.threadMeta$)
-      : (get(chatThreadMetaMap$).get(threadId) ?? null);
-    return {
-      threadId,
-      title: threadMeta?.title,
-    };
   },
 );
 

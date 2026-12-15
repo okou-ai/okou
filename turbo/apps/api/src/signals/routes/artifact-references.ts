@@ -225,11 +225,7 @@ const resolveReference$ = command(
               )
             : await set(
                 resolveArtifactShare$,
-                {
-                  id: record.shareId,
-                  userId: auth.userId,
-                  allowPrivateOwner: true,
-                },
+                { id: record.shareId, userId: auth.userId },
                 signal,
               );
         return okOrUnavailable(shared);
@@ -247,11 +243,7 @@ const resolveReference$ = command(
       return artifactUnavailable();
     }
     return okOrUnavailable(
-      await set(
-        resolveArtifactShare$,
-        { id, userId: auth.userId, allowPrivateOwner: true },
-        signal,
-      ),
+      await set(resolveArtifactShare$, { id, userId: auth.userId }, signal),
     );
   },
 );

@@ -15,11 +15,7 @@ const reconcileBrowsersRoute$ = cronRoute(
       set(reconcileBrowsers$, null, signal),
     ]);
     signal.throwIfAborted();
-    const screenshots = await set(
-      cleanupBrowserScreenshots$,
-      { limit: 20, chatThreadId: null },
-      signal,
-    );
+    const screenshots = await set(cleanupBrowserScreenshots$, null, signal);
     return {
       checked: userActions + browsers.checked + screenshots.checked,
       stopped: browsers.stopped + screenshots.cleaned,

@@ -23,8 +23,7 @@ type RestoreResult =
       readonly checkoutUrl: string;
     }
   | { readonly ok: false; readonly reason: "no_subscription" }
-  | { readonly ok: false; readonly reason: "not_scheduled" }
-  | { readonly ok: false; readonly reason: "billing_changed" };
+  | { readonly ok: false; readonly reason: "not_scheduled" };
 
 interface RestoreArgs {
   readonly orgId: string;

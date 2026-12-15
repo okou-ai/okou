@@ -888,65 +888,6 @@ const pollClaimedSession$ = command(
   },
 );
 
-const createDeviceAuthSession$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorSlug: ConnectorSlug;
-      readonly authMethod: ConnectorAuthMethodId;
-      readonly account: ConnectorAccountMutationIntent;
-      readonly sessionToken: string;
-      readonly encryptedProviderState: string;
-      readonly oauthRequestedScopes: readonly string[];
-      readonly userCode: string;
-      readonly verificationUri: string;
-      readonly verificationUriComplete: string | undefined;
-      readonly intervalSeconds: number;
-      readonly now: Date;
-      readonly expiresAt: Date;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await set(
-      createBuiltinAuthSession$,
-      {
-        table: builtinConnectorOauthDeviceAuthorizationSessions,
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        authMethod: args.authMethod,
-        account: args.account,
-        values: {
-          orgId: args.orgId,
-          userId: args.userId,
-          connectorSlug: args.connectorSlug,
-          authMethod: args.authMethod,
-          status: "awaiting_user_authorization",
-          sessionTokenHash: hashBuiltinAuthSessionToken(args.sessionToken),
-          encryptedProviderState: args.encryptedProviderState,
-          accountMutation: args.account,
-          oauthRequestedScopes: JSON.stringify(args.oauthRequestedScopes),
-          userCode: args.userCode,
-          verificationUri: args.verificationUri,
-          verificationUriComplete: args.verificationUriComplete,
-          intervalSeconds: args.intervalSeconds,
-          createdAt: args.now,
-          updatedAt: args.now,
-          expiresAt: args.expiresAt,
-        },
-        supersedableStatuses: ACTIVE_DEVICE_AUTHORIZATION_SESSION_STATUSES,
-        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
-        now: args.now,
-        createErrorMessage:
-          "Failed to create OAuth device authorization session",
-      },
-      signal,
-    );
-  },
-);
-
 export const startBuiltinConnectorOauthDeviceAuthSession$ = command(
   async (
     { set },
@@ -1018,22 +959,39 @@ export const startBuiltinConnectorOauthDeviceAuthSession$ = command(
     signal.throwIfAborted();
 
     const sessionResult = await set(
-      createDeviceAuthSession$,
+      createBuiltinAuthSession$,
       {
+        table: builtinConnectorOauthDeviceAuthorizationSessions,
         orgId: args.orgId,
         userId: args.userId,
         connectorSlug: resolvedMethod.connectorSlug,
         authMethod: resolvedMethod.authMethodId,
         account: args.account,
-        sessionToken,
-        encryptedProviderState,
-        oauthRequestedScopes: connectorGrantScopes(resolvedMethod.method.grant),
-        userCode: startResult.userCode,
-        verificationUri: startResult.verificationUri,
-        verificationUriComplete: startResult.verificationUriComplete,
-        intervalSeconds,
+        values: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorSlug: resolvedMethod.connectorSlug,
+          authMethod: resolvedMethod.authMethodId,
+          status: "awaiting_user_authorization",
+          sessionTokenHash: hashBuiltinAuthSessionToken(sessionToken),
+          encryptedProviderState,
+          accountMutation: args.account,
+          oauthRequestedScopes: JSON.stringify(
+            connectorGrantScopes(resolvedMethod.method.grant),
+          ),
+          userCode: startResult.userCode,
+          verificationUri: startResult.verificationUri,
+          verificationUriComplete: startResult.verificationUriComplete,
+          intervalSeconds,
+          createdAt: now,
+          updatedAt: now,
+          expiresAt,
+        },
+        supersedableStatuses: ACTIVE_DEVICE_AUTHORIZATION_SESSION_STATUSES,
+        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
         now,
-        expiresAt,
+        createErrorMessage:
+          "Failed to create OAuth device authorization session",
       },
       signal,
     );

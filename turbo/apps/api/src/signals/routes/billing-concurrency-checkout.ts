@@ -305,7 +305,6 @@ const quoteConcurrency$ = command(
           subscriptionId: payment.subscriptionId,
           priceId: args.target.priceId,
           quantity: currentQuantity + args.quantity,
-          mode: "absolute",
           hasScheduledConcurrencyChange: false,
           quote,
         },

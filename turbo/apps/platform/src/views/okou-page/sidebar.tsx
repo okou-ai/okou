@@ -207,23 +207,16 @@ function LabeledRailLink({
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
-  const caption = (() => {
-    switch (id) {
-      case "workflows": {
-        return t(($) => {
+  const caption =
+    id === "workflows"
+      ? t(($) => {
           return $.appShell.sidebar.rail.workflows;
-        });
-      }
-      case "works": {
-        return t(($) => {
-          return $.appShell.sidebar.rail.works;
-        });
-      }
-      default: {
-        return label;
-      }
-    }
-  })();
+        })
+      : id === "works"
+        ? t(($) => {
+            return $.appShell.sidebar.rail.works;
+          })
+        : label;
   return (
     <Link
       pathname={navPath as Parameters<typeof Link>[0]["pathname"]}

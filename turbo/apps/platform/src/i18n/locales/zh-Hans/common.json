@@ -2898,10 +2898,8 @@
       "disconnect": "断开连接",
       "disconnecting": "正在断开…",
       "edit": "编辑",
-      "grant": "授予",
       "reconnect": "重新连接",
       "returnToOkou": "返回 Okou",
-      "revoke": "撤销",
       "save": "保存",
       "saving": "正在保存…",
       "savingEllipsis": "正在保存…",
@@ -2935,7 +2933,6 @@
       "success": "已连接"
     },
     "card": {
-      "accessFor": "{{action}}{{connector}}访问权限",
       "connectAria": "连接{{connector}}",
       "connected": "已连接",
       "connectionExpired": "连接已过期",

@@ -805,7 +805,7 @@ export const processCanonicalSlackIngress$ = command(
     { set },
     args: { readonly ingressId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const claimPlan = ingressClaimWritePlan(args.ingressId, nowDate());
     const [claimed] = await db
@@ -817,7 +817,7 @@ export const processCanonicalSlackIngress$ = command(
       });
     signal.throwIfAborted();
     if (!claimed) {
-      return false;
+      return;
     }
 
     const result = await settle(
@@ -833,7 +833,7 @@ export const processCanonicalSlackIngress$ = command(
           args.ingressId,
           signal,
         );
-        return false;
+        return;
       }
       set(
         scheduleSlackChannelChat$,
@@ -847,7 +847,7 @@ export const processCanonicalSlackIngress$ = command(
         },
         signal,
       );
-      return true;
+      return;
     }
 
     const failurePlan = ingressFailureWritePlan({
@@ -891,7 +891,7 @@ export const processCanonicalSlackIngress$ = command(
 );
 
 export const drainStaleCanonicalSlackIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const currentTime = nowDate();
     const staleBefore = new Date(
@@ -929,7 +929,7 @@ export const drainStaleCanonicalSlackIngress$ = command(
       .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    return await drainCanonicalIngressRows(
+    await drainCanonicalIngressRows(
       rows,
       (ingressId) => {
         return set(processCanonicalSlackIngress$, { ingressId }, signal);

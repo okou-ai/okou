@@ -854,38 +854,6 @@ const correlateUsagePackCheckout$ = command(
 );
 
 /**
- * Correlate a Session created by the claim winner itself. Moving the claimed
- * snapshot back to a pending status goes through the pending-snapshot
- * transaction; no other pending snapshot can exist while the claim holds.
- */
-const correlateClaimedUsagePackCheckout$ = command(
-  async function correlateClaimedUsagePackCheckout(
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly usagePackSubscriptionId: string;
-      readonly sessionId: string;
-      readonly customerId: string;
-      readonly planPriceId: string;
-      readonly tier: CreateUsagePackCheckoutSessionArgs["tier"];
-    },
-  ): Promise<UsagePackCheckoutCorrelation> {
-    return pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "correlate-claim",
-        orgId: args.orgId,
-        rootId: args.usagePackSubscriptionId,
-        sessionId: args.sessionId,
-        customerId: args.customerId,
-        planPriceId: args.planPriceId,
-        tier: args.tier,
-      }),
-      "correlate-claim",
-    );
-  },
-);
-
-/**
  * Create and correlate the Checkout Session of a selected snapshot. Returns
  * null when the snapshot was retired without a successor or taken by another
  * transition; the caller reports a conflict instead of selecting again.
@@ -931,17 +899,27 @@ const createUsagePackCheckoutForSnapshot$ = command(
       await stripe.checkout.sessions.expire(session.id);
       throw new Error("Stripe checkout session did not return a URL");
     }
-    const correlationArgs = {
-      orgId: args.purchase.orgId,
-      usagePackSubscriptionId: args.usagePackSubscriptionId,
-      sessionId: session.id,
-      customerId: args.customerId,
-      planPriceId: args.purchase.planPriceId,
-      tier: args.purchase.tier,
-    };
     const correlation = args.fromClaim
-      ? await set(correlateClaimedUsagePackCheckout$, correlationArgs)
-      : await set(correlateUsagePackCheckout$, correlationArgs);
+      ? pendingSnapshotResult(
+          await set(writeUsagePackPendingSnapshots$, {
+            kind: "correlate-claim",
+            orgId: args.purchase.orgId,
+            rootId: args.usagePackSubscriptionId,
+            sessionId: session.id,
+            customerId: args.customerId,
+            planPriceId: args.purchase.planPriceId,
+            tier: args.purchase.tier,
+          }),
+          "correlate-claim",
+        )
+      : await set(correlateUsagePackCheckout$, {
+          orgId: args.purchase.orgId,
+          usagePackSubscriptionId: args.usagePackSubscriptionId,
+          sessionId: session.id,
+          customerId: args.customerId,
+          planPriceId: args.purchase.planPriceId,
+          tier: args.purchase.tier,
+        });
     if (correlation === "correlated") {
       return session.url;
     }
@@ -1271,7 +1249,6 @@ export const startUsagePackPurchase$ = command(
       ? await resolveBillingPurchaseRoute(
           {
             stripe: getStripeClient(),
-            supportsInAppPreview: true,
             customerId,
             subscriptionId: args.sourceSubscriptionId,
           },
@@ -1665,7 +1642,6 @@ async function admitClaimedUsagePackPurchase(
   const route = await resolveBillingPurchaseRoute(
     {
       stripe,
-      supportsInAppPreview: true,
       customerId: preview.customerId,
       subscriptionId: preview.sourceSubscriptionId,
     },
@@ -3419,13 +3395,11 @@ const commitUsagePackFulfillment$ = command(
           .set(projection.orgValues)
           .where(projection.orgWhere);
         if ((orgs.rowCount ?? 0) !== 1) {
-          await (async (): Promise<never> => {
-            const [org] = await tx
-              .select({ orgId: orgMetadata.orgId })
-              .from(orgMetadata)
-              .where(subscriptionOrgWhere(orgId, subscription));
-            return throwUsagePackOrgBillingMismatch(org, orgId, subscription);
-          })();
+          const [org] = await tx
+            .select({ orgId: orgMetadata.orgId })
+            .from(orgMetadata)
+            .where(subscriptionOrgWhere(orgId, subscription));
+          return throwUsagePackOrgBillingMismatch(org, orgId, subscription);
         }
         const [owner] = await tx
           .select({ orgId: orgPlanEntitlements.orgId })

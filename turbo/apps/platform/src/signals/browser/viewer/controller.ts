@@ -63,11 +63,7 @@ import {
   createDisplayViewport,
   type DisplayViewport,
 } from "../display/viewport.ts";
-import {
-  createDisplaySync,
-  type DisplayModeResult,
-  type DisplayState,
-} from "../display/sync.ts";
+import { createDisplaySync, type DisplayState } from "../display/sync.ts";
 import { captureBoundary } from "../display/capture-boundary.ts";
 import { createCanvasRenderer, type FrameSink } from "../render/canvas.ts";
 import type { ViewerSignals } from "./model.ts";
@@ -221,20 +217,13 @@ function createSessionReadiness(
   const painted$ = computed((get) => {
     return get(progress$).picture === "painted";
   });
-  const phase$ = computed((get) => {
-    if (!get(authority.alive$)) {
-      return "retired";
-    }
-    if (!get(initialized$)) {
-      return "initializing";
-    }
-    if (!get(authority.admitted$)) {
-      return "blocked";
-    }
-    return get(painted$) ? "ready" : "awaiting-frame";
-  });
   const usable$ = computed((get) => {
-    return get(phase$) === "ready";
+    return (
+      get(authority.alive$) &&
+      get(initialized$) &&
+      get(authority.admitted$) &&
+      get(painted$)
+    );
   });
   const transition$ = command(({ get, set }, event: SessionProgressEvent) => {
     if (!get(authority.alive$)) {
@@ -266,7 +255,7 @@ function createSessionReadiness(
     // Admission remains derived from native proof, never copied into progress.
     set(changed$, owner);
   });
-  return { initialized$, painted$, established$, phase$, usable$, transition$ };
+  return { initialized$, painted$, established$, usable$, transition$ };
 }
 
 interface SelectedSessionHost {
@@ -640,7 +629,7 @@ interface ControllerLinks {
     [ViewerCaptureOptions, AbortSignal]
   >;
   readonly changeWindowSizeSync$: Command<
-    Promise<DisplayModeResult>,
+    Promise<void>,
     [WindowSizeSync, AbortSignal]
   >;
   readonly measure$: Command<void, [DisplaySize | null]>;
@@ -4518,19 +4507,18 @@ function createDisplaySettingsGraph(
       { get, set },
       mode: WindowSizeSync,
       signal: AbortSignal,
-    ): Promise<DisplayModeResult> => {
+    ): Promise<void> => {
       set(assertAvailable$, signal);
       set(model.setWindowSizeSync$, mode);
       const display = get(get(links$).displayGraph$);
       if (!display) {
         throw cancelled();
       }
-      const result = await set(display.changeMode$, mode, signal);
+      await set(display.changeMode$, mode, signal);
       set(assertAvailable$, signal);
       if (get(model.windowSizeSync$) !== mode) {
         throw cancelled();
       }
-      return result;
     },
   );
   const measure$ = command(({ get, set }, size: DisplaySize | null) => {

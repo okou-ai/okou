@@ -287,22 +287,20 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     }
     // Entries are immutable and retained by hash. A later pointer switch cannot
     // strand this capture. Display reads never materialize runtime entries.
-    const catalog = await (async () => {
-      const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
-      const rows = await get(db$)
-        .select(plan.displayColumns)
-        .from(connectorCatalogEntries)
-        .where(plan.condition)
-        .orderBy(plan.orderBy);
-      if (rows.length === 0) {
-        throw new ExternalConnectorCatalogUnavailableError("missing_entries");
-      }
-      return materializeAcceptedConnectorCatalog({
-        identity,
-        capability,
-        connectors: rows.map(materializeConnectorCatalogDisplayRow),
-      });
-    })();
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.displayColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const catalog = materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows.map(materializeConnectorCatalogDisplayRow),
+    });
     cache.completed = { key, catalog };
     return catalog;
   },
@@ -362,24 +360,22 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     if (cached) {
       return cached;
     }
-    const catalog = await (async () => {
-      const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
-      const rows = await get(db$)
-        .select(plan.runtimeColumns)
-        .from(connectorCatalogEntries)
-        .where(plan.condition)
-        .orderBy(plan.orderBy);
-      // A whole-catalog read must not turn an unavailable generation into a
-      // successful empty list.
-      if (rows.length === 0) {
-        throw new ExternalConnectorCatalogUnavailableError("missing_entries");
-      }
-      return materializeAcceptedConnectorCatalog({
-        identity,
-        capability,
-        connectors: rows.map(materializeConnectorCatalogRuntimeMetadataRow),
-      });
-    })();
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.runtimeColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    // A whole-catalog read must not turn an unavailable generation into a
+    // successful empty list.
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const catalog = materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows.map(materializeConnectorCatalogRuntimeMetadataRow),
+    });
     cache.completed = { key, catalog };
     return catalog;
   },

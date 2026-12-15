@@ -880,11 +880,7 @@ export const executeOnboardingRecommendationWork$ = command(
 );
 
 export const cleanupOnboardingRecommendationJobs$ = command(
-  async (
-    { set },
-    _args: Record<string, never>,
-    signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
+  async ({ set }, signal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const cutoff = new Date(nowDate().getTime() - TERMINAL_RETENTION_MS);
     const deleted = await db
@@ -903,6 +899,6 @@ export const cleanupOnboardingRecommendationJobs$ = command(
         count: deleted.rowCount ?? 0,
       });
     }
-    return { processed: deleted.rowCount ?? 0 };
+    return deleted.rowCount ?? 0;
   },
 );

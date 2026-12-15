@@ -16,7 +16,7 @@ class SwitchResponse implements RunnerRpcResponseReader<string> {
   private pending = Buffer.alloc(0);
   private terminal: { connectionId: string } | { error: string } | undefined;
   private bytes = 0;
-  async read(chunk: unknown, _json: boolean, signal: AbortSignal) {
+  async read(chunk: unknown, signal: AbortSignal) {
     signal.throwIfAborted();
     if (!Buffer.isBuffer(chunk)) throw new RunnerRpcProtocolError();
     this.bytes += chunk.length;

@@ -150,7 +150,6 @@ import {
   type QueuedLaunchMaterial,
   type QueuedPromptLaunchContext,
   deliverQueuedPromptRejection$,
-  deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
 } from "./internal-chat-run-callback.service";
 import {
@@ -1959,31 +1958,27 @@ export function createThreadClaimRunObjects(
       if (threadHidden === false) {
         await set(publishChatQueueHeadConsumed$, head, signal);
       }
-      const delivery = rejection.delivery
-        ? set(
+      const deliveryTarget =
+        rejection.delivery ??
+        (error.code === "INTERNAL_ERROR"
+          ? { kind: "source" as const, head }
+          : undefined);
+      if (deliveryTarget) {
+        await tapError(
+          set(
             deliverQueuedPromptRejection$,
-            rejection.delivery,
+            deliveryTarget,
             assistantEventId,
             signal,
-          )
-        : error.code === "INTERNAL_ERROR"
-          ? set(
-              deliverUnexpectedQueuedPromptRejection$,
-              {
-                head,
-                assistantEventId,
-              },
-              signal,
-            )
-          : undefined;
-      if (delivery) {
-        await tapError(delivery, (deliveryError) => {
-          log.warn("Failed to deliver queued input rejection", {
-            chatThreadId: head.chatThreadId,
-            eventId: head.id,
-            error: deliveryError,
-          });
-        });
+          ),
+          (deliveryError) => {
+            log.warn("Failed to deliver queued input rejection", {
+              chatThreadId: head.chatThreadId,
+              eventId: head.id,
+              error: deliveryError,
+            });
+          },
+        );
       }
     },
   );

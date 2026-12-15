@@ -49,8 +49,7 @@ import {
 } from "../services/computer-use.service";
 import {
   listHostWorkspaceTargets$,
-  syncHostPersonalSkills$,
-  syncWorkspaceSkills$,
+  syncOwnedSkills$,
 } from "../services/workspace.service";
 
 // Clerk registers this scope for the installed device-flow client.
@@ -595,31 +594,20 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
       if (!host) {
         return invalidConnection;
       }
-      const result =
-        "workspaceId" in params
-          ? await set(
-              syncWorkspaceSkills$,
-              {
-                hostId: params.hostId,
-                orgId: auth.identity.orgId,
-                userId: auth.identity.userId,
-                workspaceId: params.workspaceId,
-                skillsHash: body.skillsHash,
-                skills: body.skills,
-              },
-              signal,
-            )
-          : await set(
-              syncHostPersonalSkills$,
-              {
-                hostId: params.hostId,
-                orgId: auth.identity.orgId,
-                userId: auth.identity.userId,
-                skillsHash: body.skillsHash,
-                skills: body.skills,
-              },
-              signal,
-            );
+      const result = await set(
+        syncOwnedSkills$,
+        {
+          hostId: params.hostId,
+          orgId: auth.identity.orgId,
+          userId: auth.identity.userId,
+          ...("workspaceId" in params
+            ? { workspaceId: params.workspaceId }
+            : {}),
+          skillsHash: body.skillsHash,
+          skills: body.skills,
+        },
+        signal,
+      );
       signal.throwIfAborted();
       if (result.status === "not_found") {
         return notFound(

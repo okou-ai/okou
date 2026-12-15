@@ -193,7 +193,7 @@ const prepareUploadInner$ = command(
         bucket,
         s3Key,
         contentType,
-        { usePublicEndpoint: true, metadata, contentLength: size },
+        { metadata, contentLength: size },
         signal,
       ),
     );

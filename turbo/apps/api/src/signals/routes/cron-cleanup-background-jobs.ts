@@ -11,7 +11,6 @@ const cleanup$ = cronBoundedRoute(
   command(async ({ set }, workSignal: AbortSignal) => {
     const cleanedRecommendations = await set(
       cleanupOnboardingRecommendationJobs$,
-      {},
       workSignal,
     );
     workSignal.throwIfAborted();
@@ -23,7 +22,7 @@ const cleanup$ = cronBoundedRoute(
     await set(cleanupUnconnectedEmailMessages$, workSignal);
     workSignal.throwIfAborted();
     await set(cleanDiagnostics$, workSignal);
-    return { cleaned: cleanedRecommendations.processed + cleanedAttachments };
+    return { cleaned: cleanedRecommendations + cleanedAttachments };
   }),
 );
 

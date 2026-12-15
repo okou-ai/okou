@@ -89,7 +89,7 @@ import {
 import { nowDate } from "../../lib/time";
 import {
   ArtifactDeliveryAliasConflict,
-  registerLegacyHostedSite$,
+  registerArtifactDelivery$,
 } from "./artifact-delivery.service";
 import {
   readHostedPointerPublication$,
@@ -1432,8 +1432,18 @@ const publishAndPromoteHostedDeployment$ = command(
       );
       signal.throwIfAborted();
       await set(
-        registerLegacyHostedSite$,
-        { alias: `dpl-${deployment.id}`, layout, pointerKey },
+        registerArtifactDelivery$,
+        {
+          alias: `dpl-${deployment.id}`,
+          targetKind: "html",
+          record: {
+            version: 1,
+            kind: "legacy-site",
+            audience: "public",
+            publicBrand: linkLayoutSegment(layout),
+            pointerKey,
+          },
+        },
         signal,
       );
     }

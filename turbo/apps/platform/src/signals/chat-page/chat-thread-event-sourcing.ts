@@ -609,21 +609,3 @@ export const registerOptimisticChatThreadEvent$ = command(
     });
   },
 );
-
-export const touchOptimisticChatThreadSort$ = command(
-  (
-    { set },
-    args: {
-      readonly id: string;
-      readonly threadId: string;
-      readonly createdAt: string;
-    },
-  ) => {
-    set(registerOptimisticChatThreadEvent$, {
-      id: args.id,
-      kind: "sort_touched",
-      chatThreadId: args.threadId,
-      createdAt: args.createdAt,
-    });
-  },
-);

@@ -43,7 +43,6 @@ import { SLACK_BOT_SCOPES } from "./slack-data.service";
 import {
   notifySlackConnect$,
   notifyPendingSlackConnectWelcomes$,
-  publishSlackAdminSignal$,
   type SlackConnectNotificationArgs,
 } from "./slack-connect.service";
 import {
@@ -55,7 +54,10 @@ import {
 import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import { connectSlackAccount$ } from "./slack-workspace-identity.service";
 import { createSlackClient } from "../external/slack-message-client";
-import { noStoreRedirect } from "./integration-oauth-callback";
+import {
+  noStoreRedirect,
+  publishOrgAdminSignal$,
+} from "./integration-oauth-callback";
 
 const L = logger("SlackConnectorOAuth");
 const slackOAuthResolver$ = connectorActionResolver(["slack"]);
@@ -550,7 +552,7 @@ const finishSlackAccountConnection$ = command(
       return accountError;
     }
     await set(
-      publishSlackAdminSignal$,
+      publishOrgAdminSignal$,
       { orgId: context.orgId, topic: "slack:changed" },
       signal,
     );
@@ -634,7 +636,7 @@ const connectSlackOAuthWorkspace$ = command(
       return accountError;
     }
     await set(
-      publishSlackAdminSignal$,
+      publishOrgAdminSignal$,
       { orgId: context.orgId, topic: "slack:changed" },
       signal,
     );

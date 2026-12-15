@@ -224,15 +224,14 @@ const setReverification$ = command(
       return verificationRequired;
     }
     signal.throwIfAborted();
-    const [changed] = await set(writeDb$)
+    const changed = await set(writeDb$)
       .update(orgMetadata)
       .set({ requireReverification: body.data.enabled })
       .where(
         and(eq(orgMetadata.orgId, auth.orgId), eq(orgMetadata.tier, "team")),
-      )
-      .returning({ enabled: orgMetadata.requireReverification });
+      );
     signal.throwIfAborted();
-    if (!changed) {
+    if (!changed.rowCount) {
       return {
         status: 403 as const,
         body: {
@@ -243,7 +242,7 @@ const setReverification$ = command(
         },
       };
     }
-    return { status: 200 as const, body: changed };
+    return { status: 200 as const, body: { enabled: body.data.enabled } };
   },
 );
 

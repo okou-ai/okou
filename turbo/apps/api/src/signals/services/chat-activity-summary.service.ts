@@ -360,7 +360,6 @@ export const requestActivitySummary$ = command(
     const db = set(writeDb$);
     const [row] = await db
       .select({
-        threadId: chatThreads.id,
         runId: activeAgentRuns.runId,
         status: activeAgentRuns.status,
         // The Run's `input.prompt` event shares its id.

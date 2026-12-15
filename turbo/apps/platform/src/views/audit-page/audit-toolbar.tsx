@@ -76,7 +76,7 @@ function resolveSelectedResourceLabel(
   }
   const prefix =
     parsed.kind === "remote_device" ? fallbackDevice : fallbackConnector;
-  return `${prefix} ${formatShortId(parsed.value, 4, 4)}`;
+  return `${prefix} ${formatShortId(parsed.value, 4)}`;
 }
 
 function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
@@ -321,7 +321,7 @@ export function AuditToolbar({
               ($) => {
                 return $.auditHistory.filters.runChip;
               },
-              { id: formatShortId(filters.runId, 4, 4) },
+              { id: formatShortId(filters.runId, 4) },
             )}
             clearLabel={t(($) => {
               return $.auditHistory.filters.clearRunFilter;

@@ -295,11 +295,14 @@ export const resolveArtifactShare$ = command(
     args: {
       readonly id: string;
       readonly userId: string;
-      readonly allowPrivateOwner?: boolean;
     },
     signal: AbortSignal,
   ) => {
-    const policy = await set(authorizedLegacySharePolicy$, args, signal);
+    const policy = await set(
+      authorizedLegacySharePolicy$,
+      { ...args, allowPrivateOwner: true },
+      signal,
+    );
     if (!policy || policy.target.kind === "html") {
       return null;
     }
@@ -804,12 +807,5 @@ export const lookupPublicArtifactUrl$ = command(
       signal,
     );
     return { ...signed, preview: source.preview };
-  },
-);
-
-export const resolvePublicArtifactUrl$ = command(
-  async ({ set }, args: PublicArtifactLookup, signal: AbortSignal) => {
-    const result = await set(lookupPublicArtifactUrl$, args, signal);
-    return "unavailable" in result ? null : result;
   },
 );

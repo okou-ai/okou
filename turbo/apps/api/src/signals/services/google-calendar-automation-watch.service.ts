@@ -95,9 +95,6 @@ type GoogleCalendarWatchReconcileResult =
       readonly kind: "renewed";
     }
   | {
-      readonly kind: "stopped";
-    }
-  | {
       readonly kind: "failed";
     };
 
@@ -1481,7 +1478,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
           channel: state,
         });
       }
-      return { kind: "stopped" };
+      return { kind: "unchanged" };
     }
 
     if (

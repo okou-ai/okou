@@ -658,8 +658,7 @@ const stopEmptyBrowser$ = command(
               eq(profiles.status, "active"),
               noWindows("active"),
             ),
-          )
-          .returning({ id: profiles.id }),
+          ),
       );
       signal.throwIfAborted();
       if (!claim.ok) {
@@ -668,7 +667,7 @@ const stopEmptyBrowser$ = command(
         }
         throw claim.error;
       }
-      if (claim.value.length === 0) {
+      if ((claim.value.rowCount ?? 0) === 0) {
         return false;
       }
       if (!skipActiveClaimInvalidation) {

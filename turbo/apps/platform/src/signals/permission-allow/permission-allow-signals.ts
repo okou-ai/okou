@@ -2,7 +2,6 @@ import { reverify$ } from "../reverification.ts";
 import { command, computed, state } from "ccstate";
 import type {
   ApplyUserPermissionGrant,
-  UserPermissionGrantApplyMode,
   UserPermissionGrantExpiresIn,
   UserPermissionGrantAction,
 } from "@okouai/api-contracts/validators/user-permission-grants";
@@ -214,7 +213,6 @@ export const applyUserPermissionGrants$ = command(
     params: {
       owner?: PermissionActionOwner;
       connectorSlug: string;
-      mode: UserPermissionGrantApplyMode;
       grants: readonly ApplyUserPermissionGrant[];
     },
     signal: AbortSignal,
@@ -235,7 +233,7 @@ export const applyUserPermissionGrants$ = command(
       get(apiClient$)(connectorPermissionsContract, options).apply({
         body: {
           target: { kind: "builtin", connectorSlug: params.connectorSlug },
-          mode: params.mode,
+          mode: "patch",
           grants: [...params.grants],
         },
         fetchOptions: { signal },
@@ -275,7 +273,6 @@ export const applyUserPermissionGrant$ = command(
       {
         owner: params.owner,
         connectorSlug: params.connectorSlug,
-        mode: "patch",
         grants: [
           params.action === "allow"
             ? {

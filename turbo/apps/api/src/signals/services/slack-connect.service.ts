@@ -22,10 +22,7 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import {
-  createPendingConnectWelcomeDeliverer,
-  publishOrgAdminSignal$,
-} from "./integration-oauth-callback";
+import { createPendingConnectWelcomeDeliverer } from "./integration-oauth-callback";
 import { slackAccountConnection } from "./slack-workspace-identity.service";
 import { logger } from "../../lib/log";
 
@@ -234,20 +231,6 @@ export function slackConnectStatus(
     };
   });
 }
-
-export const publishSlackAdminSignal$ = command(
-  (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly topic: string;
-      readonly payload?: unknown;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    return set(publishOrgAdminSignal$, args, signal);
-  },
-);
 
 export interface SlackConnectNotificationArgs {
   readonly installation: SlackInstallation;

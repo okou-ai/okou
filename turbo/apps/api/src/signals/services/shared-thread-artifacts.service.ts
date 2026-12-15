@@ -400,7 +400,7 @@ function createSharedThreadPublication(plan: SharedThreadArtifactPlan) {
   });
 }
 
-const changeSharedThreadArtifactPhase$ = command(
+export const changeSharedThreadArtifactPhase$ = command(
   async (
     { get, set },
     plan: SharedThreadArtifactPlan,
@@ -487,18 +487,6 @@ const changeSharedThreadArtifactPhase$ = command(
       ON CONFLICT ("org_id", "author_user_id", "logical_key") DO NOTHING
     `);
     signal.throwIfAborted();
-  },
-);
-
-export const prepareSharedThreadArtifactCopies$ = command(
-  ({ set }, plan: SharedThreadArtifactPlan, signal: AbortSignal) => {
-    return set(changeSharedThreadArtifactPhase$, plan, "copy", signal);
-  },
-);
-
-export const publishSharedThreadArtifacts$ = command(
-  ({ set }, plan: SharedThreadArtifactPlan, signal: AbortSignal) => {
-    return set(changeSharedThreadArtifactPhase$, plan, "publish", signal);
   },
 );
 

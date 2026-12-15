@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { uuid } from "zod";
-import { linkLayoutSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 
 import { env } from "../../lib/env";
@@ -58,8 +57,6 @@ export const allocateUploadedArtifact$ = command(
     return {
       ...artifact,
       bucket: env("R2_USER_ARTIFACTS_BUCKET_NAME"),
-      // Persisted link-layout marker; stored files without it are legacy.
-      storageMetadata: { publicBrand: linkLayoutSegment(artifact.layout) },
     };
   },
 );
@@ -85,7 +82,6 @@ export const preparePresignedUploadedArtifact$ = command(
         artifact.key,
         args.contentType,
         {
-          usePublicEndpoint: true,
           metadata: artifact.metadata,
         },
         signal,

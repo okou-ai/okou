@@ -393,18 +393,13 @@ export function claimableRetryableIngressCondition(
 
 export async function drainCanonicalIngressRows(
   rows: readonly { readonly id: string }[],
-  processOne: (ingressId: string) => Promise<boolean>,
+  processOne: (ingressId: string) => Promise<void>,
   signal: AbortSignal,
-): Promise<number> {
-  let processed = 0;
+): Promise<void> {
   for (const row of rows) {
-    const result = await settle(processOne(row.id), signal);
+    await settle(processOne(row.id), signal);
     signal.throwIfAborted();
-    if (result.ok && result.value) {
-      processed++;
-    }
   }
-  return processed;
 }
 
 export const resolveAndEnqueueIntegrationChatInput$ = command(

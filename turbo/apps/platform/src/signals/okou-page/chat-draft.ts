@@ -897,7 +897,7 @@ const UNAVAILABLE_ATTACHMENT_TOAST_ID = "chat-attachment-unavailable";
  * a caller can reuse it to abort. Re-uploading is the only fix, so the copy
  * says that rather than offering a retry.
  */
-function reportUnavailableAttachments(filenames: readonly string[]): string {
+function reportUnavailableAttachments(filenames: readonly string[]): void {
   const message =
     filenames.length === 1
       ? i18n.t(
@@ -913,7 +913,6 @@ function reportUnavailableAttachments(filenames: readonly string[]): string {
           { count: filenames.length },
         );
   toast.warning(message, { id: UNAVAILABLE_ATTACHMENT_TOAST_ID });
-  return message;
 }
 
 function createDraftInputSignals(

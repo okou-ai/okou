@@ -60,7 +60,7 @@ import {
   findSlackChatThreadRoute$,
   slackSessionThreadTs,
 } from "./slack-chat-ingress.service";
-import { publishSlackAdminSignal$ } from "./slack-connect.service";
+import { publishOrgAdminSignal$ } from "./integration-oauth-callback";
 import {
   slackLinkSharedEventSchema,
   unfurlSlackArtifactLinks$,
@@ -191,7 +191,6 @@ interface SlackAgentRouteArgs {
   readonly slackUserId: string;
   readonly messageTs: string;
   readonly threadTs?: string;
-  readonly eventId: string;
   readonly isRetry: boolean;
 }
 
@@ -408,7 +407,6 @@ const postSlackConnectionNotice$ = command(
       channelType: args.channelType,
       slackUserId: args.slackUserId,
       threadTs,
-      text: "Please connect your account first",
       blocks: buildLoginPromptMessage(connectUrl),
     });
   },
@@ -636,26 +634,21 @@ const resolveSlackAgentRouteAdmission$ = command(
 );
 
 const cleanupWorkspaceInstallation$ = command(
-  async (
-    { set },
-    workspaceId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ set }, workspaceId: string, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const installation = await findSlackInstallation(db, workspaceId);
     signal.throwIfAborted();
     if (!installation) {
-      return false;
+      return;
     }
     await set(removeSlackWorkspaceInstallation$, workspaceId, signal);
     if (installation.orgId) {
       await set(
-        publishSlackAdminSignal$,
+        publishOrgAdminSignal$,
         { orgId: installation.orgId, topic: "slack:changed" },
         signal,
       );
     }
-    return true;
   },
 );
 
@@ -805,11 +798,11 @@ async function postSlackUserNotice(args: {
   readonly channelType: SlackChannelType;
   readonly slackUserId: string;
   readonly threadTs: string;
-  readonly text: string;
   readonly blocks?: SlackAnyBlock[];
 }): Promise<void> {
+  const text = "Please connect your account first";
   if (args.channelType === "dm") {
-    await args.client.postMessage(args.channelId, args.text, {
+    await args.client.postMessage(args.channelId, text, {
       threadTs: args.threadTs,
       blocks: args.blocks,
     });
@@ -819,7 +812,7 @@ async function postSlackUserNotice(args: {
   const result = await args.client.postEphemeral({
     channel: args.channelId,
     user: args.slackUserId,
-    text: args.text,
+    text,
     blocks: args.blocks,
   });
   if (result.kind === "slack_error") {
@@ -1183,7 +1176,6 @@ export const handleSlackEvents$ = command(
             slackUserId: agentEvent.user,
             messageTs: agentEvent.ts,
             ...(agentEvent.thread_ts ? { threadTs: agentEvent.thread_ts } : {}),
-            eventId: payload.event_id,
             isRetry: Boolean(retryNum),
           },
           signal,

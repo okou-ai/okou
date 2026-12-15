@@ -2898,10 +2898,8 @@
       "disconnect": "연결 해제",
       "disconnecting": "연결 해제 중...",
       "edit": "편집",
-      "grant": "부여",
       "reconnect": "재연결",
       "returnToOkou": "Okou로 돌아가기",
-      "revoke": "권한 취소",
       "save": "저장",
       "saving": "저장 중...",
       "savingEllipsis": "저장 중…",
@@ -2935,7 +2933,6 @@
       "success": "연결됨"
     },
     "card": {
-      "accessFor": "{{action}} {{connector}} 접근 권한",
       "connectAria": "{{connector}} 연결",
       "connected": "연결됨",
       "connectionExpired": "연결이 만료되었습니다",

@@ -2898,10 +2898,8 @@
       "disconnect": "Putuskan koneksi",
       "disconnecting": "Memutuskan koneksi...",
       "edit": "Edit",
-      "grant": "Berikan",
       "reconnect": "Hubungkan ulang",
       "returnToOkou": "Kembali ke Okou",
-      "revoke": "Cabut",
       "save": "Simpan",
       "saving": "Menyimpan...",
       "savingEllipsis": "Menyimpan…",
@@ -2935,7 +2933,6 @@
       "success": "Terhubung"
     },
     "card": {
-      "accessFor": "{{action}} akses {{connector}}",
       "connectAria": "Hubungkan {{connector}}",
       "connected": "Terhubung",
       "connectionExpired": "Koneksi kedaluwarsa",

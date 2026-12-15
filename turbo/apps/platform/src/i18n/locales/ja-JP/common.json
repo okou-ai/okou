@@ -2898,10 +2898,8 @@
       "disconnect": "切断する",
       "disconnecting": "切断中...",
       "edit": "編集",
-      "grant": "グラント",
       "reconnect": "再接続",
       "returnToOkou": "Okou に戻る",
-      "revoke": "取り消し",
       "save": "保存",
       "saving": "保存中...",
       "savingEllipsis": "保存中…",
@@ -2935,7 +2933,6 @@
       "success": "接続済み"
     },
     "card": {
-      "accessFor": "{{action}} {{connector}} アクセス",
       "connectAria": "{{connector}} を接続します",
       "connected": "接続済み",
       "connectionExpired": "接続が期限切れになりました",

@@ -5,6 +5,7 @@ import {
 import type {
   ClientRouter,
   ApiFetcherArgs,
+  ApiFetcherResponse,
   InitClientArgs,
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
@@ -137,47 +138,41 @@ export function createAuthedContractClient<T extends ClientRouter>(
         });
       };
 
-      const bootstrapResponse = takeBootstrapResponse(
+      let response: ApiFetcherResponse | null = takeBootstrapResponse(
         args.method,
         path,
         options.baseUrl,
       );
-      const response =
-        bootstrapResponse ??
-        (await (async () => {
-          const validateToken = options.getTokenGuard?.();
-          signal?.throwIfAborted();
-          validateToken?.();
-          const token = await options.getToken(signal);
-          signal?.throwIfAborted();
-          validateToken?.();
-          const measurement = startClientTelemetryMeasurement();
-          const requestTelemetry = {
-            event_name: "http.request",
-            method: args.route.method,
-            route: args.route.path,
-          } satisfies ClientTelemetryOperation;
-          // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
-          const networkResponse = await onRejection(
-            requestWithToken(token),
-            (error) => {
-              recordClientTelemetry(
-                measurement,
-                requestTelemetry,
-                clientTelemetryOutcomeForError(error),
-              );
-            },
-          );
+      if (!response) {
+        const validateToken = options.getTokenGuard?.();
+        signal?.throwIfAborted();
+        validateToken?.();
+        const token = await options.getToken(signal);
+        signal?.throwIfAborted();
+        validateToken?.();
+        const measurement = startClientTelemetryMeasurement();
+        const requestTelemetry = {
+          event_name: "http.request",
+          method: args.route.method,
+          route: args.route.path,
+        } satisfies ClientTelemetryOperation;
+        // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
+        response = await onRejection(requestWithToken(token), (error) => {
           recordClientTelemetry(
             measurement,
-            {
-              ...requestTelemetry,
-              response_status_code: networkResponse.status,
-            },
-            networkResponse.status >= 500 ? "error" : "success",
+            requestTelemetry,
+            clientTelemetryOutcomeForError(error),
           );
-          return networkResponse;
-        })());
+        });
+        recordClientTelemetry(
+          measurement,
+          {
+            ...requestTelemetry,
+            response_status_code: response.status,
+          },
+          response.status >= 500 ? "error" : "success",
+        );
+      }
 
       reportForceUpgradeResponse(response);
 

@@ -9,7 +9,7 @@ import {
 import { command } from "ccstate";
 
 import { desktopMinimumSupportedVersion } from "../../lib/desktop-compatibility";
-import { desktopUpdateUnavailable, notFound } from "../../lib/error";
+import { httpError, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
@@ -133,7 +133,9 @@ const desktopUpdateUnavailable$ = command(
 
     set(setResHeader$, "Cache-Control", "no-store");
     set(setResHeader$, "Retry-After", DESKTOP_UPDATE_RETRY_AFTER_SECONDS);
-    return desktopUpdateUnavailable(
+    return httpError(
+      503,
+      "DESKTOP_UPDATE_UNAVAILABLE",
       "The desktop release manifest is temporarily unavailable. Try again shortly.",
     );
   },

@@ -1298,36 +1298,33 @@ export const reconcileBillingEntitlements$ = command(
     );
     signal.throwIfAborted();
 
-    const candidateRows = await (async (): Promise<ReconcileCandidateRows> => {
-      const plans = reconcileCandidateReadPlans(now, staleBefore);
-      const [candidates, atomGrantCandidates, concurrencyCandidates] =
-        await Promise.all([
-          db
-            .select(plans.billing.columns)
-            .from(orgMetadata)
-            .where(plans.billing.condition),
-          db
-            .select(plans.atomGrant.columns)
-            .from(orgMetadata)
-            .where(plans.atomGrant.condition),
-          db
-            .select(plans.concurrency.columns)
-            .from(orgConcurrencySubscriptions)
-            .where(plans.concurrency.condition),
-        ]);
-      return { candidates, atomGrantCandidates, concurrencyCandidates };
-    })();
+    const plans = reconcileCandidateReadPlans(now, staleBefore);
+    const [candidates, rawGrantCandidates, concurrencyCandidates] =
+      await Promise.all([
+        db
+          .select(plans.billing.columns)
+          .from(orgMetadata)
+          .where(plans.billing.condition),
+        db
+          .select(plans.atomGrant.columns)
+          .from(orgMetadata)
+          .where(plans.atomGrant.condition),
+        db
+          .select(plans.concurrency.columns)
+          .from(orgConcurrencySubscriptions)
+          .where(plans.concurrency.condition),
+      ]);
     signal.throwIfAborted();
 
     const atomGrantCandidates = await set(
       expireAtomGrantCandidates$,
-      { candidates: candidateRows.atomGrantCandidates, at: now },
+      { candidates: rawGrantCandidates, at: now },
       signal,
     );
     const reconciledCandidates = await set(
       reconcileCandidateRows$,
       { stripe, now, staleBefore },
-      { ...candidateRows, atomGrantCandidates },
+      { candidates, atomGrantCandidates, concurrencyCandidates },
       signal,
     );
     const downgradedOrgIds = [

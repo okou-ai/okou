@@ -133,7 +133,6 @@ const commitLegacyPlanInvoice$ = command(
               orgCreditInvoiceGrantSql(
                 args.orgId,
                 {
-                  source: "subscription_renewal",
                   stripeInvoiceId: args.invoiceId,
                   amount: args.details.credits,
                   expiresAt: args.details.expiresAt,

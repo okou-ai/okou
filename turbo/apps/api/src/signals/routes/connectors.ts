@@ -171,9 +171,7 @@ function connectorMethodResolutionError(
         `${args.connectorSlug} ${args.authMethodId} auth method does not use ${args.expectedGrantLabel}`,
       );
     }
-    case "hidden_auth_method": {
-      return connectorUnavailable(args.connectorSlug);
-    }
+    case "hidden_auth_method":
     case "missing_executable_capability": {
       return connectorUnavailable(args.connectorSlug);
     }
