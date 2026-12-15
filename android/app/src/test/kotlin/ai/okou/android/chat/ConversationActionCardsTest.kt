@@ -477,14 +477,14 @@ class ConversationActionCardsTest {
                         authId,
                         ready.entries.getValue(authId).account,
                     )
-                    assertNotNull(connectorCards.state.value.authorizing)
+                    connectorCards.state.first { it.authorizing?.entryId == authId }
 
                     cards.dismissHostOverlays()
                     assertNull(connectorCards.state.value.authorizing)
 
                     val mailDrafts = checkNotNull(cards.mailDrafts)
                     mailDrafts.activate(listOf(firstMailId))
-                    runCurrent()
+                    mailDrafts.state.first { it[firstMailId]?.draft == draft }
                     mailDrafts.openReconnect(firstMailId, draft)
                     assertNotNull(mailDrafts.reconnect.value)
 
