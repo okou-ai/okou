@@ -24,13 +24,14 @@ struct FakeStopOps {
     stop_results: VecDeque<RunnerResult<()>>,
     bounded_stop_results: VecDeque<RunnerResult<BoundedSystemctlOutcome>>,
     cleanup_states: VecDeque<RunnerResult<CleanupUnitActiveState>>,
+    action_delays: VecDeque<TokioDuration>,
+    action_timeouts: Vec<TokioDuration>,
     kill_error: bool,
     stop_no_block_error: bool,
     reset_failed_error: bool,
     disable_error: bool,
     enabled_results: VecDeque<RunnerResult<bool>>,
     cleanup_drain_error: bool,
-    advance_time_on_sleep: bool,
 }
 
 impl Default for FakeStopOps {
@@ -45,14 +46,33 @@ impl Default for FakeStopOps {
             cleanup_states: VecDeque::from([Ok(test_support::cleanup_unit_active_state(
                 "inactive", false,
             ))]),
+            action_delays: VecDeque::new(),
+            action_timeouts: Vec::new(),
             kill_error: false,
             stop_no_block_error: false,
             reset_failed_error: false,
             disable_error: false,
             enabled_results: VecDeque::from([Ok(false)]),
             cleanup_drain_error: false,
-            advance_time_on_sleep: false,
         }
+    }
+}
+
+impl FakeStopOps {
+    fn timed_action<T: 'static>(
+        &mut self,
+        timeout: TokioDuration,
+        result: RunnerResult<T>,
+    ) -> ServiceFuture<'static, T> {
+        self.action_timeouts.push(timeout);
+        // Host can finish collecting output or reaping a child after its wait times out.
+        let delay = self.action_delays.pop_front().unwrap_or_default();
+        Box::pin(async move {
+            if !delay.is_zero() {
+                tokio::time::advance(delay).await;
+            }
+            result
+        })
     }
 }
 
@@ -122,33 +142,46 @@ impl ServiceStopOps for FakeStopOps {
     fn cleanup_active_state<'a>(
         &'a mut self,
         _unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
     ) -> ServiceFuture<'a, CleanupUnitActiveState> {
         self.events.push("cleanup_active_state");
-        Box::pin(std::future::ready(
-            self.cleanup_states
-                .pop_front()
-                .unwrap_or(Ok(test_support::cleanup_unit_active_state(
-                    "inactive", false,
-                ))),
-        ))
+        let result = self
+            .cleanup_states
+            .pop_front()
+            .unwrap_or_else(|| cleanup_state("inactive", false));
+        self.timed_action(duration, result)
     }
 
-    fn kill_all_sigkill<'a>(&'a mut self, _unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()> {
+    fn kill_all_sigkill<'a>(
+        &'a mut self,
+        _unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()> {
         self.events.push("kill_all_sigkill");
-        Box::pin(std::future::ready(if self.kill_error {
-            Err(fake_error("kill failed"))
-        } else {
-            Ok(())
-        }))
+        self.timed_action(
+            duration,
+            if self.kill_error {
+                Err(fake_error("kill failed"))
+            } else {
+                Ok(())
+            },
+        )
     }
 
-    fn stop_no_block<'a>(&'a mut self, _unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()> {
+    fn stop_no_block<'a>(
+        &'a mut self,
+        _unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()> {
         self.events.push("stop_no_block");
-        Box::pin(std::future::ready(if self.stop_no_block_error {
-            Err(fake_error("stop no-block failed"))
-        } else {
-            Ok(())
-        }))
+        self.timed_action(
+            duration,
+            if self.stop_no_block_error {
+                Err(fake_error("stop no-block failed"))
+            } else {
+                Ok(())
+            },
+        )
     }
 
     fn reset_failed<'a>(&'a mut self, _unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()> {
@@ -214,11 +247,8 @@ impl ServiceStopOps for FakeStopOps {
 
     fn sleep(&mut self, duration: TokioDuration) -> ServiceFuture<'_, ()> {
         self.events.push("sleep");
-        let advance_time = self.advance_time_on_sleep;
         Box::pin(async move {
-            if advance_time {
-                tokio::time::advance(duration).await;
-            }
+            tokio::time::advance(duration).await;
             Ok(())
         })
     }
@@ -750,7 +780,6 @@ async fn stop_failed_start_cleanup_preserves_inactive_and_enablement_failures() 
     let mut ops = FakeStopOps {
         cleanup_states: active_states,
         enabled_results: VecDeque::from([Ok(true)]),
-        advance_time_on_sleep: true,
         ..FakeStopOps::default()
     };
 
@@ -960,7 +989,69 @@ async fn stop_cleanup_escalates_when_successful_stop_leaves_state_active_like() 
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
+async fn stop_cleanup_verify_stops_when_retry_sleep_exhausts_budget() {
+    let mut ops = FakeStopOps {
+        cleanup_states: VecDeque::from([
+            Err(fake_error("initial state unavailable")),
+            Err(fake_error("slow read failed")),
+        ]),
+        action_delays: [0, 9].map(TokioDuration::from_secs).into(),
+        ..FakeStopOps::default()
+    };
+    let start = TokioInstant::now();
+    let error = stop_with_ops(
+        &service_unit(),
+        &fake_home(),
+        true,
+        Some(CleanupPolicy::PartialStart),
+        &mut ops,
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(start.elapsed(), CLEANUP_VERIFY_TIMEOUT);
+    assert!(error.to_string().contains("slow read failed"));
+    assert_eq!(ops.events.last(), Some(&"sleep"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_cleanup_verify_rejects_late_state_without_escalating() {
+    for (state, active) in [("inactive", false), ("active", true)] {
+        let mut ops = FakeStopOps {
+            cleanup_states: VecDeque::from([cleanup_state(state, active)]),
+            action_delays: VecDeque::from([TokioDuration::from_secs(11)]),
+            ..FakeStopOps::default()
+        };
+        let error = verify_cleanup_inactive(&service_unit(), &mut ops, false)
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("late ActiveState={state}"))
+        );
+        assert_eq!(ops.events, ["cleanup_active_state"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_cleanup_verify_skips_no_block_stop_when_kill_spends_remaining_time() {
+    let mut ops = FakeStopOps {
+        cleanup_states: VecDeque::from([cleanup_state("deactivating", true)]),
+        action_delays: [9, 1].map(TokioDuration::from_secs).into(),
+        kill_error: true,
+        ..FakeStopOps::default()
+    };
+    let error = verify_cleanup_inactive(&service_unit(), &mut ops, false)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("ActiveState=deactivating"));
+    assert_eq!(ops.events, ["cleanup_active_state", "kill_all_sigkill"]);
+    assert_eq!(ops.action_timeouts, [10, 1].map(TokioDuration::from_secs));
+}
+
+#[tokio::test(start_paused = true)]
 async fn stop_cleanup_verify_retries_transient_state_read_error() {
     let unit = service_unit();
     let home = fake_home();
@@ -970,6 +1061,7 @@ async fn stop_cleanup_verify_retries_transient_state_read_error() {
             Err(fake_error("systemd show unavailable")),
             cleanup_state("inactive", false),
         ]),
+        action_delays: [0, 8, 0].map(TokioDuration::from_secs).into(),
         ..FakeStopOps::default()
     };
 
@@ -983,6 +1075,10 @@ async fn stop_cleanup_verify_retries_transient_state_read_error() {
     .await
     .unwrap();
 
+    assert_eq!(
+        ops.action_timeouts,
+        [10, 10, 1].map(TokioDuration::from_secs)
+    );
     assert_eq!(
         ops.events,
         [
@@ -998,7 +1094,7 @@ async fn stop_cleanup_verify_retries_transient_state_read_error() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stop_cleanup_verify_escalates_after_initial_state_read_error() {
     let unit = service_unit();
     let home = fake_home();
@@ -1008,6 +1104,7 @@ async fn stop_cleanup_verify_escalates_after_initial_state_read_error() {
             cleanup_state("deactivating", true),
             cleanup_state("inactive", false),
         ]),
+        action_delays: [0, 2, 3, 1, 1].map(TokioDuration::from_secs).into(),
         ..FakeStopOps::default()
     };
 
@@ -1021,6 +1118,10 @@ async fn stop_cleanup_verify_escalates_after_initial_state_read_error() {
     .await
     .unwrap();
 
+    assert_eq!(
+        ops.action_timeouts,
+        [10, 10, 8, 5, 3].map(TokioDuration::from_secs)
+    );
     assert_eq!(
         ops.events,
         [
@@ -1087,7 +1188,6 @@ async fn stop_cleanup_verify_timeout_fails_when_unit_stays_active_like() {
         .collect();
     let mut ops = FakeStopOps {
         cleanup_states: active_states,
-        advance_time_on_sleep: true,
         ..FakeStopOps::default()
     };
 
