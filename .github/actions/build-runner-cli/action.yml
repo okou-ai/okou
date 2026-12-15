@@ -24,8 +24,9 @@ runs:
         npm_config_audit: "false"
       with:
         version: 10.33.4
-    - name: Cache CLI dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Restore CLI dependencies
+      id: cli-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/runner-cli-pnpm-store
         key: runner-cli-pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('turbo/pnpm-lock.yaml') }}
@@ -44,3 +45,9 @@ runs:
       run: |
         set -euo pipefail
         bash .github/scripts/artifacts/smoke-okou-cli-artifact.sh runner-cli-intermediate/package.tgz
+    - name: Save CLI dependencies
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cli-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/runner-cli-pnpm-store
+        key: ${{ steps.cli-cache.outputs.cache-primary-key }}
