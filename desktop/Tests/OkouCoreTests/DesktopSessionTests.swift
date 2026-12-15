@@ -118,7 +118,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
   case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "enabled": .array(org == "org_a" ? [.string("_debug"), .string("desktopWebChat")] : []),
+        "enabled": .array(org == "org_a" ? [.string("_debug"), .string("desktopWebChat")] : [])
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -152,6 +152,29 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testCrashCleanupMatchesOnlyThisLaunchAndNeverTheParent() throws {
+    let now = Date()
+    let owner = DesktopSessionIdentity(userId: "test", sessionId: "native", organizationId: "org")
+    let digest = "4ba7ad45be36a6ab5b071c7f517d0919a2f9544e483b7033f0e9521f949645c4"
+    let receipt = try XCTUnwrap(DesktopChatSessionReceipt(digest: digest, launchedAt: now))
+    func matches(
+      id: String = "sess_test", org: String = "org", browser: String = "Electron",
+      age: TimeInterval = 0, parent: DesktopSessionIdentity
+    ) -> Bool {
+      receipt.matches(
+        owner: parent, sessionId: id, organizationId: org, browser: browser,
+        createdAt: now.addingTimeInterval(-age))
+    }
+    XCTAssertTrue(matches(parent: owner))
+    XCTAssertFalse(matches(id: "sess_other", parent: owner))
+    XCTAssertFalse(matches(org: "other", parent: owner))
+    XCTAssertFalse(matches(browser: "Safari", parent: owner))
+    XCTAssertFalse(matches(age: 90, parent: owner))
+    XCTAssertFalse(
+      matches(parent: .init(userId: "test", sessionId: "sess_test", organizationId: "org")))
+    XCTAssertNil(DesktopChatSessionReceipt(digest: "", launchedAt: now))
+  }
+
   @MainActor
   func testChatTicketRequiresAnEnabledVerifiedWorkspace() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)

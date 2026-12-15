@@ -17,6 +17,9 @@ a single-use Clerk ticket over an inherited pipe to a sandboxed window with a
 memory-only storage partition. Only the configured app origin's main frame can
 consume the ticket. Closing the window hides it. Changing identity or exiting
 retires the child and its storage. Browser tabs have no native controls.
+On a child crash, Swift tries to revoke the confirmed Electron session by
+matching its digest, creation time and workspace against the current user's
+Clerk sessions. This recovery needs a live native session and a connection.
 
 An ordinary Web deployment can refresh a hidden, idle conversation after ten
 minutes or on screen lock. The window defers while an edit is unconfirmed, a

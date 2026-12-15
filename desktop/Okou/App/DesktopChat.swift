@@ -1,3 +1,4 @@
+import ClerkKit
 import Darwin
 import Foundation
 import OkouCore
@@ -21,6 +22,8 @@ final class DesktopChat {
   private var reader: Task<Void, Never>?
   private var timeout: Task<Void, Never>?
   private var generation = 0
+  private var launchedAt = Date.distantPast
+  private var receipt: DesktopChatSessionReceipt?
 
   func open(identity: DesktopSessionIdentity, model: DesktopModel) {
     if self.identity == identity {
@@ -109,6 +112,7 @@ final class DesktopChat {
     guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
       throw DesktopFailure("pipe_error", "Unable to initialize Desktop chat")
     }
+    launchedAt = Date()
     try process.run()
     child = process
     input = writer
@@ -117,6 +121,10 @@ final class DesktopChat {
   }
 
   private func receive(_ line: String) {
+    if line.hasPrefix("session "), receipt == nil, !isVisible {
+      receipt = DesktopChatSessionReceipt(digest: String(line.dropFirst(8)), launchedAt: launchedAt)
+      return
+    }
     if let identity, line.hasPrefix("thread ") {
       let id = String(line.dropFirst(7))
       if id == "-" || UUID(uuidString: id) != nil {
@@ -147,11 +155,32 @@ final class DesktopChat {
   }
 
   private func fail() {
+    if let receipt, let owner = identity {
+      Task { await Self.revokeAfterCrash(receipt: receipt, owner: owner) }
+    }
     stop()
     onEvent?(.failed)
   }
 
+  private static func revokeAfterCrash(
+    receipt: DesktopChatSessionReceipt, owner: DesktopSessionIdentity
+  ) async {
+    guard let user = Clerk.shared.user, user.id == owner.userId,
+      Clerk.shared.session?.id == owner.sessionId,
+      let sessions = try? await user.getSessions(),
+      let web = sessions.first(where: { session in
+        session.status == .active
+          && receipt.matches(
+            owner: owner, sessionId: session.id, organizationId: session.lastActiveOrganizationId,
+            browser: session.latestActivity?.browserName, createdAt: session.createdAt)
+      }),
+      Clerk.shared.session?.id == owner.sessionId
+    else { return }
+    _ = try? await Clerk.shared.auth.revokeSession(web)
+  }
+
   func stop() {
+    receipt = nil
     generation += 1
     identity = nil
     reader?.cancel()

@@ -303,7 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       chat.stop()
       primaryPending = true
     }
-    guard primaryPending, !model.busy, !model.preparing || model.compatibility.required else { return }
+    guard primaryPending, !model.busy, !model.preparing || model.compatibility.required else {
+      return
+    }
     launchTimeout?.cancel()
     primaryPending = false
     guard model.chatEnabled, let identity = model.chatIdentity else {

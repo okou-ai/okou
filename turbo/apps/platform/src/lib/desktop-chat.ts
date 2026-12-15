@@ -61,5 +61,5 @@ export async function connectDesktopChat(
     unsubscribe();
     await clerk.signOut({ sessionId });
   });
-  desktop.ready();
+  desktop.ready(sessionId);
 }

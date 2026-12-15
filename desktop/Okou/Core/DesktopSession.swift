@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct DesktopSessionIdentity: Sendable, Equatable {
@@ -9,6 +10,31 @@ public struct DesktopSessionIdentity: Sendable, Equatable {
     self.userId = userId
     self.sessionId = sessionId
     self.organizationId = organizationId
+  }
+}
+
+/// A crash can prevent the child from signing itself out. Match the first
+/// confirmed Web session against Clerk's current list for the native user.
+public struct DesktopChatSessionReceipt: Sendable {
+  private let digest: String
+  private let launchedAt: Date
+
+  public init?(digest: String, launchedAt: Date) {
+    guard digest.utf8.count == 64, digest.allSatisfy({ $0.isHexDigit }) else { return nil }
+    self.digest = digest
+    self.launchedAt = launchedAt
+  }
+
+  public func matches(
+    owner: DesktopSessionIdentity, sessionId: String, organizationId: String?,
+    browser: String?, createdAt: Date
+  ) -> Bool {
+    guard sessionId != owner.sessionId, owner.organizationId != nil,
+      owner.organizationId == organizationId, browser == "Electron",
+      abs(createdAt.timeIntervalSince(launchedAt)) <= 60
+    else { return false }
+    let hash = SHA256.hash(data: Data(sessionId.utf8))
+    return hash.map { String(format: "%02x", $0) }.joined() == digest
   }
 }
 
@@ -287,7 +313,8 @@ public final class DesktopSessionCoordinator {
   public func chatTicket(for identity: DesktopSessionIdentity) async throws -> String {
     let current = generation
     try checkIdentity(identity, generation: current)
-    guard state.desktopChatEnabled, verifiedIdentity == identity, identity.organizationId != nil else {
+    guard state.desktopChatEnabled, verifiedIdentity == identity, identity.organizationId != nil
+    else {
       throw DesktopFailure("unavailable", "Desktop chat is unavailable")
     }
     let response = try await api.authenticatedRequest(

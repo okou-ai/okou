@@ -7,6 +7,7 @@ const {
   powerMonitor,
   shell,
 } = require("electron");
+const { createHash } = require("node:crypto");
 const path = require("node:path");
 const readline = require("node:readline");
 const { internal, trustedFrame, canRefresh } = require("./policy.cjs");
@@ -243,12 +244,22 @@ async function boot(line) {
     }
   });
   app.on("activate", show);
-  ipcMain.on("chat:ready", (event, script) => {
+  ipcMain.on("chat:ready", (event, script, sessionId) => {
     if (!trusted(event) || stopping) return;
     currentAsset = script;
     clearTimeout(deadline);
     reloading = false;
     if (!ready) {
+      // Identify just this Web session for native crash cleanup. Never put
+      // a session token or a raw Clerk identifier on the event pipe.
+      if (
+        typeof sessionId === "string" &&
+        /^sess_[A-Za-z0-9]{1,128}$/.test(sessionId)
+      ) {
+        report(
+          "session " + createHash("sha256").update(sessionId).digest("hex"),
+        );
+      }
       ready = true;
       report("ready");
       if (wantsWindow) show();

@@ -55,7 +55,7 @@ declare global {
         orgId: string;
         ticket: string | null;
       }>;
-      ready(): void;
+      ready(sessionId: string): void;
       openThisMac(): void;
       signOut(): void;
       switchWorkspace(): void;

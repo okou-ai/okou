@@ -38,6 +38,9 @@ if (process.isMainFrame) {
         !Array.from(document.querySelectorAll("audio, video")).some(
           (media) => !media.paused && !media.muted,
         );
+    } catch {
+      // Unmounted composers reject pending reads.
+      safe = false;
     } finally {
       ipcRenderer.send("chat:idle", id, safe);
     }
@@ -45,11 +48,11 @@ if (process.isMainFrame) {
 
   contextBridge.exposeInMainWorld("okouDesktop", {
     start: () => ipcRenderer.invoke("chat:start"),
-    ready: () => {
+    ready: (sessionId) => {
       const script = Array.from(document.scripts)
         .map((item) => item.src)
         .find((url) => /\/index-[\w-]+\.js$/.test(url));
-      ipcRenderer.send("chat:ready", script);
+      ipcRenderer.send("chat:ready", script, sessionId);
     },
     openThisMac: () => ipcRenderer.send("chat:controls"),
     signOut: () => ipcRenderer.send("chat:signOut"),
