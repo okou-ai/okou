@@ -6,6 +6,7 @@
 //! official provider CLI in an isolated workspace so the host MITM proxy
 //! observes and forwards the upstream response to the API.
 
+mod antigravity;
 mod codex;
 mod workspace;
 
@@ -136,6 +137,29 @@ pub struct CodexSubscriptionUsageRequest {
     pub proxy_ca_env: ProxyCaEnv,
 }
 
+/// Request options for an isolated Antigravity subscription-usage probe.
+#[derive(Debug, Clone)]
+pub struct AntigravitySubscriptionUsageRequest {
+    /// Wall-clock deadline for spawning and completing `agy usage --json`.
+    pub timeout: Duration,
+    /// Trusted proxy CA environment passed to the isolated `agy` child.
+    pub proxy_ca_env: ProxyCaEnv,
+}
+
+/// Trigger an isolated, bounded Antigravity `agy usage --json` invocation so
+/// the host MITM proxy observes the upstream Cloud Code responses.
+pub async fn collect_antigravity(
+    request: &AntigravitySubscriptionUsageRequest,
+    cancel: CancellationToken,
+) -> bool {
+    let timeout_ms = u64::try_from(request.timeout.as_millis()).unwrap_or(u64::MAX);
+    if !is_valid_timeout_ms(timeout_ms) {
+        return false;
+    }
+
+    antigravity::trigger(request, cancel).await
+}
+
 /// Trigger an isolated, bounded Codex `account/rateLimits/read` in-process so
 /// the host MITM proxy observes the upstream response.
 ///
@@ -183,7 +207,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<ParsedCliI
         let flag = arg.to_str().ok_or(())?;
         match flag {
             SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID => {
-                if account_id.is_some() {
+                if provider != SubscriptionUsageProvider::Codex || account_id.is_some() {
                     return Err(());
                 }
                 let raw = iter.next().ok_or(())?;
@@ -194,7 +218,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<ParsedCliI
                 account_id = Some(value.to_string());
             }
             SUBSCRIPTION_USAGE_FLAG_EXCLUDE_RESET_CREDIT_DETAILS => {
-                if exclude_reset_credit_details {
+                if provider != SubscriptionUsageProvider::Codex || exclude_reset_credit_details {
                     return Err(());
                 }
                 exclude_reset_credit_details = true;
@@ -255,6 +279,13 @@ pub fn run_from_args(args: impl IntoIterator<Item = OsString>) -> i32 {
                     proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
                 };
                 collect_codex(&request, cancel).await
+            }
+            SubscriptionUsageProvider::Antigravity => {
+                let request = AntigravitySubscriptionUsageRequest {
+                    timeout: Duration::from_millis(parsed.timeout_ms),
+                    proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+                };
+                collect_antigravity(&request, cancel).await
             }
         }
     });
@@ -332,6 +363,29 @@ mod tests {
         assert_eq!(minimal.account_id, None);
         assert!(!minimal.exclude_reset_credit_details);
         assert_eq!(minimal.timeout_ms, SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS);
+    }
+
+    #[test]
+    fn parses_valid_antigravity_cli_arguments_and_rejects_codex_only_flags() {
+        let minimal = parse_cli_args(os_args(&["antigravity"])).unwrap();
+        assert_eq!(
+            minimal,
+            ParsedCliInvocation {
+                provider: SubscriptionUsageProvider::Antigravity,
+                account_id: None,
+                exclude_reset_credit_details: false,
+                timeout_ms: SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS,
+            }
+        );
+
+        let timed = parse_cli_args(os_args(&["antigravity", "--timeout-ms", "2000"])).unwrap();
+        assert_eq!(timed.provider, SubscriptionUsageProvider::Antigravity);
+        assert_eq!(timed.timeout_ms, 2_000);
+
+        assert!(parse_cli_args(os_args(&["antigravity", "--account-id", "acct_123"])).is_err());
+        assert!(
+            parse_cli_args(os_args(&["antigravity", "--exclude-reset-credit-details"])).is_err()
+        );
     }
 
     #[test]

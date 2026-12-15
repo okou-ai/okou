@@ -375,6 +375,7 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
+  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -457,7 +458,18 @@ function preservedCodexCredits(
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
-  const { account, observed, prior, nowMs } = ctx;
+  const { account, observed, prior, planType, nowMs } = ctx;
+  if (account.type === "antigravity") {
+    return {
+      subscriptionCredits: undefined,
+      subscriptionResetCredits: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+      metadataObservedAtMs:
+        planType !== undefined
+          ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+          : prior?.metadataObservedAtMs,
+    };
+  }
   if (account.type !== "codex-oauth-token") {
     return {
       subscriptionCredits: undefined,
@@ -536,9 +548,18 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
   const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const antigravityMetadataObservedAtMs =
+    account.type === "antigravity"
+      ? planType !== undefined
+        ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+        : prior?.metadataObservedAtMs
+      : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
+    ...(antigravityMetadataObservedAtMs !== undefined
+      ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
+      : {}),
     subscriptionUsage: {
       fiveHour,
       weekly,
@@ -584,8 +605,11 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior usage retry-after cooldown.
-    usageRetryAfterMs: undefined,
+    // A 200 response clears any prior usage retry-after cooldown unless this
+    // partial metadata observation did not verify quota availability.
+    usageRetryAfterMs: observed.preserveUsageRetryAfter
+      ? prior?.usageRetryAfterMs
+      : undefined,
     lastAttemptId: ctx.readId,
   };
   return {

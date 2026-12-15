@@ -360,3 +360,238 @@ async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release
     flow_err = _make_flow()
     flow_err.metadata[metadata_keys.FIREWALL_ACTION] = "DENY"
     assert await _run_and_capture(flow_err) == []
+
+
+ANTIGRAVITY_FIREWALL = "model-provider:antigravity"
+ANTIGRAVITY_LOAD_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+ANTIGRAVITY_QUOTA_URL = (
+    "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+)
+
+
+def _antigravity_sandbox(
+    *,
+    run_id: str = RUN_ID,
+    account_id: str = ACCOUNT_ID,
+    user_id: str = USER_ID,
+    firewall_token: str | None = FIREWALL_TOKEN,
+    observe_subscription_usage: bool | None = True,
+    metadata_map: dict | None = None,
+) -> dict:
+    return _sandbox(
+        run_id=run_id,
+        account_id=account_id,
+        user_id=user_id,
+        provider_type="antigravity",
+        firewall_token=firewall_token,
+        observe_subscription_usage=observe_subscription_usage,
+        metadata_map={} if metadata_map is None else metadata_map,
+    )
+
+
+def _make_antigravity_flow(
+    *,
+    method: str = "POST",
+    url: str = ANTIGRAVITY_QUOTA_URL,
+    original_url: str | None = None,
+    trusted_host: str = "daily-cloudcode-pa.googleapis.com",
+    run_id: str = RUN_ID,
+    status_code: int = 200,
+    content: bytes = b'{"groups":[]}',
+    headers: dict[str, str] | None = None,
+    resolved_secrets: list[str] | None = None,
+):
+    flow = _make_flow(
+        method=method,
+        url=url,
+        original_url=original_url,
+        trusted_host=trusted_host,
+        run_id=run_id,
+        status_code=status_code,
+        content=content,
+        headers=headers,
+    )
+    flow.metadata[metadata_keys.FIREWALL_NAME] = ANTIGRAVITY_FIREWALL
+    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = (
+        ["ANTIGRAVITY_ACCESS_TOKEN"] if resolved_secrets is None else resolved_secrets
+    )
+    return flow
+
+
+async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map() -> None:
+    load_payload = {
+        "cloudaicompanionProject": "proj-1",
+        "paidTier": {"id": "g1-pro-tier", "name": "Google AI Pro"},
+    }
+    sent_load = await _run_and_capture(
+        _make_antigravity_flow(
+            url=ANTIGRAVITY_LOAD_URL,
+            content=json.dumps(load_payload, indent=2).encode("utf-8"),
+        ),
+        sandbox=_antigravity_sandbox(),
+        firewall_name=ANTIGRAVITY_FIREWALL,
+    )
+    assert len(sent_load) == 1
+    assert sent_load[0][2]["accountId"] == ACCOUNT_ID
+    assert sent_load[0][2]["endpoint"] == "load_code_assist"
+    assert sent_load[0][2]["httpStatus"] == 200
+    assert sent_load[0][2]["responseBody"] == json.dumps(load_payload, separators=(",", ":"))
+
+    quota_payload = {
+        "groups": [
+            {
+                "displayName": "Gemini Models",
+                "buckets": [
+                    {
+                        "bucketId": "gemini-5h",
+                        "window": "5h",
+                        "remainingFraction": 0.75,
+                        "resetTime": "2026-12-16T00:00:00Z",
+                    }
+                ],
+            }
+        ]
+    }
+    compressed = gzip.compress(json.dumps(quota_payload).encode("utf-8"))
+    sent_quota = await _run_and_capture(
+        _make_antigravity_flow(
+            url=ANTIGRAVITY_QUOTA_URL,
+            content=b"",
+            headers={"content-encoding": "gzip"},
+        ),
+        sandbox=_antigravity_sandbox(),
+        firewall_name=ANTIGRAVITY_FIREWALL,
+        stream_chunks=[compressed[:16], compressed[16:], b""],
+    )
+    assert len(sent_quota) == 1
+    assert sent_quota[0][2]["accountId"] == ACCOUNT_ID
+    assert sent_quota[0][2]["endpoint"] == "quota_summary"
+    assert sent_quota[0][2]["httpStatus"] == 200
+    assert sent_quota[0][2]["responseBody"] == json.dumps(quota_payload, separators=(",", ":"))
+
+
+async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> None:
+    forbidden_body = {
+        "error": {
+            "code": 403,
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": "USER_PROJECT_DENIED",
+                }
+            ],
+        }
+    }
+    sent_403_json = await _run_and_capture(
+        _make_antigravity_flow(
+            url=ANTIGRAVITY_QUOTA_URL,
+            status_code=403,
+            content=json.dumps(forbidden_body, indent=2).encode("utf-8"),
+        ),
+        sandbox=_antigravity_sandbox(),
+        firewall_name=ANTIGRAVITY_FIREWALL,
+    )
+    assert len(sent_403_json) == 1
+    assert sent_403_json[0][2]["endpoint"] == "quota_summary"
+    assert sent_403_json[0][2]["httpStatus"] == 403
+    assert sent_403_json[0][2]["responseBody"] == json.dumps(forbidden_body, separators=(",", ":"))
+
+    # Even if Google returns a non-JSON or oversized 403 body, MITM still forwards
+    # the 403 status without responseBody so the API arms the cooldown.
+    sent_403_html = await _run_and_capture(
+        _make_antigravity_flow(
+            url=ANTIGRAVITY_LOAD_URL,
+            status_code=403,
+            content=b"<html>Forbidden</html>",
+        ),
+        sandbox=_antigravity_sandbox(),
+        firewall_name=ANTIGRAVITY_FIREWALL,
+    )
+    assert len(sent_403_html) == 1
+    assert sent_403_html[0][2]["endpoint"] == "load_code_assist"
+    assert sent_403_html[0][2]["httpStatus"] == 403
+    assert "responseBody" not in sent_403_html[0][2]
+
+    # Running-sandbox Antigravity 401 is handled by MITM auth cache invalidation, not usage webhook.
+    assert (
+        await _run_and_capture(
+            _make_antigravity_flow(status_code=401, content=b'{"error":"unauthenticated"}'),
+            sandbox=_antigravity_sandbox(),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+
+
+async def test_antigravity_rejects_unopted_conflicting_or_non_exact_requests() -> None:
+    # Opt-out sandbox or wrong provider identity.
+    assert (
+        await _run_and_capture(
+            _make_antigravity_flow(),
+            sandbox=_antigravity_sandbox(observe_subscription_usage=False),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+    assert (
+        await _run_and_capture(
+            _make_antigravity_flow(),
+            sandbox=_sandbox(provider_type="codex-oauth-token"),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+
+    # Conflicting secretConnectorMetadataMap entry must fail closed.
+    conflicting_map = {
+        "ANTIGRAVITY_ACCESS_TOKEN": {
+            "sourceType": "model-provider",
+            "sourceUserId": USER_ID,
+            "sourceId": OTHER_ACCOUNT_ID,
+            "metadataKey": "antigravity",
+        }
+    }
+    assert (
+        await _run_and_capture(
+            _make_antigravity_flow(),
+            sandbox=_antigravity_sandbox(metadata_map=conflicting_map),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+
+    # Missing ANTIGRAVITY_ACCESS_TOKEN in resolved secrets or denied firewall flow.
+    assert (
+        await _run_and_capture(
+            _make_antigravity_flow(resolved_secrets=[]),
+            sandbox=_antigravity_sandbox(),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+    denied = _make_antigravity_flow(status_code=403)
+    denied.metadata[metadata_keys.FIREWALL_ACTION] = "DENY"
+    assert (
+        await _run_and_capture(
+            denied,
+            sandbox=_antigravity_sandbox(),
+            firewall_name=ANTIGRAVITY_FIREWALL,
+        )
+        == []
+    )
+
+    # Wrong method, host, path, or query string.
+    for overrides in (
+        {"method": "GET"},
+        {"url": "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent"},
+        {"url": f"{ANTIGRAVITY_QUOTA_URL}?alt=json"},
+        {"trusted_host": "evil.example.com"},
+    ):
+        assert (
+            await _run_and_capture(
+                _make_antigravity_flow(**overrides),
+                sandbox=_antigravity_sandbox(),
+                firewall_name=ANTIGRAVITY_FIREWALL,
+            )
+            == []
+        )

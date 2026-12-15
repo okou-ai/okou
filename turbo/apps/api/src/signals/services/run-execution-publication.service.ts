@@ -103,24 +103,34 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const sandboxUsageEnabled = Boolean(
+  const codexSandboxUsageEnabled = Boolean(
     preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage],
   );
+  const antigravitySandboxUsageEnabled = Boolean(
+    preparedFeatureFlags[FeatureSwitchKey.AntigravitySandboxSubscriptionUsage],
+  );
   const refreshSubscriptionUsage =
-    sandboxUsageEnabled &&
-    args.subscriptionAccount?.providerType === "codex-oauth-token" &&
-    args.subscriptionAccount.usageDue === true;
-  const runnerFeatureFlags = sandboxUsageEnabled
-    ? {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        ...(refreshSubscriptionUsage
-          ? { [REFRESH_SUBSCRIPTION_USAGE_FLAG]: true }
-          : {}),
-      }
-    : undefined;
+    (codexSandboxUsageEnabled &&
+      args.subscriptionAccount?.providerType === "codex-oauth-token" &&
+      args.subscriptionAccount.usageDue === true) ||
+    (antigravitySandboxUsageEnabled &&
+      args.subscriptionAccount?.providerType === "antigravity" &&
+      args.subscriptionAccount.usageDue === true);
+  const runnerFeatureFlags: Record<string, boolean> = {};
+  if (codexSandboxUsageEnabled) {
+    runnerFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage] = true;
+  }
+  if (antigravitySandboxUsageEnabled) {
+    runnerFeatureFlags[FeatureSwitchKey.AntigravitySandboxSubscriptionUsage] =
+      true;
+  }
+  if (refreshSubscriptionUsage) {
+    runnerFeatureFlags[REFRESH_SUBSCRIPTION_USAGE_FLAG] = true;
+  }
+  const hasRunnerFeatureFlags = Object.keys(runnerFeatureFlags).length > 0;
   return {
     ...runnerContext,
-    ...(runnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
+    ...(hasRunnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

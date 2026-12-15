@@ -1563,8 +1563,18 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
+    const admitAntigravityQuotaSummary =
+      route.modelProvider.type === "antigravity" &&
+      route.modelProvider.credentialOwner === "member" &&
+      route.modelProvider.subscriptionUsageDue === true &&
+      isFeatureEnabled(
+        FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
+        featureSwitchContext,
+      );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars);
+      return modelProviderPermissionManifest(route.modelProvider, vars, {
+        admitAntigravityQuotaSummary,
+      });
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -3218,6 +3228,10 @@ function prepareRunnerLaunch(input: {
       ),
       [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
         FeatureSwitchKey.SandboxSubscriptionUsage,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: isFeatureEnabled(
+        FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
     },

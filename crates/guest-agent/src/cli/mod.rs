@@ -20,7 +20,7 @@
 //! lifecycle. Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
-mod antigravity;
+pub(crate) mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
 pub(crate) mod child_exit_notifier;

@@ -9,6 +9,8 @@
 pub const SUBSCRIPTION_USAGE_COMMAND: &str = "subscription-usage";
 /// CLI provider selector for ChatGPT/Codex subscriptions.
 pub const SUBSCRIPTION_USAGE_CODEX_PROVIDER: &str = "codex";
+/// CLI provider selector for Google AI / Antigravity subscriptions.
+pub const SUBSCRIPTION_USAGE_ANTIGRAVITY_PROVIDER: &str = "antigravity";
 
 /// CLI flag supplying the selected workspace/account identifier.
 pub const SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID: &str = "--account-id";
@@ -44,6 +46,8 @@ pub const SUBSCRIPTION_USAGE_PROXY_CA_ENV: [&str; 3] =
 pub enum SubscriptionUsageProvider {
     /// OpenAI Codex / ChatGPT subscription via official `codex app-server`.
     Codex,
+    /// Google AI / Antigravity subscription via official `agy usage --json`.
+    Antigravity,
 }
 
 impl SubscriptionUsageProvider {
@@ -52,6 +56,7 @@ impl SubscriptionUsageProvider {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             SUBSCRIPTION_USAGE_CODEX_PROVIDER => Some(Self::Codex),
+            SUBSCRIPTION_USAGE_ANTIGRAVITY_PROVIDER => Some(Self::Antigravity),
             _ => None,
         }
     }
@@ -77,6 +82,19 @@ pub const fn is_valid_timeout_ms(timeout_ms: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_supported_providers() {
+        assert_eq!(
+            SubscriptionUsageProvider::parse("codex"),
+            Some(SubscriptionUsageProvider::Codex)
+        );
+        assert_eq!(
+            SubscriptionUsageProvider::parse("antigravity"),
+            Some(SubscriptionUsageProvider::Antigravity)
+        );
+        assert_eq!(SubscriptionUsageProvider::parse("unknown"), None);
+    }
 
     #[test]
     fn validates_account_id_and_timeout_bounds() {

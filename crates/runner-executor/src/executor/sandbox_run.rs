@@ -2338,13 +2338,8 @@ pub(super) async fn register_proxy(
             .model_usage_long_context_min_total_input_tokens,
         pi_model_config: context.pi_model_config.as_ref(),
     };
-    let observe_subscription_usage = cli_agent_type == "codex"
-        && context
-            .feature_flags
-            .as_ref()
-            .and_then(|flags| flags.get("_sandboxSubscriptionUsage"))
-            .copied()
-            == Some(true);
+    let observe_subscription_usage =
+        should_observe_subscription_usage(cli_agent_type, context.feature_flags.as_ref());
     let publication = config
         .registry
         .register_run(
@@ -2485,4 +2480,66 @@ pub(super) async fn post_job_cleanup(
     )
     .await;
     unregister_proxy_registry(config, source_ip, context.run_id).await
+}
+
+fn should_observe_subscription_usage(
+    cli_agent_type: &str,
+    feature_flags: Option<&std::collections::HashMap<String, bool>>,
+) -> bool {
+    let flag_enabled =
+        |key: &str| feature_flags.and_then(|flags| flags.get(key)).copied() == Some(true);
+    (cli_agent_type == "codex" && flag_enabled("_sandboxSubscriptionUsage"))
+        || (cli_agent_type == "antigravity"
+            && flag_enabled("_antigravitySandboxSubscriptionUsage")
+            && flag_enabled("_refreshSubscriptionUsage"))
+}
+
+#[cfg(test)]
+mod subscription_usage_observation_tests {
+    use std::collections::HashMap;
+
+    use super::should_observe_subscription_usage;
+
+    #[test]
+    fn codex_observation_depends_only_on_codex_switch() {
+        let on = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
+        let off = HashMap::from([("_sandboxSubscriptionUsage".to_string(), false)]);
+        let agy_only = HashMap::from([
+            ("_antigravitySandboxSubscriptionUsage".to_string(), true),
+            ("_refreshSubscriptionUsage".to_string(), true),
+        ]);
+        assert!(should_observe_subscription_usage("codex", Some(&on)));
+        assert!(!should_observe_subscription_usage("codex", Some(&off)));
+        assert!(!should_observe_subscription_usage("codex", Some(&agy_only)));
+        assert!(!should_observe_subscription_usage("codex", None));
+    }
+
+    #[test]
+    fn antigravity_observation_requires_dedicated_switch_and_due_flag() {
+        let due_and_on = HashMap::from([
+            ("_antigravitySandboxSubscriptionUsage".to_string(), true),
+            ("_refreshSubscriptionUsage".to_string(), true),
+        ]);
+        let not_due = HashMap::from([("_antigravitySandboxSubscriptionUsage".to_string(), true)]);
+        let codex_only = HashMap::from([
+            ("_sandboxSubscriptionUsage".to_string(), true),
+            ("_refreshSubscriptionUsage".to_string(), true),
+        ]);
+        assert!(should_observe_subscription_usage(
+            "antigravity",
+            Some(&due_and_on)
+        ));
+        assert!(!should_observe_subscription_usage(
+            "antigravity",
+            Some(&not_due)
+        ));
+        assert!(!should_observe_subscription_usage(
+            "antigravity",
+            Some(&codex_only)
+        ));
+        assert!(!should_observe_subscription_usage(
+            "claude",
+            Some(&due_and_on)
+        ));
+    }
 }

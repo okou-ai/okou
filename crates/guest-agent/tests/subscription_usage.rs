@@ -9,8 +9,12 @@ use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use api_contracts::generated::constants::model_provider_env::placeholders::ANTIGRAVITY_ACCESS_TOKEN;
 use base64::Engine as _;
-use guest_agent::subscription_usage::{CodexSubscriptionUsageRequest, ProxyCaEnv, collect_codex};
+use guest_agent::subscription_usage::{
+    AntigravitySubscriptionUsageRequest, CodexSubscriptionUsageRequest, ProxyCaEnv,
+    collect_antigravity, collect_codex,
+};
 use guest_contracts::subscription_usage::{
     SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
     SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
@@ -34,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const REAL_CODEX_BINARY: &str = "/usr/bin/codex";
+const REAL_ANTIGRAVITY_BINARY: &str = "/usr/local/bin/agy";
 
 #[derive(Clone, Debug)]
 struct RecordedRequest {
@@ -1879,5 +1884,644 @@ wait
         assert_dir_empty(temp_parent.path())?;
     }
 
+    Ok(())
+}
+
+async fn run_antigravity_helper_binary(
+    args: &[&str],
+    ca_cert_path: Option<&Path>,
+    https_proxy: Option<&str>,
+    antigravity_bin_override: Option<&Path>,
+    temp_parent: &Path,
+    extra_env: &[(&str, &str)],
+    cwd: Option<&Path>,
+) -> TestResult<Output> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command
+        .arg(SUBSCRIPTION_USAGE_COMMAND)
+        .args(args)
+        .env_clear()
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT", temp_parent)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(ca) = ca_cert_path {
+        command
+            .env("SSL_CERT_FILE", ca)
+            .env("NODE_EXTRA_CA_CERTS", ca)
+            .env("REQUESTS_CA_BUNDLE", ca);
+    }
+    if let Some(proxy) = https_proxy {
+        command.env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_HTTPS_PROXY",
+            proxy,
+        );
+    }
+    if let Some(bin) = antigravity_bin_override {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_BIN", bin);
+    }
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    for (k, v) in extra_env {
+        command.env(k, v);
+    }
+    Ok(command.output().await?)
+}
+
+#[derive(Clone, Debug)]
+struct RecordedProxyRequest {
+    host: String,
+    method: String,
+    path: String,
+    headers: BTreeMap<String, String>,
+}
+
+struct ControlledConnectMitmProxy {
+    addr: SocketAddr,
+    ca_cert_path: PathBuf,
+    requests: Arc<Mutex<Vec<RecordedProxyRequest>>>,
+    shutdown_tx: Option<oneshot::Sender<()>>,
+    _cert_dir: tempfile::TempDir,
+}
+
+impl ControlledConnectMitmProxy {
+    async fn start() -> TestResult<Self> {
+        let cert_dir = tempfile::tempdir()?;
+        let (ca_pem, server_cert_der, server_key_der) = generate_ca_and_cloud_code_cert()?;
+        let ca_cert_path = cert_dir.path().join("proxy-ca.pem");
+        fs::write(&ca_cert_path, ca_pem)?;
+
+        let server_config = ServerConfig::builder_with_provider(Arc::new(
+            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(vec![server_cert_der], server_key_der)?;
+        let acceptor = TlsAcceptor::from(Arc::new(server_config));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+
+        let reqs_clone = Arc::clone(&requests);
+        tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    _ = &mut shutdown_rx => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((stream, _)) = accepted else {
+                    break;
+                };
+                let acceptor = acceptor.clone();
+                let reqs = Arc::clone(&reqs_clone);
+                tokio::spawn(async move {
+                    handle_connect_mitm_connection(stream, acceptor, &reqs).await;
+                });
+            }
+        });
+
+        Ok(Self {
+            addr,
+            ca_cert_path,
+            requests,
+            shutdown_tx: Some(shutdown_tx),
+            _cert_dir: cert_dir,
+        })
+    }
+
+    fn proxy_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.addr.port())
+    }
+
+    fn recorded_requests(&self) -> Vec<RecordedProxyRequest> {
+        self.requests.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl Drop for ControlledConnectMitmProxy {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+fn generate_ca_and_cloud_code_cert()
+-> TestResult<(String, CertificateDer<'static>, PrivateKeyDer<'static>)> {
+    let mut ca_params = CertificateParams::new(Vec::new())?;
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "Okou Test Antigravity Proxy CA");
+    let ca_key = KeyPair::generate()?;
+    let ca_cert = ca_params.self_signed(&ca_key)?;
+    let ca_pem = ca_cert.pem();
+
+    let mut srv_params = CertificateParams::new(vec![
+        "daily-cloudcode-pa.googleapis.com".to_string(),
+        "www.googleapis.com".to_string(),
+        "aicode.googleapis.com".to_string(),
+        "oauth2.googleapis.com".to_string(),
+        "localhost".to_string(),
+    ])?;
+    srv_params
+        .subject_alt_names
+        .push(SanType::IpAddress("127.0.0.1".parse()?));
+    srv_params.is_ca = IsCa::ExplicitNoCa;
+    srv_params.key_usages = vec![
+        KeyUsagePurpose::DigitalSignature,
+        KeyUsagePurpose::KeyEncipherment,
+    ];
+    let srv_key = KeyPair::generate()?;
+    let issuer = Issuer::from_params(&ca_params, &ca_key);
+    let srv_cert = srv_params.signed_by(&srv_key, &issuer)?;
+    let srv_key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(srv_key.serialize_der()));
+    Ok((ca_pem, srv_cert.der().clone(), srv_key_der))
+}
+
+async fn read_http_head<S>(stream: &mut S) -> Option<(String, Vec<u8>)>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => {
+                if let Some(slice) = chunk.get(..n) {
+                    buf.extend_from_slice(slice);
+                }
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos;
+                }
+                if buf.len() > 64 * 1024 {
+                    return None;
+                }
+            }
+        }
+    };
+    let head = String::from_utf8_lossy(buf.get(..header_end).unwrap_or_default()).into_owned();
+    let rest = buf.get(header_end + 4..).unwrap_or_default().to_vec();
+    Some((head, rest))
+}
+
+async fn handle_connect_mitm_connection(
+    mut tcp: tokio::net::TcpStream,
+    acceptor: TlsAcceptor,
+    requests: &Arc<Mutex<Vec<RecordedProxyRequest>>>,
+) {
+    let Some((connect_head, _)) = read_http_head(&mut tcp).await else {
+        return;
+    };
+    let mut connect_parts = connect_head
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split_whitespace();
+    let connect_method = connect_parts.next().unwrap_or_default();
+    let authority = connect_parts.next().unwrap_or_default();
+    if connect_method != "CONNECT" {
+        return;
+    }
+    let connect_host = authority.split(':').next().unwrap_or_default().to_string();
+    if tcp
+        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let Ok(mut tls) = acceptor.accept(tcp).await else {
+        return;
+    };
+    let Some((head, mut rest)) = read_http_head(&mut tls).await else {
+        return;
+    };
+    let mut lines = head.split("\r\n");
+    let Some(request_line) = lines.next() else {
+        return;
+    };
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let raw_path = parts.next().unwrap_or_default().to_string();
+    let path = raw_path.split('?').next().unwrap_or_default().to_string();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    if let Some(len) = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        let mut sink = [0u8; 4096];
+        while rest.len() < len {
+            match tls.read(&mut sink).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if let Some(slice) = sink.get(..n) {
+                        rest.extend_from_slice(slice);
+                    }
+                }
+            }
+        }
+    }
+    let host = headers
+        .get("host")
+        .map(|h| h.split(':').next().unwrap_or_default().to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or(connect_host);
+
+    if let Ok(mut guard) = requests.lock() {
+        guard.push(RecordedProxyRequest {
+            host: host.clone(),
+            method: method.clone(),
+            path: path.clone(),
+            headers,
+        });
+    }
+
+    let response = match (host.as_str(), method.as_str(), path.as_str()) {
+        ("daily-cloudcode-pa.googleapis.com", "POST", "/v1internal:loadCodeAssist") => {
+            MockHttpResponse::json(
+                200,
+                "OK",
+                &json!({
+                    "cloudaicompanionProject": "agy-test-project",
+                    "currentTier": { "id": "standard-tier", "name": "Standard" },
+                    "paidTier": { "id": "g1-pro-tier", "name": "Google AI Pro" }
+                }),
+            )
+        }
+        ("daily-cloudcode-pa.googleapis.com", "POST", "/v1internal:retrieveUserQuotaSummary") => {
+            MockHttpResponse::json(
+                200,
+                "OK",
+                &json!({
+                    "groups": [{
+                        "displayName": "Gemini",
+                        "buckets": [{
+                            "bucketId": "gemini-5h-primary",
+                            "window": "5h",
+                            "remainingFraction": 0.75,
+                            "resetTime": "2099-01-01T00:00:00Z"
+                        }]
+                    }]
+                }),
+            )
+        }
+        ("daily-cloudcode-pa.googleapis.com", "POST", "/v1internal:fetchAvailableModels") => {
+            MockHttpResponse::json(200, "OK", &json!({ "models": {} }))
+        }
+        ("daily-cloudcode-pa.googleapis.com", "POST", "/v1internal:fetchUserInfo") => {
+            MockHttpResponse::json(200, "OK", &json!({ "email": "pilot@gmail.com" }))
+        }
+        ("www.googleapis.com", "GET", "/oauth2/v2/userinfo") => MockHttpResponse::json(
+            200,
+            "OK",
+            &json!({ "id": "4242", "email": "pilot@gmail.com" }),
+        ),
+        _ => MockHttpResponse::json(
+            403,
+            "Forbidden",
+            &json!({ "error": { "code": 403, "message": "blocked by test egress policy" } }),
+        ),
+    };
+
+    let raw = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        response.status,
+        response.reason,
+        response.body.len(),
+        response.body
+    );
+    let _ = tls.write_all(raw.as_bytes()).await;
+    let _ = tls.shutdown().await;
+}
+
+#[tokio::test]
+async fn antigravity_happy_path_env_isolation_and_config_contract() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+    let caller_home = tempfile::tempdir()?;
+    let caller_cwd = tempfile::tempdir()?;
+    let captured_settings = scripts.path().join("captured-settings.json");
+    let captured_token = scripts.path().join("captured-token.json");
+    let captured_modes = scripts.path().join("captured-modes.txt");
+
+    let fake_agy = write_executable_script(
+        scripts.path(),
+        "fake-agy",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+[ "$#" -eq 2 ]
+[ "$1" = "usage" ]
+[ "$2" = "--json" ]
+[ "${{OKOU_TOKEN-unset}}" = unset ]
+[ "${{OKOU_API_TOKEN-unset}}" = unset ]
+[ "${{OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_BIN-unset}}" = unset ]
+[ "$AGY_CLI_DISABLE_AUTO_UPDATE" = "true" ]
+[ "$SSL_CERT_FILE" = "/fixture/proxy-ca.pem" ]
+[ "$NODE_EXTRA_CA_CERTS" = "/fixture/proxy-ca.pem" ]
+[ "$REQUESTS_CA_BUNDLE" = "/fixture/proxy-ca.pem" ]
+[ "$HOME" != "$TMPDIR" ]
+[ "$PWD" != "$HOME" ]
+[ "$HOME" != {} ]
+[ "$PWD" != {} ]
+cfg="$HOME/.gemini/antigravity-cli"
+cp "$cfg/settings.json" {}
+cp "$cfg/antigravity-oauth-token" {}
+stat -c '%a' "$cfg" "$cfg/settings.json" "$cfg/antigravity-oauth-token" > {}
+head -c 131072 /dev/zero | tr '\0' 'S'
+printf 'AGY_STDOUT_SECRET_MARKER\n'
+head -c 131072 /dev/zero | tr '\0' 'E' >&2
+printf 'AGY_STDERR_SECRET_MARKER\n' >&2
+"#,
+            shell_quote::quote_shell_arg(&caller_home.path().to_string_lossy()),
+            shell_quote::quote_shell_arg(&caller_cwd.path().to_string_lossy()),
+            shell_quote::quote_shell_arg(&captured_settings.to_string_lossy()),
+            shell_quote::quote_shell_arg(&captured_token.to_string_lossy()),
+            shell_quote::quote_shell_arg(&captured_modes.to_string_lossy()),
+        ),
+    )?;
+
+    let caller_home_str = caller_home.path().to_string_lossy().into_owned();
+    let out = run_antigravity_helper_binary(
+        &["antigravity", "--timeout-ms", "10000"],
+        Some(Path::new("/fixture/proxy-ca.pem")),
+        None,
+        Some(&fake_agy),
+        temp_parent.path(),
+        &[
+            ("HOME", &caller_home_str),
+            ("OKOU_TOKEN", "should-not-leak"),
+            ("OKOU_API_TOKEN", "should-not-leak"),
+        ],
+        Some(caller_cwd.path()),
+    )
+    .await?;
+
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    assert_empty_stdout(&out)?;
+    let raw_stderr = std::str::from_utf8(&out.stderr)?;
+    assert!(!raw_stderr.contains("AGY_STDOUT_SECRET_MARKER"));
+    assert!(!raw_stderr.contains("AGY_STDERR_SECRET_MARKER"));
+
+    let settings: Value = serde_json::from_str(&fs::read_to_string(&captured_settings)?)?;
+    assert_eq!(settings, json!({ "autoUpdate": false }));
+    let token: Value = serde_json::from_str(&fs::read_to_string(&captured_token)?)?;
+    assert_eq!(token["access_token"], ANTIGRAVITY_ACCESS_TOKEN);
+    assert_eq!(token["token"]["access_token"], ANTIGRAVITY_ACCESS_TOKEN);
+    assert_eq!(token["auth_method"], "consumer");
+
+    let modes: Vec<String> = fs::read_to_string(&captured_modes)?
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(modes, vec!["700", "600", "600"]);
+
+    assert_dir_empty(caller_home.path())?;
+    assert_dir_empty(caller_cwd.path())?;
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn antigravity_failure_timeout_sigterm_cancel_and_invalid_args() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+
+    // 1. Non-zero exit from agy -> exit 1 with empty stdout and zero raw leak.
+    let failing_agy = write_executable_script(
+        scripts.path(),
+        "failing-agy",
+        r#"#!/bin/sh
+printf 'FAIL_STDOUT_SECRET\n'
+printf 'FAIL_STDERR_SECRET\n' >&2
+exit 1
+"#,
+    )?;
+    let fail_out = run_antigravity_helper_binary(
+        &["antigravity"],
+        None,
+        None,
+        Some(&failing_agy),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(fail_out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    assert_empty_stdout(&fail_out)?;
+    let fail_stderr = std::str::from_utf8(&fail_out.stderr)?;
+    assert!(!fail_stderr.contains("FAIL_STDOUT_SECRET"));
+    assert!(!fail_stderr.contains("FAIL_STDERR_SECRET"));
+    assert_dir_empty(temp_parent.path())?;
+
+    // 2. Timeout kills grandchild process group and removes chmod-000/500 workspace artifacts.
+    let timeout_pid_file = scripts.path().join("agy-timeout-grandchild.pid");
+    let timeout_ready_file = scripts.path().join("agy-timeout-ready");
+    let hanging_agy = write_executable_script(
+        scripts.path(),
+        "hanging-agy",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$HOME/locked"
+printf 'x' > "$HOME/locked/secret"
+chmod 000 "$HOME/locked/secret"
+chmod 500 "$HOME/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&timeout_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&timeout_ready_file.to_string_lossy()),
+        ),
+    )?;
+    let timeout_out = run_antigravity_helper_binary(
+        &["antigravity", "--timeout-ms", "1000"],
+        None,
+        None,
+        Some(&hanging_agy),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(
+        timeout_out.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_FAILED)
+    );
+    assert_empty_stdout(&timeout_out)?;
+    assert!(timeout_ready_file.exists());
+    let timeout_grandchild: i32 = fs::read_to_string(&timeout_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(timeout_grandchild, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 3. External SIGTERM cancels helper, kills grandchild, exits 1, cleans workspace.
+    let term_pid_file = scripts.path().join("agy-term-grandchild.pid");
+    let term_ready_file = scripts.path().join("agy-term-ready");
+    let term_agy = write_executable_script(
+        scripts.path(),
+        "term-agy",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$HOME/locked"
+printf 'y' > "$HOME/locked/data"
+chmod 000 "$HOME/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&term_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&term_ready_file.to_string_lossy()),
+        ),
+    )?;
+    let helper = Command::new(env!("CARGO_BIN_EXE_guest-agent"))
+        .args([
+            SUBSCRIPTION_USAGE_COMMAND,
+            "antigravity",
+            "--timeout-ms",
+            "30000",
+        ])
+        .env_clear()
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT",
+            temp_parent.path(),
+        )
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_BIN", &term_agy)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !term_ready_file.exists() {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let helper_pid = i32::try_from(helper.id().ok_or("missing helper pid")?)?;
+    // SAFETY: helper_pid is our own live child process, unreaped until wait_with_output below.
+    assert_eq!(unsafe { libc::kill(helper_pid, libc::SIGTERM) }, 0);
+    let term_out =
+        tokio::time::timeout(Duration::from_secs(5), helper.wait_with_output()).await??;
+    assert_eq!(term_out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    assert_empty_stdout(&term_out)?;
+    let term_grandchild: i32 = fs::read_to_string(&term_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(term_grandchild, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 4. In-process API honors CancellationToken and timeout validation.
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(
+        !collect_antigravity(
+            &AntigravitySubscriptionUsageRequest {
+                timeout: Duration::from_secs(5),
+                proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+            },
+            cancel,
+        )
+        .await
+    );
+    assert!(
+        !collect_antigravity(
+            &AntigravitySubscriptionUsageRequest {
+                timeout: Duration::from_millis(10),
+                proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+            },
+            CancellationToken::new(),
+        )
+        .await
+    );
+
+    // 5. Codex-only flags and invalid timeout return exit 2 without echoing input.
+    for bad_args in [
+        &["antigravity", "--account-id", "acct_SECRET_ARG"][..],
+        &["antigravity", "--exclude-reset-credit-details"][..],
+        &["antigravity", "--timeout-ms", "10"][..],
+        &["antigravity", "--unknown-SECRET_ARG"][..],
+    ] {
+        let out = run_antigravity_helper_binary(
+            bad_args,
+            None,
+            None,
+            None,
+            temp_parent.path(),
+            &[],
+            None,
+        )
+        .await?;
+        assert_eq!(
+            out.status.code(),
+            Some(SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
+        );
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("SECRET_ARG"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires packaged /usr/local/bin/agy in guest rootfs"]
+async fn packaged_antigravity_rootfs_end_to_end_suite() -> TestResult {
+    assert!(
+        Path::new(REAL_ANTIGRAVITY_BINARY).exists(),
+        "packaged antigravity binary must exist at {REAL_ANTIGRAVITY_BINARY}"
+    );
+    let proxy = ControlledConnectMitmProxy::start().await?;
+    let temp_parent = tempfile::tempdir()?;
+    let out = run_antigravity_helper_binary(
+        &["antigravity", "--timeout-ms", "15000"],
+        Some(&proxy.ca_cert_path),
+        Some(&proxy.proxy_url()),
+        None,
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+
+    let requests = proxy.recorded_requests();
+    assert_eq!(
+        out.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS),
+        "real agy probe failed; observed requests={requests:?} stderr={}",
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert_empty_stdout(&out)?;
+    assert_dir_empty(temp_parent.path())?;
+
+    let expected_auth = format!("Bearer {ANTIGRAVITY_ACCESS_TOKEN}");
+    let saw_load = requests.iter().any(|req| {
+        req.host == "daily-cloudcode-pa.googleapis.com"
+            && req.method == "POST"
+            && req.path == "/v1internal:loadCodeAssist"
+            && req.headers.get("authorization").map(String::as_str) == Some(expected_auth.as_str())
+    });
+    let saw_quota = requests.iter().any(|req| {
+        req.host == "daily-cloudcode-pa.googleapis.com"
+            && req.method == "POST"
+            && req.path == "/v1internal:retrieveUserQuotaSummary"
+            && req.headers.get("authorization").map(String::as_str) == Some(expected_auth.as_str())
+    });
+    assert!(
+        saw_load,
+        "expected real agy to POST /v1internal:loadCodeAssist, got {requests:?}"
+    );
+    assert!(
+        saw_quota,
+        "expected real agy to POST /v1internal:retrieveUserQuotaSummary, got {requests:?}"
+    );
     Ok(())
 }

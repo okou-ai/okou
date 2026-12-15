@@ -319,6 +319,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
     enabled: false,
   },
+  [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Collect Antigravity personal subscription quota and plan metadata via running sandboxes and on-demand ephemeral sandboxes instead of direct API HTTP requests.",
+    enabled: false,
+  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",
