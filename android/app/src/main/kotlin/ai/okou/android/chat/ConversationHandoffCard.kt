@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -16,12 +15,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
-internal val LocalConversationHandoffs =
-    staticCompositionLocalOf<ConversationHandoffModel?> { null }
 
 @Composable
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
-    val model = LocalConversationHandoffs.current
+    val model = LocalConversationActionCards.current?.conversationHandoffs
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return

@@ -21,18 +21,9 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
-import ai.okou.android.chat.LocalBankingActions
-import ai.okou.android.chat.LocalBrowserAuthorizations
-import ai.okou.android.chat.LocalBrowserSessions
-import ai.okou.android.chat.LocalBrowserUserActions
-import ai.okou.android.chat.LocalCodexResets
-import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
-import ai.okou.android.chat.LocalConversationHandoffs
 import ai.okou.android.chat.LocalConversationMathRenderer
-import ai.okou.android.chat.LocalElicitationActions
-import ai.okou.android.chat.LocalMailDrafts
-import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
@@ -212,11 +203,9 @@ internal fun SessionRoot(
                 state.generation,
             ) {
                 val presentation = rememberWorkspacePresentationState()
-                val connectorConversation =
-                    ready?.connectorConversation ?: opened?.connectorConversation
-                val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
-                val browserUserActions = ready?.browserUserActions ?: opened?.browserUserActions
-                val elicitationActions = ready?.elicitationActions ?: opened?.elicitationActions
+                val actionCards = ready?.actionCards ?: opened?.actionCards
+                val connectorConversation = actionCards?.connectorConversation
+                val mailDrafts = actionCards?.mailDrafts
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -380,10 +369,7 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
-                            connectorConversation?.hideAuthorizationForNavigation()
-                            mailDrafts?.hideReconnect()
-                            browserUserActions?.dismissEditorForNavigation()
-                            elicitationActions?.dismissEditorForNavigation()
+                            actionCards?.dismissHostOverlays()
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -400,21 +386,7 @@ internal fun SessionRoot(
                         LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
-                        LocalRemoteDeviceActions provides
-                            (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
-                        LocalConnectorConversation provides connectorConversation,
-                        LocalMailDrafts provides mailDrafts,
-                        LocalBankingActions provides
-                            (ready?.bankingActions ?: opened?.bankingActions),
-                        LocalBrowserSessions provides
-                            (ready?.browserSessions ?: opened?.browserSessions),
-                        LocalBrowserUserActions provides browserUserActions,
-                        LocalElicitationActions provides elicitationActions,
-                        LocalBrowserAuthorizations provides
-                            (ready?.browserAuthorizations ?: opened?.browserAuthorizations),
-                        LocalCodexResets provides (ready?.codexResets ?: opened?.codexResets),
-                        LocalConversationHandoffs provides
-                            (ready?.conversationHandoffs ?: opened?.conversationHandoffs),
+                        LocalConversationActionCards provides actionCards,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                         if (connectorConversation != null) {

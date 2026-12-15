@@ -667,21 +667,28 @@ class MailDraftModelTest {
         var onDelete: (MailDraft) -> MailDraft = {
             it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
         }
-        val model =
-            MailDraftModel(
-                    this,
-                    WorkspaceFeatureSwitches({
-                            switchFailure?.let { throw it }
-                            if (batchEnabled) setOf("mailBatchSend") else emptySet()
-                        })
-                        .also { store.put("switches-$next", it) },
-                    {
-                        sessionFailures += it
-                        onSessionFailure(it)
-                    },
-                    changes = changes,
-                )
+        private val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                    ConversationActionCardStores(
+                        mailDrafts =
+                            MailDraftModel(
+                                this,
+                                WorkspaceFeatureSwitches({
+                                        switchFailure?.let { throw it }
+                                        if (batchEnabled) setOf("mailBatchSend") else emptySet()
+                                    })
+                                    .also { store.put("switches-$next", it) },
+                                {
+                                    sessionFailures += it
+                                    onSessionFailure(it)
+                                },
+                                scope = scope,
+                            ),
+                    )
+                }
                 .also { store.put("mail-${next++}", it) }
+        val model: MailDraftModel
+            get() = checkNotNull(cards.mailDrafts)
 
         override suspend fun get(id: String): MailDraft {
             reads += id

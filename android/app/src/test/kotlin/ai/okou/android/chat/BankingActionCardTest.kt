@@ -49,6 +49,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
@@ -347,23 +348,30 @@ abstract class BankingActionCardFixture {
                 override val viewModelStore = store
             }
         compose.setContent {
-            val model =
+            val cards =
                 androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        {},
-                        { throw it },
-                        clock,
-                        history = history,
-                    )
+                    ConversationActionCards.forTesting(
+                        changes.map { ChatChanges(bankingAccess = true) },
+                    ) { scope ->
+                        ConversationActionCardStores(
+                            bankingActions =
+                                BankingActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope,
+                                    clock,
+                                    history = history,
+                                ),
+                        )
+                    }
                 }
-            onModel(model)
+            onModel(checkNotNull(cards.bankingActions))
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycleOwner,
-                    LocalBankingActions provides model,
+                    LocalConversationActionCards provides cards,
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
                     BankingActionCard(bankingBlock, "message")
@@ -909,20 +917,25 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         override val viewModelStore = store
                     }
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BankingActionModel(
-                                api.service,
-                                api.composer.service,
-                                emptyFlow(),
-                                {},
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    bankingActions =
+                                        BankingActionModel(
+                                            api.service,
+                                            api.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalBankingActions provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             HistoryMarkdown(
                                 source = source,
                                 style = MaterialTheme.typography.bodyLarge,

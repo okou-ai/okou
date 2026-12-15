@@ -52,7 +52,7 @@ import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -119,8 +119,17 @@ class RemoteDeviceActionLayoutTest {
                 ): Nothing = error("Passive refresh must not approve")
             }
         compose.setContent {
-            val model = viewModel { RemoteDeviceActionModel(service, composer, changes, {}, {}) }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    changes.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(service, composer, scope, {}, {}),
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = true) {
                     RemoteDeviceApprovalCard(
                         RemoteDeviceRequest(
@@ -201,10 +210,22 @@ class RemoteDeviceActionLayoutTest {
             RemoteDeviceRequest(threadId, deviceId, actionId, "Check the desktop", "Continue task")
         val history = MutableStateFlow(ConversationUiState())
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, composer, emptyFlow(), {}, {}, history = history)
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                composer,
+                                scope,
+                                {},
+                                {},
+                                history = history,
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) { RemoteDeviceApprovalCard(request) }
             }
         }
@@ -266,11 +287,22 @@ class RemoteDeviceActionLayoutTest {
                 ): Nothing = error("Connection approval must not call service access")
             }
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalRemoteDeviceActions provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, 2f),
             ) {
                 OkouTheme(dark = true) {
@@ -334,10 +366,21 @@ class RemoteDeviceActionLayoutTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.setContent {
-                val model = viewModel {
-                    RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+                val cards = viewModel {
+                    ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            remoteDeviceActions =
+                                RemoteDeviceActionModel(
+                                    service,
+                                    TestChatComposerService(),
+                                    scope,
+                                    {},
+                                    {},
+                                ),
+                        )
+                    }
                 }
-                CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     OkouTheme(dark = false) {
                         RemoteDeviceApprovalCard(
                             RemoteDeviceRequest(
@@ -391,10 +434,23 @@ class RemoteDeviceActionLayoutTest {
                 ): Nothing = error("Unexpected service grant")
             }
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), changes, {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    changes.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) {
                     RemoteDeviceApprovalCard(
                         RemoteDeviceRequest(
@@ -453,8 +509,17 @@ class RemoteDeviceActionLayoutTest {
                 }
             }
         compose.setContent {
-            val model = viewModel { RemoteDeviceActionModel(service, composer, changes, {}, {}) }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    changes.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(service, composer, scope, {}, {}),
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) {
                     RemoteDeviceApprovalCard(
                         RemoteDeviceRequest(
@@ -619,11 +684,22 @@ class RemoteDeviceActionLayoutTest {
         val scopedUrl =
             "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Run+the+build"
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalRemoteDeviceActions provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, 2f),
             ) {
                 OkouTheme(dark = true) {
@@ -729,10 +805,23 @@ class RemoteDeviceActionLayoutTest {
                 ): Nothing = error("Denied service must not approve")
             }
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), changes, {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    changes.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) {
                     RemoteDeviceApprovalCard(
                         RemoteDeviceRequest(
@@ -824,10 +913,21 @@ class RemoteDeviceActionLayoutTest {
         val resourcesUrl =
             "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=resources&actionId=$actionId&reason=Read+CPU+and+memory"
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) {
                     HistoryMarkdown(
                         source = resourcesUrl,
@@ -908,11 +1008,22 @@ class RemoteDeviceActionLayoutTest {
                 }
             }
         compose.setContent {
-            val model = viewModel {
-                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalRemoteDeviceActions provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, 2f),
             ) {
                 OkouTheme(dark = true) {

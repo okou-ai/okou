@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -23,15 +22,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalElicitationActions = staticCompositionLocalOf<ElicitationActionModel?> { null }
-
 @Composable
 internal fun ElicitationActionCard(
     request: ElicitationActionRequest,
     source: String,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalElicitationActions.current
+    val model = LocalConversationActionCards.current?.elicitationActions
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
@@ -44,8 +41,8 @@ internal fun ElicitationActionCard(
         }
     }
     LifecycleResumeEffect(model, request) {
-        model.resume(request)
-        onPauseOrDispose { model.pause(request) }
+        model.activate(request)
+        onPauseOrDispose { model.deactivate(request) }
     }
     val state by
         remember(model, request) { model.observe(request) }

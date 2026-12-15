@@ -445,13 +445,13 @@ class BrowserUserActionModelTest {
             api.submitFromAnotherClient()
             api.response =
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             assertEquals(FollowupState.Sent, model.settled { true }.followup)
 
             api.composer.inputDisposition = disposition
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val recorded = model.settled { true }
             assertEquals(expected, recorded.followup)
             assertFalse(recorded.canContinue)
@@ -462,8 +462,8 @@ class BrowserUserActionModelTest {
                     MockResponse().setResponseCode(503)
                 else handler(call)
             }
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val refreshed = model.settled { true }
             assertEquals(expected, refreshed.followup)
             assertNull(refreshed.problem)
@@ -481,8 +481,8 @@ class BrowserUserActionModelTest {
             model.continueRequest(request)
             assertEquals(FollowupState.Refused, model.settled { true }.followup)
             assertTrue(api.composer.inputs.isEmpty())
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             assertFalse(model.settled { true }.canContinue)
             assertEquals(1, api.composer.requests.count { it.method == "POST" })
 
@@ -491,8 +491,8 @@ class BrowserUserActionModelTest {
             api.submitFromAnotherClient()
             api.composer.inputDisposition = "revoked"
             api.response = api.response.copy(callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             val refreshed = model.settled { true }
             assertEquals(FollowupState.Revoked, refreshed.followup)
             assertFalse(refreshed.canContinue)
@@ -505,8 +505,8 @@ class BrowserUserActionModelTest {
         withModel { api, model, _ ->
             api.response =
                 api.response.copy(state = ActionState.CANCELLED, callbackDelivered = true)
-            model.pause(request)
-            model.resume(request)
+            model.deactivate(request)
+            model.activate(request)
             model.settled { it.followup == FollowupState.Sent }
             model.continueRequest(request)
             assertTrue(api.composer.inputs.isEmpty())
@@ -695,7 +695,7 @@ class BrowserUserActionModelTest {
             try {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                 readEntered.await()
-                model.pause(request)
+                model.deactivate(request)
                 assertNull(model.settled { it.operation == null }.operation)
             } finally {
                 releaseRead.countDown()
@@ -722,20 +722,26 @@ class BrowserUserActionModelTest {
             BrowserUserActionFixture().use { api ->
                 api.response = browserInputResponse(state = initialState, fields = listOf(password))
                 val changes = MutableSharedFlow<ChatChanges>()
-                val model =
-                    BrowserUserActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        onAccepted,
-                        onSessionFailure,
-                        history,
-                    )
-                scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
-                store.put("browser", model)
+                val cards =
+                    ConversationActionCards.forTesting(changes) { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    onAccepted,
+                                    onSessionFailure,
+                                    scope,
+                                    history,
+                                ),
+                        )
+                    }
+                scopeJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                store.put("cards", cards)
+                val model = checkNotNull(cards.browserUserActions)
                 try {
                     model.mount(request)
-                    model.resume(request)
+                    model.activate(request)
                     model.settled { it.action != null }
                     test(api, model, changes)
                 } finally {

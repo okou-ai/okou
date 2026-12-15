@@ -294,18 +294,26 @@ class ElicitationActionCardTest {
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
             })
         store.put("switches", switches)
-        val model =
-            ElicitationActionModel(
-                api,
-                switches,
-                MutableStateFlow(ConversationUiState()),
-                {},
-                { throw it },
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                elicitationActions =
+                    ElicitationActionModel(
+                        api,
+                        switches,
+                        MutableStateFlow(ConversationUiState()),
+                        {},
+                        { throw it },
+                        scope,
+                    ),
             )
-        store.put("elicitation", model)
+        }
+        store.put("cards", cards)
         compose.setContent {
             OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalElicitationActions provides model, content = content)
+                CompositionLocalProvider(
+                    LocalConversationActionCards provides cards,
+                    content = content,
+                )
             }
         }
     }

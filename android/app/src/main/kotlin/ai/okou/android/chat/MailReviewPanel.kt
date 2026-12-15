@@ -61,7 +61,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,8 +88,6 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-
-internal val LocalMailDrafts = staticCompositionLocalOf<MailDraftModel?> { null }
 
 private val MailPanelRowShape = RoundedCornerShape(12.dp)
 private const val MailBatchPageSize = 20
@@ -225,7 +222,7 @@ internal fun MailReviewCard(
     modifier: Modifier = Modifier,
     unavailable: @Composable () -> Unit,
 ) {
-    val model = LocalMailDrafts.current
+    val model = LocalConversationActionCards.current?.mailDrafts
     if (model == null && !LocalConversationCardModelsPending.current) {
         unavailable()
         return

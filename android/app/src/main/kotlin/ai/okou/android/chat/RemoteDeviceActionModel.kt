@@ -13,10 +13,9 @@ import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesIte
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService as WireService
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -59,12 +58,12 @@ class RemoteDeviceActionModel
 internal constructor(
     private val remoteDevices: RemoteDeviceActionService,
     composer: ChatComposerService,
-    directoryChanges: Flow<Unit>,
+    private val scope: CoroutineScope,
     private val onContinuationAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val clock: Clock = Clock.System,
     private val history: StateFlow<ConversationUiState>? = null,
-) : ViewModel() {
+) {
     internal enum class DirectoryStatus {
         Initial,
         Loading,
@@ -156,7 +155,7 @@ internal constructor(
     private var lastPublishedEpoch = 0L
     private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
-    private val recent = RecentConversationEntries<Pair<String, String>>()
+    private val retention = ConversationCardTracker<Pair<String, String>>(scope)
     internal val state = mutable.asStateFlow()
 
     internal fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState =
@@ -184,20 +183,7 @@ internal constructor(
     }
 
     init {
-        viewModelScope.launch {
-            directoryChanges.collect {
-                if (!hasVisibleRequest()) return@collect
-                refreshReceipts = true
-                invalidateDirectory()
-                val snapshot = mutable.value
-                for (request in visible.keys) {
-                    if (snapshot.entryFor(request)?.followup == FollowupState.Unconfirmed) {
-                        prepare(request)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
+        scope.launch {
             // A callback can be persisted after the grant's only directory notification.
             var matches = emptySet<RemoteDeviceRequest>()
             history?.collect { ui ->
@@ -215,10 +201,23 @@ internal constructor(
         }
     }
 
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (!changes.resync && !changes.remoteDevices) return
+        if (!hasVisibleRequest()) return
+        refreshReceipts = true
+        invalidateDirectory()
+        val snapshot = mutable.value
+        for (request in visible.keys) {
+            if (snapshot.entryFor(request)?.followup == FollowupState.Unconfirmed) {
+                prepare(request)
+            }
+        }
+    }
+
     internal fun activate(request: RemoteDeviceRequest) {
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
-        recent.remove(request.key)
+        retention.markActive(request.key)
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
         if (firstVisibleCard) invalidateDirectory()
@@ -266,12 +265,12 @@ internal constructor(
         }
         if (!followup.canCheckReceipt) return
         updateEntry(request) { it.copy(followup = FollowupState.Checking) }
-        viewModelScope.launch {
+        scope.launch {
             var resolved: FollowupState
             do {
                 resolved =
                     try {
-                        readWithBoundedRetry({ viewModelScope.isActive }) {
+                        readWithBoundedRetry({ scope.isActive }) {
                             if (request !in visible.keys) return@readWithBoundedRetry followup
                             continuation
                                 .receipt(request.threadId, request.actionId)
@@ -299,13 +298,13 @@ internal constructor(
     private fun refreshDirectory() {
         if (mutable.value.directoryStatus == DirectoryStatus.Loading) return
         mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
-        viewModelScope.launch {
+        scope.launch {
             do {
                 val epoch = ++directoryEpoch
                 var skipped = false
                 val directory =
                     try {
-                        readWithBoundedRetry({ viewModelScope.isActive }) {
+                        readWithBoundedRetry({ scope.isActive }) {
                             if (needsDirectory()) {
                                 remoteDevices.remoteDeviceDirectory()
                             } else {
@@ -334,16 +333,14 @@ internal constructor(
                     }
                 publishDirectory(devices, status)
                 if (!readAgain && refreshReceipts) refreshVisibleReceipts()
-            } while (readAgain && viewModelScope.isActive)
+            } while (readAgain && scope.isActive)
         }
     }
 
     private suspend fun refreshDirectoryNow(): Map<String, DirectoryDevice> {
         val epoch = ++directoryEpoch
         val devices =
-            readWithBoundedRetry({ viewModelScope.isActive }) {
-                    remoteDevices.remoteDeviceDirectory()
-                }
+            readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
                 .devices
                 .associateBy { it.id }
         if (epoch < lastPublishedEpoch) return mutable.value.devices
@@ -400,7 +397,7 @@ internal constructor(
                 }
                 .filter { it > now }
                 .minOrNull() ?: return
-        expiry = viewModelScope.launch {
+        expiry = scope.launch {
             delay(deadline - now)
             expiry = null
             updateExpiry()
@@ -424,7 +421,7 @@ internal constructor(
         val previousApproval = mutable.value.entryFor(request)?.approval ?: ApprovalState.Idle
         updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
         continuation.launchWithReceipt(
-            viewModelScope,
+            scope,
             request.threadId,
             request.actionId.takeIf { request.callbackPrompt != null },
         ) { input ->
@@ -655,7 +652,7 @@ internal constructor(
         updateEntry(request) {
             it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
         }
-        viewModelScope.launch { continueChat(request, prompt, recheckGrant) }
+        scope.launch { continueChat(request, prompt, recheckGrant) }
     }
 
     private suspend fun continueChat(
@@ -706,14 +703,14 @@ internal constructor(
         val entry = snapshot.entries[key] ?: return
         if (visible.keys.any { it.key == key }) return
         if (entry.approval.isSubmitting || entry.followup.isPending) {
-            recent.remove(key)
+            retention.markActive(key)
             return
         }
         val retain =
             entry.approval == ApprovalState.Cancelled ||
                 entry.approval == ApprovalState.Unavailable ||
                 entry.followup.isSettled
-        val evicted = recent.keyToEvict(key, retain) ?: return
+        val evicted = retention.keyToEvict(key, retain) ?: return
         mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
 

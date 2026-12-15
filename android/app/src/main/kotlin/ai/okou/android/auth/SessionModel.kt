@@ -7,31 +7,21 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
-import ai.okou.android.chat.BankingActionModel
-import ai.okou.android.chat.BrowserAuthorizationModel
-import ai.okou.android.chat.BrowserSessionModel
-import ai.okou.android.chat.BrowserUserActionModel
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ConnectorConversationModel
 import ai.okou.android.chat.ConnectorPermissionInvalidation
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationConnectorAuthorization
-import ai.okou.android.chat.ConversationHandoffModel
-import ai.okou.android.chat.ElicitationActionModel
-import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
-import ai.okou.android.chat.connectorSlug
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
@@ -55,7 +45,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -105,16 +94,7 @@ data class ReadyWorkspace(
     val entries: WorkspaceEntryModels,
     internal val namePresentation: WorkspaceNamePresentation,
     val forYou: ai.okou.android.foryou.ForYouModel? = null,
-    val remoteDeviceActions: RemoteDeviceActionModel? = null,
-    val connectorConversation: ConnectorConversationModel? = null,
-    val browserAuthorizations: BrowserAuthorizationModel? = null,
-    val codexResets: CodexResetModel? = null,
-    val conversationHandoffs: ConversationHandoffModel? = null,
-    val mailDrafts: MailDraftModel? = null,
-    val browserSessions: BrowserSessionModel? = null,
-    val bankingActions: BankingActionModel? = null,
-    val browserUserActions: BrowserUserActionModel? = null,
-    val elicitationActions: ElicitationActionModel? = null,
+    val actionCards: ConversationActionCards? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -183,16 +163,7 @@ sealed interface OpeningWorkspace {
         val entries: WorkspaceEntryModels,
         internal val namePresentation: WorkspaceNamePresentation,
         val forYou: ai.okou.android.foryou.ForYouModel?,
-        val remoteDeviceActions: RemoteDeviceActionModel? = null,
-        val connectorConversation: ConnectorConversationModel? = null,
-        val browserAuthorizations: BrowserAuthorizationModel? = null,
-        val codexResets: CodexResetModel? = null,
-        val conversationHandoffs: ConversationHandoffModel? = null,
-        val mailDrafts: MailDraftModel? = null,
-        val browserSessions: BrowserSessionModel? = null,
-        val bankingActions: BankingActionModel? = null,
-        val browserUserActions: BrowserUserActionModel? = null,
-        val elicitationActions: ElicitationActionModel? = null,
+        val actionCards: ConversationActionCards? = null,
     ) : OpeningWorkspace
 }
 
@@ -991,21 +962,6 @@ class SessionModel(
                 }
                 val forYou =
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
-                val remoteDeviceActions =
-                    owner.remoteDevices?.let { service ->
-                        store.workspaceModel {
-                            RemoteDeviceActionModel(
-                                service,
-                                owner,
-                                chats.remoteDeviceChanges,
-                                onContinuationAccepted = chats::refreshAfterSend,
-                                onSessionFailure = { error ->
-                                    workspaceFailure(ticket, snapshot, error)
-                                },
-                                history = chats.history.uiState,
-                            )
-                        }
-                    }
                 val entries =
                     cached?.entries
                         ?: store.entryModels(owner, identity, role, chats, ticket, snapshot)
@@ -1028,132 +984,21 @@ class SessionModel(
                             },
                         )
                     }
-                val connectorConversation =
-                    owner.connectors?.let { service ->
-                        store.workspaceModel {
-                            ConnectorConversationModel(
-                                service,
-                                owner,
-                                checkNotNull(conversationConnectorAuthorization),
-                                chats::refreshAfterSend,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                invalidations = chats.actionCardInvalidations,
-                                history = chats.history.uiState,
-                                permissionInvalidations = chats.connectorPermissionInvalidations,
-                                onPermissionsChanged = { cardId ->
-                                    chats.notifyConnectorPermissionsChanged(
-                                        ConnectorPermissionInvalidation.CardApplied(cardId),
-                                    )
-                                },
-                                onConnectorChanged = { slug, connectionId ->
-                                    entries.connectors?.invalidateExternalChange(slug, connectionId)
-                                },
-                            )
-                        }
-                    }
-                val browserAuthorizations =
-                    owner.conversationActions?.let { service ->
-                        store.workspaceModel {
-                            BrowserAuthorizationModel(
-                                service,
-                                owner,
-                                chats::refreshAfterSend,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                invalidations = chats.actionCardInvalidations,
-                                history = chats.history.uiState,
-                            )
-                        }
-                    }
-                val codexResets =
-                    owner.conversationActions?.let { service ->
-                        store.workspaceModel {
-                            CodexResetModel(
-                                service,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                invalidations = chats.modelInvalidations,
-                            )
-                        }
-                    }
-                val conversationHandoffs =
-                    owner.conversationActions?.let { service ->
-                        store.workspaceModel {
-                            ConversationHandoffModel(
-                                service::handoff,
-                                owner,
-                                chats::refreshAfterSend,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                onPlanChanged = {
-                                    recovery.refresh()
-                                    entries.settings.defaultModel.evictCatalogOptions()
-                                    entries.settings.defaultModel.foreground(foreground.value)
-                                },
-                                invalidations = chats.actionCardInvalidations,
-                                history = chats.history.uiState,
-                            )
-                        }
-                    }
-                val mailDrafts =
-                    owner.mailDrafts?.let { service ->
-                        val mailConnectors = owner.connectors
-                        store.workspaceModel {
-                            MailDraftModel(
-                                service,
-                                featureSwitches = featureSwitches,
-                                onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
-                                overlayAuthorization = conversationConnectorAuthorization,
-                                providerMark = {
-                                    mailConnectors?.detail(it.connectorSlug)?.entry?.icon
-                                },
-                                changes = chats.mailDraftInvalidations,
-                            )
-                        }
-                    }
-                val bankingActions =
-                    owner.bankingActions?.let { service ->
-                        store.workspaceModel {
-                            BankingActionModel(
-                                service,
-                                owner,
-                                chats.bankingInvalidations,
-                                chats::refreshAfterSend,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                Clock.System,
-                                history = chats.history.uiState,
-                            )
-                        }
-                    }
-                val browserSessions =
-                    owner.browserSessions?.let { service ->
-                        store.workspaceModel {
-                            BrowserSessionModel(
-                                service,
-                                chats.browserInvalidations,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                owner.artifacts.images,
-                            )
-                        }
-                    }
-                val browserUserActions =
-                    owner.browserUserActions?.let { service ->
-                        store.workspaceModel {
-                            BrowserUserActionModel(
-                                service,
-                                owner,
-                                chats.browserInvalidations,
-                                chats::refreshAfterSend,
-                                { workspaceFailure(ticket, snapshot, it) },
-                                history = chats.history.uiState,
-                            )
-                        }
-                    }
-                val elicitationActions = store.workspaceModel {
-                    ElicitationActionModel(
-                        owner,
-                        featureSwitches,
-                        chats.history.uiState,
-                        chats::refreshAfterSend,
-                        { workspaceFailure(ticket, snapshot, it) },
-                        chats.elicitationInvalidations,
+                val actionCards = store.workspaceModel {
+                    ConversationActionCards.workspace(
+                        owner = owner,
+                        chats = chats,
+                        featureSwitches = featureSwitches,
+                        overlayAuthorization = conversationConnectorAuthorization,
+                        onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
+                        onPlanChanged = {
+                            recovery.refresh()
+                            entries.settings.defaultModel.evictCatalogOptions()
+                            entries.settings.defaultModel.foreground(foreground.value)
+                        },
+                        onConnectorChanged = { slug, connectionId ->
+                            entries.connectors?.invalidateExternalChange(slug, connectionId)
+                        },
                     )
                 }
                 val opened =
@@ -1169,16 +1014,7 @@ class SessionModel(
                         entries,
                         store.workspaceModel { WorkspaceNamePresentation() },
                         forYou,
-                        remoteDeviceActions,
-                        connectorConversation,
-                        browserAuthorizations,
-                        codexResets,
-                        conversationHandoffs,
-                        mailDrafts,
-                        browserSessions,
-                        bankingActions,
-                        browserUserActions,
-                        elicitationActions,
+                        actionCards,
                     )
                 entrySelection = null
                 setUiState(
@@ -1806,16 +1642,7 @@ class SessionModel(
                         opened.entries,
                         namePresentation = opened.namePresentation,
                         forYou = opened.forYou,
-                        remoteDeviceActions = opened.remoteDeviceActions,
-                        connectorConversation = opened.connectorConversation,
-                        browserAuthorizations = opened.browserAuthorizations,
-                        codexResets = opened.codexResets,
-                        conversationHandoffs = opened.conversationHandoffs,
-                        mailDrafts = opened.mailDrafts,
-                        browserSessions = opened.browserSessions,
-                        bankingActions = opened.bankingActions,
-                        browserUserActions = opened.browserUserActions,
-                        elicitationActions = opened.elicitationActions,
+                        actionCards = opened.actionCards,
                     ),
                 working = false,
                 cachedPreferences = null,

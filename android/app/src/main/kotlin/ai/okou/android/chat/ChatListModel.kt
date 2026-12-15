@@ -441,12 +441,8 @@ class ChatListModel(
     internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
     private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val forYouChanges = feedChanges.asSharedFlow()
-    private val deviceChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val remoteDeviceChanges = deviceChanges.asSharedFlow()
-    private val bankingChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val bankingInvalidations = bankingChanges.asSharedFlow()
-    private val actionCardChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    internal val actionCardInvalidations = actionCardChanges.asSharedFlow()
+    private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
+    internal val chatChanges = mutableChatChanges.asSharedFlow()
     private val connectorPermissionChanges =
         MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 1)
     internal val connectorPermissionInvalidations = connectorPermissionChanges.asSharedFlow()
@@ -460,14 +456,6 @@ class ChatListModel(
         }
     }
 
-    private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    internal val mailDraftInvalidations = mailChanges.asSharedFlow()
-    private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    internal val browserInvalidations = browserChanges.asSharedFlow()
-    private val elicitationChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    internal val elicitationInvalidations = elicitationChanges.asSharedFlow()
-    private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
         ChatReadMutationOwner(
             service,
@@ -721,46 +709,11 @@ class ChatListModel(
         ) { changes ->
             if (current()) {
                 if (changes.resync || changes.forYou) invalidateForYou()
-                if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
-                if (changes.resync || changes.bankingAccess) bankingChanges.tryEmit(Unit)
-                if (
-                    changes.resync ||
-                        changes.wallet ||
-                        changes.billing ||
-                        changes.connectorAccountAccess ||
-                        changes.connectorPermissions ||
-                        changes.connectorSlugs.isNotEmpty()
-                ) {
-                    if (!actionCardChanges.tryEmit(changes)) {
-                        viewModelScope.launch { actionCardChanges.emit(changes) }
-                    }
+                if (!mutableChatChanges.tryEmit(changes)) {
+                    viewModelScope.launch { mutableChatChanges.emit(changes) }
                 }
-                if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
                 if (changes.resync || changes.connectorPermissions)
                     notifyConnectorPermissionsChanged()
-                if (changes.resync || changes.messageThreads.isNotEmpty()) {
-                    if (!elicitationChanges.tryEmit(changes)) {
-                        viewModelScope.launch { elicitationChanges.emit(changes) }
-                    }
-                }
-                if (
-                    changes.resync ||
-                        changes.browserSessionThreads.isNotEmpty() ||
-                        changes.browserUserActionThreads.isNotEmpty()
-                ) {
-                    if (!browserChanges.tryEmit(changes)) {
-                        viewModelScope.launch { browserChanges.emit(changes) }
-                    }
-                }
-                if (
-                    changes.resync ||
-                        changes.mailDraftIds.isNotEmpty() ||
-                        changes.mailConnectorSlugs.isNotEmpty()
-                ) {
-                    if (!mailChanges.tryEmit(changes)) {
-                        viewModelScope.launch { mailChanges.emit(changes) }
-                    }
-                }
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()

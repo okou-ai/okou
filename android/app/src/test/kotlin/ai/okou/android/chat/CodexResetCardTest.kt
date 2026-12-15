@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -328,15 +329,18 @@ class CodexResetCardTest {
         invalidations: Flow<Unit> = emptyFlow(),
     ) {
         compose.setContent {
-            val model = viewModel {
-                CodexResetModel(
-                    fixture.service.conversationActions,
-                    {},
-                    invalidations = invalidations,
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    invalidations.map { ChatChanges(runModels = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        codexResets =
+                            CodexResetModel(fixture.service.conversationActions, {}, scope),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalCodexResets provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, fontScale),
             ) {
                 OkouTheme(dark = false) {
