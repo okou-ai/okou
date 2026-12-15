@@ -4,6 +4,19 @@
 infrastructure contracts. Read the guidance relevant to the changed surface;
 this index does not replace its detailed rules.
 
+## Project Boundaries
+
+- Keep HTTP handlers in `turbo/apps/api/src/signals/routes/`. Browser clients
+  call the canonical API. Route same-origin webhook and OAuth paths through
+  deployment configuration without introducing frontend handlers or proxies.
+- Check [deployment compatibility](deployment-compatibility.md) before changing
+  shared boundaries. Preserve permission checks, resource cleanup and recovery.
+  Follow [code quality](bad-smell.md) for type safety and external references.
+- Write repository content, comments, commits, issues and PRs in English.
+  Use the user's preferred language in conversation.
+- Follow [project verification](testing.md#project-verification) for changes
+  and [review guidance](../REVIEW.md) for pull requests.
+
 ## Documentation Boundary
 
 Keep reusable engineering principles, current framework architecture, shared

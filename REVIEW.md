@@ -46,7 +46,7 @@ gh api 'repos/okou-ai/okou/contents/docs/docs.md?ref=<PRACTICE_SHA>' --jq '.cont
 | Database schema, raw results, SQL rewrites, transactions, concurrency         | [Database guide](docs/api/database.md)                                                                                                                                                                                                         |
 | New user-facing behavior and containment                                      | [Feature switches](docs/deployment-compatibility.md#feature-switches)                                                                                                                                                                          |
 | External identifiers and reference resolution                                 | [Externally managed references](docs/bad-smell.md#externally-managed-references)                                                                                                                                                               |
-| Browser App/shared UI styling or interactions                                 | [Styles](docs/app/styles.md), [UI interaction contracts](CLAUDE.md#ui-interaction-contracts)                                                                                                                                                   |
+| Browser App/shared UI styling or interactions                                 | [Styles](docs/app/styles.md), [UI interaction contracts](docs/app/styles.md#ui-interaction-contracts)                                                                                                                                          |
 | Chat-card recognition, registration, or rendering                             | [Chat cards](docs/chat.md#chat-cards)                                                                                                                                                                                                          |
 | Runner build, release, deploy, architecture selection, or rollback            | [Runner architectures](docs/runner/runner-multi-architecture.md)                                                                                                                                                                               |
 | React performance claims or subscription equality                             | [React measurements](docs/react.md#performance-measurement)                                                                                                                                                                                    |
@@ -103,7 +103,7 @@ protections, compatibility obligations, tests, data, or migration history.
 ### UI Interaction Contracts
 
 For changed browser UI interactions, apply the
-[implementation contracts](CLAUDE.md#ui-interaction-contracts) and check:
+[implementation contracts](docs/app/styles.md#ui-interaction-contracts) and check:
 
 - The final DOM retains appropriate HTML semantics. Composite controls use
   shared components and Base UI's supported keyboard, selection and focus
