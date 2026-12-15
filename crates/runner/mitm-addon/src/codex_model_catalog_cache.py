@@ -18,9 +18,9 @@ Hook lifecycle
    for a new or replacement owner. If a wait ends without a local response, the addon's helper
    revalidates ordinary credential-bearing upstream continuation before proceeding.
 2. ``responseheaders()`` calls ``observe_authenticated_models_etag()`` before
-   ``handle_response_headers()``. For an eligible cold response that continues through the
-   normal pipeline, the addon configures the downstream stream before
-   ``wrap_response_stream()`` composes bounded catalog capture around it.
+   ``handle_response_headers()``. The hook keeps a cold capture candidate locally while
+   configuring ordinary streaming. ``wrap_response_stream()`` composes bounded capture only
+   if the accepted response and header fields survived setup unchanged.
 3. ``response()`` calls ``finalize_response()`` after the complete streamed response is
    available. Eligible captures are validated off the event loop before publication;
    ``error()`` calls ``handle_error()`` for upstream transport failure.
@@ -90,7 +90,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from mitmproxy import http
 
@@ -683,85 +683,65 @@ def _reject_encoded_response(
     response_streaming.replace_with_empty_bad_gateway(flow)
 
 
-def handle_response_headers(flow: http.HTTPFlow) -> bool:
-    """Prepare catalog handling and tell mitm_addon.responseheaders() whether to continue.
+@dataclass(frozen=True, slots=True)
+class CaptureCandidate:
+    """Borrow the accepted response and immutable fields only until stream installation."""
 
-    Return False when the hook must stop the normal response-header pipeline: either for a
-    fresh response served from the local catalog cache or for an encoded ordinary response
-    replaced with a fixed proxy error. Return True for all other flows, including unrelated
-    traffic, cache bypasses, and eligible cold responses. For an eligible cold response,
-    ordinary streaming is installed before wrap_response_stream() composes the bounded catalog
-    capture.
+    response: http.Response = field(repr=False)
+    header_fields: tuple[tuple[bytes, bytes], ...] = field(repr=False)
 
-    ``mitm_addon.responseheaders()`` implements this contract. Focused coverage is
-    ``test_fresh_hit_is_partitioned_and_expiry_never_uses_conditions`` for the stop branch and
-    ``test_request_bypasses_do_not_touch_unrelated_traffic`` for continuation.
-    """
+
+def handle_response_headers(flow: http.HTTPFlow) -> Literal["stop", "continue"] | CaptureCandidate:
+    """Stop on a hit or proxy error, otherwise continue with optional catalog capture."""
     state = flow.metadata.get(_FLOW_STATE)
     telemetry = flow.metadata.get(_FLOW_TELEMETRY)
     if isinstance(telemetry, _FlowTelemetry) and telemetry.status == "model_catalog_fresh_hit":
-        return False
-    if not isinstance(state, _FlowState) or flow.response is None:
-        return True
+        return "stop"
+    response = flow.response
+    if not isinstance(state, _FlowState) or response is None:
+        return "continue"
 
-    encoding_values = content_encoding.read_values(flow.response.headers)
+    encoding_values = content_encoding.read_values(response.headers)
     if encoding_values is None:
-        # Exhaustion leaves the coding unknown. Decline storage and release
-        # followers before capture or validation without interpreting the values.
+        # Exhaustion leaves the coding unknown. Release followers without rejecting the wire.
         _bypass_response(flow, state, "response_encoding")
-        return True
+        return "continue"
     encoding = catalog_validation.single_content_encoding(encoding_values)
-    if encoding == catalog_validation.IDENTITY_ENCODING:
-        state.upstream_encoding = catalog_validation.IDENTITY_ENCODING
-        bypass_reason = catalog_validation.response_headers_bypass_reason(
-            flow.response.status_code,
-            flow.response.headers,
-        )
-        if bypass_reason is not None:
-            _bypass_response(flow, state, bypass_reason)
-        return True
-    if not state.in_flight.prefetch_owner:
-        if encoding == catalog_validation.BROTLI_ENCODING:
-            state.upstream_encoding = catalog_validation.BROTLI_ENCODING
-        _reject_encoded_response(flow, state)
-        return False
-    if encoding != catalog_validation.BROTLI_ENCODING:
-        _bypass_response(flow, state, "response_encoding")
-        return True
+    if encoding in (catalog_validation.IDENTITY_ENCODING, catalog_validation.BROTLI_ENCODING):
+        state.upstream_encoding = encoding
+    if encoding != catalog_validation.IDENTITY_ENCODING:
+        if not state.in_flight.prefetch_owner:
+            _reject_encoded_response(flow, state)
+            return "stop"
+        if encoding != catalog_validation.BROTLI_ENCODING:
+            _bypass_response(flow, state, "response_encoding")
+            return "continue"
 
-    state.upstream_encoding = catalog_validation.BROTLI_ENCODING
-    bypass_reason = catalog_validation.response_headers_bypass_reason(
-        flow.response.status_code,
-        flow.response.headers,
-        allow_brotli=True,
-    )
-    if bypass_reason is not None:
-        _bypass_response(flow, state, bypass_reason)
-        return True
-
-    compressed_content_length = catalog_validation.parse_content_length(flow.response.headers)
-    state.compressed_content_length = (
-        compressed_content_length.value if compressed_content_length.kind == "valid" else None
-    )
-    return True
+    if response.status_code != _HTTP_STATUS_OK:
+        _bypass_response(flow, state, "response_status")
+        return "continue"
+    validated = catalog_validation.validate_response_fields(response.headers)
+    if isinstance(validated, str):
+        _bypass_response(flow, state, validated)
+        return "continue"
+    if encoding == catalog_validation.BROTLI_ENCODING:
+        state.compressed_content_length = validated.content_length
+    return CaptureCandidate(response, response.headers.fields)
 
 
-def wrap_response_stream(flow: http.HTTPFlow) -> None:
-    """Capture an eligible upstream 200 while preserving the existing stream."""
+def wrap_response_stream(flow: http.HTTPFlow, candidate: CaptureCandidate) -> None:
+    """Capture only the preflighted 200. Ordinary inspection can replace it with a 502."""
     state = flow.metadata.get(_FLOW_STATE)
+    response = candidate.response
     if (
         not isinstance(state, _FlowState)
         or state.finalized
-        or flow.response is None
-        or catalog_validation.response_headers_bypass_reason(
-            flow.response.status_code,
-            flow.response.headers,
-            allow_brotli=state.upstream_encoding == catalog_validation.BROTLI_ENCODING,
-        )
-        is not None
+        or flow.response is not response
+        or response.status_code != _HTTP_STATUS_OK
+        or response.headers.fields is not candidate.header_fields
     ):
         return
-    downstream = flow.response.stream
+    downstream = response.stream
     if not callable(downstream):
         _set_not_stored(flow, state, "response_stream")
         return
@@ -777,7 +757,7 @@ def wrap_response_stream(flow: http.HTTPFlow) -> None:
         return downstream(chunk)
 
     state.wrapper_stream = capture_and_stream
-    flow.response.stream = capture_and_stream
+    response.stream = capture_and_stream
 
 
 def _unwrap_response_stream(flow: http.HTTPFlow, state: _FlowState) -> None:
