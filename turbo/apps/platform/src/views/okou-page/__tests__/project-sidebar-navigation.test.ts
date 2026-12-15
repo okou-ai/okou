@@ -707,3 +707,50 @@ test("projects-026 Deleting a Project closes the dialog optimistically and leave
   checkLocation("Planning outside Launch", null);
   expect(location.pathname).toBe(ws.path);
 });
+
+test("After cursor expiry, deleting Research instead of Launch returns Research notes to the ordinary chat list", async () => {
+  const ws = await membershipPage(context);
+  function deletion(projectId: string, seqId: number): ProjectEvent {
+    return {
+      id: crypto.randomUUID(),
+      seqId,
+      kind: "deleted",
+      name: null,
+      projectId,
+      createdAt: "2026-08-21T11:00:00Z",
+    };
+  }
+  const first = deletion(ws.launch.id, 1);
+  const next = deletion(ws.research.id, 3);
+  let expired = false;
+  context.mocks.api(projectsContract.events, ({ query, respond }) => {
+    if (expired && query.sinceSeqId === 1) {
+      return respond(410, {
+        error: { code: "CURSOR_EXPIRED", message: "Expired sequence" },
+      });
+    }
+    const event = expired ? next : first;
+    const events = event.seqId > query.sinceSeqId ? [event] : [];
+    return respond(200, { events, hasMore: false });
+  });
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    checkLocation(ws.member.title!, null);
+  });
+
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [ws.research],
+      latestSeqId: 2,
+      latestEventId: crypto.randomUUID(),
+    });
+  });
+  expired = true;
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    checkLocation(ws.review.title!, null);
+  });
+  expect(
+    queryFastControl("button", "Show or hide chats in Research"),
+  ).toBeNull();
+});
