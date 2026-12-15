@@ -37,6 +37,8 @@ export const TEMPLATE_DETAIL_BODY =
   "min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-0.5 duration-200 motion-reduce:animate-none lg:overflow-hidden lg:[container-type:size]";
 export const TEMPLATE_DETAIL_GRID =
   "grid gap-3 lg:h-full lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-6";
+export const TEMPLATE_DETAIL_GRID_SINGLE_COLUMN =
+  "grid gap-3 lg:h-full lg:grid-cols-1 lg:grid-rows-[auto_minmax(0,1fr)]";
 export const TEMPLATE_DETAIL_FOOTER =
   "flex shrink-0 items-center gap-3 px-6 pb-6 [&>:last-child]:ml-auto";
 
@@ -48,6 +50,10 @@ export const TEMPLATE_DETAIL_FOOTER =
 export const TEMPLATE_DETAIL_STAGE = cn(
   TEMPLATE_TILE_MEDIA,
   "group/stage isolate aspect-video focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:col-start-1 lg:row-start-1 lg:w-[min(calc(100cqw_-_244px),calc((100cqh_-_97px)*16/9))]",
+);
+export const TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN = cn(
+  TEMPLATE_TILE_MEDIA,
+  "group/stage isolate aspect-video focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:col-start-1 lg:row-start-1 lg:mx-auto lg:w-[min(100cqw,calc((100cqh_-_97px)*16/9))]",
 );
 
 // The stage controls sit on cover art, which looks the same in both themes, so
@@ -162,7 +168,7 @@ export function TemplateDetailFilmstrip({
 }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea.Root className="group relative -mx-0.5 min-w-0 lg:col-span-2 lg:row-start-2 lg:h-full">
+    <ScrollArea.Root className="group relative -mx-0.5 min-w-0 lg:col-span-full lg:row-start-2 lg:h-full">
       <ScrollArea.Viewport
         focusable={false}
         className={cn(SCROLL_FADE_X_WHEN_OVERFLOWING, "lg:h-full")}

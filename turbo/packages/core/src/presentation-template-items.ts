@@ -1204,6 +1204,9 @@ const PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES = {
   vantage: [
     "https://static.vm0.io/vm0/artifact-templates/presentation/6d1aea99-3215-41b6-9994-6a4613d64524/vantage.png",
   ],
+  mediterranean: [
+    "https://static.vm0.io/vm0/artifact-templates/presentation/2e553ec4-5e92-447e-9bf9-bd42c8c04d33/mediterranean.png",
+  ],
 } as const satisfies Readonly<Record<string, readonly [string, ...string[]]>>;
 
 export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateItem[] =
@@ -1225,6 +1228,21 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
       slideCount: 15,
       colorSystemId: "color-system:prism",
       templateId: "template:html-ppt-data-report",
+    },
+    {
+      slug: "mediterranean",
+      title: "Mediterranean",
+      embedUrl: presentationTemplateEmbedUrl("mediterranean"),
+      previewImage:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"][0],
+      cardPreviewImagesByTheme: {},
+      cardPreviewImage:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/46f5f6b9-1452-4aee-b52b-93274c12e3a8/template-card-presentation-mediterranean-riviera-iframe-viewport-480x270.jpg",
+      previewImages:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"],
+      slideCount: 10,
+      colorSystemId: "color-system:riviera",
+      templateId: "template:html-ppt-mediterranean",
     },
     {
       slug: "editorial-magazine-deck",
