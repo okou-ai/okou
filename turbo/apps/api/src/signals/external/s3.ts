@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -28,8 +31,12 @@ import {
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
-import { compileContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
-import { env } from "../../lib/env";
+import {
+  createContentBundleUrlSigner,
+  matchContentBundleUrlSigner,
+} from "../../lib/content-bundle-url-signing";
+import { env, envSingleton, optionalEnv } from "../../lib/env";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
@@ -203,12 +210,11 @@ function createS3ClientGetter(
 ): () => S3Client {
   const getClient = createLazyS3Client((requestHandler) => {
     return new S3Client({
-      region: env("S3_REGION") ?? "auto",
+      ...s3Settings(),
       endpoint: usePublicEndpoint
         ? env("S3_PUBLIC_ENDPOINT")
-        : (env("S3_ENDPOINT") ?? defaultS3Endpoint()),
+        : internalS3Endpoint(),
       credentials: credentials(),
-      forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
       requestChecksumCalculation: "WHEN_REQUIRED",
       requestHandler,
     });
@@ -220,8 +226,18 @@ function createS3ClientGetter(
   };
 }
 
-function defaultS3Endpoint(): string {
-  return `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
+function s3Settings() {
+  return {
+    region: env("S3_REGION") ?? "auto",
+    forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
+  };
+}
+
+function internalS3Endpoint(): string {
+  return (
+    env("S3_ENDPOINT") ??
+    `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`
+  );
 }
 
 function defaultS3Credentials(): S3Credentials {
@@ -1456,54 +1472,100 @@ function signPresignedGetUrl(
   });
 }
 
+// The Node SDK merges both default profile files even with explicit R2 keys.
+// Check their presence once per environment and leave parsing to the SDK.
+function needsDefaultAwsProfileLookup() {
+  if (currentRequestRuntime()) {
+    return false;
+  }
+  const home = optionalEnv("HOME") ?? optionalEnv("USERPROFILE");
+  // The SDK resolves HOMEDRIVE + HOMEPATH before consulting os.homedir().
+  if (!home && optionalEnv("HOMEPATH")) {
+    return true;
+  }
+  const directory = join(home ?? homedir(), ".aws");
+  return (
+    existsSync(join(directory, "config")) ||
+    existsSync(join(directory, "credentials"))
+  );
+}
+
+// Each environment fixes the storage bucket, credential identity and cache policy.
+// Keep only the current UTC signing window, with no request or client attached.
+const contentBundleSigning = envSingleton(() => {
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+  const responseCacheControl = privateBucket
+    ? PRIVATE_ARTIFACT_CACHE_CONTROL
+    : undefined;
+  const credentials = privateBucket
+    ? privateArtifactsS3Credentials()
+    : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+      ? userArtifactsS3Credentials()
+      : defaultS3Credentials();
+  // SDK overrides can change the endpoint or the signed checksum query field.
+  const checksum = optionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION");
+  const sdkOverrides =
+    (checksum !== undefined && checksum !== "WHEN_SUPPORTED") ||
+    optionalEnv("AWS_PROFILE") ||
+    optionalEnv("AWS_CONFIG_FILE") ||
+    optionalEnv("AWS_SHARED_CREDENTIALS_FILE") ||
+    optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
+    optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true" ||
+    needsDefaultAwsProfileLookup();
+  const config = {
+    ...s3Settings(),
+    endpoint: internalS3Endpoint(),
+    bucket,
+    credentials,
+    responseCacheControl,
+    expiresIn: PRESIGNED_URL_TTL_SECONDS,
+  };
+  return {
+    config,
+    sign: sdkOverrides ? undefined : createContentBundleUrlSigner(config),
+  };
+});
+
 export const signContentBundleGetUrls$ = command(
   async (
     { get },
-    bucket: string,
     keys: readonly string[],
     signingDate: Date,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const [firstKey, ...remaining] = keys;
+    const firstKey = keys[0];
     if (firstKey === undefined) {
       return [];
     }
-    const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
-    const client = get(
-      privateBucket
-        ? privateArtifactsS3Client$
-        : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
-          ? userArtifactsS3Client$
-          : s3Client$,
-    );
-    const sign = (key: string) => {
-      return signPresignedGetUrl(client, bucket, key, {
-        signingDate,
-        responseCacheControl: privateBucket
-          ? PRIVATE_ARTIFACT_CACHE_CONTROL
-          : undefined,
-      });
+    const { config, sign } = contentBundleSigning();
+    if (sign) {
+      return sign(keys, signingDate);
+    }
+
+    const { bucket, responseCacheControl } = config;
+    const sdkSign = get(presignedGetUrlSignerForBucket(bucket));
+    const signKey = (key: string) => {
+      return sdkSign(bucket, key, { signingDate, responseCacheControl });
     };
-    const firstUrl = await sign(firstKey);
+    const firstUrl = await signKey(firstKey);
     signal.throwIfAborted();
-    if (remaining.length === 0) {
+    if (keys.length === 1) {
       return [firstUrl];
     }
-    const batchSign = await compileContentBundleUrlSigner(
-      firstUrl,
+    const matched = matchContentBundleUrlSigner(
+      config,
+      signingDate,
       firstKey,
-      async () => {
-        return (await client.config.credentials()).secretAccessKey;
-      },
-    );
-    signal.throwIfAborted();
-    return [
       firstUrl,
-      ...(batchSign
-        ? remaining.map(batchSign)
-        : await joinAll(remaining.map(sign))),
-    ];
+    );
+    const remaining = keys.slice(1);
+    const urls = matched
+      ? remaining.map(matched)
+      : await joinAll(remaining.map(signKey));
+    signal.throwIfAborted();
+    return [firstUrl, ...urls];
   },
 );
 

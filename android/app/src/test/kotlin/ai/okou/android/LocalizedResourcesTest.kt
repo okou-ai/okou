@@ -122,41 +122,6 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun mailQueuedCountsAreLocalizedAndPortugueseActionsUseBrazilianTerms() {
-        val locales =
-            listOf(
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "hi-IN",
-                "id-ID",
-                "it-IT",
-                "ja-JP",
-                "ko-KR",
-                "pt-BR",
-                "zh-Hans",
-                "zh-Hant",
-            )
-        for (tag in locales) {
-            val localized = resourcesFor(tag)
-            for (count in listOf(1, 2)) {
-                val label =
-                    localized.getQuantityString(R.plurals.mail_review_queued_count, count, count)
-                assertTrue(tag, label.any(Char::isDigit) && label != "$count queued")
-            }
-        }
-        val portuguese = resourcesFor("pt-BR")
-        assertEquals("Excluir", portuguese.getString(R.string.mail_review_delete))
-        assertEquals("Excluído", portuguese.getString(R.string.mail_review_deleted))
-        assertEquals("Excluindo…", portuguese.getString(R.string.mail_review_deleting))
-        assertEquals("Próxima", portuguese.getString(R.string.mail_review_next_page))
-        assertEquals(
-            "2 na fila",
-            portuguese.getQuantityString(R.plurals.mail_review_queued_count, 2, 2),
-        )
-    }
-
-    @Test
     fun proactiveSourceCopyResolvesInEveryAndroidLocale() {
         val strings =
             listOf(
@@ -403,12 +368,161 @@ class LocalizedResourcesTest {
         )
     }
 
-    private fun resourcesFor(tag: String): Resources {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val configuration =
-            Configuration(context.resources.configuration).apply {
-                setLocales(LocaleList.forLanguageTags(tag))
-            }
-        return context.createConfigurationContext(configuration).resources
+    @Test
+    fun modelWeeklyQuotaCopyResolvesInEveryAndroidLocale() {
+        val model = "Fable"
+        val english = resourcesFor("en-US")
+        val englishLabel = english.getString(R.string.settings_model_weekly_quota, model)
+        assertEquals("Fable weekly quota", englishLabel)
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val label = resourcesFor(tag).getString(R.string.settings_model_weekly_quota, model)
+            assertTrue(
+                "$tag settings_model_weekly_quota: $label",
+                model in label && label != englishLabel,
+            )
+        }
+        assertEquals(
+            "Fable 周额度",
+            resourcesFor("zh-Hans").getString(R.string.settings_model_weekly_quota, model),
+        )
+        assertEquals(
+            "Fable 周額度",
+            resourcesFor("zh-Hant").getString(R.string.settings_model_weekly_quota, model),
+        )
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 35])
+class MailLocalizedResourcesTest {
+    @Test
+    fun mailQueuedCountsAreLocalizedAndPortugueseActionsUseBrazilianTerms() {
+        val locales =
+            listOf(
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        for (tag in locales) {
+            val localized = resourcesFor(tag)
+            for (count in listOf(1, 2)) {
+                val label =
+                    localized.getQuantityString(R.plurals.mail_review_queued_count, count, count)
+                assertTrue(tag, label.any(Char::isDigit) && label != "$count queued")
+            }
+        }
+        val portuguese = resourcesFor("pt-BR")
+        assertEquals("Excluir", portuguese.getString(R.string.mail_review_delete))
+        assertEquals("Excluído", portuguese.getString(R.string.mail_review_deleted))
+        assertEquals("Excluindo…", portuguese.getString(R.string.mail_review_deleting))
+        assertEquals("Próxima", portuguese.getString(R.string.mail_review_next_page))
+        assertEquals(
+            "2 na fila",
+            portuguese.getQuantityString(R.plurals.mail_review_queued_count, 2, 2),
+        )
+    }
+
+    @Test
+    fun mailBatchFilterAndBulkActionCopyResolvesInEveryAndroidLocale() {
+        val english = resourcesFor("en-US")
+        val stringIds =
+            listOf(
+                R.string.mail_review_filter_all,
+                R.string.mail_review_filter_drafts,
+                R.string.mail_review_filter_sent,
+                R.string.mail_review_filter_empty,
+                R.string.mail_review_filter_no_drafts,
+                R.string.mail_review_select_all_ready,
+                R.string.mail_review_discard,
+                R.string.mail_review_batch_send_separate,
+                R.string.mail_review_batch_discard_description,
+                R.string.mail_review_batch_switch_check_failed,
+                R.string.mail_review_batch_row_failed,
+                R.string.mail_review_batch_row_unconfirmed,
+                R.string.mail_review_batch_row_rate_limited,
+            )
+        val pluralIds =
+            listOf(
+                R.plurals.mail_review_selected_count,
+                R.plurals.mail_review_send_count,
+                R.plurals.mail_review_batch_send_title,
+                R.plurals.mail_review_batch_send_more,
+                R.plurals.mail_review_batch_discard_title,
+                R.plurals.mail_review_result_sent,
+                R.plurals.mail_review_result_discarded,
+                R.plurals.mail_review_result_deleted,
+                R.plurals.mail_review_result_failed,
+                R.plurals.mail_review_result_unconfirmed,
+                R.plurals.mail_review_result_not_sent,
+                R.plurals.mail_review_result_not_discarded,
+                R.plurals.mail_review_result_skipped,
+            )
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for (id in stringIds) {
+                val value = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}",
+                    value.isNotBlank() && value != english.getString(id),
+                )
+            }
+            val selectEmail = localized.getString(R.string.mail_review_select_email, "Update")
+            assertTrue(
+                "$tag mail_review_select_email",
+                "Update" in selectEmail && selectEmail != "Select Update",
+            )
+            val progress = localized.getString(R.string.mail_review_batch_discarding_progress, 1, 3)
+            assertTrue(
+                "$tag mail_review_batch_discarding_progress",
+                '1' in progress && '3' in progress && progress != "Discarding 1 of 3…",
+            )
+            for (pluralId in pluralIds) {
+                for (count in listOf(1, 2)) {
+                    val value = localized.getQuantityString(pluralId, count, count)
+                    assertTrue(
+                        "$tag ${english.getResourceEntryName(pluralId)}($count)",
+                        value.any(Char::isDigit) &&
+                            value != english.getQuantityString(pluralId, count, count),
+                    )
+                }
+            }
+        }
+        val portuguese = resourcesFor("pt-BR")
+        assertEquals("Descartar", portuguese.getString(R.string.mail_review_discard))
+        assertEquals(
+            "Descartar 2 rascunhos?",
+            portuguese.getQuantityString(R.plurals.mail_review_batch_discard_title, 2, 2),
+        )
+        val french = resourcesFor("fr-FR")
+        assertEquals(
+            "Envoyer 2 e-mails\u00A0?",
+            french.getQuantityString(R.plurals.mail_review_batch_send_title, 2, 2),
+        )
+        assertEquals(
+            "Supprimer 2 brouillons\u00A0?",
+            french.getQuantityString(R.plurals.mail_review_batch_discard_title, 2, 2),
+        )
+    }
+}
+
+private fun resourcesFor(tag: String): Resources {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val configuration =
+        Configuration(context.resources.configuration).apply {
+            setLocales(LocaleList.forLanguageTags(tag))
+        }
+    return context.createConfigurationContext(configuration).resources
 }

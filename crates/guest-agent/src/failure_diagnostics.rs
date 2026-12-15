@@ -230,6 +230,15 @@ pub fn cli_nonzero_failure_for_config(
             .filter(|diagnostic| diagnostic.source == FailureDetailSource::CodexJsonl)
             .and_then(|diagnostic| diagnostic.codex_failure);
     }
+    if config.framework == env::Framework::Antigravity
+        && failure_message.source == FailureDetailSource::AntigravityResult
+    {
+        diagnostic.antigravity_failure = cli_result
+            .failure_diagnostic
+            .as_ref()
+            .filter(|diagnostic| diagnostic.source == FailureDetailSource::AntigravityResult)
+            .and_then(|diagnostic| diagnostic.antigravity_failure);
+    }
 
     let remote_codex_failure = diagnostic.codex_failure.is_some_and(|evidence| {
         evidence.http_status.is_some()

@@ -20,7 +20,7 @@ import {
 
 const context = testContext();
 const CONCURRENCY_ADDED =
-  "Concurrency added. Your new slots will become available after Stripe confirms the subscription.";
+  "Cloud computers added. Your new cloud computers will become available after Stripe confirms the subscription.";
 
 test("Returning from concurrency checkout confirms purchased capacity", async () => {
   await setupPage({ context, path: "/workflows?concurrency=purchased" });

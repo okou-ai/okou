@@ -577,9 +577,7 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("exec")
-    .description(
-      "Execute a command on a Desktop/Node connection with live output streaming",
-    )
+    .description("Execute a command on a Desktop/Node connection")
     .requiredOption(
       "--connection-id <id>",
       "Exact Desktop connection ID from okou remote list --json",
@@ -597,34 +595,39 @@ export function createRemoteCommand(): Command {
     .option("--cwd <path>", "Working directory on the remote computer")
     .option(
       "--wait <seconds>",
-      `Seconds to wait before detaching to background file streaming (default: ${DEFAULT_EXEC_WAIT_SECONDS})`,
+      `Seconds to wait before continuing in the background (default: ${DEFAULT_EXEC_WAIT_SECONDS})`,
       (value) => {
         return parsePositiveInt(value, "--wait");
       },
     )
     .option(
       "--max-output <bytes>",
-      `Display preview byte limit before pointing to sandbox output files (default: ${DEFAULT_DISPLAY_MAX_BYTES})`,
+      `Display byte limit (default: ${DEFAULT_DISPLAY_MAX_BYTES})`,
       (value) => {
         return parsePositiveInt(value, "--max-output");
       },
     )
     .option(
       "--max-transfer <bytes>",
-      `Per-stream transfer byte limit before keeping full output on remote (default: ${DEFAULT_TRANSFER_MAX_BYTES})`,
+      "Stream raw output up to this many bytes per stream, retaining the rest on the device",
       (value) => {
         return parsePositiveInt(value, "--max-transfer");
       },
     )
-    .option("--out <local-file>", "Copy completed stdout to a local file")
+    .option(
+      "--out <local-file>",
+      "Copy raw stdout to a local file (subject to the transfer limit)",
+    )
     .addHelpText(
       "after",
       `
+For a thread workspace, use --cwd with its folder. The command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
 Routes automatically by --connection-id (Desktop/Node over node tunnel).
-Fast commands print raw stdout/stderr directly and exit with the remote exit code.
-Slow or large commands print a preview and continue streaming into:
-  /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}
-Output exceeding --max-transfer stays in a remote file; inspect it with \`okou remote exec\` (rg/sed/tail) or fetch it with \`okou remote download\`.`,
+Wait for exit even when output is large. The device returns small text unchanged
+or a bounded excerpt with line numbers. Use grep on the reported device paths
+for details. Only --wait expiry moves the command to the background.
+--out streams raw bytes (default per stream: ${DEFAULT_TRANSFER_MAX_BYTES}).
+Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}.`,
     )
     .action(
       withErrorHandler(

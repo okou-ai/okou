@@ -1,3 +1,4 @@
+import { WorkflowRecapView } from "./workflow-recap-card.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -876,6 +877,17 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // A card slot enters the tree as a paragraph and leaves it as this div, so it
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
+  if (data?.workflowRecap) {
+    return (
+      <div
+        data-slot="markdown-card"
+        data-markdown-ui
+        className="@container my-1.5"
+      >
+        <WorkflowRecapView {...data.workflowRecap} />
+      </div>
+    );
+  }
   if (data?.card) {
     return (
       <div

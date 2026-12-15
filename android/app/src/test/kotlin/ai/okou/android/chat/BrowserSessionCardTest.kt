@@ -52,7 +52,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -101,18 +100,23 @@ class BrowserSessionCardTest {
                 }
             try {
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BrowserSessionModel(
-                                checkNotNull(api.service.browserSessions),
-                                emptyFlow(),
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalBrowserSessions provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             Box(Modifier.fillMaxWidth()) {
                                 BrowserSessionCard(
                                     ConversationActionBlock.BrowserSession(
@@ -173,18 +177,23 @@ class BrowserSessionCardTest {
             val streaming = mutableStateOf(true)
             try {
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BrowserSessionModel(
-                                checkNotNull(api.service.browserSessions),
-                                emptyFlow(),
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalBrowserSessions provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             Column {
                                 HistoryMarkdown(
                                     source.value,
@@ -247,18 +256,23 @@ class BrowserSessionCardTest {
                     }
                 try {
                     compose.setContent {
-                        val model =
+                        val cards =
                             androidx.lifecycle.viewmodel.compose.viewModel(
                                 viewModelStoreOwner = owner,
                             ) {
-                                BrowserSessionModel(
-                                    checkNotNull(api.service.browserSessions),
-                                    emptyFlow(),
-                                    { throw it },
-                                )
+                                ConversationActionCards.forTesting { scope ->
+                                    ConversationActionCardStores(
+                                        browserSessions =
+                                            BrowserSessionModel(
+                                                checkNotNull(api.service.browserSessions),
+                                                { throw it },
+                                                scope,
+                                            ),
+                                    )
+                                }
                             }
                         OkouTheme(dark = true) {
-                            CompositionLocalProvider(LocalBrowserSessions provides model) {
+                            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                                 BrowserSessionCard(
                                     ConversationActionBlock.BrowserSession(
                                         "/browsers/$CHAT_PERSONAL",
@@ -355,23 +369,30 @@ class BrowserSessionCardTest {
                     object : ViewModelStoreOwner {
                         override val viewModelStore = store
                     }
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { images ->
                         try {
                             compose.setContent {
-                                val model =
+                                val cards =
                                     androidx.lifecycle.viewmodel.compose.viewModel(
                                         viewModelStoreOwner = owner,
                                     ) {
-                                        BrowserSessionModel(
-                                            checkNotNull(api.service.browserSessions),
-                                            changes,
-                                            { throw it },
-                                            images,
-                                        )
+                                        ConversationActionCards.forTesting(changes) { scope ->
+                                            ConversationActionCardStores(
+                                                browserSessions =
+                                                    BrowserSessionModel(
+                                                        checkNotNull(api.service.browserSessions),
+                                                        { throw it },
+                                                        scope,
+                                                        images,
+                                                    ),
+                                            )
+                                        }
                                     }
                                 OkouTheme(dark = false) {
-                                    CompositionLocalProvider(LocalBrowserSessions provides model) {
+                                    CompositionLocalProvider(
+                                        LocalConversationActionCards provides cards,
+                                    ) {
                                         BrowserSessionCard(
                                             ConversationActionBlock.BrowserSession(
                                                 "/browsers/$CHAT_PERSONAL",
@@ -535,19 +556,25 @@ class BrowserSessionCardTest {
                 )
             try {
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BrowserSessionModel(
-                                checkNotNull(api.service.browserSessions),
-                                changes,
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting(changes) { scope ->
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
                         CompositionLocalProvider(
-                            LocalBrowserSessions provides model.takeIf { provideModel.value },
+                            LocalConversationActionCards provides
+                                cards.takeIf { provideModel.value },
                             LocalConversationBrowserUnavailable provides
                                 {
                                     unavailableCount.incrementAndGet()

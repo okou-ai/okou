@@ -21,18 +21,9 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
-import ai.okou.android.chat.LocalBankingActions
-import ai.okou.android.chat.LocalBrowserAuthorizations
-import ai.okou.android.chat.LocalBrowserSessions
-import ai.okou.android.chat.LocalBrowserUserActions
-import ai.okou.android.chat.LocalCodexResets
-import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
-import ai.okou.android.chat.LocalConversationHandoffs
 import ai.okou.android.chat.LocalConversationMathRenderer
-import ai.okou.android.chat.LocalElicitationActions
-import ai.okou.android.chat.LocalMailDrafts
-import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
@@ -85,6 +76,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -100,6 +92,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -108,6 +101,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -127,7 +121,9 @@ internal fun SessionRoot(
     retry: () -> Unit,
     chooseWorkspace: (String) -> Unit,
     signOut: () -> Unit,
-    openWorkspaceSetup: () -> Unit,
+    acceptInvitation: (String) -> Unit = {},
+    createWorkspace: () -> Unit = {},
+    refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
     appUpdates: @Composable (() -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
@@ -143,8 +139,17 @@ internal fun SessionRoot(
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
     LaunchedEffect(workspaceSwitch) {
-        if (workspaceSwitch?.failed == true && switchTarget == workspaceSwitch.target) {
-            switchTarget = null
+        if (workspaceSwitch?.failed == true) {
+            val clear =
+                when (workspaceSwitch.kind) {
+                    WorkspaceSwitchKind.Switch -> switchTarget == workspaceSwitch.target
+                    WorkspaceSwitchKind.Join ->
+                        switchTarget == workspaceSwitch.workspaceId ||
+                            switchTarget == workspaceSwitch.target
+                    WorkspaceSwitchKind.Create ->
+                        switchTarget?.startsWith(CREATE_WORKSPACE_TARGET) == true
+                }
+            if (clear) switchTarget = null
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -179,6 +184,16 @@ internal fun SessionRoot(
             switchTarget = id
             chooseWorkspace(id)
         }
+        val joinWorkspace: (WorkspaceInvitation) -> Unit = { invitation ->
+            switchTarget = invitation.workspaceId
+            acceptInvitation(invitation.id)
+        }
+        val createNewWorkspace: () -> Unit = {
+            switchTarget =
+                identity?.workspaceId?.let { "$CREATE_WORKSPACE_TARGET:$it" }
+                    ?: CREATE_WORKSPACE_TARGET
+            createWorkspace()
+        }
         if (identity != null) {
             key(
                 identity.apiOrigin,
@@ -188,11 +203,9 @@ internal fun SessionRoot(
                 state.generation,
             ) {
                 val presentation = rememberWorkspacePresentationState()
-                val connectorConversation =
-                    ready?.connectorConversation ?: opened?.connectorConversation
-                val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
-                val browserUserActions = ready?.browserUserActions ?: opened?.browserUserActions
-                val elicitationActions = ready?.elicitationActions ?: opened?.elicitationActions
+                val actionCards = ready?.actionCards ?: opened?.actionCards
+                val connectorConversation = actionCards?.connectorConversation
+                val mailDrafts = actionCards?.mailDrafts
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -270,6 +283,9 @@ internal fun SessionRoot(
                                 open,
                                 close,
                                 switchWorkspace,
+                                joinWorkspace,
+                                createNewWorkspace,
+                                refreshWorkspaceChooser,
                                 account?.takeIf { it.userId == identity.userId },
                                 signOut,
                                 appUpdates,
@@ -294,6 +310,7 @@ internal fun SessionRoot(
                             }
                         },
                         debugRunLinksEnabled = switches?.debug == true,
+                        htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                         conversationDebugVisibility = { visible ->
                             ConversationDebugVisibility(settingsModel, visible)
                         },
@@ -322,12 +339,17 @@ internal fun SessionRoot(
                         workspaceSearch = entries?.search,
                         forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
                         workspaceAvatar = {
+                            val restore =
+                                restoreWorkspaceAvatarFocus(switchTarget, identity.workspaceId)
                             WorkspaceAvatar(
                                 identity.workspaceId,
                                 workspace,
                                 state,
                                 switchWorkspace,
-                                restoreFocus = switchTarget == identity.workspaceId,
+                                joinWorkspace,
+                                createNewWorkspace,
+                                refreshWorkspaceChooser,
+                                restoreFocus = restore,
                                 onRestored = { switchTarget = null },
                                 dismissToken = avatarDismissToken,
                             )
@@ -347,10 +369,7 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
-                            connectorConversation?.hideAuthorizationForNavigation()
-                            mailDrafts?.hideReconnect()
-                            browserUserActions?.dismissEditorForNavigation()
-                            elicitationActions?.dismissEditorForNavigation()
+                            actionCards?.dismissHostOverlays()
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -367,21 +386,7 @@ internal fun SessionRoot(
                         LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
-                        LocalRemoteDeviceActions provides
-                            (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
-                        LocalConnectorConversation provides connectorConversation,
-                        LocalMailDrafts provides mailDrafts,
-                        LocalBankingActions provides
-                            (ready?.bankingActions ?: opened?.bankingActions),
-                        LocalBrowserSessions provides
-                            (ready?.browserSessions ?: opened?.browserSessions),
-                        LocalBrowserUserActions provides browserUserActions,
-                        LocalElicitationActions provides elicitationActions,
-                        LocalBrowserAuthorizations provides
-                            (ready?.browserAuthorizations ?: opened?.browserAuthorizations),
-                        LocalCodexResets provides (ready?.codexResets ?: opened?.codexResets),
-                        LocalConversationHandoffs provides
-                            (ready?.conversationHandoffs ?: opened?.conversationHandoffs),
+                        LocalConversationActionCards provides actionCards,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                         if (connectorConversation != null) {
@@ -396,7 +401,14 @@ internal fun SessionRoot(
             if (state.stage == SessionStage.SignIn && !state.signingOut) {
                 NativeAuthentication()
             } else {
-                SessionEntryScreen(state, retry, chooseWorkspace, signOut, openWorkspaceSetup)
+                SessionEntryScreen(
+                    state,
+                    retry,
+                    chooseWorkspace,
+                    signOut,
+                    acceptInvitation,
+                    createWorkspace,
+                )
             }
         }
         if (
@@ -514,6 +526,9 @@ private fun WorkspaceSettingsContent(
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
     switchWorkspace: (String) -> Unit,
+    joinWorkspace: (WorkspaceInvitation) -> Unit,
+    createWorkspace: () -> Unit,
+    refreshWorkspaceChooser: () -> Unit,
     account: NativeAccount?,
     signOut: () -> Unit,
     appUpdates: @Composable (() -> Unit)?,
@@ -722,7 +737,15 @@ private fun WorkspaceSettingsContent(
                     }
                 },
                 workspace = {
-                    WorkspaceSettings(workspaceId, workspace, state, switchWorkspace) {
+                    WorkspaceSettings(
+                        workspaceId,
+                        workspace,
+                        state,
+                        switchWorkspace,
+                        joinWorkspace,
+                        createWorkspace,
+                        refreshWorkspaceChooser,
+                    ) {
                         SettingsRow(
                             stringResource(R.string.settings_credit_balance),
                             leading = { SettingsIcon(R.drawable.ic_paid) },
@@ -869,6 +892,9 @@ private fun WorkspaceSettings(
     workspace: WorkspaceMembership?,
     state: SessionUiState,
     chooseWorkspace: (String) -> Unit,
+    acceptInvitation: (WorkspaceInvitation) -> Unit,
+    createWorkspace: () -> Unit,
+    refreshWorkspaceChooser: () -> Unit,
     creditRow: @Composable () -> Unit,
 ) {
     val enabled = !state.signingOut
@@ -887,6 +913,11 @@ private fun WorkspaceSettings(
                     state.ready != null,
                     chooseWorkspace,
                     dismiss,
+                    invitations = state.invitations,
+                    canCreateWorkspace = state.canCreateWorkspace,
+                    acceptInvitation = acceptInvitation,
+                    createWorkspace = createWorkspace,
+                    onOpen = refreshWorkspaceChooser,
                 )
             },
         ) { modifier, open ->
@@ -993,6 +1024,9 @@ private fun WorkspaceAvatar(
     workspace: WorkspaceMembership?,
     state: SessionUiState,
     chooseWorkspace: (String) -> Unit,
+    acceptInvitation: (WorkspaceInvitation) -> Unit,
+    createWorkspace: () -> Unit,
+    refreshWorkspaceChooser: () -> Unit,
     restoreFocus: Boolean,
     onRestored: () -> Unit,
     dismissToken: Int = 0,
@@ -1012,6 +1046,11 @@ private fun WorkspaceAvatar(
                 state.ready != null,
                 chooseWorkspace,
                 dismiss,
+                invitations = state.invitations,
+                canCreateWorkspace = state.canCreateWorkspace,
+                acceptInvitation = acceptInvitation,
+                createWorkspace = createWorkspace,
+                onOpen = refreshWorkspaceChooser,
             )
         },
     ) { modifier, open ->
@@ -1050,18 +1089,31 @@ internal fun WorkspaceChooser(
     canSwitch: Boolean,
     chooseWorkspace: (String) -> Unit,
     dismiss: () -> Unit,
+    invitations: List<WorkspaceInvitation> = emptyList(),
+    canCreateWorkspace: Boolean = false,
+    acceptInvitation: (WorkspaceInvitation) -> Unit = {},
+    createWorkspace: () -> Unit = {},
+    onOpen: () -> Unit = {},
 ) {
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
     var attemptedTarget by rememberWorkspaceSwitchTarget()
     val pending = workspaceSwitch?.failed == false
-    val pendingDescription = stringResource(R.string.auth_switch_workspace_pending)
-    val failed = workspaceSwitch?.failed == true && workspaceSwitch.target == attemptedTarget
+    val switchPendingDescription = stringResource(R.string.auth_switch_workspace_pending)
+    val joinPendingDescription = stringResource(R.string.auth_join_workspace_pending)
+    val createPendingDescription = stringResource(R.string.auth_create_workspace_pending)
+    val failedSwitch = workspaceSwitch?.takeIf { it.failed && it.target == attemptedTarget }
     val initialIndex = memberships.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     SettingsChoicePanel(
         stringResource(R.string.auth_switch_workspace),
         dismiss,
         initialKey = memberships.getOrNull(initialIndex)?.id,
-        isAvailable = { id -> memberships.any { it.id == id } },
+        isAvailable = { id ->
+            memberships.any { it.id == id } ||
+                invitations.any { invitationTargetKey(it.id) == id } ||
+                (canCreateWorkspace && id == CREATE_WORKSPACE_TARGET)
+        },
         selectionPending = pending,
     ) { position ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1097,7 +1149,7 @@ internal fun WorkspaceChooser(
                                 {
                                     OkouCircularProgressIndicator(
                                         Modifier.size(20.dp).semantics {
-                                            contentDescription = pendingDescription
+                                            contentDescription = switchPendingDescription
                                             liveRegion = LiveRegionMode.Polite
                                         },
                                         strokeWidth = 2.dp,
@@ -1106,10 +1158,113 @@ internal fun WorkspaceChooser(
                             } else null,
                     )
                 }
+                if (invitations.isNotEmpty()) {
+                    if (memberships.isNotEmpty()) {
+                        item(key = "workspace-divider:invitations") {
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        }
+                    }
+                    items(invitations, key = { invitationTargetKey(it.id) }) { invitation ->
+                        val targetKey = invitationTargetKey(invitation.id)
+                        val joining = workspaceSwitch?.target == targetKey && pending
+                        SettingsChoiceRow(
+                            invitation.workspaceName,
+                            selected = false,
+                            enabled = !pending && canSwitch,
+                            onClick = {
+                                attemptedTarget = targetKey
+                                acceptInvitation(invitation)
+                            },
+                            modifier = position(targetKey),
+                            leading = {
+                                WorkspaceLogo(
+                                    invitation.workspaceId,
+                                    invitation.workspaceName,
+                                    invitation.uploadedImageUrl,
+                                    40.dp,
+                                )
+                            },
+                            trailing =
+                                if (!joining) {
+                                    { contentColor ->
+                                        Text(
+                                            stringResource(R.string.auth_join_workspace),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color =
+                                                if (!pending && canSwitch)
+                                                    MaterialTheme.colorScheme.primary
+                                                else contentColor,
+                                        )
+                                    }
+                                } else null,
+                            selectionIndicator =
+                                if (joining) {
+                                    {
+                                        OkouCircularProgressIndicator(
+                                            Modifier.size(20.dp).semantics {
+                                                contentDescription = joinPendingDescription
+                                                liveRegion = LiveRegionMode.Polite
+                                            },
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                } else null,
+                            selectable = false,
+                        )
+                    }
+                }
+                if (canCreateWorkspace) {
+                    if (memberships.isNotEmpty() || invitations.isNotEmpty()) {
+                        item(key = "workspace-divider:create") {
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        }
+                    }
+                    item(key = CREATE_WORKSPACE_TARGET) {
+                        val creating = workspaceSwitch?.target == CREATE_WORKSPACE_TARGET && pending
+                        SettingsChoiceRow(
+                            stringResource(R.string.auth_create_workspace),
+                            selected = false,
+                            enabled = !pending && canSwitch,
+                            onClick = {
+                                attemptedTarget = CREATE_WORKSPACE_TARGET
+                                createWorkspace()
+                            },
+                            modifier = position(CREATE_WORKSPACE_TARGET),
+                            leading = {
+                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_add),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            },
+                            selectionIndicator =
+                                if (creating) {
+                                    {
+                                        OkouCircularProgressIndicator(
+                                            Modifier.size(20.dp).semantics {
+                                                contentDescription = createPendingDescription
+                                                liveRegion = LiveRegionMode.Polite
+                                            },
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                } else null,
+                            selectable = false,
+                        )
+                    }
+                }
             }
-            if (failed) {
+            if (failedSwitch != null) {
+                val failureMessage =
+                    when (failedSwitch.kind) {
+                        WorkspaceSwitchKind.Switch -> R.string.auth_switch_workspace_failed
+                        WorkspaceSwitchKind.Join -> R.string.auth_join_workspace_failed
+                        WorkspaceSwitchKind.Create -> R.string.auth_create_workspace_failed
+                    }
                 Text(
-                    stringResource(R.string.auth_switch_workspace_failed),
+                    stringResource(failureMessage),
                     Modifier.padding(horizontal = 16.dp).semantics {
                         liveRegion = LiveRegionMode.Polite
                     },
@@ -1119,4 +1274,11 @@ internal fun WorkspaceChooser(
             }
         }
     }
+}
+
+private fun restoreWorkspaceAvatarFocus(switchTarget: String?, workspaceId: String): Boolean {
+    if (switchTarget == workspaceId) return true
+    val prefix = "$CREATE_WORKSPACE_TARGET:"
+    if (switchTarget == null || !switchTarget.startsWith(prefix)) return false
+    return switchTarget != "$prefix$workspaceId"
 }

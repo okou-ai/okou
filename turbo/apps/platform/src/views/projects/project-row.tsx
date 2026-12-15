@@ -1,3 +1,12 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import { projectDevice } from "./composer-project.tsx";
+import {
+  ProjectComputer,
+  deviceLink,
+} from "../okou-page/remote-device-directory.tsx";
+import { ServiceDialogContent } from "../okou-page/remote-service-permissions.tsx";
 import {
   projectIndicatorStates$,
   type ProjectIndicatorState,
@@ -18,11 +27,14 @@ import {
   FolderPlus,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash,
 } from "lucide-react";
 import {
   Button,
   buttonVariants,
+  Dialog,
+  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -64,7 +76,6 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectChatThreadFilter$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
 import { Link } from "../router/link.tsx";
-import { ProjectFolderIcon, projectNameParts } from "./project-icon.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   useChatListFilterOptions,
@@ -165,19 +176,71 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
   });
 }
 
+interface ProjectMenuProps {
+  project: Project;
+  touch: boolean;
+  indicator: ProjectIndicatorState | null;
+  rowIndex: number;
+  expanded: boolean;
+}
+
+function LocalProjectMenu(props: ProjectMenuProps) {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const device = projectDevice(devices, props.project.connectionId);
+  return (
+    <Dialog>
+      <ProjectMenu {...props} device={device} />
+      {device?.services && <ServiceDialogContent device={device} />}
+    </Dialog>
+  );
+}
+
+function ProjectPermissionsItem({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const label = (
+    <>
+      <SlidersHorizontal size={16} />
+      {t(($) => {
+        return $.remoteDevices.devicePermissions;
+      })}
+    </>
+  );
+  return (
+    <>
+      {device.services ? (
+        <DialogTrigger
+          nativeButton={false}
+          role="menuitem"
+          render={<DropdownMenuItem disabled={!device.services.length} />}
+        >
+          {label}
+        </DialogTrigger>
+      ) : (
+        <DropdownMenuItem
+          render={
+            <Link pathname="/connectors" options={deviceLink(device.id)} />
+          }
+        >
+          {label}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
 function ProjectMenu({
   project,
   touch,
   indicator,
   rowIndex,
   expanded,
-}: {
-  project: Project;
-  touch: boolean;
-  indicator: ProjectIndicatorState | null;
-  rowIndex: number;
-  expanded: boolean;
-}) {
+  device,
+}: ProjectMenuProps & { device?: RemoteDeviceDirectoryItem }) {
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);
@@ -231,6 +294,7 @@ function ProjectMenu({
       >
         <ProjectMoveMenuItems project={project} />
         <ProjectFoldMenuItem project={project} expanded={expanded} />
+        {device && <ProjectPermissionsItem device={device} />}
         <DropdownMenuItem
           aria-keyshortcuts={rename.ariaKeyShortcuts}
           onClick={() => {
@@ -301,6 +365,11 @@ function ProjectActions({
   // The state glyph stands where the menu dots would, so it keeps the menu
   // visible at rest and only the other actions wait for hover or focus.
   const resting = indicator !== null;
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const Menu =
+    sidebar && project.connectionId && project.path
+      ? LocalProjectMenu
+      : ProjectMenu;
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -343,7 +412,7 @@ function ProjectActions({
           <TooltipContent>{label}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <ProjectMenu
+      <Menu
         project={project}
         touch={touch}
         indicator={indicator}
@@ -373,6 +442,8 @@ function ProjectTrigger({
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
   const titleReveal = useTitleReveal();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const FolderIcon = expanded ? FolderOpen : Folder;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
@@ -411,18 +482,22 @@ function ProjectTrigger({
           layout === "list" ? "w-10 pl-3 pr-1" : "w-8 px-1",
         )}
       >
-        <ProjectFolderIcon
-          name={project.name}
-          open={expanded}
-          className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden"
-          folderClassName="opacity-70"
-        />
+        <span className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden">
+          {sidebar && project.connectionId && project.path ? (
+            <ProjectComputer
+              connectionId={project.connectionId}
+              title={project.path}
+            />
+          ) : (
+            <FolderIcon size={16} className="opacity-70" />
+          )}
+        </span>
         <Chevron
           size={16}
           className="hidden opacity-70 md:group-hover/project:block group-focus-visible/project-fold:block"
         />
       </span>
-      <HoverScrollTitle title={projectNameParts(project.name).text} />
+      <HoverScrollTitle title={project.name} />
       {indicator !== null && (
         <span id={stateId}>
           <ChatThreadStateText state={indicator} />

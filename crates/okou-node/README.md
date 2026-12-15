@@ -6,11 +6,11 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
 - **Ably Presence and notifications** keep the host online, wake the node on `pipeWake` and end its sessions on `accessRevoked`.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop via VNC in the web app. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
-records independently. Shareable nodes never listen on loopback. With WebRTC enabled, owners and
+records independently. Owners and
 members can connect directly or use the relay. Revocation blocks new grants and
 renewals. A running direct session may survive a Worker revocation until expiry.
 
@@ -20,6 +20,32 @@ losing the link leaves the shell running. End the terminal to close it.
 It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
+
+## Native remote desktop on Linux
+
+When the node starts in an X11 or Wayland session, you and authorized
+sharing recipients can view and control the logged-in desktop. Start
+`okou-node run` from that session or ensure the systemd user service inherits
+its display and D-Bus environment. Restart the service after changing its
+environment.
+
+The helper uses the distribution's `/usr/bin/python3`, PyGObject and GStreamer.
+On Ubuntu, install the following packages.
+
+```sh
+sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6
+```
+
+X11 uses ximagesrc and XTest. On GNOME Wayland, install
+`gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
+Approve the system prompt on the host and select one monitor with keyboard
+and pointer access. A compositor without a RemoteDesktop portal cannot
+provide this session. Headless hosts still need a graphical session.
+H.264 viewers use the system x264enc plugin when available. As an alternative
+to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
+`openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
+support. The node only spawns the helper for an authenticated session.
 
 ## Delegated pipe (beta)
 
@@ -52,11 +78,55 @@ Both nodes need delegation support. Older managed nodes support direct delegatio
 
 ## Install
 
-Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) standalone binaries (no Docker, `tar`, or Node.js required):
+Run these commands on the target Mac or Linux machine as the account that
+will run the node. No root access is required. Use the browser link printed
+by `login` to authorize the device.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/install.sh | sh
+```sh
+curl -fsSL https://node.okou.ai | sh
+~/.local/bin/okou-node login
+~/.local/bin/okou-node install
 ```
+
+`login` enrolls the device. `install` writes the user service, starts it and
+waits up to 30 seconds for the node to report a live connection. Check
+`~/.local/bin/okou-node status` to see enrollment, the service file, the
+running mode and connectivity separately. For example, a registered device
+can have an installed service file while the process is stopped.
+
+- **macOS** uses launchd. An SSH-only session uses Background in
+  `user/<uid>`. A desktop session uses Aqua in `gui/<uid>`. A user agent
+  requires its launchd domain and cannot guarantee startup before the first
+  login after a reboot.
+- **Linux with a systemd user manager** uses `systemctl --user`. This includes
+  typical Ubuntu, Debian, Fedora, Rocky Linux, AlmaLinux and Amazon Linux
+  installations. If logout stops the service, check
+  `loginctl show-user "$USER" -p Linger`. Where permitted,
+  `loginctl enable-linger "$USER"` keeps the user manager available after
+  logout and starts it at boot. The installer never changes this setting.
+- **No user manager** (for example Alpine, many containers or WSL without
+  systemd): use `~/.local/bin/okou-node run` in the foreground or supervise
+  that command with the environment's process manager. Keep the terminal
+  open for a foreground run. Stop the foreground node before installing a
+  background service.
+
+For configuration management, `install --no-start` writes the definition
+without contacting a service manager to start the node. When using a custom
+config path, configure the service environment explicitly.
+
+### Troubleshooting
+
+If startup or connection verification fails, inspect the service logs and
+run `okou-node status` again. A network timeout can leave the process
+running and retrying. On macOS use `tail -n 30 ~/Library/Logs/Okou/node.stderr.log`.
+On Linux use `journalctl --user -u okou-node.service -n 30`. Older installations
+may use `okou-gateway.service` or `ai.okou.gateway`. Check the path in
+`status` before using a service name.
+
+### Installation options
+
+Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
+(`arm64`, `x86_64`). No Docker, `tar`, or Node.js is required.
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. Restart the service after installing. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
 
@@ -71,28 +141,13 @@ cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
 
-## Usage
-
-```bash
-# 1. Authorize this host via browser device flow
-okou-node login
-
-# 2. Run in the foreground
-okou-node run
-
-# 3. Or install as a user service (systemd on Linux, launchd on macOS)
-okou-node install
-
-# Inspect status or clear local credentials
-okou-node status
-okou-node logout
-```
-
 ## Updates
 
 The official unpinned installer enables background updates for the user service.
-After upgrading from an older release, run `okou-node install` again and reload
-the service once to pick up the new launch arguments. Pinned and custom-source
+For older versions, stop the old foreground process or unload the old
+service before running `okou-node install`. Older processes cannot report
+their connection to the new CLI. Reinstalling does not force a running node
+to restart or release its connections. Pinned and custom-source
 installations default to manual updates. Foreground runs never replace themselves.
 
 ```sh
@@ -111,8 +166,8 @@ existing release in place. An unexpected worker exit routes future requests
 back to the resident version. Interrupted operations are never replayed.
 
 New tunnel requests for execution, files and resources use the new worker.
-Open streams finish on their original worker. Registration, transport, TCP,
-terminal sessions and direct loopback HTTP stay with the running supervisor
+Open streams finish on their original worker. Registration, transport, TCP and
+terminal sessions stay with the running supervisor
 until the next service start. A server minimum version can still require a
 full restart. Okou Desktop updates its signed bundle with Sparkle and waits
 for idle before an optional background relaunch.

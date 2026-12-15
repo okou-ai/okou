@@ -16,21 +16,20 @@ import {
   and,
   eq,
   exists,
-  getTableColumns,
   isNotNull,
   isNull,
   not,
   or,
   sql,
-  SQL,
+  type SQL,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { boolean, literal, object, string } from "zod";
 import { nowDate } from "../../lib/time";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
-import { marketingRewardOAuthEventInsert } from "../services/marketing-reward-event-publication";
-import { slackRewardWalletEntitlement } from "../services/slack-installation-reward";
+import { getStartedTaskOAuthEventInsert } from "../services/get-started-event-publication";
+import { initialWalletEntitlementInsertSql } from "../services/slack-installation-reward";
 import {
   connectionTokenRows,
   type CustomConnectorOAuthTokenResult,
@@ -221,40 +220,6 @@ function feishuOAuthMember(
   return { proposedAccountId, removed, claimed };
 }
 
-function feishuWalletEntitlementSql(orgId: string, source: SQL): SQL {
-  const values = slackRewardWalletEntitlement(orgId);
-  const schema = Object.entries(getTableColumns(orgPlanEntitlements));
-  const cells = Object.entries(values)
-    .filter(([, value]) => {
-      return value !== undefined;
-    })
-    .map(([field, value]) => {
-      const column = schema.find(([key]) => {
-        return key === field;
-      })?.[1];
-      if (!column) {
-        throw new Error("Unknown initial wallet entitlement column");
-      }
-      return {
-        name: sql.identifier(column.name),
-        value: value instanceof SQL ? value : sql.param(value, column),
-      };
-    });
-  return sql`INSERT INTO ${orgPlanEntitlements} (${sql.join(
-    cells.map((cell) => {
-      return cell.name;
-    }),
-    sql`, `,
-  )})
-    SELECT ${sql.join(
-      cells.map((cell) => {
-        return cell.value;
-      }),
-      sql`, `,
-    )} FROM ${source} WHERE true
-    ON CONFLICT (org_id) DO NOTHING RETURNING org_id`;
-}
-
 function feishuOAuthWallet(
   args: TimedFeishuOAuthPublicationInput,
   member: ReturnType<typeof feishuOAuthMember>,
@@ -268,7 +233,7 @@ function feishuOAuthWallet(
   `);
   const entitlement = query
     .$with("oauth_wallet_entitlement", { orgId: orgPlanEntitlements.orgId })
-    .as(feishuWalletEntitlementSql(args.state.orgId, sql`${created}`));
+    .as(initialWalletEntitlementInsertSql(args.state.orgId, sql`${created}`));
   const identity = query
     .select({ orgId: created.orgId })
     .from(created)
@@ -406,7 +371,7 @@ function feishuOAuthCredentials(
 export function feishuOAuthPublicationSql(
   input: FeishuOAuthPublicationInput,
   encrypted: EncryptedFeishuTokens | null,
-  marketingRewardEventId: string,
+  getStartedTaskEventId: string,
 ): SQL {
   const args = { ...input, at: nowDate() };
   const query = new QueryBuilder();
@@ -422,9 +387,9 @@ export function feishuOAuthPublicationSql(
       AND EXISTS (SELECT 1 FROM ${account.accepted}) AND (SELECT count(*) FROM ${credentials.custom}) >= 0 RETURNING id
   `);
   const sourceEvent = query.$with("reward_source_event", {}).as(
-    marketingRewardOAuthEventInsert(
+    getStartedTaskOAuthEventInsert(
       {
-        id: marketingRewardEventId,
+        id: getStartedTaskEventId,
         environment: env("ENV"),
         occurredAt: args.at.toISOString(),
         orgId: args.state.orgId,

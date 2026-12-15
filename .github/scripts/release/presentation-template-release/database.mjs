@@ -54,8 +54,23 @@ async function verifyArchive(sql, release, current) {
   return Boolean(row);
 }
 
-async function registerArchive(sql, release, current) {
+async function registerArchive(sql, release, current, archiveOnly) {
   if (await verifyArchive(sql, release, current)) return;
+  if (archiveOnly) {
+    // Digest-pinned resources have no HEAD; the immutable index row is the
+    // whole publication. A competing identical insert is accepted below.
+    await sql`
+      INSERT INTO registry_resource_archives
+        (resource_id, sha256, archive_bytes, version_id, file_count, total_bytes)
+      VALUES (${release.resourceId}, ${release.newSha256}, ${current.archiveSize},
+        ${release.newVersionId}, ${current.pkg.fileCount}, ${current.pkg.totalSize})
+      ON CONFLICT (resource_id, sha256) DO NOTHING
+    `;
+    if (!(await verifyArchive(sql, release, current))) {
+      throw new Error(`${release.slug}: registry archive index is missing`);
+    }
+    return;
+  }
   await sql`
     INSERT INTO registry_resource_archives
       (resource_id, sha256, archive_bytes, version_id, file_count, total_bytes)
@@ -124,13 +139,19 @@ async function verifyPublication(sql, release, current) {
   }
 }
 
-export async function registerPublication(sql, releases, state) {
+export async function registerPublication(
+  sql,
+  releases,
+  state,
+  { archiveOnly = false } = {},
+) {
   for (const release of releases) {
     const current = state.get(release.slug);
     if (!current?.pkg) {
       throw new Error(`${release.slug}: verified upload state is missing`);
     }
-    await registerArchive(sql, release, current);
+    await registerArchive(sql, release, current, archiveOnly);
+    if (archiveOnly) continue;
     // The independent HEAD is the final publication point. Retain immutable
     // candidates after an interruption; never undo a competing publication.
     const published = await publishHead(sql, release, current);
@@ -139,8 +160,28 @@ export async function registerPublication(sql, releases, state) {
   }
 }
 
-export async function verifyDatabasePublication(sql, releases, state) {
+export async function verifyDatabasePublication(
+  sql,
+  releases,
+  state,
+  { archiveOnly = false } = {},
+) {
   for (const release of releases) {
+    if (archiveOnly) {
+      if (!(await verifyArchive(sql, release, state.get(release.slug)))) {
+        throw new Error(`${release.slug}: registry archive index is missing`);
+      }
+      continue;
+    }
     await verifyPublication(sql, release, state.get(release.slug));
   }
+}
+
+/** Archive-only publications never read or write Registry HEADs. */
+export function archiveOnlyPublicationState(releases) {
+  return new Map(
+    releases.map((release) => {
+      return [release.slug, { head: null, previousVersionId: null }];
+    }),
+  );
 }

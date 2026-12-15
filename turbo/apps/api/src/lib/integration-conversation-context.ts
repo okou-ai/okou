@@ -2,7 +2,7 @@ export const CHANNEL_CONTEXT_MESSAGE_LIMIT = 10;
 export const THREAD_CONTEXT_MESSAGE_LIMIT = 100;
 
 interface ConversationSender {
-  readonly id: string;
+  readonly id?: string;
   readonly name?: string;
   readonly email?: string;
   readonly timezone?: string;
@@ -15,7 +15,10 @@ interface ConversationMessage {
 }
 
 function formatSenderBlock(info: ConversationSender): string {
-  const parts = [`id: ${info.id}`];
+  const parts: string[] = [];
+  if (info.id) {
+    parts.push(`id: ${info.id}`);
+  }
   if (info.name) {
     parts.push(`name: ${info.name}`);
   }
@@ -29,7 +32,14 @@ function formatSenderBlock(info: ConversationSender): string {
 }
 
 export function formatConversationContext(args: {
-  readonly integration: "Slack" | "Discord" | "WeChat" | "Email";
+  readonly integration:
+    | "Slack"
+    | "Discord"
+    | "WeChat"
+    | "Email"
+    | "Feishu"
+    | "Lark"
+    | "Microsoft Teams";
   readonly contextType: "thread" | "channel";
   readonly messages: readonly ConversationMessage[];
 }): string {

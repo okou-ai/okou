@@ -27,9 +27,11 @@ import {
   inArray,
   isNull,
   lte,
+  notExists,
   notInArray,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { iso, literal, object, string, uuid, type infer as zInfer } from "zod";
 
@@ -38,32 +40,21 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { db$, type Db, type ReadonlyDb, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import {
   getStripeClient,
   isStripeResourceMissingError,
-  type StripeClient,
   type StripeInvoice,
   type StripeInvoiceLine,
   type StripePriceRecurring,
-  type StripeSchedulePhaseDiscountParam,
   type StripeSchedulePhaseItemParam,
   type StripeSchedulePhaseParam,
   type StripeSubscription,
   type StripeSubscriptionItem,
   type StripeSubscriptionUpdateItemParam,
 } from "../external/stripe-client";
-import {
-  nullableDriverValueDecoder,
-  pgTextDecoder,
-  zodDriverValueDecoder,
-} from "../../lib/db-structured-result";
-import {
-  contextJsonProjection,
-  contextJsonRows,
-  contextProjectionSchema,
-} from "./context-rowset";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import {
   handleUsagePackInvoicePaid$,
   handleUsagePackSubscriptionUpdated$,
@@ -73,6 +64,27 @@ import {
   type UsagePackInvoiceInput,
   type UsagePackSubscriptionInput,
 } from "./usage-pack-subscription.service";
+import {
+  invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
+  invoiceLineIsProration,
+  invoiceLinePriceId,
+  latestInvoiceId,
+  listCompleteInvoiceLines,
+  paidInvoicePaymentIntent as sharedPaidInvoicePaymentIntent,
+  recurringPriceDuration,
+  releaseTwoPhaseScheduleParams,
+  safeInvoiceAmount as sharedSafeInvoiceAmount,
+  stripeObjectId,
+} from "./stripe-billing-helpers";
+import {
+  findSinglePositiveUsagePackInvoiceLine,
+  loadUsagePackSubscriptionsWithAllocations,
+  packageQuantitiesMatch,
+  parseUsagePackUsd,
+  tableInsertSelectProjection,
+  tableJsonRowsExpression,
+  usagePackScheduleTargetItems,
+} from "./usage-pack-shared";
 import { safeJsonParse, settle } from "../utils";
 import {
   activeUsagePackPlanPriceId,
@@ -85,13 +97,33 @@ import {
 
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 const RECONCILIATION_DELAY_MS = 5 * 60 * 1000;
-const STRIPE_INVOICE_LINE_PAGE_SIZE = 100;
 const OPEN_MIGRATION_STATUSES = [
   "previewed",
   "applying",
   "revising",
   "scheduled",
 ] as const;
+
+function expirePreviewedMigrations(db: Db, at: Date, migrationId?: string) {
+  return db
+    .update(usagePackSubscriptionMigrations)
+    .set({
+      status: "failed",
+      failureReason: "preview_expired",
+      completedAt: at,
+      updatedAt: at,
+    })
+    .where(
+      and(
+        ...(migrationId
+          ? [eq(usagePackSubscriptionMigrations.id, migrationId)]
+          : []),
+        eq(usagePackSubscriptionMigrations.status, "previewed"),
+        lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
+      ),
+    )
+    .returning({ id: usagePackSubscriptionMigrations.id });
+}
 const RECONCILING_MIGRATION_STATUSES = [
   "applying",
   "revising",
@@ -114,6 +146,7 @@ type RevisionPreviewTokenPayload = zInfer<
 >;
 
 type MigrationRow = typeof usagePackSubscriptionMigrations.$inferSelect;
+type MigrationRowWithVersion = MigrationRow & { readonly rowVersion: string };
 
 /** The migration row plus its tuple version for exact-row CAS updates. */
 function migrationColumnsWithRowVersion() {
@@ -225,75 +258,6 @@ interface UsagePackMigrationLifecycleOutcome {
   readonly orgId: string | null;
 }
 
-function stripeObjectId(
-  value: string | { readonly id: string } | null | undefined,
-): string | null {
-  return typeof value === "string" ? value : (value?.id ?? null);
-}
-
-function safeInvoiceAmount(invoice: StripeInvoice, label: string): number {
-  if (
-    !Number.isSafeInteger(invoice.amount_due) ||
-    invoice.amount_due < 0 ||
-    invoice.currency.length !== 3
-  ) {
-    throw new Error(`Stripe ${label} migration preview has an invalid amount`);
-  }
-  return invoice.amount_due;
-}
-
-function migrationInvoiceLinePriceId(line: StripeInvoiceLine): string | null {
-  const price = line.pricing?.price_details?.price;
-  return typeof price === "string" ? price : (price?.id ?? null);
-}
-
-function migrationInvoiceLineAmountWithTax(line: StripeInvoiceLine): number {
-  const discountAmount = (line.discount_amounts ?? []).reduce(
-    (total, discount) => {
-      return total + discount.amount;
-    },
-    0,
-  );
-  const exclusiveTax = (line.taxes ?? []).reduce((total, tax) => {
-    return tax.tax_behavior === "exclusive" ? total + tax.amount : total;
-  }, 0);
-  const amount = line.amount - discountAmount + exclusiveTax;
-  if (!Number.isSafeInteger(amount) || amount < 0) {
-    throw new Error("Stripe migration preview line has an invalid amount");
-  }
-  return amount;
-}
-
-async function listCompleteMigrationPreviewLines(
-  stripe: StripeClient,
-  invoice: StripeInvoice,
-  signal: AbortSignal,
-): Promise<readonly StripeInvoiceLine[]> {
-  if (!invoice.lines.has_more) {
-    return invoice.lines.data;
-  }
-  const lines: StripeInvoiceLine[] = [];
-  let startingAfter: string | undefined;
-  while (true) {
-    const page = await stripe.invoices.listLineItems(invoice.id, {
-      limit: STRIPE_INVOICE_LINE_PAGE_SIZE,
-      ...(startingAfter ? { starting_after: startingAfter } : {}),
-    });
-    signal.throwIfAborted();
-    lines.push(...page.data);
-    if (!page.has_more) {
-      return lines;
-    }
-    const last = page.data.at(-1);
-    if (!last?.id) {
-      throw new Error(
-        `Stripe invoice ${invoice.id} returned an incomplete line-item page`,
-      );
-    }
-    startingAfter = last.id;
-  }
-}
-
 function migrationItemQuantities(
   items: readonly StripeSchedulePhaseItemParam[],
 ): ReadonlyMap<string, number> {
@@ -318,7 +282,7 @@ function migrationFutureRecurringAmount(
   const actualQuantities = new Map<string, number>();
   let amount = 0;
   for (const line of lines) {
-    const priceId = migrationInvoiceLinePriceId(line);
+    const priceId = invoiceLinePriceId(line);
     if (
       line.parent?.type !== "subscription_item_details" ||
       line.parent.subscription_item_details?.proration !== false ||
@@ -337,7 +301,11 @@ function migrationFutureRecurringAmount(
       priceId,
       (actualQuantities.get(priceId) ?? 0) + quantity,
     );
-    amount += migrationInvoiceLineAmountWithTax(line);
+    amount += sharedInvoiceLineAmountWithTax(line, {
+      subtractDiscounts: true,
+      rejectNegative: true,
+      errorMessage: "Stripe migration preview line has an invalid amount",
+    });
   }
   const hasExactItems = [...expectedQuantities].every(([priceId, quantity]) => {
     return actualQuantities.get(priceId) === quantity;
@@ -496,10 +464,7 @@ function preparedSelectionFromStored(
 }
 
 function migrationUsagePackUsd(value: number): UsagePackUsd {
-  if (value === 20 || value === 50 || value === 100 || value === 200) {
-    return value;
-  }
-  throw new Error(`Invalid stored usage pack amount: ${value}`);
+  return parseUsagePackUsd(value);
 }
 
 function storedMigrationConfigurationHash(
@@ -845,6 +810,36 @@ const invalidOpenMigrationReason$ = command(
   },
 );
 
+async function loadMigrationWithSelections(
+  db: ReadonlyDb,
+  where: SQL | undefined,
+  options?: { readonly orderByCreatedAtDesc?: boolean },
+): Promise<{
+  readonly migration: MigrationRowWithVersion;
+  readonly selections: readonly MigrationSelectionRow[];
+} | null> {
+  const baseQuery = db
+    .select({
+      migration: migrationColumnsWithRowVersion(),
+      selections: tableJsonRowsExpression(
+        db,
+        usagePackSubscriptionMigrationSelections,
+        eq(
+          usagePackSubscriptionMigrationSelections.migrationId,
+          usagePackSubscriptionMigrations.id,
+        ),
+      ),
+    })
+    .from(usagePackSubscriptionMigrations)
+    .where(where);
+  const [loaded] = options?.orderByCreatedAtDesc
+    ? await baseQuery
+        .orderBy(desc(usagePackSubscriptionMigrations.createdAt))
+        .limit(1)
+    : await baseQuery.limit(1);
+  return loaded ?? null;
+}
+
 export const getUsagePackMigrationState$ = command(
   async (
     { set },
@@ -853,58 +848,41 @@ export const getUsagePackMigrationState$ = command(
   ): Promise<MigrationStateResult> => {
     const db = set(writeDb$);
     const at = nowDate();
-    const openMigrationQuery = db
-      .select(migrationColumnsWithRowVersion())
-      .from(usagePackSubscriptionMigrations)
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.orgId, orgId),
-          inArray(usagePackSubscriptionMigrations.status, [
-            ...OPEN_MIGRATION_STATUSES,
-          ]),
-        ),
-      )
-      .limit(1);
-    let [open] = await openMigrationQuery;
+    const openWhere = and(
+      eq(usagePackSubscriptionMigrations.orgId, orgId),
+      inArray(usagePackSubscriptionMigrations.status, [
+        ...OPEN_MIGRATION_STATUSES,
+      ]),
+    );
+    let loaded = await loadMigrationWithSelections(db, openWhere);
     signal.throwIfAborted();
-    if (open?.status === "previewed" && open.previewExpiresAt <= at) {
+    if (
+      loaded?.migration.status === "previewed" &&
+      loaded.migration.previewExpiresAt <= at
+    ) {
       // Conditional expiry instead of a row lock. Zero rows means a
       // concurrent confirmation or preview moved it; read the current row.
-      const [expired] = await db
-        .update(usagePackSubscriptionMigrations)
-        .set({
-          status: "failed",
-          failureReason: "preview_expired",
-          completedAt: at,
-          updatedAt: at,
-        })
-        .where(
-          and(
-            eq(usagePackSubscriptionMigrations.id, open.id),
-            eq(usagePackSubscriptionMigrations.status, "previewed"),
-            lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
-          ),
-        )
-        .returning({ id: usagePackSubscriptionMigrations.id });
+      const [expired] = await expirePreviewedMigrations(
+        db,
+        at,
+        loaded.migration.id,
+      );
       signal.throwIfAborted();
       if (expired) {
-        open = undefined;
+        loaded = null;
       } else {
-        [open] = await openMigrationQuery;
+        loaded = await loadMigrationWithSelections(db, openWhere);
         signal.throwIfAborted();
-        if (open?.status === "previewed" && open.previewExpiresAt <= at) {
-          open = undefined;
+        if (
+          loaded?.migration.status === "previewed" &&
+          loaded.migration.previewExpiresAt <= at
+        ) {
+          loaded = null;
         }
       }
     }
-    if (open) {
-      const selections = await db
-        .select()
-        .from(usagePackSubscriptionMigrationSelections)
-        .where(
-          eq(usagePackSubscriptionMigrationSelections.migrationId, open.id),
-        );
-      signal.throwIfAborted();
+    if (loaded) {
+      const { migration: open, selections } = loaded;
       const failureReason = await set(
         invalidOpenMigrationReason$,
         open,
@@ -984,17 +962,10 @@ function migrationUpdateItems(
     readonly stripePriceId: string;
   }[],
 ): StripeSubscriptionUpdateItemParam[] {
-  const quantities = new Map<string, number>();
-  for (const selection of selections) {
-    quantities.set(
-      selection.stripePriceId,
-      (quantities.get(selection.stripePriceId) ?? 0) + 1,
-    );
-  }
   return [
     { id: legacyItemId, deleted: true },
     { price: stripePlanPriceId, quantity: 1 },
-    ...[...quantities].map(([price, quantity]) => {
+    ...[...packageQuantities(selections)].map(([price, quantity]) => {
       return { price, quantity };
     }),
   ];
@@ -1076,112 +1047,30 @@ function migrationPreviewInsertSource(
   context: LegacyMigrationContext,
   args: PersistMigrationPreviewArgs,
 ) {
-  const columns = getTableColumns(usagePackSubscriptionMigrations);
-  return {
-    id: sql`gen_random_uuid()`
-      .mapWith(usagePackSubscriptionMigrations.id)
-      .as("id"),
-    orgId: sql`${sql.param(context.org.orgId, columns.orgId)}`
-      .mapWith(usagePackSubscriptionMigrations.orgId)
-      .as("org_id"),
-    sourceTier: sql`${sql.param(context.org.tier, columns.sourceTier)}`
-      .mapWith(usagePackSubscriptionMigrations.sourceTier)
-      .as("source_tier"),
-    targetTier: sql`${sql.param(args.targetTier, columns.targetTier)}`
-      .mapWith(usagePackSubscriptionMigrations.targetTier)
-      .as("target_tier"),
-    stripeCustomerId:
-      sql`${sql.param(context.org.stripeCustomerId, columns.stripeCustomerId)}`
-        .mapWith(usagePackSubscriptionMigrations.stripeCustomerId)
-        .as("stripe_customer_id"),
-    stripeSubscriptionId:
-      sql`${sql.param(context.org.stripeSubscriptionId, columns.stripeSubscriptionId)}`
-        .mapWith(usagePackSubscriptionMigrations.stripeSubscriptionId)
-        .as("stripe_subscription_id"),
-    legacyStripePriceId:
-      sql`${sql.param(context.legacyItem.price.id, columns.legacyStripePriceId)}`
-        .mapWith(usagePackSubscriptionMigrations.legacyStripePriceId)
-        .as("legacy_stripe_price_id"),
-    legacyStripeItemId:
-      sql`${sql.param(context.legacyItem.id, columns.legacyStripeItemId)}`
-        .mapWith(usagePackSubscriptionMigrations.legacyStripeItemId)
-        .as("legacy_stripe_item_id"),
-    stripePlanPriceId:
-      sql`${sql.param(args.stripePlanPriceId, columns.stripePlanPriceId)}`
-        .mapWith(usagePackSubscriptionMigrations.stripePlanPriceId)
-        .as("stripe_plan_price_id"),
-    status: sql`'previewed'`
-      .mapWith(usagePackSubscriptionMigrations.status)
-      .as("status"),
-    currentRecurringAmountCents:
-      sql`${sql.param(args.currentRecurringAmountCents, columns.currentRecurringAmountCents)}`
-        .mapWith(usagePackSubscriptionMigrations.currentRecurringAmountCents)
-        .as("current_recurring_amount_cents"),
-    nextRecurringAmountCents:
-      sql`${sql.param(args.nextRecurringAmountCents, columns.nextRecurringAmountCents)}`
-        .mapWith(usagePackSubscriptionMigrations.nextRecurringAmountCents)
-        .as("next_recurring_amount_cents"),
-    recurringDifferenceCents:
-      sql`${sql.param(args.recurringDifferenceCents, columns.recurringDifferenceCents)}`
-        .mapWith(usagePackSubscriptionMigrations.recurringDifferenceCents)
-        .as("recurring_difference_cents"),
-    currency: sql`${sql.param(args.currency, columns.currency)}`
-      .mapWith(usagePackSubscriptionMigrations.currency)
-      .as("currency"),
-    effectiveAt: sql`${sql.param(args.effectiveAt, columns.effectiveAt)}`
-      .mapWith(usagePackSubscriptionMigrations.effectiveAt)
-      .as("effective_at"),
-    previewExpiresAt:
-      sql`${sql.param(args.expiresAt, columns.previewExpiresAt)}`
-        .mapWith(usagePackSubscriptionMigrations.previewExpiresAt)
-        .as("preview_expires_at"),
-    stripeScheduleId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackSubscriptionMigrations.stripeScheduleId,
-        ),
-      )
-      .as("stripe_schedule_id"),
-    stripeInvoiceId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackSubscriptionMigrations.stripeInvoiceId,
-        ),
-      )
-      .as("stripe_invoice_id"),
-    stripePaymentIntentId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackSubscriptionMigrations.stripePaymentIntentId,
-        ),
-      )
-      .as("stripe_payment_intent_id"),
-    hostedInvoiceUrl: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackSubscriptionMigrations.hostedInvoiceUrl,
-        ),
-      )
-      .as("hosted_invoice_url"),
-    failureReason: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackSubscriptionMigrations.failureReason,
-        ),
-      )
-      .as("failure_reason"),
-    completedAt: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackSubscriptionMigrations.completedAt),
-      )
-      .as("completed_at"),
-    createdAt: sql`${sql.param(args.createdAt, columns.createdAt)}`
-      .mapWith(usagePackSubscriptionMigrations.createdAt)
-      .as("created_at"),
-    updatedAt: sql`${sql.param(args.createdAt, columns.updatedAt)}`
-      .mapWith(usagePackSubscriptionMigrations.updatedAt)
-      .as("updated_at"),
-  };
+  return tableInsertSelectProjection(
+    usagePackSubscriptionMigrations,
+    {
+      id: sql`gen_random_uuid()`,
+      orgId: context.org.orgId,
+      sourceTier: context.org.tier,
+      targetTier: args.targetTier,
+      stripeCustomerId: context.org.stripeCustomerId,
+      stripeSubscriptionId: context.org.stripeSubscriptionId,
+      legacyStripePriceId: context.legacyItem.price.id,
+      legacyStripeItemId: context.legacyItem.id,
+      stripePlanPriceId: args.stripePlanPriceId,
+      status: sql`'previewed'`,
+      currentRecurringAmountCents: args.currentRecurringAmountCents,
+      nextRecurringAmountCents: args.nextRecurringAmountCents,
+      recurringDifferenceCents: args.recurringDifferenceCents,
+      currency: args.currency,
+      effectiveAt: args.effectiveAt,
+      previewExpiresAt: args.expiresAt,
+      createdAt: args.createdAt,
+      updatedAt: args.createdAt,
+    },
+    { useColumnNames: true },
+  );
 }
 
 // Keep the original read/read/write phase uninterrupted; its wrapper owns the
@@ -1209,29 +1098,27 @@ const persistUnpaidMigrationQuote$ = command(
           eq(orgMetadata.subscriptionStatus, "active"),
           eq(orgMetadata.cancelAtPeriodEnd, false),
           isNull(orgMetadata.pendingSubscriptionScheduleId),
+          notExists(
+            db
+              .select({ id: usagePackSubscriptionMigrations.id })
+              .from(usagePackSubscriptionMigrations)
+              .where(
+                and(
+                  eq(usagePackSubscriptionMigrations.orgId, context.org.orgId),
+                  inArray(usagePackSubscriptionMigrations.status, [
+                    "applying",
+                    "revising",
+                    "scheduled",
+                  ]),
+                ),
+              ),
+          ),
         ),
       )
       .limit(1);
     // This is an unpaid quote, not accepted migration intent. Existing
     // uniqueness rejects competing previews; confirmation rechecks the source.
     if (!source) {
-      return null;
-    }
-    const [inProgress] = await db
-      .select({ id: usagePackSubscriptionMigrations.id })
-      .from(usagePackSubscriptionMigrations)
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.orgId, context.org.orgId),
-          inArray(usagePackSubscriptionMigrations.status, [
-            "applying",
-            "revising",
-            "scheduled",
-          ]),
-        ),
-      )
-      .limit(1);
-    if (inProgress) {
       return null;
     }
     const superseded = db.$with("superseded_migration_previews").as(
@@ -1270,19 +1157,15 @@ const persistUnpaidMigrationQuote$ = command(
     );
     let migration: MigrationRow | undefined;
     if (selections.length > 0) {
-      const source = migrationRevisionSelectionSource(selections);
+      const desired = migrationRevisionDesiredValues(selections);
       const inserted = db.$with("inserted_migration_preview_selections").as(
         db
           .insert(usagePackSubscriptionMigrationSelections)
           .select(
             db
-              .select({
-                id: source.id,
-                migrationId: created.id,
-                ...source.fields,
-              })
+              .select(migrationSelectionInsertProjection(sql`${created.id}`))
               .from(created)
-              .crossJoin(source.desired),
+              .crossJoin(desired),
           )
           .returning({ id: usagePackSubscriptionMigrationSelections.id }),
       );
@@ -1348,12 +1231,7 @@ export const previewUsagePackSubscriptionMigration$ = command(
     }
 
     const period = migrationPeriod(context.legacyItem);
-    const stripePlanPriceId = activeUsagePackPlanPriceId(args.targetTier);
-    if (!stripePlanPriceId) {
-      throw new Error(
-        `${args.targetTier} usage pack plan Price is not configured`,
-      );
-    }
+    const stripePlanPriceId = migrationPlanPriceId(args.targetTier);
     const targetItems = migrationUpdateItems(
       context.legacyItem.id,
       stripePlanPriceId,
@@ -1389,13 +1267,13 @@ export const previewUsagePackSubscriptionMigration$ = command(
         "Stripe migration previews returned different currencies",
       );
     }
-    const currentRecurringAmountCents = safeInvoiceAmount(
+    const currentRecurringAmountCents = sharedSafeInvoiceAmount(
       currentPreview,
-      "current recurring",
+      "Stripe current recurring migration preview has an invalid amount",
     );
-    const nextRecurringAmountCents = safeInvoiceAmount(
+    const nextRecurringAmountCents = sharedSafeInvoiceAmount(
       targetPreview,
-      "target recurring",
+      "Stripe target recurring migration preview has an invalid amount",
     );
     const recurringDifferenceCents =
       nextRecurringAmountCents - currentRecurringAmountCents;
@@ -1422,15 +1300,9 @@ export const previewUsagePackSubscriptionMigration$ = command(
     if (!migration) {
       return { status: "conflict" };
     }
-    const purchasedCredits = selections.reduce((total, selection) => {
-      return total + selection.purchasedCredits;
-    }, 0);
-    const bonusCredits = selections.reduce((total, selection) => {
-      return total + selection.bonusCredits;
-    }, 0);
     return {
       status: "ready",
-      preview: {
+      preview: migrationPreviewPayload({
         migrationId: migration.id,
         tier: migration.sourceTier,
         targetTier: migration.targetTier,
@@ -1438,15 +1310,47 @@ export const previewUsagePackSubscriptionMigration$ = command(
         nextRecurringAmountCents,
         recurringDifferenceCents,
         currency: migration.currency,
-        purchasedCredits,
-        bonusCredits,
-        totalCredits: purchasedCredits + bonusCredits,
-        effectiveAt: migration.effectiveAt.toISOString(),
-        expiresAt: migration.previewExpiresAt.toISOString(),
-      },
+        selections,
+        effectiveAt: migration.effectiveAt,
+        expiresAt: migration.previewExpiresAt,
+      }),
     };
   },
 );
+
+function migrationPreviewPayload(args: {
+  readonly migrationId: string;
+  readonly tier: SubscriptionCheckoutTier;
+  readonly targetTier: SubscriptionCheckoutTier;
+  readonly currentRecurringAmountCents: number;
+  readonly nextRecurringAmountCents: number;
+  readonly recurringDifferenceCents: number;
+  readonly currency: string;
+  readonly selections: readonly PreparedMigrationSelection[];
+  readonly effectiveAt: Date;
+  readonly expiresAt: Date;
+}): UsagePackMigrationPreviewResponse {
+  const purchasedCredits = args.selections.reduce((total, selection) => {
+    return total + selection.purchasedCredits;
+  }, 0);
+  const bonusCredits = args.selections.reduce((total, selection) => {
+    return total + selection.bonusCredits;
+  }, 0);
+  return {
+    migrationId: args.migrationId,
+    tier: args.tier,
+    targetTier: args.targetTier,
+    currentRecurringAmountCents: args.currentRecurringAmountCents,
+    nextRecurringAmountCents: args.nextRecurringAmountCents,
+    recurringDifferenceCents: args.recurringDifferenceCents,
+    currency: args.currency,
+    purchasedCredits,
+    bonusCredits,
+    totalCredits: purchasedCredits + bonusCredits,
+    effectiveAt: args.effectiveAt.toISOString(),
+    expiresAt: args.expiresAt.toISOString(),
+  };
+}
 
 interface PreparedMigrationRevision {
   readonly migration: MigrationRow;
@@ -1487,44 +1391,33 @@ const loadMigrationForRevision$ = command(
     readonly selections: readonly MigrationSelectionRow[];
   } | null> => {
     const db = get(db$);
-    const selectionColumns = getTableColumns(
-      usagePackSubscriptionMigrationSelections,
-    );
-    const selectionSchema = contextProjectionSchema(selectionColumns);
-    const selections = db
-      .select({
-        payload: contextJsonProjection(selectionColumns)
-          .mapWith(zodDriverValueDecoder(selectionSchema))
-          .as("payload"),
-      })
-      .from(usagePackSubscriptionMigrationSelections)
-      .where(
-        eq(
-          usagePackSubscriptionMigrationSelections.migrationId,
-          usagePackSubscriptionMigrations.id,
-        ),
-      );
     // Read-only preparation: persistMigrationRevisionIntent$ revalidates the
     // stored configuration with an exact-row CAS before any write.
-    const [result] = await db
-      .select({
-        migration: usagePackSubscriptionMigrations,
-        selections: contextJsonRows(selections).mapWith(
-          zodDriverValueDecoder(selectionSchema.array()),
-        ),
-      })
-      .from(usagePackSubscriptionMigrations)
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.id, migrationId),
-          eq(usagePackSubscriptionMigrations.orgId, orgId),
-        ),
-      )
-      .limit(1);
+    const loaded = await loadMigrationWithSelections(
+      db,
+      and(
+        eq(usagePackSubscriptionMigrations.id, migrationId),
+        eq(usagePackSubscriptionMigrations.orgId, orgId),
+      ),
+    );
     signal.throwIfAborted();
-    return result ?? null;
+    return loaded;
   },
 );
+
+function migrationPlanPriceId(
+  targetTier: SubscriptionCheckoutTier,
+  scheduled?: MigrationRow,
+): string {
+  if (targetTier === "team" && scheduled?.targetTier === targetTier) {
+    return scheduled.stripePlanPriceId;
+  }
+  const priceId = activeUsagePackPlanPriceId(targetTier);
+  if (!priceId) {
+    throw new Error(`${targetTier} usage pack plan Price is not configured`);
+  }
+  return priceId;
+}
 
 const prepareMigrationRevision$ = command(
   async (
@@ -1563,12 +1456,10 @@ const prepareMigrationRevision$ = command(
     if (!desiredSelections) {
       return { status: "owners_changed" };
     }
-    const stripePlanPriceId = activeUsagePackPlanPriceId(args.targetTier);
-    if (!stripePlanPriceId) {
-      throw new Error(
-        `${args.targetTier} usage pack plan Price is not configured`,
-      );
-    }
+    const stripePlanPriceId = migrationPlanPriceId(
+      args.targetTier,
+      stored.migration,
+    );
     const stripe = getStripeClient();
     const subscription = await stripe.subscriptions.retrieve(
       stored.migration.stripeSubscriptionId,
@@ -1604,7 +1495,7 @@ const prepareMigrationRevision$ = command(
     if (targetPreview.currency !== stored.migration.currency) {
       throw new Error("Stripe migration revision changed currency");
     }
-    const targetLines = await listCompleteMigrationPreviewLines(
+    const targetLines = await listCompleteInvoiceLines(
       stripe,
       targetPreview,
       signal,
@@ -1674,34 +1565,22 @@ export const previewUsagePackSubscriptionMigrationRevision$ = command(
       return result;
     }
     const { prepared } = result;
-    const purchasedCredits = prepared.desiredSelections.reduce(
-      (total, selection) => {
-        return total + selection.purchasedCredits;
-      },
-      0,
-    );
-    const bonusCredits = prepared.desiredSelections.reduce(
-      (total, selection) => {
-        return total + selection.bonusCredits;
-      },
-      0,
-    );
     return {
       status: "ready",
       preview: {
-        migrationId: prepared.migration.id,
-        tier: prepared.migration.targetTier,
-        targetTier: args.targetTier,
-        currentRecurringAmountCents:
-          prepared.migration.nextRecurringAmountCents,
-        nextRecurringAmountCents: prepared.nextRecurringAmountCents,
-        recurringDifferenceCents: prepared.revisionDifferenceCents,
-        currency: prepared.currency,
-        purchasedCredits,
-        bonusCredits,
-        totalCredits: purchasedCredits + bonusCredits,
-        effectiveAt: prepared.migration.effectiveAt.toISOString(),
-        expiresAt: prepared.expiresAt.toISOString(),
+        ...migrationPreviewPayload({
+          migrationId: prepared.migration.id,
+          tier: prepared.migration.targetTier,
+          targetTier: args.targetTier,
+          currentRecurringAmountCents:
+            prepared.migration.nextRecurringAmountCents,
+          nextRecurringAmountCents: prepared.nextRecurringAmountCents,
+          recurringDifferenceCents: prepared.revisionDifferenceCents,
+          currency: prepared.currency,
+          selections: prepared.desiredSelections,
+          effectiveAt: prepared.migration.effectiveAt,
+          expiresAt: prepared.expiresAt,
+        }),
         previewToken: createRevisionPreviewToken({
           version: 1,
           orgId: args.orgId,
@@ -1729,7 +1608,20 @@ interface PersistMigrationRevisionArgs {
   readonly prepared: PreparedMigrationRevision;
 }
 
-function migrationRevisionSelectionSource(
+const MIGRATION_REVISION_RECORDSET_FIELDS = [
+  "userId",
+  "invitationId",
+  "normalizedEmail",
+  "role",
+  "inviterUserId",
+  "usagePackUsd",
+  "stripePriceId",
+  "unitAmountCents",
+  "purchasedCredits",
+  "bonusCredits",
+] as const;
+
+function migrationRevisionDesiredValues(
   selections: readonly PreparedMigrationSelection[],
 ) {
   const columns = getTableColumns(usagePackSubscriptionMigrationSelections);
@@ -1747,52 +1639,30 @@ function migrationRevisionSelectionSource(
       ${sql.param(selection.bonusCredits, columns.bonusCredits)}::bigint
     )`;
   });
-  const desired = sql`(values ${sql.join(values, sql`, `)}) as desired(
+  return sql`(values ${sql.join(values, sql`, `)}) as desired(
     user_id, invitation_id, normalized_email, role, inviter_user_id,
     usage_pack_usd, stripe_price_id, unit_amount_cents, purchased_credits,
     bonus_credits
   )`;
-  return {
-    desired,
-    id: sql`gen_random_uuid()`
-      .mapWith(usagePackSubscriptionMigrationSelections.id)
-      .as("id"),
-    fields: {
-      userId: sql`desired.user_id`
-        .mapWith(usagePackSubscriptionMigrationSelections.userId)
-        .as("user_id"),
-      invitationId: sql`desired.invitation_id`
-        .mapWith(usagePackSubscriptionMigrationSelections.invitationId)
-        .as("invitation_id"),
-      normalizedEmail: sql`desired.normalized_email`
-        .mapWith(usagePackSubscriptionMigrationSelections.normalizedEmail)
-        .as("normalized_email"),
-      role: sql`desired.role`
-        .mapWith(usagePackSubscriptionMigrationSelections.role)
-        .as("role"),
-      inviterUserId: sql`desired.inviter_user_id`
-        .mapWith(usagePackSubscriptionMigrationSelections.inviterUserId)
-        .as("inviter_user_id"),
-      usagePackUsd: sql`desired.usage_pack_usd`
-        .mapWith(usagePackSubscriptionMigrationSelections.usagePackUsd)
-        .as("usage_pack_usd"),
-      stripePriceId: sql`desired.stripe_price_id`
-        .mapWith(usagePackSubscriptionMigrationSelections.stripePriceId)
-        .as("stripe_price_id"),
-      unitAmountCents: sql`desired.unit_amount_cents`
-        .mapWith(usagePackSubscriptionMigrationSelections.unitAmountCents)
-        .as("unit_amount_cents"),
-      purchasedCredits: sql`desired.purchased_credits`
-        .mapWith(usagePackSubscriptionMigrationSelections.purchasedCredits)
-        .as("purchased_credits"),
-      bonusCredits: sql`desired.bonus_credits`
-        .mapWith(usagePackSubscriptionMigrationSelections.bonusCredits)
-        .as("bonus_credits"),
-      createdAt: sql`now()`
-        .mapWith(usagePackSubscriptionMigrationSelections.createdAt)
-        .as("created_at"),
+}
+
+function migrationSelectionInsertProjection(migrationId: SQL) {
+  return tableInsertSelectProjection(
+    usagePackSubscriptionMigrationSelections,
+    {
+      id: sql`gen_random_uuid()`,
+      migrationId,
+      createdAt: sql`now()`,
     },
-  };
+    {
+      useColumnNames: true,
+      recordset: {
+        alias: "desired",
+        fields: MIGRATION_REVISION_RECORDSET_FIELDS,
+        useColumnNames: true,
+      },
+    },
+  );
 }
 
 // The entire read/hash/write phase is uninterrupted. Only the original owner
@@ -1803,25 +1673,17 @@ const persistScheduledMigrationRevision$ = command(
     args: PersistMigrationRevisionArgs,
   ): Promise<PersistMigrationRevisionResult> => {
     const db = set(writeDb$);
-    const [migration] = await db
-      .select(migrationColumnsWithRowVersion())
-      .from(usagePackSubscriptionMigrations)
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.id, args.migrationId),
-          eq(usagePackSubscriptionMigrations.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    if (!migration) {
+    const loaded = await loadMigrationWithSelections(
+      db,
+      and(
+        eq(usagePackSubscriptionMigrations.id, args.migrationId),
+        eq(usagePackSubscriptionMigrations.orgId, args.orgId),
+      ),
+    );
+    if (!loaded) {
       return { status: "not_found" as const };
     }
-    const selections = await db
-      .select()
-      .from(usagePackSubscriptionMigrationSelections)
-      .where(
-        eq(usagePackSubscriptionMigrationSelections.migrationId, migration.id),
-      );
+    const { migration, selections } = loaded;
     const currentConfigurationHash = storedMigrationConfigurationHash(
       migration,
       selections,
@@ -1881,7 +1743,7 @@ const persistScheduledMigrationRevision$ = command(
     );
     let revised: MigrationRow | undefined;
     if (args.prepared.desiredSelections.length > 0) {
-      const source = migrationRevisionSelectionSource(
+      const desired = migrationRevisionDesiredValues(
         args.prepared.desiredSelections,
       );
       const inserted = db.$with("inserted_revision_selections").as(
@@ -1889,13 +1751,9 @@ const persistScheduledMigrationRevision$ = command(
           .insert(usagePackSubscriptionMigrationSelections)
           .select(
             db
-              .select({
-                id: source.id,
-                migrationId: revising.id,
-                ...source.fields,
-              })
+              .select(migrationSelectionInsertProjection(sql`${revising.id}`))
               .from(revising)
-              .crossJoin(source.desired)
+              .crossJoin(desired)
               // Consume the entire DELETE before checking replacement uniqueness.
               // Its scalar aggregate still produces one row for an empty old set.
               .where(
@@ -2074,7 +1932,6 @@ function desiredMigrationShape(
   ) {
     return false;
   }
-  const expected = packageQuantities(selections);
   const actual = new Map<string, number>();
   for (const item of subscription.items.data) {
     if (usagePackUsdForKnownPriceId(item.price.id) === null) {
@@ -2089,12 +1946,7 @@ function desiredMigrationShape(
     }
     actual.set(item.price.id, (actual.get(item.price.id) ?? 0) + quantity);
   }
-  return (
-    expected.size === actual.size &&
-    [...expected].every(([priceId, quantity]) => {
-      return actual.get(priceId) === quantity;
-    })
-  );
+  return packageQuantitiesMatch(packageQuantities(selections), actual);
 }
 
 function legacyMigrationShape(
@@ -2121,35 +1973,13 @@ function legacyMigrationShape(
   );
 }
 
-interface PaidInvoicePaymentIntent {
-  readonly id: string;
-  readonly amountPaidCents: number;
-}
-
-function paidInvoicePaymentIntent(
-  invoice: StripeInvoice,
-): PaidInvoicePaymentIntent | null {
-  const payment = invoice.payments?.data.find((candidate) => {
-    return (
-      candidate.status === "paid" && candidate.payment.type === "payment_intent"
-    );
-  });
-  if (!payment) {
-    return null;
-  }
-  const id = stripeObjectId(payment.payment.payment_intent ?? null);
-  if (
-    !id ||
-    !Number.isSafeInteger(payment.amount_paid) ||
-    (payment.amount_paid ?? -1) < 0
-  ) {
-    throw new Error(`Migration invoice ${invoice.id} has an invalid payment`);
-  }
-  return { id, amountPaidCents: payment.amount_paid ?? 0 };
-}
-
 function invoicePaymentIntentId(invoice: StripeInvoice): string | null {
-  return paidInvoicePaymentIntent(invoice)?.id ?? null;
+  return (
+    sharedPaidInvoicePaymentIntent(
+      invoice,
+      `Migration invoice ${invoice.id} has an invalid payment`,
+    )?.id ?? null
+  );
 }
 
 async function retrieveMigrationInvoice(
@@ -2158,10 +1988,6 @@ async function retrieveMigrationInvoice(
   return await getStripeClient().invoices.retrieve(invoiceId, {
     expand: ["payments.data.payment.payment_intent"],
   });
-}
-
-function latestInvoiceId(subscription: StripeSubscription): string | null {
-  return stripeObjectId(subscription.latest_invoice);
 }
 
 // Reconciliation owns the cancellation check after this provider/write phase.
@@ -2321,14 +2147,21 @@ function validateMigrationAllocations(
 
 const committedMigrationMaterialization$ = command(
   async (
-    { get, set },
+    { get },
     migration: MigrationRow,
     selections: readonly MigrationSelectionRow[],
     signal: AbortSignal,
   ): Promise<string> => {
-    const db = get(db$);
-    const winner = await set(readMigrationSubscriptionRoot$, migration);
+    const [loaded] = await loadUsagePackSubscriptionsWithAllocations(
+      get(db$),
+      migrationSubscriptionRootWhere(migration),
+      { limit: 1 },
+    );
     signal.throwIfAborted();
+    const winner = validatedMigrationSubscriptionRoot(
+      migration,
+      loaded?.subscription,
+    );
     if (
       !winner ||
       winner.tier !== migration.targetTier ||
@@ -2338,12 +2171,12 @@ const committedMigrationMaterialization$ = command(
         `Usage pack migration ${migration.id} has no matching materialized root`,
       );
     }
-    const allocations = await db
-      .select()
-      .from(usagePackAllocations)
-      .where(eq(usagePackAllocations.usagePackSubscriptionId, winner.id));
-    signal.throwIfAborted();
-    validateMigrationAllocations(allocations, migration, selections, true);
+    validateMigrationAllocations(
+      loaded?.allocations ?? [],
+      migration,
+      selections,
+      true,
+    );
     signal.throwIfAborted();
     return winner.id;
   },
@@ -2449,33 +2282,32 @@ const materializeUsagePackSnapshot$ = command(
         // A Plan root already bound to this Stripe subscription keeps both
         // identities. The migration UUID identifies the conversion operation,
         // not a second root competing for the same unique provider binding.
-        const [root] = await db
-          .select()
-          .from(usagePackSubscriptions)
-          .where(migrationSubscriptionRootWhere(migration))
-          .limit(1);
-        const existing = validatedMigrationSubscriptionRoot(migration, root);
-        const [locked] = await db
-          .select()
-          .from(usagePackSubscriptionMigrations)
-          .where(
+        const [[loadedRoot], loadedMigration] = await Promise.all([
+          loadUsagePackSubscriptionsWithAllocations(
+            db,
+            migrationSubscriptionRootWhere(migration),
+            { limit: 1 },
+          ),
+          loadMigrationWithSelections(
+            db,
             and(
               eq(usagePackSubscriptionMigrations.id, migration.id),
               eq(usagePackSubscriptionMigrations.orgId, migration.orgId),
             ),
-          )
-          .limit(1);
+          ),
+        ]);
+        const existing = validatedMigrationSubscriptionRoot(
+          migration,
+          loadedRoot?.subscription,
+        );
+        const locked = loadedMigration?.migration;
         if (!locked || locked.status === "failed") {
           throw new Error(`Usage pack migration ${migration.id} is not active`);
         }
-        const currentSelections = await db
-          .select()
-          .from(usagePackSubscriptionMigrationSelections)
-          .where(migrationSelectionsWhere(migration.id));
         assertMigrationConfiguration(
           expectedConfiguration,
           locked,
-          currentSelections,
+          loadedMigration.selections,
         );
         const rootId = existing?.id ?? migration.id;
         const convertingPlanRoot =
@@ -2487,13 +2319,9 @@ const materializeUsagePackSnapshot$ = command(
               `Usage pack migration ${migration.id} snapshot changed`,
             );
           }
-          const allocations = await db
-            .select()
-            .from(usagePackAllocations)
-            .where(eq(usagePackAllocations.usagePackSubscriptionId, rootId));
           signal.throwIfAborted();
           validateMigrationAllocations(
-            allocations,
+            loadedRoot?.allocations ?? [],
             migration,
             selections,
             locked.status !== "completed",
@@ -2561,32 +2389,6 @@ const materializeUsagePackSnapshot$ = command(
     );
   },
 );
-
-function invoiceLinePriceId(line: StripeInvoiceLine): string | null {
-  const price = line.pricing?.price_details?.price;
-  return typeof price === "string" ? price : (price?.id ?? null);
-}
-
-function invoiceLineAmount(line: StripeInvoiceLine): number | null {
-  const amount = line.subtotal ?? line.amount;
-  return Number.isSafeInteger(amount) ? amount : null;
-}
-
-function invoiceLineIsProration(line: StripeInvoiceLine): boolean {
-  if (line.parent?.type === "subscription_item_details") {
-    return (
-      line.parent.subscription_item_details?.proration ??
-      line.proration ??
-      false
-    );
-  }
-  if (line.parent?.type === "invoice_item_details") {
-    return (
-      line.parent.invoice_item_details?.proration ?? line.proration ?? false
-    );
-  }
-  return line.proration ?? false;
-}
 
 function migrationInvoiceLineMatchesPeriod(
   line: StripeInvoiceLine,
@@ -2662,28 +2464,13 @@ function selectionCreditsForInvoice(
   const quantities = packageQuantities(selections);
   const credits = new Map<string, SelectionCredits>();
   for (const [priceId, quantity] of quantities) {
-    const matching = invoice.lines.data.filter((line) => {
-      const amount = invoiceLineAmount(line);
-      return (
-        invoiceLinePriceId(line) === priceId && amount !== null && amount > 0
-      );
+    const { amount } = findSinglePositiveUsagePackInvoiceLine({
+      lines: invoice.lines.data,
+      priceId,
+      expectedQuantity: quantity,
+      singleLineError: `Migration invoice ${invoice.id} must have one positive line for ${priceId}`,
+      quantityMismatchError: `Migration invoice ${invoice.id} quantity for ${priceId} changed`,
     });
-    if (matching.length !== 1) {
-      throw new Error(
-        `Migration invoice ${invoice.id} must have one positive line for ${priceId}`,
-      );
-    }
-    const line = matching[0];
-    const amount = line ? invoiceLineAmount(line) : null;
-    if (!line || amount === null) {
-      throw new Error(`Migration invoice ${invoice.id} has an invalid line`);
-    }
-    const lineQuantity = line.quantity ?? 1;
-    if (lineQuantity !== quantity) {
-      throw new Error(
-        `Migration invoice ${invoice.id} quantity for ${priceId} changed`,
-      );
-    }
     const selected = selections.filter((selection) => {
       return selection.stripePriceId === priceId;
     });
@@ -2862,56 +2649,30 @@ const readMigrationInvitationCompletion$ = command(
       "failed",
       "completed",
     ]);
-    const selectionColumns = getTableColumns(
-      usagePackSubscriptionMigrationSelections,
-    );
-    const allocationColumns = getTableColumns(usagePackAllocations);
-    const selections = db
-      .select({
-        payload: contextJsonProjection(selectionColumns)
-          .mapWith(
-            zodDriverValueDecoder(contextProjectionSchema(selectionColumns)),
-          )
-          .as("payload"),
-      })
-      .from(usagePackSubscriptionMigrationSelections)
-      .where(and(validating, migrationSelectionsWhere(args.migration.id)));
-    const allocations = db
-      .select({
-        payload: contextJsonProjection(allocationColumns)
-          .mapWith(
-            zodDriverValueDecoder(contextProjectionSchema(allocationColumns)),
-          )
-          .as("payload"),
-      })
-      .from(usagePackAllocations)
-      .where(
-        and(
-          validating,
-          eq(
-            usagePackAllocations.usagePackSubscriptionId,
-            args.usagePackSubscriptionId,
-          ),
-          eq(usagePackSubscriptions.id, args.usagePackSubscriptionId),
-          eq(usagePackSubscriptions.orgId, args.migration.orgId),
-          eq(
-            usagePackSubscriptions.stripeCustomerId,
-            args.migration.stripeCustomerId,
-          ),
-        ),
-      );
     const [current] = await db
       .select({
         migration: migrationColumnsWithRowVersion(),
-        selections: contextJsonRows(selections).mapWith(
-          zodDriverValueDecoder(
-            contextProjectionSchema(selectionColumns).array(),
-          ),
+        selections: tableJsonRowsExpression(
+          db,
+          usagePackSubscriptionMigrationSelections,
+          and(validating, migrationSelectionsWhere(args.migration.id)),
         ),
         root: usagePackSubscriptions,
-        allocations: contextJsonRows(allocations).mapWith(
-          zodDriverValueDecoder(
-            contextProjectionSchema(allocationColumns).array(),
+        allocations: tableJsonRowsExpression(
+          db,
+          usagePackAllocations,
+          and(
+            validating,
+            eq(
+              usagePackAllocations.usagePackSubscriptionId,
+              args.usagePackSubscriptionId,
+            ),
+            eq(usagePackSubscriptions.id, args.usagePackSubscriptionId),
+            eq(usagePackSubscriptions.orgId, args.migration.orgId),
+            eq(
+              usagePackSubscriptions.stripeCustomerId,
+              args.migration.stripeCustomerId,
+            ),
           ),
         ),
       })
@@ -2926,168 +2687,46 @@ const readMigrationInvitationCompletion$ = command(
   },
 );
 
-function migrationInvitationIdentitySelection() {
-  return {
-    id: sql`gen_random_uuid()`
-      .mapWith(usagePackInvitationPurchases.id)
-      .as("id"),
-    usagePackSubscriptionId:
-      sql`prepared_migration_invitations."usagePackSubscriptionId"`
-        .mapWith(usagePackInvitationPurchases.usagePackSubscriptionId)
-        .as("usagePackSubscriptionId"),
-    allocationId: sql`prepared_migration_invitations."allocationId"`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.allocationId),
-      )
-      .as("allocationId"),
-    orgId: sql`prepared_migration_invitations."orgId"`
-      .mapWith(usagePackInvitationPurchases.orgId)
-      .as("orgId"),
-    normalizedEmail: sql`prepared_migration_invitations."normalizedEmail"`
-      .mapWith(usagePackInvitationPurchases.normalizedEmail)
-      .as("normalizedEmail"),
-    role: sql`prepared_migration_invitations."role"`
-      .mapWith(usagePackInvitationPurchases.role)
-      .as("role"),
-    inviterUserId: sql`prepared_migration_invitations."inviterUserId"`
-      .mapWith(usagePackInvitationPurchases.inviterUserId)
-      .as("inviterUserId"),
-    impactClickId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.impactClickId),
-      )
-      .as("impactClickId"),
-    impactClickAt: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.impactClickAt),
-      )
-      .as("impactClickAt"),
-  };
-}
-
-function migrationInvitationPaymentSelection() {
-  return {
-    usagePackUsd: sql`prepared_migration_invitations."usagePackUsd"`
-      .mapWith(usagePackInvitationPurchases.usagePackUsd)
-      .as("usagePackUsd"),
-    stripePriceId: sql`prepared_migration_invitations."stripePriceId"`
-      .mapWith(usagePackInvitationPurchases.stripePriceId)
-      .as("stripePriceId"),
-    status: sql`prepared_migration_invitations."status"`
-      .mapWith(usagePackInvitationPurchases.status)
-      .as("status"),
-    currentPeriodStart: sql`prepared_migration_invitations."currentPeriodStart"`
-      .mapWith(usagePackInvitationPurchases.currentPeriodStart)
-      .as("currentPeriodStart"),
-    currentPeriodEnd: sql`prepared_migration_invitations."currentPeriodEnd"`
-      .mapWith(usagePackInvitationPurchases.currentPeriodEnd)
-      .as("currentPeriodEnd"),
-    prorationTimestamp: sql`prepared_migration_invitations."prorationTimestamp"`
-      .mapWith(usagePackInvitationPurchases.prorationTimestamp)
-      .as("prorationTimestamp"),
-    unitAmountCents: sql`prepared_migration_invitations."unitAmountCents"`
-      .mapWith(usagePackInvitationPurchases.unitAmountCents)
-      .as("unitAmountCents"),
-    expectedAmountCents:
-      sql`prepared_migration_invitations."expectedAmountCents"`
-        .mapWith(usagePackInvitationPurchases.expectedAmountCents)
-        .as("expectedAmountCents"),
-    amountPaidCents: sql`prepared_migration_invitations."amountPaidCents"`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackInvitationPurchases.amountPaidCents,
-        ),
-      )
-      .as("amountPaidCents"),
-    currency: sql`prepared_migration_invitations."currency"`
-      .mapWith(usagePackInvitationPurchases.currency)
-      .as("currency"),
-    purchasedCredits: sql`prepared_migration_invitations."purchasedCredits"`
-      .mapWith(usagePackInvitationPurchases.purchasedCredits)
-      .as("purchasedCredits"),
-    bonusCredits: sql`prepared_migration_invitations."bonusCredits"`
-      .mapWith(usagePackInvitationPurchases.bonusCredits)
-      .as("bonusCredits"),
-    stripeCheckoutSessionId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackInvitationPurchases.stripeCheckoutSessionId,
-        ),
-      )
-      .as("stripeCheckoutSessionId"),
-    stripeCheckoutExpiresAt: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackInvitationPurchases.stripeCheckoutExpiresAt,
-        ),
-      )
-      .as("stripeCheckoutExpiresAt"),
-    stripePaymentIntentId:
-      sql`prepared_migration_invitations."stripePaymentIntentId"`
-        .mapWith(
-          nullableDriverValueDecoder(
-            usagePackInvitationPurchases.stripePaymentIntentId,
-          ),
-        )
-        .as("stripePaymentIntentId"),
-    stripeRefundId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.stripeRefundId),
-      )
-      .as("stripeRefundId"),
-    refundAttempt: sql`1`
-      .mapWith(usagePackInvitationPurchases.refundAttempt)
-      .as("refundAttempt"),
-  };
-}
-
-function migrationInvitationLifecycleSelection() {
-  return {
-    clerkInvitationId: sql`prepared_migration_invitations."clerkInvitationId"`
-      .mapWith(
-        nullableDriverValueDecoder(
-          usagePackInvitationPurchases.clerkInvitationId,
-        ),
-      )
-      .as("clerkInvitationId"),
-    acceptedUserId: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.acceptedUserId),
-      )
-      .as("acceptedUserId"),
-    failureReason: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.failureReason),
-      )
-      .as("failureReason"),
-    paidAt: sql`prepared_migration_invitations."paidAt"`
-      .mapWith(nullableDriverValueDecoder(usagePackInvitationPurchases.paidAt))
-      .as("paidAt"),
-    acceptedAt: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.acceptedAt),
-      )
-      .as("acceptedAt"),
-    refundedAt: sql`null`
-      .mapWith(
-        nullableDriverValueDecoder(usagePackInvitationPurchases.refundedAt),
-      )
-      .as("refundedAt"),
-    createdAt: sql`now()`
-      .mapWith(usagePackInvitationPurchases.createdAt)
-      .as("createdAt"),
-    updatedAt: sql`now()`
-      .mapWith(usagePackInvitationPurchases.updatedAt)
-      .as("updatedAt"),
-  };
-}
+const MIGRATION_INVITATION_RECORDSET_FIELDS = [
+  "usagePackSubscriptionId",
+  "allocationId",
+  "orgId",
+  "normalizedEmail",
+  "role",
+  "inviterUserId",
+  "usagePackUsd",
+  "stripePriceId",
+  "status",
+  "currentPeriodStart",
+  "currentPeriodEnd",
+  "prorationTimestamp",
+  "unitAmountCents",
+  "expectedAmountCents",
+  "amountPaidCents",
+  "currency",
+  "purchasedCredits",
+  "bonusCredits",
+  "stripePaymentIntentId",
+  "clerkInvitationId",
+  "paidAt",
+] as const;
 
 function migrationInvitationInsertSelection() {
-  return {
-    ...migrationInvitationIdentitySelection(),
-    ...migrationInvitationPaymentSelection(),
-    ...migrationInvitationLifecycleSelection(),
-  };
+  return tableInsertSelectProjection(
+    usagePackInvitationPurchases,
+    {
+      id: sql`gen_random_uuid()`,
+      refundAttempt: sql`1`,
+      createdAt: sql`now()`,
+      updatedAt: sql`now()`,
+    },
+    {
+      recordset: {
+        alias: "prepared_migration_invitations",
+        fields: MIGRATION_INVITATION_RECORDSET_FIELDS,
+      },
+    },
+  );
 }
 
 /** Preserve the original column encoders and PostgreSQL numeric input strings. */
@@ -3205,10 +2844,16 @@ const completeMigrationInvitations$ = command(
       );
     signal.throwIfAborted();
     const credits = selectionCreditsForInvoice(invoice, selections);
-    const payment = paidInvoicePaymentIntent(invoice);
+    const payment = sharedPaidInvoicePaymentIntent(
+      invoice,
+      `Migration invoice ${invoice.id} has an invalid payment`,
+    );
     const paymentIntentId = payment?.id ?? migration.stripePaymentIntentId;
     const paidAmounts = paidAmountsBySelection(
-      safeInvoiceAmount(invoice, "paid"),
+      sharedSafeInvoiceAmount(
+        invoice,
+        "Stripe paid migration preview has an invalid amount",
+      ),
       payment?.amountPaidCents ?? 0,
       selections,
       credits,
@@ -3441,40 +3086,10 @@ function changedMigrationFailureWritePlan(
 function migrationRecurringDuration(
   legacyItem: StripeSubscriptionItem,
 ): StripePriceRecurring {
-  const recurring = legacyItem.price.recurring;
-  if (!recurring) {
-    throw new Error("Legacy subscription plan is not recurring");
-  }
-  return {
-    interval: recurring.interval,
-    interval_count: recurring.interval_count,
-  };
-}
-
-function migrationPhaseItems(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return { price: item.price.id, quantity: item.quantity ?? 1 };
-  });
-}
-
-function migrationPhaseDiscounts(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseDiscountParam[] {
-  return (subscription.discounts ?? []).flatMap((discount) => {
-    const id = stripeObjectId(discount);
-    return id ? [{ discount: id }] : [];
-  });
-}
-
-function migrationPhaseWithDiscounts(
-  phase: StripeSchedulePhaseParam,
-  discounts: readonly StripeSchedulePhaseDiscountParam[],
-): StripeSchedulePhaseParam {
-  return discounts.length === 0
-    ? phase
-    : { ...phase, discounts: [...discounts] };
+  return recurringPriceDuration(
+    legacyItem.price.recurring,
+    "Legacy subscription plan is not recurring",
+  );
 }
 
 function targetMigrationConfigurationItems(
@@ -3482,23 +3097,11 @@ function targetMigrationConfigurationItems(
   stripePlanPriceId: string,
   selections: readonly { readonly stripePriceId: string }[],
 ): StripeSchedulePhaseItemParam[] {
-  const unrelated = subscription.items.data
-    .filter((item) => {
-      return (
-        tierForKnownPriceId(item.price.id) === null &&
-        usagePackUsdForKnownPriceId(item.price.id) === null
-      );
-    })
-    .map((item) => {
-      return { price: item.price.id, quantity: item.quantity ?? 1 };
-    });
-  return [
-    ...unrelated,
-    { price: stripePlanPriceId, quantity: 1 },
-    ...[...packageQuantities(selections)].map(([price, quantity]) => {
-      return { price, quantity };
-    }),
-  ];
+  return usagePackScheduleTargetItems(
+    subscription,
+    packageQuantities(selections),
+    { targetPlanPriceId: stripePlanPriceId, dropLegacyPlanPrices: true },
+  );
 }
 
 function migrationScheduleConfiguration(
@@ -3508,36 +3111,16 @@ function migrationScheduleConfiguration(
   subscription: StripeSubscription,
   legacyItem: StripeSubscriptionItem,
 ): MigrationScheduleConfiguration {
-  const period = migrationPeriod(legacyItem);
-  const discounts = migrationPhaseDiscounts(subscription);
-  return {
-    end_behavior: "release",
-    proration_behavior: "none",
-    phases: [
-      migrationPhaseWithDiscounts(
-        {
-          start_date: period.start,
-          end_date: period.end,
-          items: migrationPhaseItems(subscription),
-          proration_behavior: "none",
-        },
-        discounts,
-      ),
-      migrationPhaseWithDiscounts(
-        {
-          start_date: period.end,
-          duration: migrationRecurringDuration(legacyItem),
-          items: targetMigrationConfigurationItems(
-            subscription,
-            stripePlanPriceId,
-            selections,
-          ),
-          proration_behavior: "none",
-        },
-        discounts,
-      ),
-    ],
-  };
+  return releaseTwoPhaseScheduleParams({
+    subscription,
+    period: migrationPeriod(legacyItem),
+    nextDuration: migrationRecurringDuration(legacyItem),
+    nextItems: targetMigrationConfigurationItems(
+      subscription,
+      stripePlanPriceId,
+      selections,
+    ),
+  });
 }
 
 function scheduledMigrationResponse(
@@ -3905,53 +3488,36 @@ export const handleUsagePackMigrationInvoicePaid$ = command(
     const subscriptionId = stripeObjectId(
       invoice.parent?.subscription_details?.subscription,
     );
-    const [migration] = await db
-      .select()
-      .from(usagePackSubscriptionMigrations)
-      .where(
-        or(
-          eq(usagePackSubscriptionMigrations.stripeInvoiceId, invoice.id),
-          subscriptionId
-            ? and(
-                eq(
-                  usagePackSubscriptionMigrations.stripeSubscriptionId,
-                  subscriptionId,
-                ),
-                inArray(usagePackSubscriptionMigrations.status, [
-                  ...RECONCILING_MIGRATION_STATUSES,
-                ]),
-              )
-            : sql`false`,
-        ),
-      )
-      .orderBy(desc(usagePackSubscriptionMigrations.createdAt))
-      .limit(1);
+    const loaded = await loadMigrationWithSelections(
+      db,
+      or(
+        eq(usagePackSubscriptionMigrations.stripeInvoiceId, invoice.id),
+        subscriptionId
+          ? and(
+              eq(
+                usagePackSubscriptionMigrations.stripeSubscriptionId,
+                subscriptionId,
+              ),
+              inArray(usagePackSubscriptionMigrations.status, [
+                ...RECONCILING_MIGRATION_STATUSES,
+              ]),
+            )
+          : sql`false`,
+      ),
+      { orderByCreatedAtDesc: true },
+    );
     signal.throwIfAborted();
-    if (!migration) {
+    if (!loaded) {
       return { handled: false, orgId: null };
     }
+    const { migration, selections } = loaded;
     const currentInvoice = await retrieveMigrationInvoice(invoice.id);
     signal.throwIfAborted();
-    if (migration.stripeInvoiceId !== currentInvoice.id) {
-      const selections: readonly MigrationSelectionRow[] = await db
-        .select()
-        .from(usagePackSubscriptionMigrationSelections)
-        .where(
-          eq(
-            usagePackSubscriptionMigrationSelections.migrationId,
-            migration.id,
-          ),
-        );
-      signal.throwIfAborted();
-      if (
-        !migrationInvoiceMatchesSelections(
-          currentInvoice,
-          migration,
-          selections,
-        )
-      ) {
-        return { handled: false, orgId: null };
-      }
+    if (
+      migration.stripeInvoiceId !== currentInvoice.id &&
+      !migrationInvoiceMatchesSelections(currentInvoice, migration, selections)
+    ) {
+      return { handled: false, orgId: null };
     }
     if (migration.status === "completed") {
       const root = await set(readMigrationSubscriptionRoot$, migration);
@@ -4053,20 +3619,7 @@ export const reconcileUsagePackSubscriptionMigrations$ = command(
   }> => {
     const db = set(writeDb$);
     const at = nowDate();
-    await db
-      .update(usagePackSubscriptionMigrations)
-      .set({
-        status: "failed",
-        failureReason: "preview_expired",
-        completedAt: at,
-        updatedAt: at,
-      })
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.status, "previewed"),
-          lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
-        ),
-      );
+    await expirePreviewedMigrations(db, at);
     signal.throwIfAborted();
     const staleBefore = new Date(at.getTime() - RECONCILIATION_DELAY_MS);
     const candidates = await db

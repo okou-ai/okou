@@ -1,0 +1,109 @@
+package ai.okou.android.api
+
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
+    IOException("Signed transfer failed with HTTP $status")
+
+/** Signed assets/storage have no access to API tokens, cookies or client identity. */
+class SignedTransferClient(
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
+    private val allowLoopbackCleartext: Boolean = false,
+) : Closeable {
+    private val http = httpClient(callTimeout).build()
+    private val reads = http.forCanonicalReads()
+    private val closed = AtomicBoolean(false)
+
+    suspend fun download(url: HttpUrl, maximumBytes: Long): ByteArray =
+        withContext(dispatcher) {
+            require(maximumBytes in 1..Int.MAX_VALUE.toLong())
+            execute(Request.Builder().url(url).build(), maximumBytes)
+        }
+
+    suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T = download(url, null, read)
+
+    /** Stream into the consumer, enforcing the supplied size limit while reading. */
+    suspend fun <T> download(url: HttpUrl, maximumBytes: Long?, read: (InputStream) -> T): T =
+        withContext(dispatcher) {
+            currentCoroutineContext().ensureActive()
+            check(!closed.get()) { "Transfer owner has closed" }
+            validateTransportUrl(url, allowLoopbackCleartext)
+            try {
+                val client = if (maximumBytes == null) reads else http
+                client.newCall(Request.Builder().url(url).build()).awaitBody { body ->
+                    (maximumBytes?.let { body.bounded(it) } ?: body).byteStream().use(read)
+                }
+            } catch (error: IOException) {
+                currentCoroutineContext().ensureActive()
+                throw error.asSignedTransferFailure()
+            }
+        }
+
+    suspend fun upload(url: HttpUrl, bytes: ByteArray, headers: Map<String, String> = emptyMap()) =
+        upload(url, bytes.toRequestBody(), headers, streamingBody = false)
+
+    suspend fun upload(
+        url: HttpUrl,
+        body: RequestBody,
+        headers: Map<String, String> = emptyMap(),
+        streamingBody: Boolean = true,
+    ) =
+        withContext(dispatcher) {
+            val request = Request.Builder().url(url).put(body)
+            for ((name, value) in headers) {
+                require(
+                    !name.equals("authorization", true) &&
+                        !name.equals("proxy-authorization", true) &&
+                        !name.equals("cookie", true) &&
+                        !name.equals("host", true) &&
+                        !name.startsWith("x-client-", true),
+                ) {
+                    "API credentials and client headers do not belong on signed transfers"
+                }
+                request.header(name, value)
+            }
+            execute(request.build(), 64 * 1024, streamingBody)
+            Unit
+        }
+
+    private suspend fun execute(
+        request: Request,
+        maximumBytes: Long,
+        streamingBody: Boolean = false,
+    ): ByteArray {
+        currentCoroutineContext().ensureActive()
+        check(!closed.get()) { "Transfer owner has closed" }
+        validateTransportUrl(request.url, allowLoopbackCleartext)
+        return try {
+            val call = http.newCall(request)
+            // A file body can make steady progress past the small-request deadline.
+            if (streamingBody) call.timeout().clearTimeout()
+            call.awaitBytes(maximumBytes)
+        } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
+            throw error.asSignedTransferFailure()
+        }
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) http.closeTransport()
+    }
+}
+
+private fun IOException.asSignedTransferFailure(): IOException =
+    httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }
+        ?: this

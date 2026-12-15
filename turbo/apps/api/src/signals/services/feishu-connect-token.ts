@@ -2,9 +2,13 @@ import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import { env } from "../../lib/env";
+import {
+  isTimestampWithinSeconds,
+  timingSafeTextEqual,
+} from "../../lib/signed-token";
 import { now } from "../../lib/time";
 
 const CONNECT_LINK_MAX_AGE_SECONDS = 10 * 60;
@@ -41,24 +45,10 @@ export function verifyFeishuConnectToken(args: {
   readonly timestamp: number;
   readonly signature: string;
 }): boolean {
-  const currentTimestamp = Math.floor(now() / 1000);
-  if (
-    args.timestamp > currentTimestamp + 60 ||
-    currentTimestamp - args.timestamp > CONNECT_LINK_MAX_AGE_SECONDS
-  ) {
+  if (!isTimestampWithinSeconds(args.timestamp, CONNECT_LINK_MAX_AGE_SECONDS)) {
     return false;
   }
-  const expected = Buffer.from(
-    signFeishuConnectToken({
-      installationId: args.installationId,
-      openId: args.openId,
-      chatId: args.chatId,
-      timestamp: args.timestamp,
-    }),
-    "utf8",
-  );
-  const actual = Buffer.from(args.signature, "utf8");
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  return timingSafeTextEqual(signFeishuConnectToken(args), args.signature);
 }
 
 export function buildFeishuConnectUrl(args: {

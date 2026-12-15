@@ -5,12 +5,7 @@ import { literal, object, string, url, enum as zEnum } from "zod";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { feishuOrgEvents } from "@okouai/db/schema/feishu-org-event";
-import {
-  alreadySharedNotice,
-  sharingResultAfterRetry,
-  type ChannelSharingResult,
-  type ChannelSharingQuota,
-} from "./artifact-channel-policy";
+import { channelSharingNotice } from "./artifact-channel-policy";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
@@ -42,8 +37,8 @@ import {
   type ChannelSharingResource,
 } from "./artifact-channel-resource.service";
 import {
+  applyChannelSharingAction$,
   grantArtifactChannelMembers$,
-  shareArtifactWithAudience$,
 } from "./artifact-channel-grants.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
 import type { FeishuInstallationConfig } from "./feishu-config";
@@ -525,103 +520,68 @@ type FeishuSharingInput = FeishuArtifactSharingAction & {
   readonly credentials: FeishuArtifactCredentials;
 };
 
-const feishuSharingResource$ = command(
-  async ({ set }, input: FeishuSharingInput, signal: AbortSignal) => {
-    const state = input.state;
-    const actor = await set(
-      actor$,
-      { installationId: state.installationId, openId: state.openId },
-      signal,
-    );
-    const resource =
-      actor?.userId === state.userId
-        ? await set(channelSharingResource$, state, signal)
-        : null;
-
-    if (
-      !resource ||
-      resource.orgId !== state.orgId ||
-      (await readFeishuArtifactMessageSender(
-        input.credentials,
-        state,
-        signal,
-      )) !== state.openId
-    ) {
-      return null;
-    }
-    return resource;
-  },
-);
-
-const applyCurrentFeishuSharing$ = command(
-  async (
-    { set },
-    input: FeishuSharingInput,
-    quota: ChannelSharingQuota,
-    signal: AbortSignal,
-  ): Promise<ChannelSharingResult | "conflict"> => {
-    const resource = await set(feishuSharingResource$, input, signal);
-    if (!resource) {
-      return {
-        text: "You cannot change access to this link. This sharing action is no longer available.",
-        invitations: [],
-        refresh: false,
-      };
-    }
-    const alreadyShared = alreadySharedNotice(
-      resource.audience,
-      input.audience === "organization",
-    );
-    if (alreadyShared) {
-      return { text: alreadyShared, invitations: [], refresh: false };
-    }
-    if (input.audience !== "channel") {
-      return set(shareArtifactWithAudience$, resource, input.audience, signal);
-    }
-    const coverage = await set(
-      coverage$,
-      { ...input.state, resource, credentials: input.credentials },
-      signal,
-    );
-    if (!coverage.complete) {
-      return {
-        text: "Current chat members could not be verified. No access changes were made.",
-        invitations: [],
-        refresh: false,
-      };
-    }
-    if (!coverage.recipients.length && !coverage.unresolved.length) {
-      return {
-        text: "All current chat members already have access.",
-        invitations: [],
-        refresh: false,
-      };
-    }
-    const shared = await set(
-      grantArtifactChannelMembers$,
-      { resource, ...coverage, quota },
-      signal,
-    );
-    if (shared.status === "conflict") {
-      return "conflict";
-    }
-    return {
-      text: `Access granted or invitations created for ${shared.processed} current chat members. ${shared.unresolved.length} could not be verified. ${shared.remaining} remain due to sharing limits. Later joins and departures do not change access.`,
-      invitations: shared.invitations,
-      refresh: shared.processed > 0,
-    };
-  },
-);
-
 export const applyFeishuArtifactSharing$ = command(
-  async ({ set }, input: FeishuSharingInput, signal: AbortSignal) => {
-    const quota: ChannelSharingQuota = new Map();
-    const result = await set(applyCurrentFeishuSharing$, input, quota, signal);
-    if (result !== "conflict") {
-      return result;
-    }
-    return sharingResultAfterRetry(
-      await set(applyCurrentFeishuSharing$, input, quota, signal),
+  ({ set }, input: FeishuSharingInput, signal: AbortSignal) => {
+    const state = input.state;
+    return set(
+      applyChannelSharingAction$,
+      {
+        audience: input.audience,
+        loadResource: async () => {
+          const actor = await set(
+            actor$,
+            { installationId: state.installationId, openId: state.openId },
+            signal,
+          );
+          const resource =
+            actor?.userId === state.userId
+              ? await set(channelSharingResource$, state, signal)
+              : null;
+          if (
+            !resource ||
+            resource.orgId !== state.orgId ||
+            (await readFeishuArtifactMessageSender(
+              input.credentials,
+              state,
+              signal,
+            )) !== state.openId
+          ) {
+            return null;
+          }
+          return resource;
+        },
+        shareChannel: async (resource, quota) => {
+          const coverage = await set(
+            coverage$,
+            { ...state, resource, credentials: input.credentials },
+            signal,
+          );
+          if (!coverage.complete) {
+            return channelSharingNotice(
+              "Current chat members could not be verified. No access changes were made.",
+            );
+          }
+          if (!coverage.recipients.length && !coverage.unresolved.length) {
+            return channelSharingNotice(
+              "All current chat members already have access.",
+            );
+          }
+          const shared = await set(
+            grantArtifactChannelMembers$,
+            { resource, ...coverage, quota },
+            signal,
+          );
+          if (shared.status === "conflict") {
+            return "conflict";
+          }
+          return {
+            text: `Access granted or invitations created for ${shared.processed} current chat members. ${shared.unresolved.length} could not be verified. ${shared.remaining} remain due to sharing limits. Later joins and departures do not change access.`,
+            invitations: shared.invitations,
+            refresh: shared.processed > 0,
+          };
+        },
+      },
+      signal,
     );
   },
 );

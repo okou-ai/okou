@@ -52,7 +52,15 @@ interface IncompleteRoundEvent {
   readonly userMessage: UserMessageDocument | null;
 }
 
-function formatIncompleteEvent(event: IncompleteRoundEvent): string {
+export interface IncompleteContext {
+  readonly text: string;
+  readonly userRequests: readonly string[];
+}
+
+function formatIncompleteEvent(
+  event: IncompleteRoundEvent,
+  userRequests: string[],
+): string {
   if (event.role === "user") {
     const document = requiredUserMessageForEvent(
       event.eventType,
@@ -62,7 +70,11 @@ function formatIncompleteEvent(event: IncompleteRoundEvent): string {
       throw new Error("Incomplete input event is missing userMessage");
     }
     const projection = projectUserMessage(document);
-    const userText = `User: ${truncateIncomplete(projection.agentPrompt) || "[empty message]"}`;
+    const request = truncateIncomplete(projection.agentPrompt);
+    if (request) {
+      userRequests.push(request);
+    }
+    const userText = `User: ${request || "[empty message]"}`;
     if (projection.presentationPreference === undefined) {
       return userText;
     }
@@ -102,15 +114,16 @@ function incompleteRunStatusFromTerminalEvent(
 
 function buildWebChatIncompleteContext(
   rounds: readonly IncompleteRound[],
-): string {
+): IncompleteContext | null {
   if (rounds.length === 0) {
-    return "";
+    return null;
   }
+  const userRequests: string[] = [];
   const total = rounds.length;
   const blocks = rounds.map((round, index) => {
     const relativeIndex = index - total + 1;
     const rendered = round.events.map((event) => {
-      return formatIncompleteEvent(event);
+      return formatIncompleteEvent(event, userRequests);
     });
     const hasAssistant = round.events.some((event) => {
       return event.role === "assistant";
@@ -127,7 +140,7 @@ function buildWebChatIncompleteContext(
       ...rendered,
     ].join("\n");
   });
-  return [
+  const text = [
     "# Incomplete Rounds Context",
     "",
     "The rounds below were sent in this thread but their runs did not complete",
@@ -139,6 +152,7 @@ function buildWebChatIncompleteContext(
     "",
     "---",
   ].join("\n");
+  return { text, userRequests };
 }
 
 function truncateIncomplete(value: string): string {
@@ -180,11 +194,11 @@ function recentTerminalEvents(event: IncompletePromptEvent) {
 export function createIncompletePrompt(
   pickedEvent$: Computed<Promise<IncompletePromptEvent | null>>,
   dispatchTiming$: Computed<ApiDispatchTimingCollector>,
-): Computed<Promise<string>> {
+): Computed<Promise<IncompleteContext | null>> {
   return computed(async (get) => {
     const event = await get(pickedEvent$);
     if (!event?.contextType || !isWebChatContextType(event.contextType)) {
-      return "";
+      return null;
     }
     const timing = get(dispatchTiming$);
     const { promptHistory } = event.preparation;
@@ -196,7 +210,7 @@ export function createIncompletePrompt(
         now(),
         { prompt_history_query: promptHistory },
       );
-      return "";
+      return null;
     }
     const db = get(db$);
     const terminals = recentTerminalEvents(event);

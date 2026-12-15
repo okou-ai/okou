@@ -38,7 +38,7 @@ internal class PaneReadAnnouncements {
 
     @Composable
     fun RetireOnExit(orders: List<Long>) {
-        if (!LocalDestinationInteractive.current) return
+        if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
         val current = rememberUpdatedState(orders)
         DisposableEffect(this) { onDispose { dismissed.value += current.value } }
     }
@@ -80,7 +80,7 @@ internal fun rememberPaneReadFeedback(
     retainOrders: Collection<Long>? = notices.map { it.order },
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
-    val interactive = LocalDestinationInteractive.current
+    val interactive = rememberDestinationResumed()
     val snackbar = remember(announcements) { SnackbarHostState() }
     if (retainOrders != null) {
         SideEffect { if (interactive) announcements.retain(retainOrders) }
@@ -101,7 +101,7 @@ internal fun PaneFeedback(
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val firstError = errors.filterNotNull().minByOrNull { it.order }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }
@@ -117,7 +117,7 @@ internal fun PaneFeedbackResult(
     message: String,
     onDismissed: () -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     key(receipt) {
         val acknowledge = rememberUpdatedState(onDismissed)
         LaunchedEffect(snackbar, message) {
@@ -138,7 +138,7 @@ internal fun PaneFeedbackFailure(
     message: String,
     onDismissed: () -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val acknowledge = rememberUpdatedState(onDismissed)
     LaunchedEffect(snackbar, receipt, message) {
         snackbar.showFeedbackFailure(message)

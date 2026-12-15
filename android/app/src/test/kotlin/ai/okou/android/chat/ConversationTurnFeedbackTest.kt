@@ -867,7 +867,7 @@ class ConversationTurnFeedbackTest {
                 val renderedFailureId = mutableStateOf(RecoveryApiFixture.FAILURE)
                 val renderedReason = mutableStateOf("reconnect_required")
                 val opens = mutableListOf<Boolean>()
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     activeHistory.open(thread)
                     composer.open(target)
                 }
@@ -1219,7 +1219,7 @@ class ConversationTurnFeedbackTest {
                         .single()
                 val target = ComposerTarget(threadId = CHAT_PERSONAL)
                 val modelAccountsOpens = mutableListOf<Boolean>()
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     activeHistory.open(thread)
                     composer.open(target)
                 }

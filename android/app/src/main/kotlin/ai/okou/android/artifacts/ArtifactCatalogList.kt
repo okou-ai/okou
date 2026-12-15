@@ -343,9 +343,9 @@ internal fun Modifier.artifactReturnRowFocus(
 ): Modifier =
     then(PreserveReturnRowPosition).focusRequester(requester).onFocusChanged {
         if (!it.hasFocus && request.refreshRow?.key == rowKey) {
-            val latest = model?.state?.value
+            val latest = model?.observeCatalog(query)?.value
             // A row removed by refresh still needs a focus handoff.
-            if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {
+            if (latest?.page?.items?.any { it.id == rowKey } == true) {
                 returnFocus.finish(request)
             }
         }
@@ -562,7 +562,8 @@ internal fun ArtifactKind.label(): Int =
         ArtifactKind.Pdf -> R.string.artifact_pdf
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
-        ArtifactKind.Presentation -> R.string.artifact_presentation
+        ArtifactKind.Presentation,
+        ArtifactKind.PresentationFile -> R.string.artifact_presentation
         ArtifactKind.Video -> R.string.artifact_video
         ArtifactKind.Audio -> R.string.artifact_audio
         ArtifactKind.Avatar -> R.string.artifact_avatar
@@ -575,7 +576,8 @@ internal fun ArtifactKind.icon(): Int =
         ArtifactKind.Pdf -> R.drawable.ic_description
         ArtifactKind.Website -> R.drawable.ic_language
         ArtifactKind.Image -> R.drawable.ic_image
-        ArtifactKind.Presentation -> R.drawable.ic_slideshow
+        ArtifactKind.Presentation,
+        ArtifactKind.PresentationFile -> R.drawable.ic_slideshow
         ArtifactKind.Video,
         ArtifactKind.Avatar -> R.drawable.ic_videocam
         ArtifactKind.SharedConversation -> R.drawable.ic_chat

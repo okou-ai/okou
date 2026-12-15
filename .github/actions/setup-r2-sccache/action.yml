@@ -1,9 +1,9 @@
 name: "Setup R2 sccache"
-description: "Verify preinstalled sccache and start an R2-backed compiler cache server"
+description: "Verify installed sccache and start an R2-backed compiler cache server"
 
 inputs:
   architecture:
-    description: "Compiler cache architecture: arm64 or x86_64"
+    description: "Compiler cache architecture: arm64, x86_64, or macos-arm64"
     required: true
   r2-access-key-id:
     description: "R2 access key ID"
@@ -26,11 +26,11 @@ outputs:
 runs:
   using: "composite"
   steps:
-    - name: Verify preinstalled sccache
+    - name: Verify installed sccache
       shell: bash
       run: |
         command -v sccache >/dev/null || {
-          echo "sccache must be preinstalled in the toolchain image" >&2
+          echo "sccache must be installed on PATH" >&2
           exit 1
         }
 
@@ -52,7 +52,7 @@ runs:
         : "${R2_ACCOUNT_ID:?missing R2 account}"
         : "${SCCACHE_BUCKET:?missing R2 bucket}"
         case "$SCCACHE_ARCHITECTURE" in
-          arm64|x86_64) ;;
+          arm64|x86_64|macos-arm64) ;;
           "") echo "missing sccache architecture" >&2; exit 2 ;;
           *) echo "unsupported sccache architecture: ${SCCACHE_ARCHITECTURE}" >&2; exit 2 ;;
         esac

@@ -1,10 +1,6 @@
 import { command } from "ccstate";
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
-import {
-  artifacts,
-  imageArtifacts,
-  presentationArtifacts,
-} from "@okouai/db/schema/artifact";
+import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -19,6 +15,10 @@ import {
   chatConnectorExecutionReadPlan,
 } from "./chat-connector-execution";
 import { resolveFileUrl$ } from "./private-artifact-storage.service";
+import {
+  resolveCatalogFileId$,
+  resolveCatalogSiteId$,
+} from "./artifact-file-share-access.service";
 
 export type DriveConnectorAccountResolution =
   | { readonly type: "resolved"; readonly connectorId: string }
@@ -239,76 +239,6 @@ const ownedDriveFileById$ = command(
   },
 );
 
-const ownedDriveCatalogArtifact$ = command(
-  async (
-    { set },
-    args: {
-      readonly artifact: typeof artifacts.$inferSelect;
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<OwnedGoogleDriveArtifact | null> => {
-    const db = set(writeDb$);
-    const { artifact } = args;
-    if (artifact.kind === "hosted-site" || artifact.kind === "presentation") {
-      let siteId = artifact.entityId;
-      if (artifact.kind === "presentation") {
-        const [presentation] = await db
-          .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-          .from(presentationArtifacts)
-          .where(eq(presentationArtifacts.id, artifact.entityId))
-          .limit(1);
-        signal.throwIfAborted();
-        if (!presentation) {
-          return null;
-        }
-        siteId = presentation.hostedSiteId;
-      }
-      return await set(
-        resolveHostedDriveArtifact$,
-        {
-          siteId,
-          orgId: args.orgId,
-          userId: args.userId,
-          threadId: artifact.chatThreadId,
-          title: artifact.title,
-          defaultArtifactKind:
-            artifact.kind === "presentation"
-              ? "presentation-html"
-              : "hosted-site",
-        },
-        signal,
-      );
-    }
-
-    let fileId: string | null = artifact.entityId;
-    if (artifact.kind === "image") {
-      const [image] = await db
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, artifact.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      fileId = image?.fileId ?? null;
-    }
-    if (!fileId) {
-      return null;
-    }
-    return await set(
-      ownedDriveFileById$,
-      {
-        fileId,
-        orgId: args.orgId,
-        userId: args.userId,
-        threadId: artifact.chatThreadId,
-        sourceUrl: artifact.sourceUrl,
-      },
-      signal,
-    );
-  },
-);
-
 /** Authorize the stored resource via `artifacts`, `files`, and `hosted_sites` (zero legacy table reads). */
 export const ownedGoogleDriveArtifact$ = command(
   async (
@@ -337,11 +267,51 @@ export const ownedGoogleDriveArtifact$ = command(
     signal.throwIfAborted();
 
     if (artifact) {
-      return await set(
-        ownedDriveCatalogArtifact$,
-        { artifact, orgId: args.orgId, userId: args.userId },
+      if (artifact.kind === "hosted-site" || artifact.kind === "presentation") {
+        const siteId = await set(
+          resolveCatalogSiteId$,
+          artifact.kind,
+          artifact.entityId,
+          signal,
+        );
+        if (!siteId) {
+          return null;
+        }
+        return await set(
+          resolveHostedDriveArtifact$,
+          {
+            siteId,
+            orgId: args.orgId,
+            userId: args.userId,
+            threadId: artifact.chatThreadId,
+            title: artifact.title,
+            defaultArtifactKind:
+              artifact.kind === "presentation"
+                ? "presentation-html"
+                : "hosted-site",
+          },
+          signal,
+        );
+      }
+      const fileId = await set(
+        resolveCatalogFileId$,
+        artifact.kind,
+        artifact.entityId,
         signal,
       );
+      return fileId
+        ? set(
+            ownedDriveFileById$,
+            {
+              fileId,
+              orgId: args.orgId,
+              userId: args.userId,
+              threadId: artifact.chatThreadId,
+              sourceUrl: artifact.sourceUrl,
+            },
+            signal,
+          )
+        : null;
     }
 
     if (args.catalogOnly) {

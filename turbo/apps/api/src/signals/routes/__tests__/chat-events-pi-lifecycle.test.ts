@@ -73,16 +73,13 @@ const CHAT_RECOVERY_COMMAND_SNIPPET =
 /** Auto's OpenRouter preset: the Run's Pi model and its usage billing key. */
 const AUTO_PRESET = "@preset/okou-1-0";
 
-const IMAGE_MODEL_OVERRIDE_SNIPPET =
-  "This model is fixed for the run; built-in `okou generate image` has no model option.";
+const IMAGE_MODEL_OVERRIDE_SNIPPET = "Fixed: printenv OKOU_RUN_IMAGE_MODEL";
 
-const IMAGE_MODEL_CONNECTOR_SNIPPET =
-  "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.";
+const IMAGE_MODEL_CONNECTOR_SNIPPET = "Connector models are independent.";
 
 const RESTRICTED_CONTENT_HEADING = "# Restricted Explicit Content";
 
-const BROWSER_ENABLED_PROMPT_SNIPPET =
-  "`okou browser use` creates, reuses, or resumes this chat's managed Browser";
+const BROWSER_ENABLED_PROMPT_SNIPPET = "okou browser --help";
 
 const BROWSER_DISABLED_PROMPT_SNIPPET =
   "Okou Browser is currently off for this chat thread.";
@@ -1670,7 +1667,6 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const recallExec = await chatActor.runExecution(recall.runId);
         const recallMemory = recallExec.execution.startupInputs.memory;
-        expect(recallMemory).not.toBeNull();
         if (!recallMemory) {
           throw new Error("Expected selected Memory mount on recall Run");
         }
@@ -1850,7 +1846,6 @@ describe("chat-events-pi-lifecycle", () => {
           return execution;
         });
         const otherMemory = otherExec.execution.startupInputs.memory;
-        expect(otherMemory).not.toBeNull();
         if (!otherMemory) {
           throw new Error("Expected member two empty Memory mount");
         }
@@ -2075,7 +2070,7 @@ describe("chat-events-pi-lifecycle", () => {
           prompt: "Add rollback verification steps",
         });
         const exec2 = await chatActor.runExecution(run2.runId);
-        expect(exec2.execution.appendSystemPrompt).toContain(
+        expect(exec2.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
           `CHAT_THREAD_ID: ${run1.threadId}`,
         );
         await chatActor.completeTurn(

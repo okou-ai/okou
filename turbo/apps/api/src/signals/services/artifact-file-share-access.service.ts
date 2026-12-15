@@ -1,6 +1,11 @@
 import { command } from "ccstate";
-import { and, eq, isNull } from "drizzle-orm";
-import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import {
+  artifacts,
+  imageArtifacts,
+  presentationArtifacts,
+} from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
 import {
@@ -12,7 +17,69 @@ import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import { nowDate } from "../../lib/time";
 import { claimArtifactEmailInvitations$ } from "./artifact-email-invitations.service";
 
-const ACTIVE_FILE_ARTIFACT_COLUMNS = {
+export const resolveCatalogSiteId$ = command(
+  async (
+    { get },
+    kind: string,
+    entityId: string,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    if (kind === "hosted-site") {
+      return entityId;
+    }
+    if (kind !== "presentation") {
+      return null;
+    }
+    const [presentation] = await get(db$)
+      .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
+      .from(presentationArtifacts)
+      .where(eq(presentationArtifacts.id, entityId))
+      .limit(1);
+    signal.throwIfAborted();
+    return presentation?.hostedSiteId ?? null;
+  },
+);
+
+export const resolveCatalogFileId$ = command(
+  async (
+    { get },
+    kind: string,
+    entityId: string,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    if (kind === "file") {
+      return entityId;
+    }
+    if (kind !== "image") {
+      return null;
+    }
+    const [image] = await get(db$)
+      .select({ fileId: imageArtifacts.fileId })
+      .from(imageArtifacts)
+      .where(eq(imageArtifacts.id, entityId))
+      .limit(1);
+    signal.throwIfAborted();
+    return image?.fileId ?? null;
+  },
+);
+
+export function fileOrImageArtifactPredicate(fileId: string) {
+  return or(
+    and(eq(artifacts.kind, "file"), eq(artifacts.entityId, fileId)),
+    and(
+      eq(artifacts.kind, "image"),
+      inArray(
+        artifacts.entityId,
+        new QueryBuilder()
+          .select({ id: imageArtifacts.id })
+          .from(imageArtifacts)
+          .where(eq(imageArtifacts.fileId, fileId)),
+      ),
+    ),
+  )!;
+}
+
+export const ACTIVE_FILE_ARTIFACT_COLUMNS = {
   id: artifacts.id,
   orgId: artifacts.orgId,
   authorUserId: artifacts.authorUserId,
@@ -128,6 +195,30 @@ export const findActiveArtifactForFile$ = command(
   },
 );
 
+export const signArtifactFileUrls$ = command(
+  async (
+    { set },
+    file: {
+      readonly bucket: string;
+      readonly key: string;
+      readonly filename: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const signingDate = nowDate();
+    const [preview, downloadUrl] = await Promise.all([
+      set(
+        resolveArtifactPreviewUrl$,
+        { bucket: file.bucket, key: file.key, signingDate },
+        signal,
+      ),
+      set(resolveArtifactDownloadUrl$, file, signal),
+    ]);
+    signal.throwIfAborted();
+    return { ...preview, downloadUrl };
+  },
+);
+
 /** Grant temporary file credentials when the viewer has an active `artifact_shares` row. */
 export const resolveInvitedArtifactFile$ = command(
   async (
@@ -174,17 +265,10 @@ export const resolveInvitedArtifactFile$ = command(
     if (!share) {
       return null;
     }
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      { bucket: file.bucket, key: file.key, signingDate: nowDate() },
-      signal,
-    );
-    const downloadUrl = await set(resolveArtifactDownloadUrl$, file, signal);
-    signal.throwIfAborted();
+    const signed = await set(signArtifactFileUrls$, file, signal);
     const previewImageUrl = artifact.thumbnail?.url ?? null;
     return {
-      ...preview,
-      downloadUrl,
+      ...signed,
       filename: file.filename,
       contentType: file.contentType,
       ...(previewImageUrl ? { previewImageUrl } : {}),

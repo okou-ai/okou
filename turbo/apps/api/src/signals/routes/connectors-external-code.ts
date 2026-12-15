@@ -71,10 +71,10 @@ const completeBuiltinConnectorExternalCodeSessionInner$ = command(
       },
       signal,
     );
-    if ("marketingRewardEventId" in result) {
-      const { marketingRewardEventId, ...response } = result;
-      if (marketingRewardEventId) {
-        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    if ("getStartedTaskEventId" in result) {
+      const { getStartedTaskEventId, ...response } = result;
+      if (getStartedTaskEventId) {
+        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
       }
       return response;
     }

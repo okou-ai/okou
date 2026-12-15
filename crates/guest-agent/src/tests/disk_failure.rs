@@ -353,6 +353,7 @@ async fn assert_full_home_completions() -> TestResult {
                     source: case.detail_source,
                     failure_reason: case.reason,
                     codex_failure: case.codex_failure,
+                    antigravity_failure: None,
                 }),
             control_error: matches!(
                 case.termination,

@@ -12,6 +12,8 @@ import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,10 +41,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
 internal fun BuiltInToolsPage(
@@ -55,15 +54,17 @@ internal fun BuiltInToolsPage(
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { BuiltInToolsState() }
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    DisposableEffect(model) {
-        model?.show(foreground = active)
-        onDispose { model?.hidePage() }
-    }
-    DisposableEffect(model, active) {
-        model?.setForeground(active)
-        onDispose { model?.setForeground(false) }
+    val activated = rememberDestinationActivated(model)
+    val active = rememberDestinationResumed()
+    if (activated) {
+        DisposableEffect(model) {
+            model?.show(foreground = active)
+            onDispose { model?.hidePage() }
+        }
+        DisposableEffect(model, active) {
+            model?.setForeground(active)
+            onDispose { model?.setForeground(false) }
+        }
     }
     Text(
         stringResource(R.string.settings_tool_scope, workspace),
@@ -253,6 +254,7 @@ private fun ImageModelPicker(
                     model?.chooseImage(option.id)
                 },
                 modifier = rowModifier,
+                leading = option.vendor?.let { { SettingsIcon(imageToolVendorIcon(it)) } },
                 trailing = { foreground ->
                     Column(horizontalAlignment = Alignment.End) {
                         Text(

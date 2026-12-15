@@ -43,13 +43,16 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.ChannelAppDownloads,
+    FeatureSwitchKey.ComposerSkipFolders,
     FeatureSwitchKey.ComposerProjectPicker,
+    FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
   ])("defaults %s to staff and honors Lab overrides", (key) => {

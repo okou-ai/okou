@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
@@ -16,11 +17,13 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -48,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
@@ -66,6 +70,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -86,8 +91,8 @@ import androidx.pdf.PdfPasswordException
 import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
+import androidx.pdf.view.PdfView
 import java.io.Closeable
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -233,79 +238,6 @@ private data class PdfOpenRequest(
 )
 
 @Composable
-internal fun ArtifactPdfViewer(
-    preview: ArtifactPreviewState,
-    model: ArtifactCatalogModel,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-) {
-    var expanded by rememberImageViewerExpanded()
-    val animationScale = rememberSystemAnimationScale()
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled,
-                onSave,
-                onShare,
-                onSource,
-                links,
-                restoreSourceFocus,
-                onSourceFocusRestored,
-                scopeTitle = scopeTitle,
-                imageActions = false,
-                wideDetailInset = false,
-                startupBackFocus = startupBackFocus,
-            )
-        },
-    ) { modifier ->
-        PdfViewerPage(
-            preview = preview,
-            model = model,
-            description = preview.item?.title,
-            modifier = modifier,
-            active = true,
-            animationScale = animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
-            onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus &&
-                        preview.hasReadResult &&
-                        onSave == null &&
-                        onSource == null &&
-                        links == null
-                },
-            saveResult = saveResult,
-            shareSnackbar = shareSnackbar,
-            sharing = sharing,
-            startupLoading = startupLoading,
-        )
-    }
-}
-
-@Composable
 internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier) {
     BoxWithConstraints(
         modifier.background(MaterialTheme.colorScheme.surface),
@@ -332,8 +264,7 @@ internal fun PdfViewerPage(
     modifier: Modifier,
     active: Boolean = true,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: File? = null,
-    unavailableLocal: Boolean = false,
+    localFile: LocalFileState? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
     preserveEntryFocus: () -> Boolean = { false },
@@ -346,6 +277,7 @@ internal fun PdfViewerPage(
     onLockPagingChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val dark = LocalOkouDarkMode.current
     val scope = rememberCoroutineScope()
     val opener = LocalPdfDocumentOpener.current
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
@@ -357,13 +289,16 @@ internal fun PdfViewerPage(
     val currentOnLocalFileFailed by rememberUpdatedState(onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
+    val unavailableLocal = localFile is LocalFileState.Unavailable
+    val loadingLocal = localFile is LocalFileState.Loading
+    val localReady = (localFile as? LocalFileState.Ready)?.file
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val destinationActivated = rememberDestinationActivated()
     val shouldOpen = active && destinationActivated
     val sourceFile = (preview?.content as? ArtifactContent.Pdf)?.source.takeUnless { unavailable }
     val pinnedSource = remember(sourceFile) { sourceFile?.let(::PinnedPdfSource) }?.pinned
-    var localFailed by remember(localFile) { mutableStateOf(false) }
-    val activeLocal = localFile?.takeUnless { unavailable || localFailed }
+    var localFailed by remember(localReady) { mutableStateOf(false) }
+    val activeLocal = localReady?.takeUnless { unavailable || localFailed }
     val activeFile = (activeLocal ?: pinnedSource?.file).takeUnless { unavailable }
     val usingLocal = activeLocal != null && activeFile === activeLocal
     val documentKey: Any? =
@@ -479,7 +414,7 @@ internal fun PdfViewerPage(
                 R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
-            preview == null && model == null && activeFile == null ->
+            preview == null && model == null && activeFile == null && !loadingLocal ->
                 R.string.artifact_pdf_unavailable
             loadState is PdfDocumentLoadState.PasswordUnsupported ->
                 R.string.artifact_pdf_password_unsupported
@@ -497,7 +432,7 @@ internal fun PdfViewerPage(
             model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
-                    preparationScope = localFile,
+                    preparationScope = localReady,
                 )
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
         }
@@ -561,7 +496,16 @@ internal fun PdfViewerPage(
         when {
             failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
             readyDocument != null -> {
-                key(readyDocument) {
+                val pdfContext =
+                    remember(context, dark) {
+                        ContextThemeWrapper(
+                            context,
+                            if (dark) R.style.Theme_Okou_PdfViewer_Dark
+                            else R.style.Theme_Okou_PdfViewer_Light,
+                        )
+                    }
+                val hostView = LocalView.current
+                key(readyDocument, dark) {
                     val pdfState = rememberPdfViewerState()
                     val currentViewportWidthPx by rememberUpdatedState(viewportWidthPx)
                     var visiblePageWidthPt by remember(readyDocument) { mutableStateOf(0) }
@@ -607,24 +551,33 @@ internal fun PdfViewerPage(
                             .distinctUntilChanged()
                             .collect { locked -> currentOnLockPagingChanged(locked) }
                     }
-                    PdfViewer(
-                        pdfDocument = readyDocument,
-                        state = pdfState,
-                        modifier = Modifier.fillMaxSize().testTag("artifact_pdf_surface"),
-                        isFormFillingEnabled = false,
-                        isImageSelectionEnabled = false,
-                        minZoom = PdfMinZoom,
-                        maxZoom = PdfMaxZoom,
-                        onUrlLinkClicked = { uri ->
-                            val validated = validatePdfExternalLink(uri)
-                            if (validated != null) {
-                                pendingExternalLink = validated
-                            } else {
-                                scope.launch { snackbar.showFeedbackResult(linkUnsupported) }
-                            }
-                            true
-                        },
-                    )
+                    CompositionLocalProvider(LocalContext provides pdfContext) {
+                        PdfViewer(
+                            pdfDocument = readyDocument,
+                            state = pdfState,
+                            modifier = Modifier.fillMaxSize().testTag("artifact_pdf_surface"),
+                            isFormFillingEnabled = false,
+                            isImageSelectionEnabled = false,
+                            minZoom = PdfMinZoom,
+                            maxZoom = PdfMaxZoom,
+                            onUrlLinkClicked = { uri ->
+                                val validated = validatePdfExternalLink(uri)
+                                if (validated != null) {
+                                    pendingExternalLink = validated
+                                } else {
+                                    scope.launch { snackbar.showFeedbackResult(linkUnsupported) }
+                                }
+                                true
+                            },
+                        )
+                    }
+                    // PdfView only mounts after async open completes, so its per-page Parcelable
+                    // state can never restore across recreation and otherwise grows with page
+                    // count.
+                    DisposableEffect(readyDocument, dark, hostView) {
+                        disablePdfViewStateSaving(hostView)
+                        onDispose {}
+                    }
                 }
             }
             loadState is PdfDocumentLoadState.PasswordRequired -> {
@@ -855,3 +808,16 @@ private fun ArtifactProblem.pdfProblemLabel(): Int =
         ArtifactProblem.Unavailable,
         ArtifactProblem.OriginalUnavailable -> R.string.artifact_pdf_load_failed
     }
+
+private fun disablePdfViewStateSaving(view: View) {
+    if (view is PdfView) {
+        view.isSaveEnabled = false
+        view.isSaveFromParentEnabled = false
+        return
+    }
+    if (view is ViewGroup) {
+        for (index in 0 until view.childCount) {
+            disablePdfViewStateSaving(view.getChildAt(index))
+        }
+    }
+}

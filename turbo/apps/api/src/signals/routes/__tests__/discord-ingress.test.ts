@@ -951,7 +951,7 @@ describe("canonical Discord ingress runs", () => {
       expect(execution.prompt).toContain("relay retry task");
       expect(projection).not.toContain(actor.connectionId);
       expect(projection).not.toContain("MESSAGE_CONTENT");
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.prompt).toContain(
         "Discord MESSAGE_CONTENT is unavailable",
       );
     },

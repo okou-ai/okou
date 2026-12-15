@@ -31,13 +31,14 @@ import {
   type StripeCheckoutSessionCreateParams,
   type StripeInvoice,
   type StripeMetadataParam,
-  type StripeSubscription,
 } from "../external/stripe-client";
 import { getOrCreateStripeCustomer$ } from "./billing-customer.service";
 import {
   addStripeConcurrencySubscriptionItem$,
+  type ConcurrencyQuote,
   previewStripeConcurrencySubscriptionChange$,
 } from "./billing-concurrency-subscription.service";
+import { isInvoiceGrantStatus } from "./org-plan-entitlement-read.service";
 import { stripePreviewMetadata } from "./stripe-preview-metadata.service";
 import { completeBillingOperationInvoice } from "./billing-operation-invoice.service";
 import {
@@ -49,6 +50,12 @@ import {
   stripeBillingPurchasePaymentParams,
   type BillingPurchasePaymentMethod,
 } from "./billing-payment-method.service";
+import {
+  expandedLatestInvoice,
+  stripeObjectId,
+  stripeSubscriptionWillEnd,
+  stripeTimestampDate,
+} from "./stripe-billing-helpers";
 
 interface CompleteCheckoutSessionArgs {
   readonly orgId: string;
@@ -98,6 +105,7 @@ type ConfirmExistingBillingCreditPurchaseResult =
   | { readonly status: "billing_unavailable" };
 
 interface StartConcurrencyPurchaseArgs {
+  readonly quote?: ConcurrencyQuote;
   readonly orgId: string;
   readonly quantity: number;
   readonly priceId: string;
@@ -289,10 +297,6 @@ export function tierForKnownPriceId(
   return null;
 }
 
-interface PlanPriceItem {
-  readonly price: { readonly id: string };
-}
-
 interface BillingPlanPriceItem {
   readonly price: { readonly id: string };
 }
@@ -314,12 +318,15 @@ export function knownBillingPlanPriceItem<
   });
 }
 
-export function knownPlanPriceItem<T extends PlanPriceItem>(
-  items: readonly T[],
-): T | undefined {
-  return items.find((item) => {
-    return tierForKnownPriceId(item.price.id) !== null;
-  });
+export function knownBillingPlanPeriodEnd(
+  items: readonly {
+    readonly price?: { readonly id?: string };
+    readonly current_period_end?: number | null;
+  }[],
+): Date | null {
+  return stripeTimestampDate(
+    knownBillingPlanPriceItem(items)?.current_period_end,
+  );
 }
 
 function tierFromPriceId(priceId: string): SubscriptionCheckoutTier {
@@ -360,6 +367,23 @@ function billingTierLabel(tier: string | null | undefined): string {
       return tier ?? "Free";
     }
   }
+}
+
+export function isSameTierPlanGrant(
+  metadata:
+    | {
+        readonly stripeSubscriptionId: string | null;
+        readonly tier: string | null;
+        readonly subscriptionStatus: string | null;
+      }
+    | undefined,
+  targetTier: SubscriptionCheckoutTier,
+): boolean {
+  return (
+    metadata?.stripeSubscriptionId === null &&
+    isInvoiceGrantStatus(metadata.subscriptionStatus) &&
+    metadata.tier === targetTier
+  );
 }
 
 export function checkoutWouldReplaceWithSameOrLowerTier(args: {
@@ -729,26 +753,12 @@ export const confirmExistingBillingCreditPurchase$ = command(
   },
 );
 
-function stripeObjectId(
-  value: string | { readonly id: string } | null | undefined,
-): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-  return value?.id ?? null;
-}
-
-function subscriptionWillCancel(subscription: StripeSubscription): boolean {
-  return subscription.cancel_at_period_end || subscription.cancel_at !== null;
-}
-
-function expandedLatestInvoice(
-  subscription: StripeSubscription,
-): StripeInvoice | null {
-  return subscription.latest_invoice &&
-    typeof subscription.latest_invoice !== "string"
-    ? subscription.latest_invoice
-    : null;
+function checkoutInvoiceResult(
+  invoice: StripeInvoice | null,
+): CheckoutCompletionResult {
+  return invoice?.status === "paid"
+    ? { status: "paid_invoice_ready", paidInvoice: invoice }
+    : { status: "pending" };
 }
 
 export const completeCheckoutSession$ = command(
@@ -762,6 +772,7 @@ export const completeCheckoutSession$ = command(
         stripeCustomerId: orgMetadata.stripeCustomerId,
         stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
         tier: orgMetadata.tier,
+        subscriptionStatus: orgMetadata.subscriptionStatus,
         billingSnapshot: sql`${orgMetadata}::text`.mapWith(pgTextDecoder),
       })
       .from(orgMetadata)
@@ -796,12 +807,19 @@ export const completeCheckoutSession$ = command(
     });
     signal.throwIfAborted();
 
-    const priceId = knownPlanPriceItem(subscription.items.data)?.price.id;
+    const priceId = knownBillingPlanPriceItem(subscription.items.data)?.price
+      .id;
     if (!priceId) {
       return { status: "pending" };
     }
 
     const tier = tierFromPriceId(priceId);
+    const latestInvoice = expandedLatestInvoice(subscription);
+    if (isUsagePackPlanPriceId(priceId) && isSameTierPlanGrant(org, tier)) {
+      // Let invoice settlement bind the subscription atomically. A provisional
+      // binding would make a retry look paid because the grant already has this tier.
+      return checkoutInvoiceResult(latestInvoice);
+    }
     if (
       org.stripeSubscriptionId !== subscription.id &&
       checkoutWouldReplaceWithSameOrLowerTier({
@@ -823,7 +841,7 @@ export const completeCheckoutSession$ = command(
       .set({
         stripeSubscriptionId: subscription.id,
         subscriptionStatus: subscription.status,
-        cancelAtPeriodEnd: subscriptionWillCancel(subscription),
+        cancelAtPeriodEnd: stripeSubscriptionWillEnd(subscription),
         updatedAt: nowDate(),
       })
       .where(
@@ -841,13 +859,10 @@ export const completeCheckoutSession$ = command(
       return { status: "pending" };
     }
 
-    const latestInvoice = expandedLatestInvoice(subscription);
     if (alreadyPaidSubscription) {
       return { status: "completed", paidInvoice: latestInvoice };
     }
-    return latestInvoice?.status === "paid"
-      ? { status: "paid_invoice_ready", paidInvoice: latestInvoice }
-      : { status: "pending" };
+    return checkoutInvoiceResult(latestInvoice);
   },
 );
 
@@ -985,6 +1000,7 @@ export const startConcurrencyPurchase$ = command(
         subscriptionId,
         priceId: args.priceId,
         quantity: args.quantity,
+        quote: args.quote,
         paymentMethod: args.paymentMethod,
       },
       signal,

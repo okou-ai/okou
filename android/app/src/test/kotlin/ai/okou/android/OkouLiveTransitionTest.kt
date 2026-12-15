@@ -27,6 +27,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
@@ -42,6 +43,8 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationActionBlock
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationDateTimeActions
 import ai.okou.android.chat.ConversationFindHighlight
 import ai.okou.android.chat.ConversationFindTarget
@@ -58,7 +61,7 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.HistoryTriggerOrigin
-import ai.okou.android.chat.LocalMailDrafts
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
@@ -925,6 +928,8 @@ internal class OkouLiveTransitionTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
+
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
                 override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
@@ -941,17 +946,27 @@ internal class OkouLiveTransitionTest {
         try {
             val switches =
                 WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
-            val mailModel =
-                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    service,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             val block =
                 ConversationActionBlock.Mail(
                     originalUrl = "https://okou.ai/mail/drafts/$draftId",
                     review = MailReviewLink.Single(draftId),
                 )
             renderUnderlay {
-                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     MailReviewCard(
                         block = block,
                         focusKey = "mail-$draftId",
@@ -1019,6 +1034,8 @@ internal class OkouLiveTransitionTest {
                     error("Unexpected batch read")
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
 
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
@@ -1139,14 +1156,24 @@ internal class OkouLiveTransitionTest {
         try {
             val switches =
                 WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
-            val mailModel =
-                MailDraftModel(mailService, switches, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    mailService,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             compose.runOnUiThread { history.open(chat) }
             try {
                 renderUnderlay {
-                    CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                    CompositionLocalProvider(LocalConversationActionCards provides cards) {
                         ConversationRoute(
                             model = history,
                             threadId = CHAT_PERSONAL,
@@ -1499,7 +1526,7 @@ internal class OkouLiveTransitionTest {
                         openUploaded = {},
                         remoteImages = null,
                         threadId = CHAT_PERSONAL,
-                        openLocalImages = { _, _ -> },
+                        openLocalPreview = {},
                         restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                         onImageFocusRestored = { imageFocusRestored++ },
                     )
@@ -1543,7 +1570,7 @@ internal class OkouLiveTransitionTest {
             compose.activityRule.scenario.recreate()
             var interactive by mutableStateOf(true)
             var restorePending by mutableStateOf(false)
-            var unavailableLocal by mutableStateOf(false)
+            var localFile by mutableStateOf<LocalFileState?>(null)
             var restored = 0
             val preview =
                 ArtifactPreviewState(
@@ -1577,7 +1604,7 @@ internal class OkouLiveTransitionTest {
                                 viewer = null,
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 animationScale = 0f,
-                                unavailableLocal = unavailableLocal,
+                                localFile = localFile,
                                 pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
                                 focusForPaging = true,
                                 onViewportFocusRestored =
@@ -1624,7 +1651,7 @@ internal class OkouLiveTransitionTest {
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sibling.assertIsFocused()
-            compose.runOnIdle { unavailableLocal = true }
+            compose.runOnIdle { localFile = LocalFileState.Unavailable }
             compose.waitForIdle()
             compose.onNodeWithContentDescription(unavailableLabel).assertIsFocused()
 
@@ -1784,6 +1811,8 @@ internal class OkouLiveTransitionTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
+
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
                 override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
@@ -1801,10 +1830,20 @@ internal class OkouLiveTransitionTest {
             val enabled = setOf("mailBatchSend", "mailBounceStatus")
             val switches =
                 WorkspaceFeatureSwitches({ enabled }).also { viewModels.put("switches", it) }
-            val mailModel =
-                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    service,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             // A previous visit confirmed batches. Bounce visibility requires a fresh check.
             mailModel.mountSwitches()
             mailModel.observeSwitches()
@@ -1814,7 +1853,7 @@ internal class OkouLiveTransitionTest {
                     review = MailReviewLink.Batch(batchId),
                 )
             renderUnderlay {
-                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     ObserveMailSwitches(mailModel)
                     MailReviewCard(
                         block = block,

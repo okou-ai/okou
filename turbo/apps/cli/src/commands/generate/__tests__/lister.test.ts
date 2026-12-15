@@ -193,6 +193,8 @@ describe("okou generate lister", () => {
     });
 
     generateCommand.outputHelp();
+    expect(helpOutput).toContain("skill:presentation-reverse-template");
+    expect(helpOutput).toContain("office/SKILL.md");
 
     expect(helpOutput).toContain(
       "Generate assets via Okou's built-in pipelines",

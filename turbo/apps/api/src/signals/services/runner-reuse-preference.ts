@@ -10,6 +10,9 @@ import {
   isCanonicalRunnerHostname,
 } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import {
   and,
@@ -18,8 +21,10 @@ import {
   desc,
   eq,
   gt,
+  gte,
   isNotNull,
   ne,
+  notExists,
   or,
   sql,
   type SQL,
@@ -31,7 +36,10 @@ import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
-import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$ } from "../external/db";
 import { contextJsonRows, contextProjectionSchema } from "./context-rowset";
@@ -269,6 +277,72 @@ function advertisedReuseConditions(
   };
 }
 
+function dispatchableRunnerCondition(args: {
+  readonly runnerGroup: string;
+  readonly profile: string;
+  readonly freshAfter: Date;
+}) {
+  return and(
+    eq(runnerState.runnerGroup, args.runnerGroup),
+    eq(runnerState.mode, "running"),
+    eq(runnerState.ingressServiceActive, true),
+    gt(runnerState.lastSeenAt, args.freshAfter),
+    gt(runnerState.heartbeatGeneration, 0),
+    arrayContains(runnerState.admittableProfiles, [args.profile]),
+  );
+}
+
+/** Only a TLS hint. A replacement process may serve the same ingress host. */
+export function predecessorWarmHostnameSql(
+  runnerGroup: string | undefined,
+  at: Date,
+) {
+  if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
+    return sql`NULL`.mapWith(
+      nullableDriverValueDecoder(runnerState.runnerHostname),
+    );
+  }
+  const query = new QueryBuilder();
+  const host = query
+    .select({ hostname: runnerState.runnerHostname })
+    .from(predecessorMeta)
+    .innerJoin(
+      runnerState,
+      eq(runnerState.runnerHostname, predecessorMeta.runnerHostname),
+    )
+    .where(
+      and(
+        eq(predecessorMeta.chatThreadId, chatThreads.id),
+        eq(predecessorMeta.lastRunId, chatThreads.frameworkSessionRunId),
+        eq(predecessorMeta.runnerGroup, runnerGroup),
+        eq(predecessorMeta.runnerProfile, DEFAULT_RUNNER_PROFILE),
+        dispatchableRunnerCondition({
+          runnerGroup,
+          profile: DEFAULT_RUNNER_PROFILE,
+          freshAfter: runnerReuseStateFreshAfter(at),
+        }),
+        gte(runnerState.totalVcpu, DEFAULT_RUNNER_PROFILE_VCPU),
+        gte(runnerState.totalMemoryMb, DEFAULT_RUNNER_PROFILE_MEMORY_MB),
+        notExists(
+          query
+            .select({ id: activeAgentRuns.runId })
+            .from(activeAgentRuns)
+            .where(eq(activeAgentRuns.chatThreadId, chatThreads.id)),
+        ),
+        notExists(
+          query
+            .select({ id: queuedChatThreads.chatThreadId })
+            .from(queuedChatThreads)
+            .where(eq(queuedChatThreads.chatThreadId, chatThreads.id)),
+        ),
+      ),
+    )
+    .limit(1);
+  return sql`(${host})`.mapWith(
+    nullableDriverValueDecoder(runnerState.runnerHostname),
+  );
+}
+
 function runnerReuseCandidatePlan(args: {
   readonly chatThreadId: string;
   readonly runnerGroup: string;
@@ -351,14 +425,7 @@ function runnerReuseCandidatePlan(args: {
       eq(predecessorMeta.chatThreadId, sql`${args.chatThreadId}::uuid`),
       eq(predecessorMeta.lastRunId, predecessorRunId),
     ),
-    where: and(
-      eq(runnerState.runnerGroup, args.runnerGroup),
-      eq(runnerState.mode, "running"),
-      eq(runnerState.ingressServiceActive, true),
-      gt(runnerState.lastSeenAt, args.freshAfter),
-      gt(runnerState.heartbeatGeneration, 0),
-      arrayContains(runnerState.admittableProfiles, [args.profile]),
-    ),
+    where: dispatchableRunnerCondition(args),
     orderBy: [desc(preferenceRank), asc(runnerState.runnerId)] as const,
   };
 }

@@ -249,7 +249,7 @@ class SearchInputTest {
             fixture.install()
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {

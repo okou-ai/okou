@@ -16,6 +16,7 @@ import { chatThreads } from "./chat-thread";
 import { connectors } from "./connector";
 import { workflowAutomationColumns } from "../columns/workflow-automation";
 import type {
+  WorkflowRecap,
   WorkflowAttachments,
   OfficialWorkflowArchivedSnapshot,
 } from "../jsonb-contracts/workflow";
@@ -49,6 +50,7 @@ function workflowRecordColumns() {
       .default("viewer"),
     // Publication builds SKILL.md from the name, description and instruction.
     instruction: text("instruction"),
+    recap: jsonb("recap").$type<WorkflowRecap>(),
     // An empty attachment set has an explicit descriptor distinct from SQL NULL.
     attachments: jsonb("attachments").$type<WorkflowAttachments>(),
     // Published SKILL.md and attachments delivered together for execution.

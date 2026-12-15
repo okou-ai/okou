@@ -118,8 +118,7 @@ export default defineConfig(({ command }) => ({
       preserveEntrySignatures: false,
       output: {
         strictExecutionOrder: true,
-        // Load KaTeX and noVNC only when used. Vendor membership is generated from the
-        // dependency graph and stays fixed between reviewed manifest updates.
+        // Keep optional runtimes out of the fixed vendor groups.
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: vendor.groups,

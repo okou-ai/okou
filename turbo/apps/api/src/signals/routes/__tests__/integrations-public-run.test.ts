@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomInt, randomUUID } from "node:crypto";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 
@@ -591,16 +593,22 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const execution = await inbox.receive(
         inbox.mention("", 2, "C_SLACK_ARTICLE", inbox.ts(1)),
       );
-      expect(execution.prompt).toBe(`@Slack User (${inbox.home.botUserId})`);
-      expect(execution.appendSystemPrompt).toContain("# Slack Thread Context");
-      expect(execution.appendSystemPrompt).toContain("RELATIVE_INDEX: -1");
-      expect(execution.appendSystemPrompt).toContain(original);
-      expect(execution.appendSystemPrompt).toContain(inbox.slackUserId);
-      expect(execution.appendSystemPrompt).toContain(inbox.owner.actor.email);
-      expect(execution.appendSystemPrompt).toContain(
-        "[ID] F_ARTICLE_SCREENSHOT",
+      expect(
+        execution.prompt.endsWith(`@Slack User (${inbox.home.botUserId})`),
+      ).toBeTruthy();
+      expect(execution.prompt).toContain("# Slack Thread Context");
+      expect(execution.prompt).toContain("RELATIVE_INDEX: -1");
+      expect(execution.prompt).toContain(original);
+      expect(execution.appendSystemPrompt).not.toContain(original);
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        original,
       );
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        inbox.slackUserId,
+      );
+      expect(execution.prompt).toContain(inbox.owner.actor.email);
+      expect(execution.prompt).toContain("[ID] F_ARTICLE_SCREENSHOT");
+      expect(execution.prompt).toContain(
         "[Slack file] article.png (image/png)",
       );
       await reply(execution, "I found the broken article");
@@ -941,9 +949,29 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         expect.objectContaining({
           channel: waiting.channel,
           thread_ts: waiting.ts,
-          text: expect.stringContaining(
-            "The workspace has reached its concurrent run limit",
-          ),
+          text: expect.stringContaining("All cloud computers are busy"),
+        }),
+      );
+      mockEnv("APP_URL", "https://app.okou.ai");
+      await createAuthDeviceSupportApi(context).updateFeatureSwitches(
+        inbox.owner.actor,
+        {
+          [FeatureSwitchKey.Computers]: true,
+        },
+      );
+      const next = inbox.mention(
+        "Queue after enabling Computers",
+        3,
+        "C_COMPUTERS",
+      );
+      await inbox.owner.run(() => {
+        return slackDelivery(inbox.home.teamId, next);
+      });
+      expect(outboundSlack()).toContainEqual(
+        expect.objectContaining({
+          channel: next.channel,
+          thread_ts: next.ts,
+          text: expect.stringContaining("https://app.okou.ai/computers"),
         }),
       );
       const events = await threadEvents(inbox.owner.actor);
@@ -1010,7 +1038,9 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(executionEnvironment(execution)).toMatchObject({
         OKOU_CURRENT_INTEGRATION: "slack",
       });
-      expect(execution.appendSystemPrompt).toContain("Slack User");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "Slack User",
+      );
       const sessionId = await reply(
         execution,
         "Here is the original Slack summary",
@@ -1321,7 +1351,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     },
   );
 
-  it("integrations.bdd-052 posts a threaded Upgrade to Pro Slack DM reply without attribution and toggles DM status when the workspace has no spendable credits", async () => {
+  it("integrations.bdd-052 posts a threaded Upgrade to Pro Slack DM reply and toggles DM status when the workspace has no spendable credits", async () => {
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-slack-052-key");
     const actor = bdd.user();
     await bdd.completeOnboarding(actor);
@@ -1364,9 +1394,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       channel: "D_BDD_052",
       thread_ts: dmEvent.ts,
       text: expect.stringContaining("Upgrade to Pro"),
-    });
-    expect(replies[0]).not.toMatchObject({
-      text: expect.stringContaining("Sent via"),
     });
     expect(slackThreadStatuses()).toStrictEqual([
       expect.objectContaining({ status: "processing" }),

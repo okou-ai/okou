@@ -127,10 +127,6 @@ function getInternalAllowedLiterals() {
       "locale-neutral serialized agent prompt metadata",
     ],
     [
-      "src/signals/activity-page/log-detail-utils.ts\u0000null",
-      "JSON null literal in user-visible diagnostic serialization",
-    ],
-    [
       "src/signals/okou-page/tiptap-workflow-composer.ts\u0000paragraph+",
       "Tiptap document schema expression",
     ],

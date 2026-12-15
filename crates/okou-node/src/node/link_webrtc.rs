@@ -22,6 +22,7 @@ use super::{
     session::{self, LinkKind},
 };
 
+mod trickle;
 const CHANNEL: &str = "okou-node-v2";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SCTP_CHUNK_BYTES: usize = 16 * 1024;
@@ -32,7 +33,7 @@ struct Message {
 }
 
 async fn read_sdp(client: &Client, url: &str, token: &str) -> Option<String> {
-    let mut delay = Duration::from_millis(150);
+    let mut delay = Duration::from_millis(75);
     loop {
         let messages = client
             .get(url)
@@ -63,11 +64,7 @@ async fn peer(config: RTCConfiguration) -> webrtc::error::Result<RTCPeerConnecti
         .await
 }
 
-async fn answer(
-    pc: &RTCPeerConnection,
-    offer: String,
-    ready: mpsc::Sender<PollDataChannel>,
-) -> webrtc::error::Result<String> {
+fn listen(pc: &RTCPeerConnection, ready: mpsc::Sender<PollDataChannel>) {
     pc.on_data_channel(Box::new(move |dc| {
         let ready = ready.clone();
         Box::pin(async move {
@@ -91,12 +88,21 @@ async fn answer(
             }));
         })
     }));
+}
+
+async fn answer(
+    pc: &RTCPeerConnection,
+    offer: String,
+    ready: mpsc::Sender<PollDataChannel>,
+) -> webrtc::error::Result<String> {
+    listen(pc, ready);
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
     let answer = pc.create_answer(None).await?;
     let mut gathered = pc.gathering_complete_promise().await;
     pc.set_local_description(answer).await?;
-    let _ = gathered.recv().await;
+    // STUN may be unreachable even when local candidates are usable.
+    let _ = time::timeout(Duration::from_millis(350), gathered.recv()).await;
     Ok(pc
         .local_description()
         .await
@@ -132,6 +138,10 @@ pub(super) async fn run_on(
     cancel: CancellationToken,
     kind: LinkKind,
     deadline: Option<u64>,
+    trickle: Option<(
+        crate::pipe_host::RtcChannels,
+        mpsc::Receiver<serde_json::Value>,
+    )>,
 ) {
     let Ok(pc) = remote_peer().await else { return };
     let expiry = async {
@@ -145,10 +155,22 @@ pub(super) async fn run_on(
         }
     };
     tokio::pin!(expiry);
+    // Leave a little slack beyond the browser's three-second setup budget.
+    let setup_timeout = if trickle.is_some() {
+        Duration::from_secs(4)
+    } else {
+        SETUP_TIMEOUT
+    };
+    let negotiate = async {
+        match trickle {
+            Some((channels, inbox)) => trickle::connect(&pc, token, &channels.answer, inbox).await,
+            None => connect(&pc, pipe_id, token).await,
+        }
+    };
     let channel = tokio::select! {
         () = &mut expiry => None,
         () = cancel.cancelled() => None,
-        result = time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)) => {
+        result = time::timeout(setup_timeout, negotiate) => {
             result.ok().flatten()
         }
     };
@@ -243,6 +265,7 @@ where
     outcome.termination
 }
 
+#[cfg(test)]
 async fn offer(
     pc: &RTCPeerConnection,
     exchange: impl AsyncFnOnce(String) -> Option<String>,
@@ -267,35 +290,6 @@ async fn offer(
     let mut channel = PollDataChannel::new(rx.recv().await?.ok()?);
     channel.set_read_buf_capacity(16384);
     Some(channel)
-}
-
-pub(super) async fn dial<F: Future>(
-    pipe_id: &str,
-    token: &str,
-    run: impl FnOnce(io::DuplexStream) -> F,
-) {
-    let Ok(pc) = remote_peer().await else { return };
-    let setup = offer(&pc, async |sdp| {
-        let client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
-        let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-        client
-            .post(format!("{base}-offer/messages"))
-            .bearer_auth(token)
-            .json(&serde_json::json!({"name":"offer","data":sdp}))
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?;
-        read_sdp(&client, &format!("{base}-answer/messages?limit=1"), token).await
-    });
-    if let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, setup).await {
-        bridge(channel, run).await;
-    }
-    let _ = pc.close().await;
 }
 
 #[cfg(test)]

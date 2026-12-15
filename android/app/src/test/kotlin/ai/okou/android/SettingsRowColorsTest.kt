@@ -18,14 +18,19 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -166,6 +171,48 @@ class SettingsRowColorsTest {
         assertSlotColor("check icon", expected)
         assertSlotColor("custom mark", expected)
         assertRowSurface(row, colors.secondaryContainer)
+    }
+
+    @Test
+    fun radioLeadingSlotTracksSelectionAndDimsWhenDisabled() {
+        val selected = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
+        render {
+            SettingsRadioRow(
+                "Model option",
+                selected = selected.value,
+                enabled = enabled.value,
+                supportingText = "Supporting detail",
+                modifier = Modifier.testTag("radio-leading"),
+                leading = { ColorSlot("radio icon") },
+                onClick = {},
+            )
+        }
+        assertSlotColor("radio icon", colors.onSurfaceVariant)
+
+        compose.runOnIdle { selected.value = true }
+        assertSlotColor("radio icon", colors.onSecondaryContainer)
+
+        compose.runOnIdle { enabled.value = false }
+        assertSlotColor("radio icon", disabled.compositeOver(colors.secondaryContainer))
+
+        compose.runOnIdle { selected.value = false }
+        assertSlotColor("radio icon", disabled.compositeOver(surface))
+    }
+
+    @Test
+    fun settingsSectionLeadingSlotUsesOnSurfaceVariantAndMergesIntoOneHeading() {
+        render {
+            SettingsSection("ChatGPT", leading = { ColorSlot("section icon") }) {
+                Text("Account row")
+            }
+        }
+        assertSlotColor("section icon", colors.onSurfaceVariant)
+        compose
+            .onNode(isHeading() and hasText("ChatGPT"))
+            .assertIsDisplayed()
+            .assertTextEquals("ChatGPT")
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
     }
 
     private fun render(content: @Composable () -> Unit) {

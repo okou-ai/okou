@@ -1,8 +1,4 @@
-import { waitUntil } from "../context/wait-until";
-import {
-  projectCommittedChatThreadSearch$,
-  publishChatThreadMessageCreated$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -239,27 +235,6 @@ const cancelSlackSessionRuns$ = command(
   },
 );
 
-const publishStoppedSlackSession$ = command(
-  async (
-    { set },
-    scope: SlackSessionStopScope,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    for (const route of scope.routes) {
-      await set(
-        publishChatThreadMessageCreated$,
-        {
-          userId: scope.userId,
-          orgId: scope.orgId,
-          threadId: route.chatThreadId,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-    }
-  },
-);
-
 const postSlackSessionStopNotice$ = command(
   async (
     { set },
@@ -400,20 +375,17 @@ export const stopSlackSession$ = command(
       stopped = inputsStopped || runsCancelled;
       if (stopped) {
         for (const route of scope.routes) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: scope.userId,
-                orgId: scope.orgId,
-                threadId: route.chatThreadId,
-              },
-              signal,
-            ),
+          await set(
+            publishCommittedChatThreadEvents$,
+            {
+              userId: scope.userId,
+              orgId: scope.orgId,
+              threadId: route.chatThreadId,
+            },
+            signal,
           );
+          signal.throwIfAborted();
         }
-        await set(publishStoppedSlackSession$, scope, signal);
-        signal.throwIfAborted();
       }
     }
     const status = await set(

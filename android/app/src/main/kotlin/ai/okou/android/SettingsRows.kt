@@ -67,14 +67,38 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(
+    title: String,
+    leading: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            title,
-            Modifier.padding(horizontal = 8.dp).semantics { heading() },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.titleSmall,
-        )
+        val headingColor = MaterialTheme.colorScheme.onSurfaceVariant
+        if (leading == null) {
+            Text(
+                title,
+                Modifier.padding(horizontal = 8.dp).semantics { heading() },
+                color = headingColor,
+                style = MaterialTheme.typography.titleSmall,
+            )
+        } else {
+            Row(
+                Modifier.padding(horizontal = 8.dp).semantics(mergeDescendants = true) {
+                    heading()
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides headingColor) {
+                    leading()
+                }
+                Text(
+                    title,
+                    color = headingColor,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
         content()
     }
 }
@@ -413,7 +437,8 @@ internal fun SettingsTrigger(
             }
         }
     }
-    if (showContent && LocalDestinationInteractive.current) content { open = false }
+    val activated = rememberDestinationActivated(showContent)
+    if (showContent && LocalDestinationInteractive.current && activated) content { open = false }
     LaunchedWhenInteractive(
         open,
         enabled,
@@ -461,6 +486,7 @@ internal fun SettingsRadioRow(
     enabled: Boolean,
     supportingText: String?,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -490,6 +516,11 @@ internal fun SettingsRadioRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (leading != null) {
+                CompositionLocalProvider(LocalContentColor provides supportingColor) {
+                    leading()
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     title,

@@ -185,9 +185,6 @@ test("chat-cards-010 a bare GitHub action leaves the Chinese continuation in the
   await open(origin + github + "，完成后继续核对。");
   await githubCard();
   expect(screen.getByText(/，完成后继续核对。/)).toBeInTheDocument();
-  expect(
-    screen.queryByTestId("unavailable-action-card"),
-  ).not.toBeInTheDocument();
 });
 test("Escaped and heading-like labels remain literal across valid and mismatched thread actions", async () => {
   const mismatch = github.replace(
@@ -1390,9 +1387,6 @@ test("a bare action URL directly after CJK text preserves balanced parentheses a
   const card = await screen.findByTestId("banking-action-card");
   expect(within(card).getByText("Reconcile(Oct)")).toBeInTheDocument();
   expect(screen.getByText("请审批（确认后继续）")).toBeInTheDocument();
-  expect(
-    screen.queryByTestId("unavailable-action-card"),
-  ).not.toBeInTheDocument();
   expect(targets(url)).toStrictEqual([]);
 });
 
@@ -1419,8 +1413,5 @@ test("a bare action URL directly after bold punctuation becomes a card while ASC
   expect(
     screen.getByText("word", { selector: "strong" }).closest("p")?.textContent,
   ).toBe(`word${url}`);
-  expect(
-    screen.queryByTestId("unavailable-action-card"),
-  ).not.toBeInTheDocument();
   expect(targets(url)).toStrictEqual([]);
 });

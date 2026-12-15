@@ -190,13 +190,14 @@ class SettingsModalLayoutTest {
         val limitedHeight = mutableStateOf(false)
         compose.setContent {
             val page = step.value
-            val height = if (page == "Preview") 96.dp else 216.dp
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalPlatformAnimationScale provides scale,
                 ) {
                     SettingsSheet(
+                        page = page,
+                        pageDepth = { if (it == "Access") 1 else 0 },
                         title = "$page heading",
                         onDismiss = {},
                         modifier =
@@ -206,11 +207,10 @@ class SettingsModalLayoutTest {
                                 ),
                         actions = { Text("Done", Modifier.height(48.dp)) },
                         pinActions = true,
-                        contentKey = page,
                         animateSize = true,
-                        navigationDepth = if (page == "Access") 1 else 0,
-                    ) {
-                        Text(page, Modifier.fillMaxWidth().height(height))
+                    ) { entryPage ->
+                        val height = if (entryPage == "Preview") 96.dp else 216.dp
+                        Text(entryPage, Modifier.fillMaxWidth().height(height))
                     }
                 }
             }
@@ -304,23 +304,29 @@ class SettingsModalLayoutTest {
         val detail = mutableStateOf(false)
         val scale = mutableFloatStateOf(1f)
         val mounted = mutableSetOf<Boolean>()
+        val interactivePages = mutableSetOf<Boolean>()
         compose.setContent {
             val showingDetail = detail.value
             OkouTheme(false) {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                     SettingsSheet(
+                        page = showingDetail,
+                        pageDepth = { if (it) 1 else 0 },
                         title = if (showingDetail) "Details" else "Options",
                         onDismiss = {},
                         modifier = Modifier.testTag("options-sheet"),
                         onBack = if (showingDetail) ({ detail.value = false }) else null,
-                        contentKey = showingDetail,
-                        navigationDepth = if (showingDetail) 1 else 0,
-                    ) {
-                        DisposableEffect(showingDetail) {
-                            mounted += showingDetail
-                            onDispose { mounted -= showingDetail }
+                    ) { entryDetail ->
+                        val interactive = LocalDestinationInteractive.current
+                        DisposableEffect(entryDetail) {
+                            mounted += entryDetail
+                            onDispose { mounted -= entryDetail }
                         }
-                        if (showingDetail) {
+                        DisposableEffect(entryDetail, interactive) {
+                            if (interactive) interactivePages += entryDetail
+                            onDispose { if (interactive) interactivePages -= entryDetail }
+                        }
+                        if (entryDetail) {
                             Text("Detail body", Modifier.height(72.dp))
                         } else {
                             TextButton(
@@ -361,7 +367,8 @@ class SettingsModalLayoutTest {
             drawFrames(3)
             compose.runOnIdle {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertEquals(setOf(true), mounted)
+                assertEquals(setOf(true), interactivePages)
+                assertEquals(setOf(false, true), mounted)
             }
             open.assertDoesNotExist()
             options.assertDoesNotExist()
@@ -388,13 +395,19 @@ class SettingsModalLayoutTest {
             compose.onNodeWithText("Detail body").assertDoesNotExist()
             details.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(200)
-            compose.runOnIdle { assertEquals(setOf(false), mounted) }
+            compose.runOnIdle {
+                assertEquals(setOf(false), interactivePages)
+                assertEquals(setOf(false), mounted)
+            }
             assertEquals(optionsBounds, sheet.getUnclippedBoundsInRoot())
 
             compose.runOnIdle { scale.floatValue = 0f }
             open.performClick()
             drawFrames(3)
-            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            compose.runOnIdle {
+                assertEquals(setOf(true), interactivePages)
+                assertEquals(setOf(true), mounted)
+            }
             assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
             assertEquals(detailTitleStart, details.getUnclippedBoundsInRoot().left)
             back.assertExists()
@@ -414,13 +427,13 @@ class SettingsModalLayoutTest {
                 val showingDetail = detail.value
                 OkouTheme(false) {
                     SettingsSheet(
+                        page = showingDetail,
+                        pageDepth = { if (it) 2 else 1 },
                         title = if (showingDetail) "Accounts" else "Connectors",
                         onDismiss = {},
                         showBack = true,
                         onBack = if (showingDetail) ({ detail.value = false }) else null,
                         backFocus = backFocus,
-                        contentKey = showingDetail,
-                        navigationDepth = if (showingDetail) 2 else 1,
                     ) {
                         TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
                     }
@@ -469,20 +482,20 @@ class SettingsModalLayoutTest {
             }
             OkouTheme(false) {
                 SettingsSheet(
+                    page = showingDetail,
+                    pageDepth = { if (it) 2 else 1 },
                     title = if (showingDetail) "Accounts" else "Connectors",
                     onDismiss = {},
                     onBack = if (showingDetail) ({ detail.value = false }) else null,
                     actions =
                         if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
                     pinActions = true,
-                    retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
                     feedback =
                         if (showingDetail) null
                         else SettingsSheetFeedback(snackbar, manageTimeout = false),
-                    contentKey = showingDetail,
-                    navigationDepth = if (showingDetail) 2 else 1,
-                ) {
-                    if (showingDetail) Text("Account", Modifier.height(72.dp))
+                ) { entryDetail ->
+                    if (entryDetail) Text("Account", Modifier.height(72.dp))
                     else
                         Box(Modifier.height(1_200.dp)) {
                             TextButton(
@@ -537,22 +550,28 @@ class SettingsModalLayoutTest {
             val optionsScroll = ScrollState(0)
             val choices = (1..20).map { "Model $it" }
             val mounted = mutableSetOf<Boolean>()
+            val interactivePages = mutableSetOf<Boolean>()
             compose.setContent {
                 val model = showingModel.value
                 OkouTheme(false) {
                     SettingsSheet(
+                        page = model,
+                        pageDepth = { if (it) 1 else 0 },
                         title = if (model) "Model" else "Options",
                         onDismiss = {},
                         onBack = if (model) ({ showingModel.value = false }) else null,
-                        retainedScroll = optionsScroll.takeUnless { model },
-                        contentKey = model,
-                        navigationDepth = if (model) 1 else 0,
-                    ) {
-                        DisposableEffect(model) {
-                            mounted += model
-                            onDispose { mounted -= model }
+                        pageRetainedScroll = { entry -> optionsScroll.takeUnless { entry } },
+                    ) { entryModel ->
+                        val interactive = LocalDestinationInteractive.current
+                        DisposableEffect(entryModel) {
+                            mounted += entryModel
+                            onDispose { mounted -= entryModel }
                         }
-                        if (model) {
+                        DisposableEffect(entryModel, interactive) {
+                            if (interactive) interactivePages += entryModel
+                            onDispose { if (interactive) interactivePages -= entryModel }
+                        }
+                        if (entryModel) {
                             val focusedKey = remember { mutableStateOf<String?>(null) }
                             SettingsChoiceFocus(
                                 focusedKey = focusedKey,
@@ -609,12 +628,18 @@ class SettingsModalLayoutTest {
             try {
                 compose.onNodeWithContentDescription("Back").performClick()
                 drawFrames(2)
-                compose.runOnIdle { assertEquals(setOf(false), mounted) }
+                compose.runOnIdle {
+                    assertEquals(setOf(false), interactivePages)
+                    assertEquals(setOf(false, true), mounted)
+                }
                 compose.onNodeWithText("Open model").performClick()
                 drawFrames(1)
                 compose.mainClock.advanceTimeBy(200)
                 compose.waitForIdle()
-                compose.runOnIdle { assertEquals(setOf(true), mounted) }
+                compose.runOnIdle {
+                    assertEquals(setOf(true), interactivePages)
+                    assertEquals(setOf(true), mounted)
+                }
                 assertTrue(scrollRange() > 0f)
                 focusedChoice.assertIsDisplayed().assertIsFocused()
             } finally {
@@ -631,25 +656,31 @@ class SettingsModalLayoutTest {
         val detail = mutableStateOf(false)
         val overviewScroll = ScrollState(0)
         val mounted = mutableSetOf<Boolean>()
+        val interactivePages = mutableSetOf<Boolean>()
         compose.setContent {
             val showingDetail = detail.value
             OkouTheme(false) {
                 SettingsSheet(
+                    page = showingDetail,
+                    pageDepth = { if (it) 2 else 1 },
                     title = if (showingDetail) "Accounts" else "Connectors",
                     onDismiss = {},
                     onBack = if (showingDetail) ({ detail.value = false }) else null,
                     actions =
                         if (showingDetail) null else ({ Text("Manage", Modifier.height(48.dp)) }),
                     pinActions = true,
-                    retainedScroll = overviewScroll.takeUnless { showingDetail },
-                    contentKey = showingDetail,
-                    navigationDepth = if (showingDetail) 2 else 1,
-                ) {
-                    DisposableEffect(showingDetail) {
-                        mounted += showingDetail
-                        onDispose { mounted -= showingDetail }
+                    pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
+                ) { entryDetail ->
+                    val interactive = LocalDestinationInteractive.current
+                    DisposableEffect(entryDetail) {
+                        mounted += entryDetail
+                        onDispose { mounted -= entryDetail }
                     }
-                    if (showingDetail) {
+                    DisposableEffect(entryDetail, interactive) {
+                        if (interactive) interactivePages += entryDetail
+                        onDispose { if (interactive) interactivePages -= entryDetail }
+                    }
+                    if (entryDetail) {
                         Text("Account", Modifier.height(48.dp))
                     } else {
                         Column(Modifier.fillMaxWidth()) {
@@ -682,7 +713,8 @@ class SettingsModalLayoutTest {
             open.performClick()
             drawFrames(3)
             compose.runOnIdle {
-                assertEquals(setOf(true), mounted)
+                assertEquals(setOf(true), interactivePages)
+                assertEquals(setOf(false, true), mounted)
                 assertEquals(previousOffset, overviewScroll.value)
             }
             manage.assertDoesNotExist()
@@ -690,17 +722,22 @@ class SettingsModalLayoutTest {
 
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
-            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            compose.runOnIdle {
+                assertEquals(setOf(true), interactivePages)
+                assertEquals(setOf(true), mounted)
+            }
             compose.onNodeWithText("Account").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
             drawFrames(3)
             compose.runOnIdle {
-                assertEquals(setOf(false), mounted)
+                assertEquals(setOf(false), interactivePages)
+                assertEquals(setOf(false, true), mounted)
                 assertEquals(previousOffset, overviewScroll.value)
             }
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
             compose.runOnIdle {
+                assertEquals(setOf(false), interactivePages)
                 assertEquals(setOf(false), mounted)
                 assertEquals(previousOffset, overviewScroll.value)
             }

@@ -10,12 +10,11 @@ import { and, eq } from "drizzle-orm";
 import { db$ } from "../external/db";
 import {
   normaliseCustomConnectorRow,
-  serialiseCustomConnector,
+  serialiseCustomConnectorWithManagedStatus,
 } from "./custom-connector.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import {
   createCustomConnectorConnectedConnections,
-  customConnectorDefinitionConnectedAccount,
   createCustomConnectorValueMarkers,
 } from "./custom-connector-credential-access.service";
 
@@ -84,20 +83,10 @@ export function createCustomConnectorList(
       get(connectedConnections$),
     ]);
     return definitions.map((definition) => {
-      if (!isIntegrationManagedCustomConnector(definition)) {
-        return serialiseCustomConnector({ row: definition });
-      }
-      const connectedAccount = customConnectorDefinitionConnectedAccount({
-        connectedConnections,
+      return serialiseCustomConnectorWithManagedStatus({
         definition,
-      });
-      return serialiseCustomConnector({
-        row: definition,
-        managedStatus: {
-          valueMarkers: markers,
-          connectedAccountId: connectedAccount?.id ?? null,
-          connectedAccountUpdatedAt: connectedAccount?.updatedAt,
-        },
+        valueMarkers: markers,
+        connectedConnections,
       });
     });
   });

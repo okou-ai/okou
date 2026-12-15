@@ -20,6 +20,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSegmentedListItemColors
@@ -113,8 +114,8 @@ internal fun ConnectorPermissionsScreen(
             state.permissions.notice().takeIf { ready },
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
-    val interactive = LocalDestinationInteractive.current
-    SideEffect { if (interactive) announcements.retain(notices.map { it.round }) }
+    val resumed = rememberDestinationResumed()
+    SideEffect { if (resumed) announcements.retain(notices.map { it.round }) }
 
     fun close() {
         if (saving) return

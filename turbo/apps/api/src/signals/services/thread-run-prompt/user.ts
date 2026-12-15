@@ -7,17 +7,31 @@ export function createUserPrompt(
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
     const member = await get(memberMetadata$);
-    const lines = ["# Current User Info"];
-    if (member.profile?.name) {
-      lines.push(`Name: ${member.profile.name}`);
-    }
-    if (member.profile?.email) {
-      lines.push(`Email: ${member.profile.email}`);
-    }
-    lines.push(`Timezone: ${member.preferences?.timezone ?? "UTC"}`);
     return {
-      systemPromptVariables: { userIdentity: lines.join("\n") },
+      systemPromptVariables: {
+        userIdentity: userIdentity(
+          member.profile?.name,
+          member.profile?.email,
+          member.preferences?.timezone,
+        ),
+      },
       userPromptVariables: {},
     };
   });
+}
+
+export function userIdentity(
+  name: string | null | undefined,
+  email: string | null | undefined,
+  timezone: string | null | undefined,
+) {
+  const lines = ["# Current User Info"];
+  if (name) {
+    lines.push(`Name: ${name}`);
+  }
+  if (email) {
+    lines.push(`Email: ${email}`);
+  }
+  lines.push(`Timezone: ${timezone ?? "UTC"}`);
+  return lines.join("\n");
 }

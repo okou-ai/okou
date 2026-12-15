@@ -1,5 +1,3 @@
-// TODO(#8609): split AutoRechargeSection to comply with max-lines-per-function (128)
-// oxlint-disable max-lines-per-function
 import {
   useGet,
   useSet,
@@ -14,19 +12,130 @@ import { Input, Switch } from "@okouai/ui";
 import {
   autoRechargeConfig$,
   autoRechargeDirty$,
+  autoRechargeDraft$,
   discardAutoRecharge$,
-  pendingEnabled$,
-  setPendingEnabled$,
-  formThreshold$,
-  formAmount$,
-  setFormThreshold$,
-  setFormAmount$,
   saveAutoRecharge$,
+  updateAutoRechargeDraft$,
 } from "../../signals/okou-page/billing.ts";
 import { UnsavedBar } from "./unsaved-bar.tsx";
 import { usdFormat$ } from "../../signals/locale-formatters.ts";
 
 const CREDITS_PER_DOLLAR = 1000;
+
+function onDigitsChange(onValue: (next: string) => void) {
+  return (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.value;
+    if (v === "" || /^\d+$/.test(v)) {
+      onValue(v);
+    }
+  };
+}
+
+function AutoRechargeFields({
+  amountValue,
+  dollarAmount,
+  onAmountChange,
+  onThresholdChange,
+  thresholdValue,
+}: {
+  readonly amountValue: string;
+  readonly dollarAmount: string;
+  readonly onAmountChange: (v: string) => void;
+  readonly onThresholdChange: (v: string) => void;
+  readonly thresholdValue: string;
+}) {
+  const { t } = useTranslation();
+  const inputRowClass = "h-9 w-[200px] shrink-0";
+  return (
+    <>
+      <div className="h-0 border-t border-t-gray-400 mx-5" />
+      <div className="flex items-center justify-between gap-4 px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.billing.autoRecharge.thresholdTitle;
+            })}
+          </p>
+          <p className="text-[13px] text-muted-foreground mt-0.5">
+            {t(($) => {
+              return $.billing.autoRecharge.thresholdDescription;
+            })}
+          </p>
+        </div>
+        <Input
+          type="text"
+          inputMode="numeric"
+          value={thresholdValue}
+          onChange={onDigitsChange(onThresholdChange)}
+          placeholder={t(($) => {
+            return $.billing.autoRecharge.thresholdPlaceholder;
+          })}
+          className={inputRowClass}
+          aria-label={t(($) => {
+            return $.billing.autoRecharge.thresholdAria;
+          })}
+        />
+      </div>
+      <div className="h-0 border-t border-t-gray-400 mx-5" />
+      <div className="flex items-center justify-between gap-4 px-5 py-4">
+        <div className="min-w-0 flex flex-col gap-1">
+          <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
+            {dollarAmount}
+          </span>
+          <p className="text-[13px] font-normal text-muted-foreground">
+            {t(($) => {
+              return $.billing.autoRecharge.amountTitle;
+            })}
+          </p>
+        </div>
+        <div className="relative w-[200px] shrink-0">
+          <Input
+            type="text"
+            inputMode="numeric"
+            value={amountValue}
+            onChange={onDigitsChange(onAmountChange)}
+            placeholder="100000"
+            className={`${inputRowClass} pr-[4.25rem] tabular-nums`}
+            aria-label={t(($) => {
+              return $.billing.autoRecharge.amountAria;
+            })}
+          />
+          <span
+            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground"
+            aria-hidden
+          >
+            {t(($) => {
+              return $.billing.common.credits;
+            })}
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function resolveAutoRechargeFormValues(
+  loading: boolean,
+  enabled: boolean,
+  thresholdNum: number,
+  amountNum: number,
+) {
+  if (loading) {
+    return null;
+  }
+  if (!enabled) {
+    return { enabled: false as const };
+  }
+  if (
+    !Number.isFinite(thresholdNum) ||
+    thresholdNum <= 0 ||
+    !Number.isFinite(amountNum) ||
+    amountNum < CREDITS_PER_DOLLAR
+  ) {
+    return null;
+  }
+  return { enabled: true as const, threshold: thresholdNum, amount: amountNum };
+}
 
 export function AutoRechargeSection({
   allowed,
@@ -48,14 +157,8 @@ export function AutoRechargeSection({
           disabledReason: undefined,
         };
 
-  const pendingEnabled = useGet(pendingEnabled$);
-  const setPendingEnabled = useSet(setPendingEnabled$);
-
-  const thresholdValue = useLastResolved(formThreshold$) ?? config.threshold;
-  const amountValue = useLastResolved(formAmount$) ?? config.amount;
-  const setThreshold = useSet(setFormThreshold$);
-  const setAmount = useSet(setFormAmount$);
-
+  const draft = useGet(autoRechargeDraft$);
+  const updateDraft = useSet(updateAutoRechargeDraft$);
   const dirty = useLastResolved(autoRechargeDirty$) ?? false;
   const discard = useSet(discardAutoRecharge$);
   const [saveLoadable, doSave] = useLoadableSet(saveAutoRecharge$);
@@ -66,50 +169,21 @@ export function AutoRechargeSection({
     return null;
   }
 
-  const { enabled } = config;
-  const displayEnabled = pendingEnabled !== null ? pendingEnabled : enabled;
+  const displayEnabled = draft.enabled ?? config.enabled;
+  const thresholdValue = draft.threshold ?? config.threshold;
+  const amountValue = draft.amount ?? config.amount;
   const amountNum = Number(amountValue);
-  const amountParsed = Number.isFinite(amountNum) ? amountNum : 0;
   const dollarAmount = usdFormat.format(
-    amountParsed > 0 ? amountParsed / CREDITS_PER_DOLLAR : 0,
+    Number.isFinite(amountNum) && amountNum > 0
+      ? amountNum / CREDITS_PER_DOLLAR
+      : 0,
   );
-
-  const parseFormNumbers = () => {
-    const tVal = Number(thresholdValue);
-    const aVal = Number(amountValue);
-    return {
-      threshold:
-        thresholdValue !== "" && Number.isFinite(tVal)
-          ? tVal
-          : Number(config.threshold),
-      amount: amountValue !== "" && Number.isFinite(aVal) ? aVal : amountNum,
-    };
-  };
-
-  const getFormValues = (): {
-    enabled: boolean;
-    threshold?: number;
-    amount?: number;
-  } | null => {
-    const { threshold: t, amount: a } = parseFormNumbers();
-    if (!loading && (!displayEnabled || (t > 0 && a >= CREDITS_PER_DOLLAR))) {
-      return {
-        enabled: displayEnabled,
-        ...(displayEnabled ? { threshold: t, amount: a } : {}),
-      };
-    }
-    return null;
-  };
-
-  const handleSave = () => {
-    const values = getFormValues();
-    if (!values) {
-      return;
-    }
-    detach(doSave(values, pageSignal), Reason.DomCallback);
-  };
-
-  const inputRowClass = "h-9 w-[200px] shrink-0";
+  const formValues = resolveAutoRechargeFormValues(
+    loading,
+    displayEnabled,
+    Number(thresholdValue || config.threshold),
+    amountNum,
+  );
 
   return (
     <>
@@ -136,7 +210,7 @@ export function AutoRechargeSection({
             <Switch
               checked={displayEnabled}
               onCheckedChange={(v) => {
-                setPendingEnabled(v === enabled ? null : v);
+                updateDraft({ enabled: v === config.enabled ? undefined : v });
               }}
               disabled={loading || saving}
               className="shrink-0"
@@ -156,82 +230,17 @@ export function AutoRechargeSection({
             </p>
           )}
           {displayEnabled && (
-            <>
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-              <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
-                    {t(($) => {
-                      return $.billing.autoRecharge.thresholdTitle;
-                    })}
-                  </p>
-                  <p className="text-[13px] text-muted-foreground mt-0.5">
-                    {t(($) => {
-                      return $.billing.autoRecharge.thresholdDescription;
-                    })}
-                  </p>
-                </div>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={thresholdValue}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v !== "" && !/^\d+$/.test(v)) {
-                      return;
-                    }
-                    setThreshold(v);
-                  }}
-                  placeholder={t(($) => {
-                    return $.billing.autoRecharge.thresholdPlaceholder;
-                  })}
-                  className={inputRowClass}
-                  aria-label={t(($) => {
-                    return $.billing.autoRecharge.thresholdAria;
-                  })}
-                />
-              </div>
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-              <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <div className="min-w-0 flex flex-col gap-1">
-                  <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-                    {dollarAmount}
-                  </span>
-                  <p className="text-[13px] font-normal text-muted-foreground">
-                    {t(($) => {
-                      return $.billing.autoRecharge.amountTitle;
-                    })}
-                  </p>
-                </div>
-                <div className="relative w-[200px] shrink-0">
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    value={amountValue}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (v !== "" && !/^\d+$/.test(v)) {
-                        return;
-                      }
-                      setAmount(v);
-                    }}
-                    placeholder="100000"
-                    className={`${inputRowClass} pr-[4.25rem] tabular-nums`}
-                    aria-label={t(($) => {
-                      return $.billing.autoRecharge.amountAria;
-                    })}
-                  />
-                  <span
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground"
-                    aria-hidden
-                  >
-                    {t(($) => {
-                      return $.billing.common.credits;
-                    })}
-                  </span>
-                </div>
-              </div>
-            </>
+            <AutoRechargeFields
+              amountValue={amountValue}
+              dollarAmount={dollarAmount}
+              thresholdValue={thresholdValue}
+              onThresholdChange={(threshold) => {
+                updateDraft({ threshold });
+              }}
+              onAmountChange={(amount) => {
+                updateDraft({ amount });
+              }}
+            />
           )}
         </div>
       </section>
@@ -239,9 +248,13 @@ export function AutoRechargeSection({
         <UnsavedBar
           pinning="scrollport"
           onDiscard={discard}
-          onSave={handleSave}
+          onSave={() => {
+            if (formValues) {
+              detach(doSave(formValues, pageSignal), Reason.DomCallback);
+            }
+          }}
           saving={saving}
-          saveDisabled={getFormValues() === null}
+          saveDisabled={formValues === null}
           testId="auto-recharge-unsaved-bar"
         />
       )}

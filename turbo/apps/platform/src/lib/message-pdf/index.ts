@@ -110,7 +110,7 @@ export async function generateMessagePdfBlob(
   resources: {
     readonly imageUrls: ReadonlyMap<string, string>;
     readonly fileCards?: ReadonlyMap<string, string>;
-    readonly htmlPreview?: boolean;
+    readonly htmlPreview?: "chat" | "report" | false;
     readonly footnotes?: boolean;
   },
   signal: AbortSignal,

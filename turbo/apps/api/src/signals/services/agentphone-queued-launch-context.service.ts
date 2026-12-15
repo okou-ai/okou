@@ -12,7 +12,29 @@ import { agentphoneDeliveryTargetSchema } from "./agentphone-chat-callback-paylo
 import { buildAgentPhonePrompt } from "./agentphone-prompt";
 import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  chatThreadOwnerJoinCondition,
+  createQueuedDelivery,
+  type IntegrationLaunchSource,
+  requireNonNullFields,
+} from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
+
+const REQUIRED_AGENTPHONE_LAUNCH_FIELDS = [
+  "messageText",
+  "threadContext",
+  "messageId",
+  "rootMessageId",
+  "channel",
+  "isGroup",
+  "phoneHandle",
+  "fromNumber",
+  "toNumber",
+  "userLinkId",
+  "agentphoneAgentId",
+] as const;
 
 type AgentPhoneLaunchContextRow = Pick<
   typeof chatAgentphoneContext.$inferSelect,
@@ -29,58 +51,37 @@ type AgentPhoneLaunchContextRow = Pick<
   | "toNumber"
   | "userLinkId"
   | "agentphoneAgentId"
-> & {};
+>;
 
 function requiredAgentPhoneLaunchContext(
   row: AgentPhoneLaunchContextRow | undefined,
 ) {
-  if (
-    !row ||
-    row.messageText === null ||
-    row.threadContext === null ||
-    row.messageId === null ||
-    row.rootMessageId === null ||
-    row.channel === null ||
-    row.isGroup === null ||
-    row.phoneHandle === null ||
-    row.fromNumber === null ||
-    row.toNumber === null ||
-    row.userLinkId === null ||
-    row.agentphoneAgentId === null
-  ) {
-    return null;
-  }
-  return {
-    ...row,
-    messageText: row.messageText,
-    threadContext: row.threadContext,
-    messageId: row.messageId,
-    rootMessageId: row.rootMessageId,
-    channel: row.channel,
-    isGroup: row.isGroup,
-    phoneHandle: row.phoneHandle,
-    fromNumber: row.fromNumber,
-    toNumber: row.toNumber,
-    userLinkId: row.userLinkId,
-    agentphoneAgentId: row.agentphoneAgentId,
-  };
-}
-
-interface AgentPhoneLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly contextId?: string;
+  return requireNonNullFields(row, REQUIRED_AGENTPHONE_LAUNCH_FIELDS);
 }
 
 export type AgentPhoneThreadContext = ReturnType<
   typeof requiredAgentPhoneLaunchContext
 >;
 
-export function createAgentPhoneLaunchContext(args: AgentPhoneLaunchSource) {
+export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<AgentPhoneThreadContext> => {
     const db = get(db$);
+    const ownedUserLinkExists = (
+      table: typeof agentphoneUserLinks | typeof whatsappUserLinks,
+    ) => {
+      return exists(
+        db
+          .select({ id: table.id })
+          .from(table)
+          .where(
+            and(
+              eq(table.id, chatAgentphoneContext.userLinkId),
+              eq(table.userId, args.userId),
+              eq(table.orgId, args.orgId),
+            ),
+          ),
+      );
+    };
     const [row] = await db
       .select({
         messageText: chatAgentphoneContext.messageText,
@@ -100,63 +101,23 @@ export function createAgentPhoneLaunchContext(args: AgentPhoneLaunchSource) {
       .from(chatEvents)
       .innerJoin(
         chatAgentphoneContext,
-        and(
-          eq(chatAgentphoneContext.id, chatEvents.contextId),
-          eq(chatAgentphoneContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatAgentphoneContext.id,
+          chatAgentphoneContext.chatThreadId,
         ),
       )
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
+      .innerJoin(chatThreads, chatThreadOwnerJoinCondition(args))
       .where(
         and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "agentphone"),
-          args.contextId === undefined
-            ? undefined
-            : eq(chatAgentphoneContext.id, args.contextId),
+          chatEventLaunchWhere(args, "agentphone", chatAgentphoneContext.id),
           or(
             and(
               ne(chatAgentphoneContext.channel, "whatsapp"),
-              exists(
-                db
-                  .select({ id: agentphoneUserLinks.id })
-                  .from(agentphoneUserLinks)
-                  .where(
-                    and(
-                      eq(
-                        agentphoneUserLinks.id,
-                        chatAgentphoneContext.userLinkId,
-                      ),
-                      eq(agentphoneUserLinks.userId, args.userId),
-                      eq(agentphoneUserLinks.orgId, args.orgId),
-                    ),
-                  ),
-              ),
+              ownedUserLinkExists(agentphoneUserLinks),
             ),
             and(
               eq(chatAgentphoneContext.channel, "whatsapp"),
-              exists(
-                db
-                  .select({ id: whatsappUserLinks.id })
-                  .from(whatsappUserLinks)
-                  .where(
-                    and(
-                      eq(
-                        whatsappUserLinks.id,
-                        chatAgentphoneContext.userLinkId,
-                      ),
-                      eq(whatsappUserLinks.userId, args.userId),
-                      eq(whatsappUserLinks.orgId, args.orgId),
-                    ),
-                  ),
-              ),
+              ownedUserLinkExists(whatsappUserLinks),
             ),
           ),
         ),
@@ -184,12 +145,11 @@ export function agentphoneDeliveryFromContext(
   });
 }
 
-export function createAgentPhoneQueuedDelivery(args: AgentPhoneLaunchSource) {
-  const context$ = createAgentPhoneLaunchContext(args);
-  return computed(async (get) => {
-    const context = await get(context$);
-    return context ? agentphoneDeliveryFromContext(context) : null;
-  });
+export function createAgentPhoneQueuedDelivery(args: IntegrationLaunchSource) {
+  return createQueuedDelivery(
+    createAgentPhoneLaunchContext(args),
+    agentphoneDeliveryFromContext,
+  );
 }
 
 export const loadAgentPhoneActivePrompt$ = command(

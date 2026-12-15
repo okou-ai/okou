@@ -12,6 +12,39 @@ export type BrowserChatWindow = Binding & {
   readonly expiresAt: Date;
 };
 
+export function browserChatWindowColumns<
+  T extends {
+    readonly chatThreadId: unknown;
+    readonly instanceId: unknown;
+    readonly state: unknown;
+    readonly primaryWindowId: unknown;
+    readonly expiresAt: unknown;
+  },
+>(
+  source: T,
+): Pick<
+  T,
+  "chatThreadId" | "instanceId" | "state" | "primaryWindowId" | "expiresAt"
+> {
+  return {
+    chatThreadId: source.chatThreadId,
+    instanceId: source.instanceId,
+    state: source.state,
+    primaryWindowId: source.primaryWindowId,
+    expiresAt: source.expiresAt,
+  };
+}
+
+export function clearedBrowserWindowValues(updatedAt: Date) {
+  return {
+    instanceId: null,
+    state: null,
+    primaryWindowId: null,
+    expiresAt: null,
+    updatedAt,
+  };
+}
+
 /** The database permits an absent binding, never a partially initialized one. */
 export function browserChatWindow(chat: Binding): BrowserChatWindow | null {
   if (chat.state === null) {

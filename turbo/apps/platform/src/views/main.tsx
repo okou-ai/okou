@@ -7,7 +7,6 @@ import { BillingFeedbackSurvey } from "./okou-page/components/billing-feedback-s
 import { Router } from "./router.tsx";
 import { ClerkOptionsProvider } from "./clerk-options-provider.tsx";
 import { FeatureGuideDialog } from "./components/feature-guide-dialog.tsx";
-import { InspectLogFileInput } from "./inspect-log-file-input.tsx";
 import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
 import { rootSignal$ } from "../signals/root-signal.ts";
@@ -124,7 +123,6 @@ export const setupRouter = (
             <Router />
           </ClerkOptionsProvider>
           <GlobalKeyboardShortcuts />
-          <InspectLogFileInput />
           <FeatureGuideDialog />
           <BillingFeedbackSurvey />
           <InstatusStatusNotice />

@@ -1,5 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
 import {
   boolean,
   number,
@@ -9,11 +7,15 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { env } from "../../lib/env";
+import {
+  isTimestampWithinSeconds,
+  signJsonToken,
+  verifyJsonToken,
+} from "../../lib/signed-token";
 import { now } from "../../lib/time";
-import { safeJsonParse } from "../utils";
 
 const START_MAX_AGE_SECONDS = 15 * 60;
+const START_DOMAIN_PREFIX = "slack-connector-start-v1:";
 export const SLACK_CONNECTOR_OAUTH_STATE_PREFIX = "slack-connector.";
 
 export const slackConnectorOAuthContextSchema = object({
@@ -40,50 +42,31 @@ const startSchema = slackConnectorOAuthContextSchema.extend({
   issuedAt: number().int(),
 });
 
-function sign(payload: string): string {
-  return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-    .update(`slack-connector-start-v1:${payload}`)
-    .digest("base64url");
-}
-
 /** Only authenticated integration endpoints may mint a connector start link. */
 export function buildSlackConnectorOAuthStartUrl(
   apiOrigin: string,
   context: SlackConnectorOAuthContext,
 ): string {
-  const payload = Buffer.from(
-    JSON.stringify({ ...context, issuedAt: Math.floor(now() / 1000) }),
-  ).toString("base64url");
   const routeFlow = context.flow === "switch" ? "connect" : context.flow;
   const url = new URL(`/api/slack/oauth/${routeFlow}`, apiOrigin);
-  url.searchParams.set("connectorState", `${payload}.${sign(payload)}`);
+  url.searchParams.set(
+    "connectorState",
+    signJsonToken(
+      { ...context, issuedAt: Math.floor(now() / 1000) },
+      { domainPrefix: START_DOMAIN_PREFIX },
+    ),
+  );
   return url.toString();
 }
 
 export function verifySlackConnectorOAuthStart(
   state: string,
 ): SlackConnectorOAuthContext | null {
-  const [payload, signature, extra] = state.split(".");
-  if (!payload || !signature || extra) {
-    return null;
-  }
-  const expected = Buffer.from(sign(payload));
-  const actual = Buffer.from(signature);
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-    return null;
-  }
-  const parsed = startSchema.safeParse(
-    safeJsonParse(Buffer.from(payload, "base64url").toString()),
-  );
-  if (!parsed.success) {
-    return null;
-  }
-  const timestamp = Math.floor(now() / 1000);
-  if (
-    parsed.data.issuedAt > timestamp + 60 ||
-    timestamp - parsed.data.issuedAt > START_MAX_AGE_SECONDS
-  ) {
-    return null;
-  }
-  return parsed.data;
+  const parsed = verifyJsonToken(state, startSchema, {
+    domainPrefix: START_DOMAIN_PREFIX,
+  });
+  return parsed &&
+    isTimestampWithinSeconds(parsed.issuedAt, START_MAX_AGE_SECONDS)
+    ? parsed
+    : null;
 }

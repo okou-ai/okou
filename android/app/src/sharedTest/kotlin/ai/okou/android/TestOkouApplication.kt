@@ -22,6 +22,7 @@ import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeAccount
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceInvitation
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerService
@@ -400,7 +401,42 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
         state.value.membershipAccess?.firstOrNull { it.workspaceId == expected.workspaceId }
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
+    var canCreateWorkspaceValue = false
+    var canCreateWorkspaceAction: (NativeSession) -> Boolean = { canCreateWorkspaceValue }
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
+    var pendingInvitationsList = emptyList<WorkspaceInvitation>()
+    var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
+        pendingInvitationsList
+    }
+    private var createdWorkspaceSequence = 0
+    var acceptInvitationAction: suspend (NativeSession, String) -> String = { _, invitationId ->
+        val invitation =
+            pendingInvitationsList.firstOrNull { it.id == invitationId }
+                ?: error("Unknown invitation $invitationId")
+        pendingInvitationsList = pendingInvitationsList.filterNot { it.id == invitationId }
+        if (available.none { it.id == invitation.workspaceId }) {
+            available =
+                available +
+                    WorkspaceMembership(
+                        invitation.workspaceId,
+                        invitation.workspaceName,
+                        invitation.role,
+                        invitation.uploadedImageUrl,
+                    )
+        }
+        invitation.workspaceId
+    }
+    var createWorkspaceAction: suspend (NativeSession, String, Boolean) -> WorkspaceMembership =
+        { _, name, _ ->
+            val created =
+                WorkspaceMembership(
+                    id = "org-created-${++createdWorkspaceSequence}",
+                    name = name,
+                    role = "org:admin",
+                )
+            available = available + created
+            created
+        }
     var tokenAction: suspend (NativeSession) -> String? = { "test-token" }
     var renewTokenAction: suspend (NativeSession) -> String? = { tokenAction(it) }
     var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
@@ -430,7 +466,22 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun cachedWorkspaceMembership(expected: NativeSession) = cachedMembership(expected)
 
+    override fun canCreateWorkspace(expected: NativeSession): Boolean =
+        canCreateWorkspaceAction(expected)
+
     override suspend fun memberships(expected: NativeSession) = membershipsAction()
+
+    override suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> =
+        pendingInvitationsAction(expected)
+
+    override suspend fun acceptInvitation(expected: NativeSession, invitationId: String): String =
+        acceptInvitationAction(expected, invitationId)
+
+    override suspend fun createWorkspace(
+        expected: NativeSession,
+        name: String,
+        deterministicSlug: Boolean,
+    ): WorkspaceMembership = createWorkspaceAction(expected, name, deterministicSlug)
 
     override suspend fun token(expected: NativeSession) = tokenAction(expected)
 

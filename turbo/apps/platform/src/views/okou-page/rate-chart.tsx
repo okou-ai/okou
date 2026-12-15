@@ -43,6 +43,8 @@ export function RateChart({
         role="img"
         aria-label={label}
         viewBox={`-4 0 240 ${height}`}
+        preserveAspectRatio={compact ? "none" : undefined}
+        height={compact ? height : undefined}
         className={`w-full ${color}`}
       >
         <path
@@ -65,7 +67,14 @@ export function RateChart({
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
+        {/* A round line cap keeps the marker circular as the chart stretches. */}
+        <path
+          d={`M232 ${y(current)}h0`}
+          stroke="currentColor"
+          vectorEffect={compact ? "non-scaling-stroke" : undefined}
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
       </svg>
       {showScale && (
         <div className="flex justify-between text-xs text-muted-foreground">

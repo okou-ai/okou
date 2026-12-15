@@ -67,6 +67,7 @@ def make_app(directory, value):
             ("Helpers/agent-desktop-macos-helper", None),
             ("Helpers/rg", None),
             ("Helpers/okou-node", None),
+            ("Helpers/okou-screen", None),
         )
     ):
         source = directory / f"main-{index}.c"

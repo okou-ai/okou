@@ -66,6 +66,29 @@ function buildTelegramApiHeaders(): Record<string, string> {
   return { "Content-Type": "application/json" };
 }
 
+function telegramErrorDescription(data: unknown): string | undefined {
+  return typeof data === "object" &&
+    data !== null &&
+    "description" in data &&
+    typeof data.description === "string"
+    ? data.description
+    : undefined;
+}
+
+async function fetchTelegramResponse(
+  url: string,
+  init: RequestInit,
+): Promise<{ readonly ok: boolean; readonly response: Response }> {
+  const responseResult = await settle(accept(fetch(url, init), [200]));
+  if (responseResult.ok) {
+    return { ok: true, response: responseResult.value };
+  }
+  if (!(responseResult.error instanceof HttpStatusError)) {
+    throw responseResult.error;
+  }
+  return { ok: false, response: responseResult.error.response };
+}
+
 async function callTelegramApi<T>(
   token: string,
   method: string,
@@ -73,30 +96,14 @@ async function callTelegramApi<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const url = buildTelegramApiUrl(token, method);
-  const responseResult = await settle(
-    accept(
-      fetch(
-        `${url}${params ? `?${new URLSearchParams(params).toString()}` : ""}`,
-        { signal },
-      ),
-      [200],
-    ),
+  const { ok, response } = await fetchTelegramResponse(
+    `${url}${params ? `?${new URLSearchParams(params).toString()}` : ""}`,
+    { signal },
   );
-  let response: Response;
-  if (responseResult.ok) {
-    response = responseResult.value;
-  } else {
-    if (!(responseResult.error instanceof HttpStatusError)) {
-      throw responseResult.error;
-    }
-    response = responseResult.error.response;
-  }
 
   const data: unknown = await response.json();
-
   const errorPayload = isTelegramApiErrorPayload(data) ? data : null;
-
-  if (!responseResult.ok || errorPayload) {
+  if (!ok || errorPayload) {
     throw new TelegramApiError(
       errorPayload?.error_code ?? response.status,
       response.statusText,
@@ -246,6 +253,25 @@ export async function getUserProfilePhotos(
   return result.result.photos;
 }
 
+async function postTelegramAction(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const response = await accept(
+    fetch(buildTelegramApiUrl(token, method), {
+      method: "POST",
+      headers: buildTelegramApiHeaders(),
+      body: JSON.stringify(body),
+    }),
+    [200],
+  );
+  const data: unknown = await response.json();
+  if (isTelegramApiErrorPayload(data)) {
+    throw new Error(`Telegram API error: ${data.description}`);
+  }
+}
+
 /**
  * Send a chat action (e.g. typing indicator) to a Telegram chat.
  *
@@ -253,24 +279,15 @@ export async function getUserProfilePhotos(
  * for state-changing methods. Response failures throw — callers that want
  * best-effort behaviour wrap the call themselves.
  */
-export async function sendChatAction(
+export function sendChatAction(
   token: string,
   chatId: string,
   action: string,
 ): Promise<void> {
-  const response = await accept(
-    fetch(buildTelegramApiUrl(token, "sendChatAction"), {
-      method: "POST",
-      headers: buildTelegramApiHeaders(),
-      body: JSON.stringify({ chat_id: chatId, action }),
-    }),
-    [200],
-  );
-
-  const data: unknown = await response.json();
-  if (isTelegramApiErrorPayload(data)) {
-    throw new Error(`Telegram API error: ${data.description}`);
-  }
+  return postTelegramAction(token, "sendChatAction", {
+    chat_id: chatId,
+    action,
+  });
 }
 
 /**
@@ -279,24 +296,15 @@ export async function sendChatAction(
  * Response failures throw; callers that want best-effort cleanup should use
  * settle around this function.
  */
-export async function deleteMessage(
+export function deleteMessage(
   token: string,
   chatId: string,
   messageId: number,
 ): Promise<void> {
-  const response = await accept(
-    fetch(buildTelegramApiUrl(token, "deleteMessage"), {
-      method: "POST",
-      headers: buildTelegramApiHeaders(),
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
-    }),
-    [200],
-  );
-
-  const data: unknown = await response.json();
-  if (isTelegramApiErrorPayload(data)) {
-    throw new Error(`Telegram API error: ${data.description}`);
-  }
+  return postTelegramAction(token, "deleteMessage", {
+    chat_id: chatId,
+    message_id: messageId,
+  });
 }
 
 type TelegramResponseFailureReason = "provider_rejected" | "http_error";
@@ -459,18 +467,11 @@ export async function sendMessage(
   const data: unknown = body.value;
   const rejected = isTelegramApiErrorPayload(data);
   if (rejected || !responseResult.ok) {
-    const description =
-      typeof data === "object" &&
-      data !== null &&
-      "description" in data &&
-      typeof data.description === "string"
-        ? data.description
-        : undefined;
     return {
       kind: "telegram-error",
       reason: rejected ? "provider_rejected" : "http_error",
       status: response.status,
-      description,
+      description: telegramErrorDescription(data),
     };
   }
 
@@ -542,47 +543,20 @@ export async function sendDocument(
     payload.message_thread_id = options.messageThreadId;
   }
 
-  const responseResult = await settle(
-    accept(
-      fetch(buildTelegramApiUrl(token, "sendDocument"), {
-        method: "POST",
-        headers: buildTelegramApiHeaders(),
-        body: JSON.stringify(payload),
-      }),
-      [200],
-    ),
+  const { ok, response } = await fetchTelegramResponse(
+    buildTelegramApiUrl(token, "sendDocument"),
+    {
+      method: "POST",
+      headers: buildTelegramApiHeaders(),
+      body: JSON.stringify(payload),
+    },
   );
-  let response: Response;
-  if (responseResult.ok) {
-    response = responseResult.value;
-  } else {
-    if (!(responseResult.error instanceof HttpStatusError)) {
-      throw responseResult.error;
-    }
-    response = responseResult.error.response;
-  }
-
   const data: unknown = await response.json();
-
-  if (!responseResult.ok) {
-    const description =
-      data && typeof data === "object" && "description" in data
-        ? typeof (data as { description: unknown }).description === "string"
-          ? ((data as { description: string }).description as string)
-          : undefined
-        : undefined;
+  if (!ok || isTelegramApiErrorPayload(data)) {
     return {
       kind: "telegram-error",
       status: response.status,
-      description,
-    };
-  }
-
-  if (isTelegramApiErrorPayload(data)) {
-    return {
-      kind: "telegram-error",
-      status: response.status,
-      description: data.description,
+      description: telegramErrorDescription(data),
     };
   }
 

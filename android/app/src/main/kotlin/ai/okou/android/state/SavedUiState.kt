@@ -3,12 +3,15 @@ package ai.okou.android.state
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.artifacts.ArtifactDocumentReturn
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
+import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -369,12 +372,7 @@ internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberS
 }
 
 @Composable
-internal fun rememberDraftImageSaveTarget(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
-internal fun rememberDraftPdfSaveTarget(): MutableState<String?> = rememberSaveable {
+internal fun rememberLocalFileSaveTarget(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)
 }
 
@@ -915,9 +913,7 @@ internal fun WorkspaceNavigation.inlineArtifactPageKey(): String? =
 internal data class ArtifactsDestination(
     val sourceId: String? = null,
     val searchResultId: String? = null,
-    val searchResultIsImage: Boolean = false,
-    val searchResultIsVideo: Boolean = false,
-    val searchResultIsPdf: Boolean = false,
+    val searchResultMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
 )
 
 internal data class ConversationLinkReturn(
@@ -926,6 +922,7 @@ internal data class ConversationLinkReturn(
     val source: ConversationLinkSource,
     val fromPreview: Boolean = false,
     val preview: ArtifactPreviewVisit? = null,
+    val documentReturn: ArtifactDocumentReturn? = null,
 )
 
 @Composable
@@ -978,12 +975,27 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "messageRangeStart" to searchMessageAnchor?.range?.first,
         "messageRangeEnd" to searchMessageAnchor?.range?.last,
         "forYouReturnThread" to forYouReturnThread,
-        "artifactIsImage" to artifacts?.searchResultIsImage?.takeIf { it },
+        "artifactOpening" to
+            artifacts?.searchResultMode?.takeUnless { it == ArtifactPreviewMode.Standard }?.name,
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
-        "artifactIsVideo" to artifacts?.searchResultIsVideo?.takeIf { it },
-        "artifactIsPdf" to artifacts?.searchResultIsPdf?.takeIf { it },
     )
 }
+
+private fun restoreArtifactPreviewMode(
+    raw: Any?,
+    isImage: Any?,
+    isVideo: Any?,
+    isPdf: Any?,
+    isPresentation: Any?,
+): ArtifactPreviewMode =
+    ArtifactPreviewMode.entries.firstOrNull { it.name == raw }
+        ?: when {
+            isImage == true -> ArtifactPreviewMode.Image
+            isVideo == true -> ArtifactPreviewMode.Video
+            isPdf == true -> ArtifactPreviewMode.Pdf
+            isPresentation == true -> ArtifactPreviewMode.Presentation
+            else -> ArtifactPreviewMode.Standard
+        }
 
 private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
     val id = fields["id"] as? String
@@ -1001,9 +1013,14 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
             ArtifactsDestination(
                 sourceId = (fields["artifactSource"] as? String)?.ifEmpty { null },
                 searchResultId = (fields["artifactResult"] as? String)?.ifEmpty { null },
-                searchResultIsImage = fields["artifactIsImage"] == true,
-                searchResultIsVideo = fields["artifactIsVideo"] == true,
-                searchResultIsPdf = fields["artifactIsPdf"] == true,
+                searchResultMode =
+                    restoreArtifactPreviewMode(
+                        raw = fields["artifactOpening"],
+                        isImage = fields["artifactIsImage"],
+                        isVideo = fields["artifactIsVideo"],
+                        isPdf = fields["artifactIsPdf"],
+                        isPresentation = fields["artifactIsPresentation"],
+                    ),
             )
         } else null
     val searchMessageAnchor =
@@ -1074,6 +1091,11 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
     }
 
 private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
+
+@Composable
+internal fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
+    mutableStateOf(null)
+}
 
 @Composable
 internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit?> =
@@ -1356,9 +1378,7 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
 
 internal data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
-    val isImage: Boolean,
-    val isVideo: Boolean = false,
-    val isPdf: Boolean = false,
+    val mode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
 )
 
 internal class ArtifactPageState(
@@ -1401,15 +1421,7 @@ internal fun rememberArtifactPageState(
                             opening.query.keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
                     val savedOpeningRow = page.openingRow.takeIf { withinQueryBudget }
                     val resolvedKind = page.selectedId?.let(resolvedPreviewKind)
-                    val openingImage = opening?.let {
-                        resolvedKind?.let { kind -> kind == ArtifactKind.Image } ?: it.isImage
-                    }
-                    val openingVideo = opening?.let {
-                        resolvedKind?.let { kind -> kind == ArtifactKind.Video } ?: it.isVideo
-                    }
-                    val openingPdf = opening?.let {
-                        resolvedKind?.let { kind -> kind == ArtifactKind.Pdf } ?: it.isPdf
-                    }
+                    val openingMode = opening?.let { resolvedKind?.previewMode() ?: it.mode }
                     savedRecord(
                         "filter" to page.filter.name,
                         "selectedId" to page.selectedId,
@@ -1418,10 +1430,8 @@ internal fun rememberArtifactPageState(
                         "openingIndex" to savedOpeningRow?.index,
                         "openingFilter" to opening?.query?.filter?.name,
                         "openingKeyword" to opening?.query?.keyword?.takeIf { withinQueryBudget },
-                        "openingImage" to openingImage,
+                        "openingMode" to openingMode?.name,
                         "openingOffset" to savedOpeningRow?.offset,
-                        "openingVideo" to openingVideo,
-                        "openingPdf" to openingPdf,
                     )
                 },
                 restore = { fields ->
@@ -1446,9 +1456,13 @@ internal fun rememberArtifactPageState(
                                         it,
                                         (fields["openingKeyword"] as? String).orEmpty(),
                                     ),
-                                    fields["openingImage"] as Boolean,
-                                    fields["openingVideo"] == true,
-                                    fields["openingPdf"] == true,
+                                    restoreArtifactPreviewMode(
+                                        raw = fields["openingMode"],
+                                        isImage = fields["openingImage"],
+                                        isVideo = fields["openingVideo"],
+                                        isPdf = fields["openingPdf"],
+                                        isPresentation = fields["openingPresentation"],
+                                    ),
                                 )
                             },
                     )
@@ -1663,27 +1677,35 @@ internal fun rememberArtifactImageViewerState(
             listSaver<ArtifactImageViewerState, Any>(
                 save = { view ->
                     val point = view.pendingViewpoint ?: currentViewpoint()
-                    if (point == null) listOf(view.expanded)
-                    else listOf(view.expanded, point.scale, point.centerX, point.centerY)
+                    if (point == null) emptyList()
+                    else listOf(point.scale, point.centerX, point.centerY)
                 },
                 restore = { values ->
-                    val expanded = values.first() as? Boolean
-                    if (expanded == null) {
-                        // Earlier builds saved scale and translation before the expanded flag.
-                        ArtifactImageViewerState(
-                            expanded = values.getOrNull(3) as? Boolean ?: false,
-                        )
-                    } else {
-                        val point =
-                            if (values.size == 4)
+                    val point =
+                        when {
+                            values.size == 3 &&
+                                values[0] is Float &&
+                                values[1] is Float &&
+                                values[2] is Float ->
+                                ArtifactImageViewpoint(
+                                    values[0] as Float,
+                                    values[1] as Float,
+                                    values[2] as Float,
+                                )
+                            // Earlier builds prefixed the saved viewpoint with an expanded flag.
+                            values.size == 4 &&
+                                values[0] is Boolean &&
+                                values[1] is Float &&
+                                values[2] is Float &&
+                                values[3] is Float ->
                                 ArtifactImageViewpoint(
                                     values[1] as Float,
                                     values[2] as Float,
                                     values[3] as Float,
                                 )
-                            else null
-                        ArtifactImageViewerState(expanded, point)
-                    }
+                            else -> null
+                        }
+                    ArtifactImageViewerState(point)
                 },
             ),
     ) {
@@ -1692,11 +1714,7 @@ internal fun rememberArtifactImageViewerState(
 
 internal data class ArtifactImageViewpoint(val scale: Float, val centerX: Float, val centerY: Float)
 
-internal class ArtifactImageViewerState(
-    expanded: Boolean = false,
-    pendingViewpoint: ArtifactImageViewpoint? = null,
-) {
-    var expanded by mutableStateOf(expanded)
+internal class ArtifactImageViewerState(pendingViewpoint: ArtifactImageViewpoint? = null) {
     var pendingViewpoint by mutableStateOf(pendingViewpoint)
 }
 

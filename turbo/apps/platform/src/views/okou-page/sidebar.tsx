@@ -1,8 +1,10 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  Monitor,
   LayoutGrid,
   Package,
   Route,
@@ -49,7 +51,7 @@ type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
 const slackIcon = settingsIconAssetUrl("slack");
 
-type ManageNavId = "artifacts" | "connectors" | "workflows";
+type ManageNavId = "artifacts" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -66,6 +68,7 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
       "workflows",
       "workflowDetail",
       "workflowDetailAutomations",
+      "workflowDetailVisualization",
       "workflowDetailInstructions",
       "workflowDetailInfo",
     ],
@@ -77,6 +80,12 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     activeKeys: ["connectors"],
     pathname: "/connectors",
     icon: Plug as NavIcon,
+  },
+  {
+    id: "computers",
+    activeKeys: ["computers"],
+    pathname: ROUTES.computers,
+    icon: Monitor as NavIcon,
   },
   {
     id: "artifacts",
@@ -109,12 +118,18 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const { t } = useTranslation();
+  const computers = useLastResolved(computersEnabled$);
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
       case "artifacts": {
         return t(($) => {
           return $.appShell.sidebar.navigation.artifacts;
+        });
+      }
+      case "computers": {
+        return t(($) => {
+          return $.computers.title;
         });
       }
       case "connectors": {
@@ -129,7 +144,9 @@ function useManageNavItems() {
       }
     }
   };
-  return MANAGE_NAV.map((item) => {
+  return MANAGE_NAV.filter((item) => {
+    return item.id !== "computers" || computers === true;
+  }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
 }

@@ -117,7 +117,6 @@ const SESSION_HEADERS = Object.freeze({
 });
 const CLAUDE_MODEL = "claude-fable-5-1";
 const ONE_HOUR_MS = 60 * 60 * 1000;
-const MCP_PROMPT_INVENTORY_LIMIT = 20;
 
 const SLACK_TARGET = Object.freeze({
   kind: "builtin" as const,
@@ -931,14 +930,8 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         firstRun.execution.appendSystemPrompt ?? "",
         "# MCP Connectors",
       );
-      expect(mcpPromptSection).toContain(`\`${mcpCreated.body.slug}\``);
       expect(mcpPromptSection).toContain("okou mcp list --json");
-      expect(mcpPromptSection).toContain(
-        "okou mcp list-tools <connector-slug> --json",
-      );
-      expect(mcpPromptSection).toContain(
-        "okou mcp call <connector-slug> <tool-name>",
-      );
+      expect(mcpPromptSection).not.toContain(mcpCreated.body.slug);
       expect(mcpPromptSection).not.toContain(httpCreated.body.slug);
       expect(mcpPromptSection).not.toContain("Unique Runtime MCP Display");
       expect(mcpPromptSection).not.toContain(mcpHost);
@@ -2210,14 +2203,14 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
   );
 
   it(
-    "run-lifecycle-custom-connectors.bdd-008 bounds authorized MCP awareness for an initial Claude run",
+    "run-lifecycle-custom-connectors.bdd-008 directs MCP discovery to the CLI without disclosing the inventory for an initial Claude run",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
       const { actor } = envSetup;
       await envSetup.awaitBootstrap();
 
-      const totalConnected = MCP_PROMPT_INVENTORY_LIMIT + 1;
+      const totalConnected = 21;
       const connectedIndices = Array.from(
         { length: totalConnected },
         (_, idx) => {
@@ -2396,29 +2389,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       expect(prompt).toContain("# Agent Tools");
       const mcpSection = extractPromptSection(prompt, "# MCP Connectors");
 
-      const sortedSlugs = createdConnected
-        .map((entry) => {
-          return entry.body.slug;
-        })
-        .sort();
-      const includedSlugs = sortedSlugs.slice(0, MCP_PROMPT_INVENTORY_LIMIT);
-      const omittedSlug = sortedSlugs[MCP_PROMPT_INVENTORY_LIMIT];
-      if (!omittedSlug) {
-        throw new Error("Expected one omitted MCP slug");
+      expect(mcpSection).toContain("okou mcp list --json");
+      for (const entry of createdConnected) {
+        expect(mcpSection).not.toContain(entry.body.slug);
       }
-
-      const listedLines = mcpSection.split("\n").filter((line) => {
-        return line.startsWith("- `");
-      });
-      expect(listedLines).toStrictEqual(
-        includedSlugs.map((slug) => {
-          return `- \`${slug}\``;
-        }),
-      );
-      expect(mcpSection).toContain(
-        "- 1 additional authorized MCP connector was omitted from this prompt",
-      );
-      expect(mcpSection).not.toContain(omittedSlug);
       expect(mcpSection).not.toContain(unconnectedCreated.body.slug);
       expect(mcpSection).not.toContain(disabledCreated.body.slug);
       expect(mcpSection).not.toContain("BoundedDisplayName-");

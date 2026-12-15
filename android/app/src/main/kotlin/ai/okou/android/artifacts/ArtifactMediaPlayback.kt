@@ -3,6 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApplication
 import ai.okou.android.R
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -97,16 +99,20 @@ internal fun rememberArtifactMediaPlayer(
     onPlaybackFailure: () -> Unit,
 ): ArtifactMediaController {
     val playbackActive = active && LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     var opened by playerOpened
     var positionMs by playbackPosition
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val readableLocal = localFile?.takeIf { !localFailed && it.isFile && it.canRead() }
+    val readableLocal = localFile?.takeIf {
+        !localFailed && (content == null || (it.isFile && it.canRead()))
+    }
     val mediaKey =
         when {
             readableLocal != null -> "local:${readableLocal.path}"
             content != null -> "remote:${content.cacheKey}"
             else -> null
         }
+    val playerActivated = rememberDestinationActivated(mediaKey, active, enabled = active)
 
     var player by remember { mutableStateOf<Player?>(null) }
     var startRequested by remember { mutableStateOf(false) }
@@ -147,17 +153,18 @@ internal fun rememberArtifactMediaPlayer(
     LaunchedEffect(playbackActive, paging) {
         if (!playbackActive || paging) pausePlayback()
     }
-    LaunchedEffect(playbackActive, paging, mediaKey, failed, autoPlayPending, lifecycle) {
-        if (autoPlayPending && playbackActive && !paging && mediaKey != null && !failed) {
+    LaunchedEffect(playbackActive, resumed, paging, mediaKey, failed, autoPlayPending) {
+        if (
+            autoPlayPending && playbackActive && resumed && !paging && mediaKey != null && !failed
+        ) {
             autoPlayPending = false
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                startRequested = true
-                opened = true
-            }
+            startRequested = true
+            opened = true
         }
     }
 
-    if (playbackActive && opened && !failed && mediaKey != null) {
+    val playerMounted = playbackActive && playerActivated && opened && !failed && mediaKey != null
+    if (playerMounted) {
         DisposableEffect(mediaKey, lifecycle) {
             val app = context.applicationContext as OkouApplication
             val mediaPlayer = app.createMediaPlayer(context, video)
@@ -301,10 +308,7 @@ internal fun rememberArtifactMediaPlayer(
     }
 
     val preparing =
-        playbackActive &&
-            opened &&
-            !failed &&
-            mediaKey != null &&
+        playerMounted &&
             (renewing ||
                 player == null ||
                 playbackState == Player.STATE_IDLE ||
@@ -316,12 +320,18 @@ internal fun rememberArtifactMediaPlayer(
         preparing = preparing,
         durationMs = durationMs,
         requestPlay = {
-            if (playbackActive && !paging && mediaKey != null && !failed) {
+            if (
+                playbackActive &&
+                    !paging &&
+                    mediaKey != null &&
+                    !failed &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
                 val ready = player
                 if (ready == null) {
                     startRequested = true
                     opened = true
-                } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                } else {
                     if (ready.playbackState == Player.STATE_ENDED) ready.seekTo(0L)
                     ready.play()
                 }

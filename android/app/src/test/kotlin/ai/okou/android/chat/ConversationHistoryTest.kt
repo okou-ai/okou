@@ -1925,7 +1925,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixture() {
     @Test
-    fun projectionPreservesStructuredUnknownsRejectionsAndRevocationAndMarkdownCode() {
+    fun projectionPreservesStructuredUnknownsRejectionsAndRevocation() {
         val input =
             row(
                 "input",
@@ -1994,18 +1994,6 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
         assertTrue(usageOnly.messages.isEmpty())
         assertEquals(setOf(usage.id), usageOnly.persistedIds)
         assertTrue(usage.archiveJson().contains("\"futureMetric\":5"))
-        val rendered =
-            renderHistoryMarkdown(
-                "# Heading\n\n**bold** and `code`\n\n```kotlin\nval x = 1\n```\n<script>literal</script>",
-            )
-        assertTrue(rendered.text.contains("Heading"))
-        assertTrue(rendered.text.contains("val x = 1"))
-        assertTrue(rendered.text.contains("<script>literal</script>"))
-        assertTrue(rendered.spanStyles.isNotEmpty())
-        val numbered = renderHistoryMarkdown("3. first\n    7. nested\n4. second\n")
-        assertTrue(numbered.text.contains("3. first"))
-        assertTrue(numbered.text.contains("7. nested"))
-        assertTrue(numbered.text.contains("4. second"))
         val table =
             conversationMarkdownForCopy("| Check | Status |\n| --- | --- |\n| Links | |", "Image")
         assertEquals("Check\tStatus\nLinks\t", table)
@@ -2056,15 +2044,24 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
     }
 
     @Test
-    fun artifactMarkdownKeepsTightListsAndParagraphBreaks() {
-        val source = "1. First\n2. Second\n\nA paragraph.\n\nAnother paragraph."
+    fun artifactMarkdownIndexesNestedCodeAndGalleryTargetsInDocumentOrder() {
+        val doc =
+            ArtifactMarkdownDocument(
+                "> ~~~kotlin\n> val number = 1\n> ~~~\n\n" +
+                    "1. ![First](/artifacts/thumbnail1.png)\n" +
+                    "2. [![Linked](/artifacts/thumbnail1.png)](https://example.org)\n\n" +
+                    "| Chart |\n| --- |\n| ![Last](/artifacts/thumbnail1.png) |\n\n" +
+                    "    indented block\n",
+            )
         assertEquals(
-            "1. First\n2. Second\n\nA paragraph.\n\nAnother paragraph.",
-            renderHistoryMarkdown(source, compactLists = true).text,
+            ConversationCodeSource("kotlin", "val number = 1\n", closed = true),
+            doc.codeAt(ConversationCodeTarget("document", 0, "0/0")),
         )
-        assertTrue(renderHistoryMarkdown(source).text.contains("First\n\n2. Second"))
-        assertTrue(
-            renderHistoryMarkdown("# Checklist", compactLists = true).spanStyles.isNotEmpty(),
+        assertEquals(
+            "indented block\n",
+            doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text,
         )
+        assertEquals(listOf("First", "Last"), doc.images.map { it.second.description })
+        assertNotEquals(doc.images.first().first, doc.images.last().first)
     }
 }

@@ -4,7 +4,9 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.style.BulletSpan
@@ -15,6 +17,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -27,7 +30,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,22 +51,25 @@ import androidx.compose.ui.unit.em
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.text.HtmlCompat
 import androidx.core.text.parseAsHtml
+import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.Buffer
@@ -369,11 +377,32 @@ private fun MailInlineImage(
 ) {
     val label = image.alt.ifBlank { stringResource(R.string.mail_review_inline_image) }
     val context = LocalContext.current
+    val cacheKey = "mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}"
+    val allowNetwork = rememberDestinationActivated(model, cacheKey)
+    if (!allowNetwork) {
+        val cached =
+            remember(context, cacheKey) {
+                (context.imageLoader.memoryCache?.get(MemoryCache.Key(cacheKey))?.image
+                        as? BitmapImage)
+                    ?.bitmap
+            }
+        if (cached != null) {
+            Image(
+                cached.asImageBitmap(),
+                label,
+                Modifier.heightIn(max = 280.dp),
+                contentScale = ContentScale.Inside,
+            )
+        } else {
+            Text(stringResource(R.string.inline_image_loading))
+        }
+        return
+    }
     val request =
-        remember(context, model, id, revision, image.partId) {
+        remember(context, model, id, revision, image.partId, cacheKey) {
             ImageRequest.Builder(context)
                 .data(MailInlinePart(id, image.partId))
-                .memoryCacheKey("mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}")
+                .memoryCacheKey(cacheKey)
                 .fetcherFactory<MailInlinePart> { part, options, _ ->
                     Fetcher {
                         val contents =
@@ -400,16 +429,8 @@ private fun MailInlineImage(
     )
 }
 
-private sealed interface MailPartFile {
-    data object Loading : MailPartFile
-
-    data object Failed : MailPartFile
-
-    data class Ready(val file: File) : MailPartFile
-}
-
 internal fun MailDraftAttachment.resolvedContentType(): String =
-    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+    resolveAttachmentContentType(contentType, filename)
 
 @Composable
 internal fun MailPartPreview(
@@ -417,39 +438,64 @@ internal fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     close: () -> Unit,
+    revision: String? = null,
 ) {
     val context = LocalContext.current
+    val resumed by rememberUpdatedState(rememberDestinationResumed())
     val tooLarge = part.size > MaxChatAttachmentBytes
+    val resolvedType = part.resolvedContentType()
+    val size = part.size.takeIf { it >= 0L }
+    val previewKind =
+        if (tooLarge || part.partId == null) null
+        else localFilePreviewKind(resolvedType, part.filename, size)
     val preview by
-        produceState<MailPartFile>(MailPartFile.Loading, model, id, part) {
-            if (tooLarge || part.partId == null) {
-                value = MailPartFile.Failed
-                return@produceState
-            }
-            var file: File? = null
-            try {
-                val target =
-                    withContext(Dispatchers.IO) {
-                        createMailPreviewFile(context.cacheDir).also { file = it }
-                    }
-                model.downloadPart(id, part.partId, target, MaxChatAttachmentBytes)
-                value = MailPartFile.Ready(target)
-                awaitCancellation()
-            } catch (_: ApiFailure) {
-                value = MailPartFile.Failed
-            } catch (_: IOException) {
-                value = MailPartFile.Failed
-            } finally {
-                withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+        key(model, id, part, revision) {
+            produceState<LocalFileState>(LocalFileState.Loading) {
+                val partId = part.partId
+                if (tooLarge || partId == null) {
+                    value = LocalFileState.Unavailable
+                    return@produceState
+                }
+                snapshotFlow { resumed }.first { it }
+                var file: File? = null
+                try {
+                    val target =
+                        withContext(Dispatchers.IO) {
+                            createMailPreviewFile(context.cacheDir).also { file = it }
+                        }
+                    model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
+                    value = LocalFileState.Ready(target)
+                    awaitCancellation()
+                } catch (_: ApiFailure) {
+                    value = LocalFileState.Unavailable
+                } catch (_: IOException) {
+                    value = LocalFileState.Unavailable
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+                }
             }
         }
-    val file = (preview as? MailPartFile.Ready)?.file
-    if (file != null) {
+    val readyFile = (preview as? LocalFileState.Ready)?.file
+    if (previewKind != null) {
+        LocalFileViewer(
+            item =
+                LocalFilePreviewItem(
+                    accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                    kind = previewKind,
+                    filename = part.filename,
+                    contentType = resolvedType,
+                    size = size,
+                    file = preview,
+                ),
+            listPaneWidth = null,
+            onBack = close,
+        )
+    } else if (readyFile != null) {
         ChatAttachmentFilePreview(
             part.filename,
-            part.resolvedContentType(),
+            resolvedType,
             part.size,
-            file,
+            readyFile,
             cached = true,
             close = close,
         )
@@ -461,7 +507,7 @@ internal fun MailPartPreview(
         ) {
             when {
                 tooLarge -> Text(stringResource(R.string.chat_attachment_too_large))
-                preview == MailPartFile.Failed ->
+                preview is LocalFileState.Unavailable ->
                     Text(stringResource(R.string.chat_attachment_preview_unavailable))
                 else -> ConversationActionSkeleton(part.partId ?: id, "mail-part-skeleton")
             }

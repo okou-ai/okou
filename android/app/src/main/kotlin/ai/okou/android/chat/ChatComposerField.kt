@@ -14,6 +14,8 @@ import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -114,9 +116,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -306,6 +306,7 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
@@ -675,7 +676,7 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestInput.draftPosition()
     }
-    if (interactive && suggestionOpen && workflowOverlay != null) {
+    if (resumed && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
@@ -735,7 +736,7 @@ internal fun ChatComposerField(
     val workflowVisitToken =
         compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
-    LaunchedEffect(target.key, workflowStart, workflowCatalog) {
+    LaunchedWhenInteractive(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
     LaunchedEffect(mentionOpen, mentionQuery) {
@@ -815,12 +816,8 @@ internal fun ChatComposerField(
             restoreSendFocus = false
         }
     }
-    val imageVisit =
-        model.draftImageVisit?.takeIf {
-            it.targetKey == target.key && it.draftKey == draftKey
-        }
-    val pdfVisit =
-        model.draftPdfVisit?.takeIf {
+    val previewVisit =
+        model.draftPreviewVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
@@ -856,7 +853,6 @@ internal fun ChatComposerField(
         onFollowupInserted()
         editorFocus.requestFocus()
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
         if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
             withFrameNanos {}
@@ -865,17 +861,10 @@ internal fun ChatComposerField(
         }
     }
     if (interactive) {
-        DisposableEffect(model, target, lifecycle) {
-            fun open() {
-                model.open(target)
-                if (submitInPlace == null) model.observe(target)
-            }
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) open()
-            }
-            lifecycle.addObserver(observer)
-            open()
-            onDispose { lifecycle.removeObserver(observer) }
+        LifecycleResumeEffect(model, target, submitInPlace == null) {
+            model.open(target)
+            if (submitInPlace == null) model.observe(target)
+            onPauseOrDispose {}
         }
     }
     val cardOutline = 1.dp
@@ -949,26 +938,27 @@ internal fun ChatComposerField(
                             attachments,
                             progress,
                             reselect = {
-                                if (editingEnabled)
+                                if (editingEnabled) {
+                                    val resolvedType = it.resolvedContentType()
                                     attachmentPicker?.pick(
-                                        it.contentType.isAttachmentImage ||
-                                            it.contentType.isAttachmentVideo,
+                                        resolvedType.isAttachmentImage ||
+                                            resolvedType.isAttachmentVideo,
                                         draftKey,
                                         target.key,
                                         it.key,
                                     )
+                                }
                             },
                             openUploaded = openUploaded,
                             remoteImages = attachmentImages,
                             threadId = target.threadId.orEmpty(),
-                            openLocalImages = { keys, start ->
+                            openLocalPreview = { previewTarget ->
                                 if (restoreImageKeyboard) keyboard?.hide()
-                                model.showDraftImages(
-                                    ChatDraftImageVisit(
+                                model.showDraftPreview(
+                                    ChatDraftPreviewVisit(
                                         target.key,
                                         draftKey,
-                                        keys,
-                                        start,
+                                        previewTarget,
                                         restoreImageKeyboard,
                                     ),
                                 )
@@ -978,17 +968,6 @@ internal fun ChatComposerField(
                             editAvailable = editingEnabled,
                             horizontalContentPadding = horizontalPadding,
                             dismissToken = dismissOverlaysToken,
-                            openLocalPdf = { key ->
-                                if (restoreImageKeyboard) keyboard?.hide()
-                                model.showDraftPdf(
-                                    ChatDraftPdfVisit(
-                                        target.key,
-                                        draftKey,
-                                        key,
-                                        restoreImageKeyboard,
-                                    ),
-                                )
-                            },
                         )
                     }
                 }
@@ -1365,32 +1344,18 @@ internal fun ChatComposerField(
             }
         }
     }
-    if (imageVisit != null) {
-        key(imageVisit) {
-            ChatDraftImageViewer(
+    if (previewVisit != null) {
+        key(previewVisit) {
+            ChatDraftPreviewViewer(
                 model,
                 target,
-                imageVisit,
+                previewVisit,
                 attachments,
                 listPaneWidth?.dp,
             ) {
-                model.showDraftImages(null)
-                if (imageVisit.restoreKeyboard) restoreKeyboard = true
-                else returnImage = imageVisit.keys[imageVisit.start]
-            }
-        }
-    }
-    if (pdfVisit != null) {
-        key(pdfVisit) {
-            ChatDraftPdfViewer(
-                model,
-                target,
-                pdfVisit,
-                attachments,
-                listPaneWidth?.dp,
-            ) {
-                model.showDraftPdf(null)
-                if (pdfVisit.restoreKeyboard) restoreKeyboard = true else returnImage = pdfVisit.key
+                model.showDraftPreview(null)
+                if (previewVisit.restoreKeyboard) restoreKeyboard = true
+                else returnImage = previewVisit.target.returnKey
             }
         }
     }
@@ -1455,7 +1420,7 @@ private fun ComposerSuggestionSheet(
     dismiss: () -> Unit,
     content: @Composable (ComposerSuggestionPickerState) -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val feedback = snackbar?.let {
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(it) {

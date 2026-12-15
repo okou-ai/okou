@@ -81,7 +81,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             saved.assertDoesNotExist()
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
             compose.onNodeWithText(fixture.checklist.title).performClick()
-            awaitText(fixture.checklistBody, partial = true)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             saved.assertDoesNotExist()
         } finally {
             finishDownload.countDown()
@@ -170,7 +170,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         openFile(fixture.checklist.title)
-        awaitText(fixture.checklistBody, partial = true)
+        fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         compose.runOnIdle {
             artifactModel.expectSaveConfirmation(fixture.checklist.id)
             artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() }

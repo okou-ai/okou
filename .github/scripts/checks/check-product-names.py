@@ -11,6 +11,24 @@ from pathlib import PurePosixPath
 CHECK = ".github/scripts/checks/check-product-names.py"
 TEST = ".github/scripts/tests/check-product-names-test.py"
 MIGRATIONS = "turbo/packages/db/src/migrations/"
+# One-way moves of persisted values. Once the old paths disappear from the
+# base, the normal per-file rule is the only allowance left.
+API = "turbo/apps/api/src/"
+SERVICES = API + "signals/services/"
+PERSISTED_MOVES = {
+    SERVICES + "invitation-observation.service.ts": (
+        SERVICES + "marketing-invitation-observation.service.ts",
+        b'const kind = "marketing-invitation-authority-observation";',
+    ),
+    SERVICES + "legacy-task-job-kinds.ts": (
+        SERVICES + "marketing-reward-event-publication.ts",
+        b'export const LEGACY_TASK_EVENT_JOB_KIND = "marketing-reward-source-event";',
+    ),
+    API + "lib/attribution-metadata.ts": (
+        API + "lib/marketing-metadata.ts",
+        b'        !key.startsWith("marketing_privacy_") &&',
+    ),
+}
 LOCKFILES = {
     "pnpm-lock.yaml",
     "package-lock.json",
@@ -150,28 +168,43 @@ def inventory(blob, path):
 
 
 def violations(base, head):
-    # No rename detection: a new path cannot spend the allowance of a deleted one.
+    # Keep adds and deletes separate. Never infer moves from similarity.
     fields = git(
         "diff",
         "--raw",
         "-z",
         "--no-abbrev",
         "--no-renames",
-        "--diff-filter=AMT",
+        "--diff-filter=ADMT",
         base,
         head,
         "--",
     ).split(b"\0")[:-1]
-    for header, raw_path in zip(fields[::2], fields[1::2], strict=True):
-        old_mode, new_mode, old_blob, new_blob, _ = header.removeprefix(b":").split()
-        path = os.fsdecode(raw_path)
+    changes = {
+        os.fsdecode(path): header.removeprefix(b":").split()
+        for header, path in zip(fields[::2], fields[1::2], strict=True)
+    }
+    deleted = {
+        path: blob
+        for path, (mode, _, blob, _, status) in changes.items()
+        if status == b"D" and mode.startswith(b"100")
+    }
+    for path, (old_mode, new_mode, old_blob, new_blob, status) in changes.items():
         if not tracked_source(path) or not new_mode.startswith(b"100"):
             continue
         after = inventory(new_blob, path)
         if old_mode.startswith(b"100"):
             after -= inventory(old_blob, path)
         elif not path.startswith(MIGRATIONS):
-            after.update(names(raw_path))
+            after.update(names(os.fsencode(path)))
+            if status == b"A" and path in PERSISTED_MOVES:
+                source, line = PERSISTED_MOVES[path]
+                if (
+                    source in deleted
+                    and line in git("cat-file", "blob", deleted[source]).splitlines()
+                    and line in git("cat-file", "blob", new_blob).splitlines()
+                ):
+                    after -= names(line)
         for token, count in sorted(after.items()):
             yield f"{path}: +{count} {os.fsdecode(token)}"
 

@@ -713,7 +713,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 requests.add(path)
                 if (path.endsWith("/summary")) check(releaseSummary.await(10, TimeUnit.SECONDS))
             }
-            respond(request)
+            val response = respond(request)
+            if (path == "/artifact-bytes/summary")
+                response?.setBody("~~~kotlin\nval next = true\n~~~")
+            else response
         }
         try {
             openArtifactsHub()
@@ -745,6 +748,11 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             val prepared = model.state.value.preview(fixture.summary.id)?.content
             compose.onNode(current).assertIsDisplayed()
+            // The moving neighbor is visible, but its actions belong to the settled page.
+            compose.onNodeWithText("val next = true", useUnmergedTree = true).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription("Copy code", useUnmergedTree = true)
+                .assertDoesNotExist()
             pager.performTouchInput {
                 moveBy(Offset(-width * 0.40f, 0f))
                 up()
@@ -754,6 +762,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 compose.runOnIdle { model.state.value.preview?.id == fixture.summary.id }
             }
             assertSame(prepared, model.state.value.preview?.content)
+            compose.onNodeWithContentDescription("Copy code").assertIsDisplayed()
             assertEquals(1, requests.count { it == "/artifact-bytes/summary" })
         } finally {
             releaseSummary.countDown()

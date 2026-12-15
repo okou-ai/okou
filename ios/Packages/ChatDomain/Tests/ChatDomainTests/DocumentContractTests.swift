@@ -15,6 +15,14 @@ final class DocumentContractTests: XCTestCase {
     return try ChatEventProjection.history(rows: [prompt])
   }
 
+  func testDraftStoragePreservesNumbersBeyondDoublePrecision() throws {
+    let bytes = data(#"{"type":"future","id":9007199254740993}"#)
+    let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: bytes)
+    let saved = try JSONEncoder().encode(draft)
+    let restored = try JSONDecoder().decode(ChatDraftDocument.self, from: saved)
+    XCTAssertEqual(restored.parts.first?["id"], .number(9_007_199_254_740_993))
+  }
+
   func testUnknownPartsSurviveDraftStorageButDoNotHideReadableHistory() throws {
     let future = #"{"type":"future","value":{"nested":[12.125,null,true]}}"#
     let text = #"{"type":"text","text":"Hello 🌷"}"#

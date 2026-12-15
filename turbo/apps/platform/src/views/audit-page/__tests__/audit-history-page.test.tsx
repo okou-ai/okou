@@ -509,7 +509,43 @@ test("offers the events of each resource type and filters by the chosen one", as
   ]);
 });
 
+test.each(["limited-free-1", "pro"] as const)(
+  "opens the plan chooser from the %s access history preview",
+  async (tier) => {
+    context.mocks.data.org({ tier, role: "admin" });
+    mockDevices();
+    context.mocks.api(auditEventsContract.list, ({ respond }) => {
+      return respond(200, {
+        events: SAMPLE_EVENTS.slice(0, 3),
+        nextCursor: null,
+      });
+    });
+    const dialog = await openAccessHistory();
+    const upgrade = await findControl("button", "Upgrade to Team", dialog);
+    expect(hasControl("button", "Load more")).toBeFalsy();
+    click(upgrade);
+    await expect(
+      screen.findByRole("dialog", { name: "Choose a plan" }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+test("directs members to an admin for the full access history", async () => {
+  context.mocks.data.org({ tier: "pro", role: "member" });
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, {
+      events: SAMPLE_EVENTS.slice(0, 3),
+      nextCursor: null,
+    });
+  });
+  const dialog = await openAccessHistory();
+  await within(dialog).findByText("Ask a workspace admin to upgrade to Team.");
+  expect(hasControl("button", "Upgrade to Team")).toBeFalsy();
+});
+
 test("appends later pages below the first and retries a failed page in place", async () => {
+  context.mocks.data.org({ tier: "team" });
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
   const cursor = "0196d2e4-89b2-7000-8123-4a5a0a90d334";

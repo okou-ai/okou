@@ -1,9 +1,12 @@
 import { command } from "ccstate";
 import type { ArtifactShareAccount } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ArtifactChannelRecipient } from "./artifact-channel-access.service";
-import type {
-  ChannelSharingQuota,
-  ChannelSharingResult,
+import {
+  alreadySharedNotice,
+  channelSharingNotice,
+  runChannelSharingWithRetry,
+  type ChannelSharingQuota,
+  type ChannelSharingResult,
 } from "./artifact-channel-policy";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
 import {
@@ -198,6 +201,45 @@ export const grantArtifactChannelMembers$ = command(
       remaining,
       invitations: shared.value.invitations,
     };
+  },
+);
+
+export const applyChannelSharingAction$ = command(
+  (
+    { set },
+    args: {
+      readonly audience: "channel" | "organization" | "public";
+      readonly refreshOnAlreadyShared?: boolean;
+      readonly loadResource: () => Promise<ChannelSharingResource | null>;
+      readonly shareChannel: (
+        resource: ChannelSharingResource,
+        quota: ChannelSharingQuota,
+      ) => Promise<ChannelSharingResult | "conflict">;
+    },
+    signal: AbortSignal,
+  ): Promise<ChannelSharingResult> => {
+    return runChannelSharingWithRetry(async (quota) => {
+      const resource = await args.loadResource();
+      if (!resource) {
+        return channelSharingNotice(
+          "You cannot change access to this link. This sharing action is no longer available.",
+        );
+      }
+      const alreadyShared = alreadySharedNotice(
+        resource.audience,
+        args.audience === "organization",
+      );
+      if (alreadyShared) {
+        return channelSharingNotice(
+          alreadyShared,
+          args.refreshOnAlreadyShared ?? false,
+        );
+      }
+      if (args.audience !== "channel") {
+        return set(shareArtifactWithAudience$, resource, args.audience, signal);
+      }
+      return args.shareChannel(resource, quota);
+    });
   },
 );
 

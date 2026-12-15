@@ -493,6 +493,14 @@ function buildWebsiteTemplatePackagePrompt(
   imageGenerationEnabled: boolean,
 ): GenerationTemplateGuidanceResult {
   const packageDir = `./generated/resources/${pkg.slug}`;
+  if (item.packageWorkflow === "skill") {
+    return buildSkillWebsiteTemplatePackagePrompt(
+      item,
+      pkg,
+      packageDir,
+      imageGenerationEnabled,
+    );
+  }
 
   return {
     status: "resolved",
@@ -519,6 +527,48 @@ function buildWebsiteTemplatePackagePrompt(
         ...artifactPreviewInstructions({ outputDir: "./publish" }),
         '- Publish once: `okou host ./publish --site <slug> --title "<site title>" --preview ./generated/previews/cover.png --json`.',
         "- Check the deployed page with `bash checks/verify-published.sh <url>`; a local pass is not evidence about the deployment.",
+        "- Use this built-in R2-backed package; do not substitute generic Open Design website templates for the selected template.",
+        "- Return the hosted website URL and keep the generated static site as the final deliverable.",
+      ].join("\n");
+    },
+  };
+}
+
+/**
+ * Industry website packages carry their own content model, build, checks and
+ * staging in SKILL.md, so the prompt defers to it instead of the Website
+ * Studio compose/verify commands those packages do not ship.
+ */
+function buildSkillWebsiteTemplatePackagePrompt(
+  item: WebsiteTemplateItem,
+  pkg: WebsiteTemplatePackage,
+  packageDir: string,
+  imageGenerationEnabled: boolean,
+): GenerationTemplateGuidanceResult {
+  return {
+    status: "resolved",
+    render: () => {
+      return [
+        ...templateFraming("a website"),
+        "Selected website template:",
+        "- Artifact type: website",
+        `- Template: ${item.title} (${item.id})`,
+        `- Template description: ${pkg.description}`,
+        `- Template package id: ${pkg.templateId}`,
+        `- Package resource: ${pkg.resourceId}`,
+        `- Template archive SHA-256: ${pkg.source.archive.sha256}`,
+        "",
+        "When you produce a website from the user's request:",
+        `- Pull the package: okou resource pull ${pkg.resourceId} --dir ./generated/resources`,
+        `- Work from ${packageDir}. Read ${packageDir}/SKILL.md before authoring and follow its steps for content, images, build, checks and staging; it owns this package's contract.`,
+        ...websiteImageInstructions(imageGenerationEnabled).map((line) => {
+          return `- ${line}`;
+        }),
+        "- Stage once with the package's `tools/stage.mjs` exactly as SKILL.md describes; the staged `publish` directory is the final bundle.",
+        ...artifactPreviewInstructions({
+          outputDir: "<staged publish directory>",
+        }),
+        '- Publish that staged directory once: `okou host <staged publish directory> --site <slug> --title "<site title>" --preview ./generated/previews/cover.png --json`.',
         "- Use this built-in R2-backed package; do not substitute generic Open Design website templates for the selected template.",
         "- Return the hosted website URL and keep the generated static site as the final deliverable.",
       ].join("\n");

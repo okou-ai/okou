@@ -23,7 +23,7 @@ describe("canonical Kotlin history protocol proof", () => {
   it("proves canonical history routes and registers their installed consumers", () => {
     const files = renderKotlinTestFiles();
     const api = files.get(
-      "android/app/src/test/kotlin/ai/okou/android/api/historyfixtures/CanonicalApi.kt",
+      "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/CanonicalApi.kt",
     )!;
     expect(api).toContain(
       '@GET("/api/chat-threads/{threadId}/event-snapshot")',
@@ -36,7 +36,7 @@ describe("canonical Kotlin history protocol proof", () => {
     expect(api).not.toContain("@Body");
     const wire = JSON.parse(
       files.get(
-        "android/app/src/test/resources/api-bindings/chat-history.json",
+        "android/core/api/src/test/resources/api-bindings/chat-history.json",
       )!,
     );
     expect(

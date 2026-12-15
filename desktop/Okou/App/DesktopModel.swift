@@ -43,6 +43,11 @@ final class DesktopModel: ObservableObject {
   private var drainTask: Task<Void, Never>?
   private var compatibilityRevision = 0
   @Published var preparing = true
+  var connectionNotice: String? {
+    guard let state = sessionCoordinator?.state, state.retryingConnection, state.error == error
+    else { return nil }
+    return "Can’t reach Okou. Check your network connection. Retrying automatically…"
+  }
   @Published var signedIn = false
   @Published var email = ""
   @Published var organizationID: String?

@@ -2689,7 +2689,7 @@ describe("Email integration runs", () => {
       });
       const run = await harness.nextExecution(group, admin.actor);
       expect(run.prompt).toContain("Start a new conversation");
-      expect(run.appendSystemPrompt).toContain(message.messageId);
+      expect(run.prompt).toContain(message.messageId);
       await expect(
         harness.listThreadIds(admin.userId, admin.orgId),
       ).resolves.toStrictEqual([threadIdFromExecution(run)]);
@@ -2836,7 +2836,7 @@ describe("Email integration runs", () => {
       });
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       const okouToken = okouTokenFromExecution(execution);
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
 
       const session = await accept(
         harness.emailSessionClient().getBinding({
@@ -2852,9 +2852,9 @@ describe("Email integration runs", () => {
           { id: otherOrgId, name: "Other workspace" },
         ],
       });
-      expect(systemPrompt).toContain("okou email status --json");
-      expect(systemPrompt).toContain("okou email switch --workspace-id <id>");
-      expect(systemPrompt).toContain("okou email logout");
+      expect(runContext).toContain("okou email status --json");
+      expect(runContext).toContain("okou email switch --workspace-id <id>");
+      expect(runContext).toContain("okou email logout");
     },
   );
 
@@ -2980,7 +2980,7 @@ describe("Email integration runs", () => {
       });
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       const okouToken = okouTokenFromExecution(execution);
-      expect(execution.appendSystemPrompt ?? "").toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "").toContain(
         `Verified sender: ${JSON.stringify(externalAddress)}`,
       );
 
@@ -3073,7 +3073,7 @@ describe("Email integration runs", () => {
       const threadIds = await harness.listThreadIds(admin.userId, admin.orgId);
       expect(threadIds).toHaveLength(1);
       expect(execution.prompt).toContain("Use my connected workspace");
-      expect(execution.appendSystemPrompt ?? "").toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "").toContain(
         `Verified sender: ${JSON.stringify(externalGmail)}`,
       );
       expect(threadIdFromExecution(execution)).toBe(threadIds[0]);
@@ -3163,7 +3163,7 @@ describe("Email integration runs", () => {
       expect(execution.platformEnvironment.OKOU_CURRENT_INTEGRATION).toBe(
         "email",
       );
-      expect(execution.appendSystemPrompt).toContain(inbound.messageId);
+      expect(execution.prompt).toContain(inbound.messageId);
       const events = await readProjectedChatEvents(context, {
         threadId,
         headers,
@@ -3226,7 +3226,7 @@ describe("Email integration runs", () => {
       );
       expect(next.runId).not.toBe(execution.runId);
       expect(threadIdFromExecution(next)).toBe(threadId);
-      expect(next.appendSystemPrompt).toContain(followup.messageId);
+      expect(next.prompt).toContain(followup.messageId);
       expect(replay.body).toMatchObject({
         operationId: first.body.operationId,
         chatThreadId: threadId,
@@ -3914,13 +3914,15 @@ describe("Email integration runs", () => {
       });
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       expect(execution.prompt).toContain("Original message content");
-      expect(execution.appendSystemPrompt).toContain(sent.messageId);
-      expect(execution.appendSystemPrompt).toContain(parent);
-      expect(execution.appendSystemPrompt).toContain(
-        "Fwd: Customer discussion",
+      expect(execution.prompt).toContain(sent.messageId);
+      expect(execution.prompt).toContain(parent);
+      expect(execution.prompt).toContain("Fwd: Customer discussion");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        login.connectionId,
       );
-      expect(execution.appendSystemPrompt).toContain(login.connectionId);
-      expect(execution.appendSystemPrompt).toContain("GMAIL_TOKEN");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "GMAIL_TOKEN",
+      );
     },
   );
 
@@ -3948,13 +3950,17 @@ describe("Email integration runs", () => {
       });
       const run = await harness.nextExecution(group, admin.actor);
       expect(run.prompt).toContain("Original message content from Outlook");
-      expect(run.appendSystemPrompt).toContain(sent.messageId);
-      expect(run.appendSystemPrompt).toContain(parent);
-      expect(run.appendSystemPrompt).toContain(
+      expect(run.prompt).toContain(sent.messageId);
+      expect(run.prompt).toContain(parent);
+      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "X-Okou-Connector-Intent: outlook-mail",
       );
-      expect(run.appendSystemPrompt).toContain(account.connectionId);
-      expect(run.appendSystemPrompt).toContain("OUTLOOK_MAIL_TOKEN");
+      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        account.connectionId,
+      );
+      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "OUTLOOK_MAIL_TOKEN",
+      );
     },
   );
 });

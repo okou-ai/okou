@@ -1,4 +1,4 @@
-//! HTTP routing for the node port and tunnel `svc:*` streams.
+//! HTTP routing for tunnel `svc:*` streams.
 
 use std::io;
 use std::path::PathBuf;
@@ -14,27 +14,14 @@ use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::{NodeContext, Workspace};
+use crate::node::exec;
 use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
 use crate::node::policy;
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
-use crate::node::{exec, link_ws};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
-
-pub async fn serve<S>(io: S, ctx: Arc<NodeContext>) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    http::serve_once(io, move |req, upgrade| async move {
-        if req.uri().path() == "/v2/tunnel" {
-            return link_ws::prepare(req, upgrade, ctx);
-        }
-        route(req, upgrade, ctx, None).await
-    })
-    .await
-}
 
 pub(super) async fn serve_tunnel<S>(
     io: S,
@@ -46,7 +33,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     http::serve_once(io, move |req, upgrade| async move {
-        route(req, upgrade, ctx, Some((scope, link))).await
+        route(req, upgrade, ctx, scope, link).await
     })
     .await
 }
@@ -55,29 +42,26 @@ async fn route(
     req: Request,
     upgrade: UpgradeSlot,
     ctx: Arc<NodeContext>,
-    target: Option<(&'static str, LinkKind)>,
+    target_scope: &str,
+    link: LinkKind,
 ) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
-        "/v1/resources" if target.is_some() => SCOPE_RESOURCES,
+        "/v1/resources" => SCOPE_RESOURCES,
         "/v1/exec" => SCOPE_EXEC,
         _ => return http::error_response(StatusCode::NOT_FOUND, "not_found", "Not found"),
     };
-    if let Some((target_scope, _)) = &target
-        && *target_scope != scope
-    {
+    if target_scope != scope {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
             "Route is not served by this target",
         );
     }
-    let loopback = LinkKind::Loopback;
-    let link = target.as_ref().map_or(&loopback, |(_, link)| link);
-    let claims = match authorize(&ctx, req.headers(), link, scope).await {
+    let claims = match authorize(&ctx, req.headers(), &link, scope).await {
         Ok(claims) => claims,
         Err((status, code, message)) => return http::error_response(status, code, &message),
     };
@@ -100,7 +84,7 @@ async fn route(
     }
 
     match (&method, path.as_str()) {
-        (&Method::GET, "/v1/resources") if let Some((_, link)) = target => {
+        (&Method::GET, "/v1/resources") => {
             let stream = http::header(req.headers(), "accept") == Some("text/event-stream");
             Resources::handle(ctx, link, stream).await
         }
@@ -216,7 +200,10 @@ async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
             "workspace must be an absolute path",
         );
     };
-    if !root.is_dir() {
+    if !tokio::fs::metadata(&root)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
@@ -240,6 +227,12 @@ fn absolute_path(raw: &str) -> Option<PathBuf> {
     (raw.starts_with('/') && !raw.contains('\0')).then(|| PathBuf::from(raw))
 }
 
+fn parse_range_u64(raw: &str) -> Option<u64> {
+    (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| raw.parse().ok())
+        .flatten()
+}
+
 fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let spec = header.trim().strip_prefix("bytes=")?;
     if spec.contains(',') {
@@ -248,13 +241,13 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let (start, end) = spec.split_once('-')?;
     let (start, end) = match (start.trim(), end.trim()) {
         ("", suffix) => {
-            let len: u64 = suffix.parse().ok()?;
+            let len = parse_range_u64(suffix)?;
             (size.saturating_sub(len), size.checked_sub(1)?)
         }
-        (start, "") => (start.parse().ok()?, size.checked_sub(1)?),
+        (start, "") => (parse_range_u64(start)?, size.checked_sub(1)?),
         (start, end) => (
-            start.parse().ok()?,
-            end.parse::<u64>().ok()?.min(size.checked_sub(1)?),
+            parse_range_u64(start)?,
+            parse_range_u64(end)?.min(size.checked_sub(1)?),
         ),
     };
     (start <= end && end < size).then_some((start, end))
@@ -358,7 +351,10 @@ async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
             "path must name a file",
         );
     };
-    if !parent.is_dir() {
+    if !tokio::fs::metadata(parent)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
@@ -399,6 +395,7 @@ async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
         tokio::fs::rename(&temp, &path)
             .await
             .map_err(WriteError::Fs)?;
+        let _ = temp.keep();
         Ok::<u64, WriteError>(written)
     }
     .await;
@@ -436,5 +433,9 @@ mod tests {
         assert_eq!(parse_range("bytes=95-200", 100), Some((95, 99)));
         assert_eq!(parse_range("bytes=100-", 100), None);
         assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
+        assert_eq!(parse_range("bytes=-0", 100), None);
+        assert_eq!(parse_range("bytes=+0-9", 100), None);
+        assert_eq!(parse_range("bytes=0-+9", 100), None);
+        assert_eq!(parse_range("bytes=-+10", 100), None);
     }
 }

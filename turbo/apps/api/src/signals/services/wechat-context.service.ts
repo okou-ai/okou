@@ -171,6 +171,8 @@ function launchMaterial(
         triggerSource: "wechat",
         featureSwitchContext: {},
       }),
+    ].join("\n\n"),
+    turnContext: [
       wechatConversationContext({
         connectionId: row.connectionId,
         senderId: row.senderId,
@@ -266,6 +268,14 @@ export const loadWechatQueuedLaunchMaterial$ = command(
       .select()
       .from(recentMessagesQuery(row.connectionId, row.id).as("wechat_recent"));
     signal.throwIfAborted();
-    return launchMaterial(row, history);
+    const material = launchMaterial(row, history);
+    return (
+      material && {
+        ...material,
+        appendSystemPrompt: [material.appendSystemPrompt, material.turnContext]
+          .filter(Boolean)
+          .join("\n\n"),
+      }
+    );
   },
 );

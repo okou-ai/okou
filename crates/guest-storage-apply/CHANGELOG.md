@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.50](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.49...guest-storage-apply-v0.33.50) (2026-12-15)
+
+## [0.33.49](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.48...guest-storage-apply-v0.33.49) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** overlap cold directory reads during wide home cleanup ([#56248](https://github.com/okou-ai/okou/issues/56248)) ([64221fb](https://github.com/okou-ai/okou/commit/64221fbd74f79130be195c11c13f80663647fbf1))
+
 ## [0.33.48](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.47...guest-storage-apply-v0.33.48) (2026-12-14)
 
 ## [0.33.47](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.46...guest-storage-apply-v0.33.47) (2026-12-14)

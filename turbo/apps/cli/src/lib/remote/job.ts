@@ -1,6 +1,6 @@
 export const DEFAULT_DISPLAY_MAX_BYTES = 16 * 1024;
 export const DEFAULT_TRANSFER_MAX_BYTES = 2 * 1024 * 1024;
-export const DEFAULT_EXEC_WAIT_SECONDS = 15;
+export const DEFAULT_EXEC_WAIT_SECONDS = 120;
 export type RemoteJobState = "running" | "exited" | "failed";
 
 export interface RemoteJobStatus {

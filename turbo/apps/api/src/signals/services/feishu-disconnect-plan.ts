@@ -12,7 +12,10 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { and, count, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import {
+  QueryBuilder,
+  type WithSubqueryWithSelection,
+} from "drizzle-orm/pg-core";
 import { literal } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 
@@ -25,17 +28,101 @@ interface FeishuCommandDisconnectArgs {
   readonly feishuOpenId: string;
 }
 
+export const feishuEligibleConnectorColumns = {
+  id: connectors.id,
+  customConnectorId: connectors.customConnectorId,
+  authMethod: connectors.authMethod,
+  storageVersion: connectors.storageVersion,
+  externalId: connectors.externalId,
+} as const;
+
+export function feishuCustomConnectorJoinCondition() {
+  return and(
+    eq(connectors.customConnectorId, orgCustomConnectors.id),
+    eq(connectors.orgId, orgCustomConnectors.orgId),
+    eq(connectors.authMethod, orgCustomConnectors.authMode),
+    eq(connectors.storageVersion, orgCustomConnectors.storageVersion),
+  );
+}
+
+export function feishuAccessTokenJoinCondition() {
+  return and(
+    eq(secrets.connectorId, connectors.id),
+    eq(secrets.name, "access_token"),
+  );
+}
+
+export function feishuEligibleAccountCondition<TAlias extends string>(
+  query: QueryBuilder,
+  args: { readonly orgId: string; readonly userId: string },
+  eligible: WithSubqueryWithSelection<
+    typeof feishuEligibleConnectorColumns,
+    TAlias
+  >,
+) {
+  return and(
+    eq(connectors.orgId, args.orgId),
+    eq(connectors.userId, args.userId),
+    eq(connectors.needsReconnect, false),
+    exists(
+      query
+        .select({ id: eligible.id })
+        .from(eligible)
+        .where(
+          and(
+            eq(connectors.id, eligible.id),
+            eq(connectors.customConnectorId, eligible.customConnectorId),
+            eq(connectors.authMethod, eligible.authMethod),
+            eq(connectors.storageVersion, eligible.storageVersion),
+            eq(connectors.externalId, eligible.externalId),
+          ),
+        ),
+    ),
+  );
+}
+
+export function feishuAccountCleanupCtes<TAlias extends string>(
+  query: QueryBuilder,
+  deleted: WithSubqueryWithSelection<{ id: typeof connectors.id }, TAlias>,
+  prefix: "command_disconnect" | "feishu",
+) {
+  const accountIds = query.select({ id: deleted.id }).from(deleted);
+  const cleared = query.$with(`cleared_${prefix}_selections`, {
+    id: chatThreadConnectorSelections.connectorId,
+  }).as(sql`DELETE FROM ${chatThreadConnectorSelections}
+    WHERE ${inArray(chatThreadConnectorSelections.connectorId, accountIds)} RETURNING connector_id`);
+  const cursorCondition = inArray(
+    googleFormsAutomationCursors.automationId,
+    query
+      .select({ id: workflowAutomations.id })
+      .from(workflowAutomations)
+      .where(
+        and(
+          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
+          inArray(
+            sql`${workflowAutomations.eventConfig}->>'connectorId'`,
+            query
+              .select({ id: sql`${deleted.id}::text`.mapWith(connectors.id) })
+              .from(deleted),
+          ),
+        ),
+      ),
+  );
+  const discarded = query
+    .$with(`discarded_${prefix}_cursors`, {
+      id: googleFormsAutomationCursors.automationId,
+    })
+    .as(
+      sql`DELETE FROM ${googleFormsAutomationCursors} WHERE ${cursorCondition} RETURNING automation_id`,
+    );
+  return { cleared, discarded };
+}
+
 function commandDisconnectAccountPlan(args: FeishuCommandDisconnectArgs) {
   const query = new QueryBuilder();
   const eligible = query.$with("eligible_command_disconnect_account").as(
     query
-      .select({
-        id: connectors.id,
-        customConnectorId: connectors.customConnectorId,
-        authMethod: connectors.authMethod,
-        storageVersion: connectors.storageVersion,
-        externalId: connectors.externalId,
-      })
+      .select(feishuEligibleConnectorColumns)
       .from(connectors)
       .innerJoin(
         feishuOrgInstallations,
@@ -59,22 +146,8 @@ function commandDisconnectAccountPlan(args: FeishuCommandDisconnectArgs) {
           ),
         ),
       )
-      .innerJoin(
-        orgCustomConnectors,
-        and(
-          eq(connectors.customConnectorId, orgCustomConnectors.id),
-          eq(connectors.orgId, orgCustomConnectors.orgId),
-          eq(connectors.authMethod, orgCustomConnectors.authMode),
-          eq(connectors.storageVersion, orgCustomConnectors.storageVersion),
-        ),
-      )
-      .innerJoin(
-        secrets,
-        and(
-          eq(secrets.connectorId, connectors.id),
-          eq(secrets.name, "access_token"),
-        ),
-      )
+      .innerJoin(orgCustomConnectors, feishuCustomConnectorJoinCondition())
+      .innerJoin(secrets, feishuAccessTokenJoinCondition())
       .where(
         and(
           eq(connectors.id, args.memberConnectorId),
@@ -86,26 +159,10 @@ function commandDisconnectAccountPlan(args: FeishuCommandDisconnectArgs) {
         ),
       ),
   );
-  const condition = and(
-    eq(connectors.orgId, args.orgId),
-    eq(connectors.userId, args.userId),
-    eq(connectors.needsReconnect, false),
-    exists(
-      query
-        .select({ id: eligible.id })
-        .from(eligible)
-        .where(
-          and(
-            eq(connectors.id, eligible.id),
-            eq(connectors.customConnectorId, eligible.customConnectorId),
-            eq(connectors.authMethod, eligible.authMethod),
-            eq(connectors.storageVersion, eligible.storageVersion),
-            eq(connectors.externalId, eligible.externalId),
-          ),
-        ),
-    ),
-  );
-  return { eligible, condition };
+  return {
+    eligible,
+    condition: feishuEligibleAccountCondition(query, args, eligible),
+  };
 }
 
 /** Keep the message command's exact-member unlink separate from HTTP disconnect. */
@@ -125,35 +182,11 @@ export function feishuCommandDisconnectSql(args: FeishuCommandDisconnectArgs) {
     .as(
       sql`DELETE FROM ${connectors} WHERE ${and(condition, unlinkFinished)} RETURNING id`,
     );
-  const accountIds = query.select({ id: deleted.id }).from(deleted);
-  const cleared = query.$with("cleared_command_disconnect_selections", {
-    id: chatThreadConnectorSelections.connectorId,
-  }).as(sql`DELETE FROM ${chatThreadConnectorSelections}
-    WHERE ${inArray(chatThreadConnectorSelections.connectorId, accountIds)} RETURNING connector_id`);
-  const cursorCondition = inArray(
-    googleFormsAutomationCursors.automationId,
-    query
-      .select({ id: workflowAutomations.id })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
-          inArray(
-            sql`${workflowAutomations.eventConfig}->>'connectorId'`,
-            query
-              .select({ id: sql`${deleted.id}::text`.mapWith(connectors.id) })
-              .from(deleted),
-          ),
-        ),
-      ),
+  const { cleared, discarded } = feishuAccountCleanupCtes(
+    query,
+    deleted,
+    "command_disconnect",
   );
-  const discarded = query
-    .$with("discarded_command_disconnect_cursors", {
-      id: googleFormsAutomationCursors.automationId,
-    })
-    .as(
-      sql`DELETE FROM ${googleFormsAutomationCursors} WHERE ${cursorCondition} RETURNING automation_id`,
-    );
   const accountsComplete = or(
     eq(query.select({ total: count() }).from(removed), 0),
     eq(

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AnimatedTitleText
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
@@ -17,6 +18,7 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -52,7 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -567,7 +568,7 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        val interactive = LocalDestinationInteractive.current
+        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -635,7 +636,7 @@ internal fun ChatListScreen(
                 inboxFocusPending = false
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { interactive }
+        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
         val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
@@ -1380,14 +1381,12 @@ private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
 @Composable
 private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
     if (!enabled) ChatNotice(R.string.chat_project_empty)
+    val colors = ListItemDefaults.colors(contentColor = MaterialTheme.colorScheme.primary)
     val label: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painterResource(R.drawable.ic_edit_square),
                 contentDescription = null,
-                tint =
-                    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                    else LocalContentColor.current,
                 modifier = Modifier.size(ChatListLeadingIconSize),
             )
             Spacer(Modifier.width(ChatListLeadingIconGap))
@@ -1399,13 +1398,14 @@ private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
         }
     }
     if (onClick == null) {
-        ListItem(modifier = Modifier.fillMaxWidth()) { label() }
+        ListItem(modifier = Modifier.fillMaxWidth(), enabled = enabled, colors = colors) { label() }
     } else {
         WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface, inset = ChatListRowFocusInset) {
             ListItem(
                 onClick = onClick,
                 enabled = enabled,
                 shapes = chatRowShapes(),
+                colors = colors,
                 modifier =
                     Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
                         role = Role.Button
@@ -1698,7 +1698,7 @@ internal fun DeleteChatDialog(
         Text(
             stringResource(
                 R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
+                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new),
             ),
         )
     }
@@ -2078,9 +2078,12 @@ private fun ChatRow(
                         )
                         Spacer(Modifier.width(ChatListLeadingIconGap))
                     }
-                    Text(
-                        title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
-                        Modifier.weight(1f),
+                    AnimatedTitleText(
+                        text =
+                            title?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.composer_new),
+                        transitionKey = threadId,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight =

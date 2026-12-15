@@ -12,6 +12,8 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-check";
 import type { ConnectorRuntimeTarget } from "@okouai/api-contracts/contracts/runners";
 import type { ConnectorDiagnosticRequest } from "../../lib/api/domains/connectors";
+import { CALLBACK_PROMPT_PLACEHOLDER } from "./action-url";
+import { currentPermissionCallbackThread } from "./permission-action-url";
 import { isComputerUsePermissionTarget } from "./computer-use-guidance";
 import { customConnectorIdFromSelector } from "./custom-connector-guidance";
 
@@ -701,7 +703,7 @@ export function connectorPermissionRequestCommand(
   connectorSlug: string,
   permission: string,
   request: UrlDiagnosticRequest,
-): string {
+): { command: string; callbackCommand?: string } {
   const args = [
     `okou connector permission-request ${shellQuoteArg(connectorSlug)}`,
     `--permission ${shellQuoteArg(permission)}`,
@@ -709,7 +711,12 @@ export function connectorPermissionRequestCommand(
     `--method ${shellQuoteArg(request.method)}`,
   ];
   appendAwsSelectorCommandArgs(args, request.aws);
-  return args.join(" ");
+  if (!currentPermissionCallbackThread()) {
+    return { command: args.join(" ") };
+  }
+  args.push(`--callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`);
+  const command = args.join(" ");
+  return { command, callbackCommand: command };
 }
 
 export function connectorCheckRetryCommand(

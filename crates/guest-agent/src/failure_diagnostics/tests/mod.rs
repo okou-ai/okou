@@ -121,6 +121,7 @@ fn cli_diagnostic(message: &str, source: FailureDetailSource) -> cli::CliFailure
         source,
         failure_reason: None,
         codex_failure: None,
+        antigravity_failure: None,
     }
 }
 
@@ -338,6 +339,7 @@ fn cli_failure_message_preserves_structured_reason_with_stderr_message() {
         source: FailureDetailSource::CodexJsonl,
         failure_reason: Some(FailureReason::InvalidApiKey),
         codex_failure: None,
+        antigravity_failure: None,
     };
     let msg = cli_failure_message(1, &stderr_lines, Some(&diagnostic));
 
@@ -2772,6 +2774,7 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
                     source: FailureDetailSource::CodexJsonl,
                     failure_reason: None,
                     codex_failure: Some(evidence),
+                    antigravity_failure: None,
                 }),
                 control_error: None,
                 cli_termination: None,
@@ -3000,4 +3003,129 @@ fn antigravity_result_preserves_event_owned_failure_reason_over_text_classificat
         ),
     );
     assert_eq!(generic_error.failure_reason, None);
+}
+
+#[test]
+fn antigravity_failure_evidence_propagates_only_for_antigravity_result() {
+    use guest_contracts::antigravity_failure::{
+        AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityRpcMethod,
+    };
+
+    let make_config = |run_id: &str, cli_agent_type: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload_path = tmp
+            .path()
+            .join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME)
+            .join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+        paths::ensure_parent_dir(payload_path.to_str().unwrap()).unwrap();
+        paths::write_private(
+            &payload_path,
+            serde_json::to_vec(&guest_contracts::env::RunPayload {
+                prompt: "continue".into(),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let config = env::GuestConfig::from_raw(env::GuestConfigRaw {
+            run_id: run_id.into(),
+            cli_agent_type: cli_agent_type.into(),
+            home: Some("/home/user".into()),
+            run_payload_file: payload_path.to_string_lossy().into_owned(),
+            guest_runtime_dir: Some(tmp.path().to_path_buf()),
+            ..env::GuestConfigRaw::default()
+        })
+        .unwrap();
+        (tmp, config)
+    };
+    let (_ag_tmp, antigravity_config) = make_config("ag-evidence-test", "antigravity");
+    let (_codex_tmp, codex_config) = make_config("codex-evidence-test", "codex");
+
+    let evidence = AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::RpcError,
+        rpc_method: Some(AntigravityRpcMethod::SessionSetConfigOption),
+        rpc_code: Some(-32602),
+        notice_kind: None,
+        http_status: None,
+    };
+
+    let make_result = |source: FailureDetailSource, message: &str, stderr_lines: Vec<String>| {
+        cli::CliExecutionResult {
+            exit_code: 1,
+            cli_observed_exit: None,
+            stderr_lines,
+            last_event_sequence: None,
+            event_delivery: None,
+            heartbeat: None,
+            jsonl_result: None,
+            post_result_cleanup_jsonl_result: None,
+            failure_diagnostic: Some(cli::CliFailureDiagnostic {
+                message: message.into(),
+                source,
+                failure_reason: Some(FailureReason::UnsupportedModel),
+                codex_failure: None,
+                antigravity_failure: Some(evidence),
+            }),
+            control_error: None,
+            cli_termination: None,
+            disk_full_signal: false,
+        }
+    };
+
+    let propagated = cli_nonzero_failure_for_config(
+        &antigravity_config,
+        None,
+        &make_result(
+            FailureDetailSource::AntigravityResult,
+            "Antigravity reported that the selected model is unavailable",
+            Vec::new(),
+        ),
+    );
+    assert_eq!(propagated.diagnostic.antigravity_failure, Some(evidence));
+    assert_eq!(
+        propagated.diagnostic.failure_reason,
+        Some(FailureReason::UnsupportedModel)
+    );
+
+    // Non-AntigravityResult sources (such as FallbackExitCode) must not propagate
+    // Antigravity failure evidence.
+    let fallback_exit = cli_nonzero_failure_for_config(
+        &antigravity_config,
+        None,
+        &make_result(
+            FailureDetailSource::FallbackExitCode,
+            "Antigravity exited without a terminal result",
+            Vec::new(),
+        ),
+    );
+    assert_eq!(fallback_exit.diagnostic.antigravity_failure, None);
+
+    // If stderr replaced a generic stdout message, failure_message.source is Stderr
+    // rather than AntigravityResult, so stale Antigravity evidence is not copied.
+    let stderr_selected = cli_nonzero_failure_for_config(
+        &antigravity_config,
+        None,
+        &make_result(
+            FailureDetailSource::AntigravityResult,
+            "error",
+            vec!["explicit stderr failure".into()],
+        ),
+    );
+    assert_eq!(
+        stderr_selected.diagnostic.failure_detail_source,
+        Some(FailureDetailSource::Stderr)
+    );
+    assert_eq!(stderr_selected.diagnostic.antigravity_failure, None);
+
+    // Non-Antigravity frameworks must never copy antigravity_failure.
+    let wrong_framework = cli_nonzero_failure_for_config(
+        &codex_config,
+        None,
+        &make_result(
+            FailureDetailSource::AntigravityResult,
+            "Antigravity reported that the selected model is unavailable",
+            Vec::new(),
+        ),
+    );
+    assert_eq!(wrong_framework.diagnostic.antigravity_failure, None);
 }

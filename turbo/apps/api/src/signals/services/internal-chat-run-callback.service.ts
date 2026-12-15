@@ -114,22 +114,28 @@ import { createTelegramQueuedDelivery } from "./telegram-queued-launch-context.s
 
 const log = logger("callback:chat");
 
-type CompletedChatCallbackResult =
-  | {
-      readonly outcome: "written";
-      readonly lastResultText: string | null;
-      readonly deliveryEventId: string | undefined;
-    }
-  | DuplicateTerminalCallback;
+const EXTERNAL_DELIVERY_CONTEXT_TYPES: Readonly<Partial<Record<string, true>>> =
+  Object.freeze({
+    slack: true,
+    feishu: true,
+    teams: true,
+    discord: true,
+    wechat: true,
+    telegram: true,
+    email: true,
+    agentphone: true,
+  });
 
-type FailedChatCallbackResult =
-  | {
-      readonly outcome: "written";
-      readonly displayErrorMessage: string;
-      readonly failureReason: RunFailureReasonToken | null;
-      readonly deliveryEventId: string;
-    }
-  | DuplicateTerminalCallback;
+const COMPLETION_FALLBACK_CONTEXT_TYPES: Readonly<
+  Partial<Record<string, true>>
+> = Object.freeze({
+  teams: true,
+  discord: true,
+  wechat: true,
+  telegram: true,
+  email: true,
+  agentphone: true,
+});
 
 type TerminalChatCallbackWork =
   | DuplicateTerminalCallback
@@ -153,124 +159,13 @@ type TerminalChatCallbackWork =
 function isExternalDeliveryContextType(
   contextType: TerminalChatRunInputContextType,
 ): boolean {
-  switch (contextType) {
-    case "slack":
-    case "feishu":
-    case "teams":
-    case "discord":
-    case "wechat":
-    case "telegram":
-    case "email":
-    case "agentphone": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
+  return (
+    contextType !== null &&
+    Object.hasOwn(EXTERNAL_DELIVERY_CONTEXT_TYPES, contextType)
+  );
 }
 
-function requiresIntegrationCompletionFallback(
-  contextType: TerminalChatRunInputContextType,
-): boolean {
-  switch (contextType) {
-    case "teams":
-    case "discord":
-    case "wechat":
-    case "telegram":
-    case "email":
-    case "agentphone": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-}
-
-const publishAssistantErrorEventSignals$ = command(
-  async (
-    { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly threadId: string;
-      readonly threadHidden: boolean;
-      readonly syncThroughSeqId?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (args.threadHidden) {
-      return;
-    }
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.threadId,
-        ...(args.syncThroughSeqId !== undefined
-          ? { syncThroughSeqId: args.syncThroughSeqId }
-          : {}),
-      },
-      signal,
-    );
-    await publishThreadListChangedSafely({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
-    signal.throwIfAborted();
-    // The Run's terminal status committed before its callback wrote this marker.
-    await publishChatIndicatorsChangedSafely({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
-    signal.throwIfAborted();
-  },
-);
-
-const publishRunCompletionMarkerSignals$ = command(
-  async (
-    { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly threadId: string;
-      readonly threadHidden: boolean;
-      readonly syncThroughSeqId?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (args.threadHidden) {
-      return;
-    }
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.threadId,
-        ...(args.syncThroughSeqId !== undefined
-          ? { syncThroughSeqId: args.syncThroughSeqId }
-          : {}),
-      },
-      signal,
-    );
-    await publishThreadListChangedSafely({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
-    signal.throwIfAborted();
-    // The Run's terminal status committed before its callback wrote this marker.
-    await publishChatIndicatorsChangedSafely({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
-    signal.throwIfAborted();
-  },
-);
-
-interface AssistantErrorEventArgs {
+interface TerminalChatEventBaseArgs {
   readonly runId: string;
   readonly threadId: string;
   readonly userId: string;
@@ -279,34 +174,17 @@ interface AssistantErrorEventArgs {
   readonly threadProjectId: string | null;
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
+  readonly inputContextType: TerminalChatRunInputContextType;
+}
+
+interface AssistantErrorEventArgs extends TerminalChatEventBaseArgs {
   readonly lifecycleEvent: "failed" | "cancelled";
   readonly failureReason: RunFailureReasonToken | null;
   readonly displayErrorMessage: string;
-  readonly inputContextType: TerminalChatRunInputContextType;
 }
 
 interface DuplicateTerminalCallback {
   readonly outcome: "duplicate";
-}
-
-function assistantErrorEventTouchOptions(
-  args: AssistantErrorEventArgs,
-  markerCreatedAt: Date,
-) {
-  const externalChannel = isExternalDeliveryContextType(args.inputContextType);
-  return {
-    touchedAt: markerCreatedAt,
-    terminalAt: markerCreatedAt,
-    orgId: args.orgId,
-    unarchive: args.lifecycleEvent === "failed" && !externalChannel,
-    markRead: args.lifecycleEvent === "failed" && externalChannel,
-    threadSnapshot: {
-      id: args.threadId,
-      userId: args.userId,
-      archived: args.threadArchived,
-      hidden: args.threadHidden,
-    },
-  };
 }
 
 function shouldDispatchProjectRecall(args: {
@@ -318,6 +196,68 @@ function shouldDispatchProjectRecall(args: {
     args.threadProjectId !== null && !args.threadMuted && !args.threadHidden
   );
 }
+
+const finalizeTerminalChatEvent$ = command(
+  async (
+    { set },
+    args: TerminalChatEventBaseArgs & {
+      readonly touchedAt: Date;
+      readonly recallAt: Date;
+      readonly syncThroughSeqId: number;
+      readonly activateThreadState: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const externalChannel = isExternalDeliveryContextType(
+      args.inputContextType,
+    );
+    await set(
+      touchChatThreadLastMessageAtIndependently$,
+      args.threadId,
+      {
+        touchedAt: args.touchedAt,
+        terminalAt: args.touchedAt,
+        orgId: args.orgId,
+        unarchive: args.activateThreadState && !externalChannel,
+        markRead: args.activateThreadState && externalChannel,
+        threadSnapshot: {
+          id: args.threadId,
+          userId: args.userId,
+          archived: args.threadArchived,
+          hidden: args.threadHidden,
+        },
+      },
+      signal,
+    );
+    if (shouldDispatchProjectRecall(args)) {
+      await set(dispatchProjectRecall$, args, args.recallAt, signal);
+    }
+    if (args.threadHidden) {
+      return;
+    }
+    await set(
+      publishChatThreadMessageCreated$,
+      {
+        userId: args.userId,
+        orgId: args.orgId,
+        threadId: args.threadId,
+        syncThroughSeqId: args.syncThroughSeqId,
+      },
+      signal,
+    );
+    await publishThreadListChangedSafely({
+      userId: args.userId,
+      orgId: args.orgId,
+    });
+    signal.throwIfAborted();
+    // The Run's terminal status committed before its callback wrote this marker.
+    await publishChatIndicatorsChangedSafely({
+      userId: args.userId,
+      orgId: args.orgId,
+    });
+    signal.throwIfAborted();
+  },
+);
 
 function resolvedErrorFailureReason(
   lifecycleEvent: "failed" | "cancelled",
@@ -334,7 +274,15 @@ const insertAssistantErrorEvent$ = command(
     { set },
     input: AssistantErrorEventArgs,
     signal: AbortSignal,
-  ): Promise<FailedChatCallbackResult> => {
+  ): Promise<
+    | DuplicateTerminalCallback
+    | {
+        readonly outcome: "written";
+        readonly displayErrorMessage: string;
+        readonly failureReason: RunFailureReasonToken | null;
+        readonly deliveryEventId: string;
+      }
+  > => {
     const database = set(writeDb$);
     const { displayErrorMessage } = input;
     signal.throwIfAborted();
@@ -355,20 +303,16 @@ const insertAssistantErrorEvent$ = command(
     );
 
     await set(
-      touchChatThreadLastMessageAtIndependently$,
-      input.threadId,
-      assistantErrorEventTouchOptions(input, insertedEvent.createdAt),
+      finalizeTerminalChatEvent$,
+      {
+        ...input,
+        touchedAt: insertedEvent.createdAt,
+        recallAt: insertedEvent.createdAt,
+        syncThroughSeqId: insertedEvent.seqId,
+        activateThreadState: input.lifecycleEvent === "failed",
+      },
       signal,
     );
-    if (shouldDispatchProjectRecall(input)) {
-      await set(dispatchProjectRecall$, input, insertedEvent.createdAt, signal);
-    }
-    await set(
-      publishAssistantErrorEventSignals$,
-      { ...input, syncThroughSeqId: insertedEvent.seqId },
-      signal,
-    );
-    signal.throwIfAborted();
     return {
       outcome: "written",
       displayErrorMessage,
@@ -378,37 +322,7 @@ const insertAssistantErrorEvent$ = command(
   },
 );
 
-interface RunCompletionMarkerArgs {
-  readonly runId: string;
-  readonly threadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadArchived: boolean;
-  readonly threadProjectId: string | null;
-  readonly threadMuted: boolean;
-  readonly threadHidden: boolean;
-  readonly inputContextType: TerminalChatRunInputContextType;
-}
-
-function runCompletionMarkerTouchOptions(
-  args: RunCompletionMarkerArgs,
-  markerCreatedAt: Date,
-) {
-  const externalChannel = isExternalDeliveryContextType(args.inputContextType);
-  return {
-    touchedAt: markerCreatedAt,
-    terminalAt: markerCreatedAt,
-    orgId: args.orgId,
-    unarchive: !externalChannel,
-    markRead: externalChannel,
-    threadSnapshot: {
-      id: args.threadId,
-      userId: args.userId,
-      archived: args.threadArchived,
-      hidden: args.threadHidden,
-    },
-  };
-}
+type RunCompletionMarkerArgs = TerminalChatEventBaseArgs;
 
 const insertRunCompletionMarker$ = command(
   async (
@@ -425,161 +339,74 @@ const insertRunCompletionMarker$ = command(
     signal.throwIfAborted();
     const markerCreatedAt = nowDate();
     const tx = set(writeDb$);
-    const inserted = await (async () => {
-      const canonicalReadEnabled = isExternalDeliveryContextType(
-        args.inputContextType,
-      );
-      let deliveryEvent = await (async () => {
-        if (!canonicalReadEnabled) {
-          return undefined;
-        }
-        const plan = canonicalDeliveryEventReadPlan(args.runId);
-        const [event] = await tx
+    let deliveryEvent: { readonly id: string } | undefined;
+    if (isExternalDeliveryContextType(args.inputContextType)) {
+      const plan = canonicalDeliveryEventReadPlan(args.runId);
+      const [event] = await tx
+        .select(plan.columns)
+        .from(chatEvents)
+        .where(plan.condition)
+        .orderBy(plan.order)
+        .limit(plan.limit);
+      signal.throwIfAborted();
+      deliveryEvent = event;
+    }
+    if (
+      !deliveryEvent &&
+      args.inputContextType !== null &&
+      Object.hasOwn(COMPLETION_FALLBACK_CONTEXT_TYPES, args.inputContextType)
+    ) {
+      const eventId = integrationCompletionFallbackEventIdForRun(args.runId);
+      const insertedFallback =
+        parseRawRows(
+          chatEventCommandResultSchema,
+          await tx.execute(
+            integrationCompletionFallbackInsertSql(eventId, {
+              runId: args.runId,
+              threadId: args.threadId,
+              createdAt: markerCreatedAt,
+            }),
+          ),
+        )[0] ?? null;
+      if (insertedFallback) {
+        deliveryEvent = { id: insertedFallback.id };
+      } else {
+        const plan = integrationCompletionFallbackReadPlan(eventId);
+        const [existing] = await tx
           .select(plan.columns)
           .from(chatEvents)
           .where(plan.condition)
-          .orderBy(plan.order)
           .limit(plan.limit);
-        return event;
-      })();
-      if (
-        !deliveryEvent &&
-        requiresIntegrationCompletionFallback(args.inputContextType)
-      ) {
-        const eventId = integrationCompletionFallbackEventIdForRun(args.runId);
-        const insertedFallback =
-          parseRawRows(
-            chatEventCommandResultSchema,
-            await tx.execute(
-              integrationCompletionFallbackInsertSql(eventId, {
-                runId: args.runId,
-                threadId: args.threadId,
-                createdAt: markerCreatedAt,
-              }),
-            ),
-          )[0] ?? null;
-        if (insertedFallback) {
-          deliveryEvent = { id: insertedFallback.id };
-        } else {
-          const plan = integrationCompletionFallbackReadPlan(eventId);
-          const [existing] = await tx
-            .select(plan.columns)
-            .from(chatEvents)
-            .where(plan.condition)
-            .limit(plan.limit);
-          if (!existing) {
-            throw new Error(
-              "Failed to persist integration completion fallback",
-            );
-          }
-          deliveryEvent = existing;
+        signal.throwIfAborted();
+        if (!existing) {
+          throw new Error("Failed to persist integration completion fallback");
         }
+        deliveryEvent = existing;
       }
-      const marker =
-        parseRawRows(
-          chatEventCommandResultSchema,
-          await tx.execute(runCompletionMarkerInsertSql(args, markerCreatedAt)),
-        )[0] ?? null;
-      if (!marker) {
-        return null;
-      }
-      return {
-        markerCreatedAt: marker.createdAt,
-        markerSeqId: marker.seqId,
-        deliveryEventId: deliveryEvent?.id,
-      };
-    })();
+    }
+    const marker =
+      parseRawRows(
+        chatEventCommandResultSchema,
+        await tx.execute(runCompletionMarkerInsertSql(args, markerCreatedAt)),
+      )[0] ?? null;
     signal.throwIfAborted();
-    if (!inserted) {
+    if (!marker) {
       return { outcome: "duplicate" };
     }
     await set(
-      touchChatThreadLastMessageAtIndependently$,
-      args.threadId,
-      runCompletionMarkerTouchOptions(args, markerCreatedAt),
-      signal,
-    );
-    if (shouldDispatchProjectRecall(args)) {
-      await set(dispatchProjectRecall$, args, inserted.markerCreatedAt, signal);
-    }
-    await set(
-      publishRunCompletionMarkerSignals$,
-      { ...args, syncThroughSeqId: inserted.markerSeqId },
-      signal,
-    );
-    signal.throwIfAborted();
-    return {
-      outcome: "written",
-      deliveryEventId: inserted.deliveryEventId,
-    };
-  },
-);
-
-const handleCompletedChatCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly run: ChatRunInfo;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly inputContextType: TerminalChatRunInputContextType;
-    },
-    signal: AbortSignal,
-  ): Promise<CompletedChatCallbackResult> => {
-    // The reply is the newest output message the Runner reported delivering.
-    const lastResultText = await set(loadCompletedRunOutput$, {
-      runId: args.runId,
-      lastEventSequence: args.run.lastEventSequence,
-    });
-    signal.throwIfAborted();
-
-    waitUntil(
-      tapError(
-        set(recordLastEventToComplete$, args.runId, args.run.completedAt),
-        (error) => {
-          log.warn("Failed to record last_event_to_complete", {
-            runId: args.runId,
-            error,
-          });
-        },
-      ),
-    );
-
-    const inserted = await set(
-      insertRunCompletionMarker$,
+      finalizeTerminalChatEvent$,
       {
-        runId: args.runId,
-        threadId: args.chatThread.chatThreadId,
-        userId: args.chatThread.userId,
-        orgId: args.chatThread.orgId,
-        threadArchived: args.chatThread.archived,
-        threadProjectId: args.chatThread.projectId,
-        threadMuted: args.chatThread.muted,
-        threadHidden: args.chatThread.hidden,
-        inputContextType: args.inputContextType,
+        ...args,
+        touchedAt: markerCreatedAt,
+        recallAt: marker.createdAt,
+        syncThroughSeqId: marker.seqId,
+        activateThreadState: true,
       },
       signal,
     );
-    signal.throwIfAborted();
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: args.chatThread.userId,
-          orgId: args.chatThread.orgId,
-          threadId: args.chatThread.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    if (inserted.outcome === "duplicate") {
-      return inserted;
-    }
-
     return {
-      lastResultText,
-      outcome: inserted.outcome,
-      deliveryEventId: inserted.deliveryEventId,
+      outcome: "written",
+      deliveryEventId: deliveryEvent?.id,
     };
   },
 );
@@ -605,141 +432,16 @@ function completedChatCallbackFailure(error: unknown) {
   };
 }
 
-const runCompletedChatCallbackSideEffects$ = command(
+const runTerminalChatCallbackSideEffects$ = command(
   async (
     { set },
     args: {
       readonly runId: string;
-      readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
-      readonly lastResultText: string | null;
-      readonly sendClientPush: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const pushStep = (async () => {
-      if (!args.sendClientPush) {
-        return;
-      }
-      const summaryStarted = performance.now();
-      let summary: string | null = null;
-      if (args.lastResultText) {
-        summary = await generateChatNotificationSummary(
-          {
-            prompt: args.run.prompt,
-            resultText: args.lastResultText,
-            runId: args.runId,
-          },
-          signal,
-        );
-      }
-
-      log.debug("Push summary generated", {
-        runId: args.runId,
-        durationMs: performance.now() - summaryStarted,
-      });
-      signal.throwIfAborted();
-      await set(
-        sendUserPushNotifications$,
-        {
-          runId: args.runId,
-          status: "completed",
-          userId: args.chatThread.userId,
-          orgId: args.chatThread.orgId,
-          threadId: args.chatThread.chatThreadId,
-          notification: {
-            title: args.run.prompt.slice(0, 60),
-            body: summary ?? "Your task is complete",
-            url: `/chats/${args.chatThread.chatThreadId}`,
-          },
-        },
-        signal,
-      );
-    })();
-
-    const pushed = await settle(pushStep, signal);
-    if (!pushed.ok) {
-      const failures = [completedChatCallbackFailure(pushed.error)];
-      // `cause` preserves the finite projection through Error serialization.
-      throw new AggregateError(
-        failures,
-        "Completed chat callback side effects failed",
-        { cause: { failures } },
-      );
-    }
-  },
-);
-
-const handleFailedChatCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly run: ChatRunInfo;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly failureReason: RunFailureReasonToken | null;
-      readonly lifecycleEvent: "failed" | "cancelled";
-      readonly inputContextType: TerminalChatRunInputContextType;
-    },
-    signal: AbortSignal,
-  ): Promise<FailedChatCallbackResult> => {
-    const lifecycleEvent = args.lifecycleEvent;
-    const displayErrorMessage = await set(
-      formatRunErrorForRunOwner$,
-      {
-        externalSurface: isExternalDeliveryContextType(args.inputContextType),
-        runSnapshot: {
-          status: args.run.status,
-          modelProvider: args.run.modelProvider,
-          modelRuntimeProvider: args.run.modelRuntimeProvider,
-          failureReason: args.run.failureReason,
-          selectedModel: args.run.selectedModel,
-        },
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const result = await set(
-      insertAssistantErrorEvent$,
-      {
-        runId: args.runId,
-        threadId: args.chatThread.chatThreadId,
-        userId: args.chatThread.userId,
-        orgId: args.chatThread.orgId,
-        threadArchived: args.chatThread.archived,
-        threadProjectId: args.chatThread.projectId,
-        threadMuted: args.chatThread.muted,
-        threadHidden: args.chatThread.hidden,
-        lifecycleEvent,
-        failureReason: args.failureReason,
-        displayErrorMessage,
-        inputContextType: args.inputContextType,
-      },
-      signal,
-    );
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: args.chatThread.userId,
-          orgId: args.chatThread.orgId,
-          threadId: args.chatThread.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    return result;
-  },
-);
-
-const runFailedChatCallbackSideEffects$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly run: ChatRunInfo;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly displayErrorMessage: string;
+      readonly deferredSideEffects: Extract<
+        TerminalChatCallbackWork,
+        { readonly outcome: "written" }
+      >["deferredSideEffects"];
       readonly sendClientPush: boolean;
     },
     signal: AbortSignal,
@@ -747,41 +449,89 @@ const runFailedChatCallbackSideEffects$ = command(
     if (!args.sendClientPush) {
       return;
     }
-    await set(
-      sendUserPushNotifications$,
-      {
-        runId: args.runId,
-        status: "failed",
-        userId: args.chatThread.userId,
-        orgId: args.chatThread.orgId,
-        threadId: args.chatThread.chatThreadId,
-        notification: {
-          title: args.run.prompt.slice(0, 60),
-          body: `Task failed: ${args.displayErrorMessage.slice(0, 80)}`,
-          url: `/chats/${args.chatThread.chatThreadId}`,
+    const { deferredSideEffects } = args;
+    const basePush = {
+      runId: args.runId,
+      status: deferredSideEffects.status,
+      userId: args.chatThread.userId,
+      orgId: args.chatThread.orgId,
+      threadId: args.chatThread.chatThreadId,
+    };
+    const title = deferredSideEffects.run.prompt.slice(0, 60);
+    const url = `/chats/${args.chatThread.chatThreadId}`;
+    if (deferredSideEffects.status === "completed") {
+      const pushed = await settle(
+        (async () => {
+          const summaryStarted = performance.now();
+          const summary = deferredSideEffects.lastResultText
+            ? await generateChatNotificationSummary(
+                {
+                  prompt: deferredSideEffects.run.prompt,
+                  resultText: deferredSideEffects.lastResultText,
+                  runId: args.runId,
+                },
+                signal,
+              )
+            : null;
+          log.debug("Push summary generated", {
+            runId: args.runId,
+            durationMs: performance.now() - summaryStarted,
+          });
+          signal.throwIfAborted();
+          await set(
+            sendUserPushNotifications$,
+            {
+              ...basePush,
+              notification: {
+                title,
+                body: summary ?? "Your task is complete",
+                url,
+              },
+            },
+            signal,
+          );
+        })(),
+        signal,
+      );
+      if (!pushed.ok) {
+        const failures = [completedChatCallbackFailure(pushed.error)];
+        // `cause` preserves the finite projection through Error serialization.
+        const error = new AggregateError(
+          failures,
+          "Completed chat callback side effects failed",
+          { cause: { failures } },
+        );
+        log.warn("Failed to process terminal chat callback side effects", {
+          runId: args.runId,
+          status: "completed",
+          error: serializeError(error),
+        });
+      }
+      return;
+    }
+    await tapError(
+      set(
+        sendUserPushNotifications$,
+        {
+          ...basePush,
+          notification: {
+            title,
+            body: `Task failed: ${deferredSideEffects.displayErrorMessage.slice(0, 80)}`,
+            url,
+          },
         },
+        signal,
+      ),
+      (error) => {
+        log.warn("Failed to process terminal chat callback side effects", {
+          runId: args.runId,
+          status: "failed",
+          error,
+        });
       },
-      signal,
     );
   },
 );
-
-async function runTerminalChatCallbackSideEffects(args: {
-  readonly runId: string;
-  readonly status: "completed" | "failed";
-  readonly operation: Promise<void>;
-}): Promise<void> {
-  await tapError(args.operation, (error) => {
-    log.warn("Failed to process terminal chat callback side effects", {
-      runId: args.runId,
-      status: args.status,
-      error:
-        args.status === "completed" && error instanceof AggregateError
-          ? serializeError(error)
-          : error,
-    });
-  });
-}
 
 export interface QueuedChatPromptData {
   readonly threadId: string;
@@ -956,6 +706,7 @@ export interface QueuedPromptLaunchContext {
   readonly orgId: string;
   readonly threadId: string;
   readonly prompt: string;
+  readonly incompleteRequests: readonly string[];
   readonly voiceClipFileIds?: readonly string[];
   readonly triggerSource: QueuedUserMessageTriggerSource;
   readonly channel?: QueuedAdmissionFailureChannel;
@@ -999,6 +750,7 @@ export const recordQueuedPromptRunLaunch$ = command(
           userId,
           orgId: args.orgId,
           prompt: args.prompt,
+          incompleteRequests: args.incompleteRequests,
         },
         signal,
       ),
@@ -1022,41 +774,99 @@ export const recordQueuedPromptRunLaunch$ = command(
   },
 );
 
+interface TerminalChatCallbackPreparationArgs {
+  readonly runId: string;
+  readonly run: ChatRunInfo;
+  readonly chatThread: ChatThreadForRunRow;
+  readonly inputContextType: TerminalChatRunInputContextType;
+}
+
+function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
+  return {
+    runId: args.runId,
+    threadId: args.chatThread.chatThreadId,
+    userId: args.chatThread.userId,
+    orgId: args.chatThread.orgId,
+    threadArchived: args.chatThread.archived,
+    threadProjectId: args.chatThread.projectId,
+    threadMuted: args.chatThread.muted,
+    threadHidden: args.chatThread.hidden,
+    inputContextType: args.inputContextType,
+  };
+}
+
+function buildTerminalChatCallbackWork(
+  args: TerminalChatCallbackPreparationArgs,
+  work: {
+    readonly deliveryEventId: string | undefined;
+    readonly runStatus: "completed" | "failed" | "cancelled";
+    readonly failureReason: RunFailureReasonToken | null;
+    readonly lastResultText: string | null;
+    readonly deferredSideEffects: Extract<
+      TerminalChatCallbackWork,
+      { readonly outcome: "written" }
+    >["deferredSideEffects"];
+  },
+): TerminalChatCallbackWork {
+  return {
+    outcome: "written",
+    deliveryEventId: work.deliveryEventId,
+    runFinishedEvent: {
+      chatThreadId: args.chatThread.chatThreadId,
+      runId: args.runId,
+      runStatus: work.runStatus,
+      failureReason: work.failureReason,
+      lastResultText: work.lastResultText,
+      sourceThreadTitle: args.chatThread.title,
+      sourceAutonomyBudget: args.run.autonomyBudget,
+    },
+    deferredSideEffects: work.deferredSideEffects,
+  };
+}
+
 const prepareCompletedTerminalChatCallbackWork$ = command(
   async (
     { set },
-    args: {
-      readonly runId: string;
-      readonly run: ChatRunInfo;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly inputContextType: TerminalChatRunInputContextType;
-    },
+    args: TerminalChatCallbackPreparationArgs,
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
-    const completed = await set(handleCompletedChatCallback$, args, signal);
+    // The reply is the newest output message the Runner reported delivering.
+    const lastResultText = await set(loadCompletedRunOutput$, {
+      runId: args.runId,
+      lastEventSequence: args.run.lastEventSequence,
+    });
     signal.throwIfAborted();
-    if (completed.outcome === "duplicate") {
-      return completed;
+    waitUntil(
+      tapError(
+        set(recordLastEventToComplete$, args.runId, args.run.completedAt),
+        (error) => {
+          log.warn("Failed to record last_event_to_complete", {
+            runId: args.runId,
+            error,
+          });
+        },
+      ),
+    );
+    const inserted = await set(
+      insertRunCompletionMarker$,
+      terminalThreadEventScope(args),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (inserted.outcome === "duplicate") {
+      return inserted;
     }
-
-    return {
-      outcome: completed.outcome,
-      deliveryEventId: completed.deliveryEventId,
-      runFinishedEvent: {
-        chatThreadId: args.chatThread.chatThreadId,
-        runId: args.runId,
-        runStatus: "completed",
-        failureReason: null,
-        lastResultText: completed.lastResultText,
-        sourceThreadTitle: args.chatThread.title,
-        sourceAutonomyBudget: args.run.autonomyBudget,
-      },
+    return buildTerminalChatCallbackWork(args, {
+      deliveryEventId: inserted.deliveryEventId,
+      runStatus: "completed",
+      failureReason: null,
+      lastResultText,
       deferredSideEffects: {
         status: "completed",
         run: args.run,
-        lastResultText: completed.lastResultText,
+        lastResultText,
       },
-    };
+    });
   },
 );
 
@@ -1079,21 +889,32 @@ function publicChatFailureReason(
 const prepareFailedTerminalChatCallbackWork$ = command(
   async (
     { set },
-    args: {
-      readonly runId: string;
-      readonly run: ChatRunInfo;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly inputContextType: TerminalChatRunInputContextType;
-    },
+    args: TerminalChatCallbackPreparationArgs,
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
-    const failed = await set(
-      handleFailedChatCallback$,
+    const runStatus = args.run.status === "cancelled" ? "cancelled" : "failed";
+    const displayErrorMessage = await set(
+      formatRunErrorForRunOwner$,
       {
-        ...args,
-        lifecycleEvent:
-          args.run.status === "cancelled" ? "cancelled" : "failed",
+        externalSurface: isExternalDeliveryContextType(args.inputContextType),
+        runSnapshot: {
+          status: args.run.status,
+          modelProvider: args.run.modelProvider,
+          modelRuntimeProvider: args.run.modelRuntimeProvider,
+          failureReason: args.run.failureReason,
+          selectedModel: args.run.selectedModel,
+        },
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const failed = await set(
+      insertAssistantErrorEvent$,
+      {
+        ...terminalThreadEventScope(args),
+        lifecycleEvent: runStatus,
         failureReason: publicChatFailureReason(args.run),
+        displayErrorMessage,
       },
       signal,
     );
@@ -1101,84 +922,19 @@ const prepareFailedTerminalChatCallbackWork$ = command(
     if (failed.outcome === "duplicate") {
       return failed;
     }
-
-    const runStatus = args.run.status === "cancelled" ? "cancelled" : "failed";
-
-    return {
-      outcome: failed.outcome,
+    return buildTerminalChatCallbackWork(args, {
       deliveryEventId: failed.deliveryEventId,
-      runFinishedEvent: {
-        chatThreadId: args.chatThread.chatThreadId,
-        runId: args.runId,
-        runStatus,
-        failureReason: runStatus === "failed" ? failed.failureReason : null,
-        // Failed runs surface their error separately; patterns only ever
-        // match assistant output, so terminal errors carry no matchable text.
-        lastResultText: null,
-        sourceThreadTitle: args.chatThread.title,
-        sourceAutonomyBudget: args.run.autonomyBudget,
-      },
+      runStatus,
+      failureReason: runStatus === "failed" ? failed.failureReason : null,
+      // Failed runs surface their error separately; patterns only ever
+      // match assistant output, so terminal errors carry no matchable text.
+      lastResultText: null,
       deferredSideEffects: {
         status: "failed",
         run: args.run,
         displayErrorMessage: failed.displayErrorMessage,
       },
-    };
-  },
-);
-
-const clearSlackThreadStatusAfterTerminalCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly chatThreadId: string;
-      readonly slackDelivery: SlackDeliveryTarget;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await tapError(
-      set(
-        clearCanonicalSlackThreadStatusIfIdle$,
-        {
-          chatThreadId: args.chatThreadId,
-          channelId: args.slackDelivery.channelId,
-          threadTs: args.slackDelivery.threadTs,
-          workspaceId: args.slackDelivery.workspaceId,
-          ...(args.slackDelivery.routeThreadTs
-            ? { routeThreadTs: args.slackDelivery.routeThreadTs }
-            : {}),
-        },
-        signal,
-      ),
-      (error) => {
-        log.warn("Failed to clear canonical Slack thread status", {
-          chatThreadId: args.chatThreadId,
-          error,
-        });
-      },
-    );
-    signal.throwIfAborted();
-  },
-);
-
-const clearFeishuThinkingAfterTerminalCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly feishuDelivery: FeishuDeliveryTarget;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await tapError(
-      set(clearCanonicalFeishuThinkingReaction$, args.feishuDelivery, signal),
-      (error) => {
-        log.warn("Failed to clear canonical Feishu thinking reaction", {
-          messageId: args.feishuDelivery.messageId,
-          error,
-        });
-      },
-    );
-    signal.throwIfAborted();
+    });
   },
 );
 
@@ -1201,22 +957,41 @@ const clearTerminalIntegrationStatus$ = command(
         return;
       }
       case "Slack": {
-        await set(
-          clearSlackThreadStatusAfterTerminalCallback$,
-          {
-            chatThreadId: channel.chatThreadId,
-            slackDelivery: channel.target,
+        await tapError(
+          set(
+            clearCanonicalSlackThreadStatusIfIdle$,
+            {
+              chatThreadId: channel.chatThreadId,
+              channelId: channel.target.channelId,
+              threadTs: channel.target.threadTs,
+              workspaceId: channel.target.workspaceId,
+              ...(channel.target.routeThreadTs
+                ? { routeThreadTs: channel.target.routeThreadTs }
+                : {}),
+            },
+            signal,
+          ),
+          (error) => {
+            log.warn("Failed to clear canonical Slack thread status", {
+              chatThreadId: channel.chatThreadId,
+              error,
+            });
           },
-          signal,
         );
+        signal.throwIfAborted();
         return;
       }
       case "Feishu": {
-        await set(
-          clearFeishuThinkingAfterTerminalCallback$,
-          { feishuDelivery: channel.target },
-          signal,
+        await tapError(
+          set(clearCanonicalFeishuThinkingReaction$, channel.target, signal),
+          (error) => {
+            log.warn("Failed to clear canonical Feishu thinking reaction", {
+              messageId: channel.target.messageId,
+              error,
+            });
+          },
         );
+        signal.throwIfAborted();
         return;
       }
       default: {
@@ -1226,37 +1001,39 @@ const clearTerminalIntegrationStatus$ = command(
   },
 );
 
-const tryClearTerminalIntegrationStatus$ = command(
+/** Channel deliveries are attempted once; a failure is only logged. */
+const dispatchCanonicalChannelDelivery$ = command(
   async (
     { set },
-    channel: QueuedAdmissionFailureChannel | undefined,
+    args: {
+      readonly runId: string;
+      readonly status: "completed" | "failed";
+      readonly chatEventId: string | undefined;
+      readonly channel: QueuedAdmissionFailureChannel | undefined;
+    },
     signal: AbortSignal,
-  ) => {
-    return await settleIncludingAbort(
-      set(clearTerminalIntegrationStatus$, channel, signal),
+  ): Promise<void> => {
+    const { channel, chatEventId, runId, status } = args;
+    if (!channel || !chatEventId) {
+      return;
+    }
+    const settled = await settle(
+      set(
+        sendCanonicalChannelDelivery$,
+        { runId, status, chatEventId, channel },
+        signal,
+      ),
+      signal,
     );
+    if (!settled.ok) {
+      log.error(`Failed to finalize canonical ${channel.kind} delivery`, {
+        runId,
+        chatEventId,
+        error: settled.error,
+      });
+    }
   },
 );
-
-/** Channel deliveries are attempted once; a failure is only logged. */
-async function logCanonicalDeliveryFailure(
-  target: {
-    readonly name: string;
-    readonly runId: string;
-    readonly chatEventId: string;
-  },
-  delivery: Promise<unknown>,
-  signal: AbortSignal,
-): Promise<void> {
-  const settled = await settle(delivery, signal);
-  if (!settled.ok) {
-    log.error(`Failed to finalize canonical ${target.name} delivery`, {
-      runId: target.runId,
-      chatEventId: target.chatEventId,
-      error: settled.error,
-    });
-  }
-}
 
 const sendCanonicalChannelDelivery$ = command(
   (
@@ -1337,33 +1114,6 @@ const sendCanonicalChannelDelivery$ = command(
   },
 );
 
-const dispatchCanonicalChannelDelivery$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly status: "completed" | "failed";
-      readonly chatEventId: string | undefined;
-      readonly channel: QueuedAdmissionFailureChannel | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const { channel, chatEventId, runId, status } = args;
-    if (!channel || !chatEventId) {
-      return;
-    }
-    await logCanonicalDeliveryFailure(
-      { name: channel.kind, runId, chatEventId },
-      set(
-        sendCanonicalChannelDelivery$,
-        { runId, status, chatEventId, channel },
-        signal,
-      ),
-      signal,
-    );
-  },
-);
-
 const finishTerminalChatCallbackAfterProjection$ = command(
   async (
     { set },
@@ -1413,47 +1163,24 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     signal.throwIfAborted();
 
     // Terminal chat events commit at most once per run, so push runs at most once.
-    const { deferredSideEffects } = work;
-    const backgroundSignal = new AbortController().signal;
     // Use this Run's source context type, not delivery success.
     // Channel failures must not fall back to Web push.
-    const sendClientPush = !isExternalDeliveryContextType(
-      args.inputContextType,
-    );
     waitUntil(
-      runTerminalChatCallbackSideEffects({
-        runId: args.runId,
-        status: args.callbackStatus,
-        operation:
-          deferredSideEffects.status === "completed"
-            ? set(
-                runCompletedChatCallbackSideEffects$,
-                {
-                  runId: args.runId,
-                  chatThread: args.chatThread,
-                  run: deferredSideEffects.run,
-                  lastResultText: deferredSideEffects.lastResultText,
-                  sendClientPush,
-                },
-                backgroundSignal,
-              )
-            : set(
-                runFailedChatCallbackSideEffects$,
-                {
-                  runId: args.runId,
-                  run: deferredSideEffects.run,
-                  chatThread: args.chatThread,
-                  displayErrorMessage: deferredSideEffects.displayErrorMessage,
-                  sendClientPush,
-                },
-                backgroundSignal,
-              ),
-      }),
+      set(
+        runTerminalChatCallbackSideEffects$,
+        {
+          runId: args.runId,
+          chatThread: args.chatThread,
+          deferredSideEffects: work.deferredSideEffects,
+          sendClientPush: !isExternalDeliveryContextType(args.inputContextType),
+        },
+        new AbortController().signal,
+      ),
     );
   },
 );
 
-const processTerminalChatRun$ = command(
+export const handleChatTerminalRun$ = command(
   async (
     { set },
     args: {
@@ -1463,6 +1190,7 @@ const processTerminalChatRun$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
+    set(writeDb$);
     const { runId, status: callbackStatus, runSnapshot } = args;
 
     let deliveryChannel: QueuedAdmissionFailureChannel | undefined;
@@ -1506,16 +1234,26 @@ const processTerminalChatRun$ = command(
         const work = await (run.status === "completed"
           ? set(prepareCompletedTerminalChatCallbackWork$, preparation, signal)
           : set(prepareFailedTerminalChatCallbackWork$, preparation, signal));
+        waitUntil(
+          set(
+            projectCommittedChatThreadSearch$,
+            {
+              userId: chatThread.userId,
+              orgId: chatThread.orgId,
+              threadId: chatThread.chatThreadId,
+            },
+            signal,
+          ),
+        );
         return { work, chatThread, inputContextType, deliveryChannel };
       })(),
       signal,
     );
     if (!prepared.ok) {
-      const cleared = await set(
-        tryClearTerminalIntegrationStatus$,
-        deliveryChannel,
-        signal,
+      const cleared = await settleIncludingAbort(
+        set(clearTerminalIntegrationStatus$, deliveryChannel, signal),
       );
+      signal.throwIfAborted();
       if (!cleared.ok) {
         log.error(
           "Failed to clear integration status after terminal callback error",
@@ -1529,14 +1267,7 @@ const processTerminalChatRun$ = command(
     }
     await set(
       finishTerminalChatCallbackAfterProjection$,
-      {
-        runId,
-        callbackStatus,
-        work: prepared.value.work,
-        chatThread: prepared.value.chatThread,
-        inputContextType: prepared.value.inputContextType,
-        deliveryChannel: prepared.value.deliveryChannel,
-      },
+      { runId, callbackStatus, ...prepared.value },
       signal,
     );
   },
@@ -1554,6 +1285,16 @@ export type QueuedPromptRejectionTarget =
       readonly kind: "channel";
       readonly channel: QueuedAdmissionFailureChannel;
     };
+
+type ResolvedChannelTarget =
+  | { readonly kind: "Slack"; readonly target: SlackDeliveryTarget }
+  | { readonly kind: "Feishu"; readonly target: FeishuDeliveryTarget }
+  | { readonly kind: "Teams"; readonly target: TeamsDeliveryTarget }
+  | { readonly kind: "Discord"; readonly target: DiscordDeliveryTarget }
+  | { readonly kind: "Wechat"; readonly target: WechatDeliveryTarget }
+  | { readonly kind: "Telegram"; readonly target: TelegramDeliveryTarget }
+  | { readonly kind: "Email"; readonly target: EmailDeliveryTarget }
+  | { readonly kind: "AgentPhone"; readonly target: AgentPhoneDeliveryTarget };
 
 const loadChannelForChatEvent$ = command(
   async (
@@ -1579,29 +1320,28 @@ const loadChannelForChatEvent$ = command(
       eventId: head.id,
       ...(head.contextId ? { contextId: head.contextId } : {}),
     };
-    const delivery = owner;
     signal.throwIfAborted();
+    let resolved: ResolvedChannelTarget | undefined;
     switch (head.contextType) {
       case "slack": {
         const target = await get(createSlackQueuedDelivery(source));
         signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Slack", target } : undefined;
+        resolved = target ? { kind: "Slack", target } : undefined;
+        break;
       }
       case "feishu": {
         const context = await get(createFeishuLaunchContext(source));
         signal.throwIfAborted();
-        return context
-          ? {
-              ...delivery,
-              kind: "Feishu",
-              target: feishuDeliveryFromContext(context),
-            }
+        resolved = context
+          ? { kind: "Feishu", target: feishuDeliveryFromContext(context) }
           : undefined;
+        break;
       }
       case "teams": {
         const target = await get(createTeamsQueuedDelivery(source));
         signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Teams", target } : undefined;
+        resolved = target ? { kind: "Teams", target } : undefined;
+        break;
       }
       case "discord": {
         const target = await set(
@@ -1611,33 +1351,37 @@ const loadChannelForChatEvent$ = command(
           source,
           signal,
         );
-        signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Discord", target } : undefined;
+        resolved = target ? { kind: "Discord", target } : undefined;
+        break;
       }
       case "wechat": {
         const target = await set(loadWechatQueuedDelivery$, source, signal);
-        signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Wechat", target } : undefined;
+        resolved = target ? { kind: "Wechat", target } : undefined;
+        break;
       }
       case "telegram": {
         const target = await get(createTelegramQueuedDelivery(source));
         signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Telegram", target } : undefined;
+        resolved = target ? { kind: "Telegram", target } : undefined;
+        break;
       }
       case "email": {
         const target = await get(createEmailQueuedDelivery(source));
         signal.throwIfAborted();
-        return target ? { ...delivery, kind: "Email", target } : undefined;
+        resolved = target ? { kind: "Email", target } : undefined;
+        break;
       }
       case "agentphone": {
         const target = await get(createAgentPhoneQueuedDelivery(source));
         signal.throwIfAborted();
-        return target ? { ...delivery, kind: "AgentPhone", target } : undefined;
+        resolved = target ? { kind: "AgentPhone", target } : undefined;
+        break;
       }
       default: {
         return undefined;
       }
     }
+    return resolved ? { ...owner, ...resolved } : undefined;
   },
 );
 
@@ -1683,20 +1427,5 @@ export const deliverUnexpectedQueuedPromptRejection$ = command(
       args.assistantEventId,
       signal,
     );
-  },
-);
-
-export const handleChatTerminalRun$ = command(
-  async (
-    { set },
-    input: {
-      readonly runId: string;
-      readonly status: "completed" | "failed";
-      readonly runSnapshot?: TerminalRunCallbackSnapshot;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    set(writeDb$);
-    await set(processTerminalChatRun$, input, signal);
   },
 );

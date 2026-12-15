@@ -1,4 +1,3 @@
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -10,13 +9,7 @@ import { db$ } from "../external/db";
 import { settle } from "../utils";
 import type { ConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
 import { loadCustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
-import {
-  uniqueConnectorRuntimeTargets,
-  connectorRuntimeWakeupCondition,
-  publishConnectorRuntimeWakeupRows,
-  reportConnectorRuntimeWakeupDiscoveryFailure,
-  type ConnectorRuntimeWakeupBusinessArgs,
-} from "./connector-runtime-wakeup.service";
+import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
 import {
   builtinCatalogWakeupReadPlan,
   builtinCatalogWakeupAccountsByOrg,
@@ -25,7 +18,6 @@ import {
   customCatalogWakeupConnectorsByRef,
   customConnectorPermissionBundleFingerprint,
   customCatalogWakeupReadPlan,
-  catalogWakeupRunColumns,
   customCatalogWakeup,
   builtinCatalogWakeup,
   customCatalogWakeupSummary,
@@ -36,18 +28,6 @@ const log = logger("connector-catalog:sync");
 interface CatalogRuntimeWakeupArgs {
   readonly previousSnapshot: ConnectorRuntimeSnapshot | undefined;
   readonly currentArtifact: ConnectorCatalogArtifact;
-}
-
-function reportCatalogWakeupDiscoveryFailure(
-  wakeup: ConnectorRuntimeWakeupBusinessArgs,
-  error: unknown,
-): void {
-  reportConnectorRuntimeWakeupDiscoveryFailure({
-    orgId: wakeup.scope.orgId,
-    scopedToUser: wakeup.scope.userId !== undefined,
-    targetCount: uniqueConnectorRuntimeTargets(wakeup.targets).length,
-    error,
-  });
 }
 
 function reportCatalogWakeupFailures(
@@ -63,35 +43,6 @@ function reportCatalogWakeupFailures(
     }
   }
 }
-
-const publishCatalogWakeup$ = command(
-  async (
-    { get },
-    wakeup: ConnectorRuntimeWakeupBusinessArgs,
-  ): Promise<void> => {
-    const result = await settle(
-      (async () => {
-        const targets = uniqueConnectorRuntimeTargets(wakeup.targets);
-        if (targets.length === 0) {
-          return;
-        }
-        const db = get(db$);
-        const rows = await db
-          .select(catalogWakeupRunColumns())
-          .from(activeAgentRuns)
-          .where(connectorRuntimeWakeupCondition(wakeup.scope));
-        await publishConnectorRuntimeWakeupRows({
-          scope: wakeup.scope,
-          targets,
-          rows,
-        });
-      })(),
-    );
-    if (!result.ok) {
-      reportCatalogWakeupDiscoveryFailure(wakeup, result.error);
-    }
-  },
-);
 
 const publishCustomCatalogRuntimeWakeups$ = command(
   async ({ get, set }, args: CatalogRuntimeWakeupArgs): Promise<void> => {
@@ -137,7 +88,10 @@ const publishCustomCatalogRuntimeWakeups$ = command(
       publications.push(
         (async () => {
           const wakeup = customCatalogWakeup(orgId, customConnectorIds);
-          await set(publishCatalogWakeup$, wakeup);
+          await set(publishBestEffortConnectorRuntimeWakeups$, {
+            ...wakeup,
+            dbMode: "read",
+          });
         })(),
       );
     }
@@ -168,7 +122,10 @@ const publishBuiltinCatalogRuntimeWakeups$ = command(
     async function publishOrgWakeups() {
       for (const [orgId, slugs] of pending) {
         const wakeup = builtinCatalogWakeup(orgId, slugs);
-        await set(publishCatalogWakeup$, wakeup);
+        await set(publishBestEffortConnectorRuntimeWakeups$, {
+          ...wakeup,
+          dbMode: "read",
+        });
       }
     }
     const workerCount = Math.min(4, byOrg.size);

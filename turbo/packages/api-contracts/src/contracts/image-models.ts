@@ -183,7 +183,7 @@ export const PUBLIC_IMAGE_MODELS = [
   "alibaba/qwen-image-3/text-to-image",
 ] as const satisfies readonly ImageModelId[];
 
-const PICKER_VENDORS = [
+export const PICKER_VENDORS = [
   "OpenAI",
   "Google",
   "ByteDance",

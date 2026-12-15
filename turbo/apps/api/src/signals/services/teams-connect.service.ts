@@ -2,7 +2,6 @@ import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import { command, computed, type Computed } from "ccstate";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 import type { TeamsInboundActivity } from "@okouai/api-contracts/contracts/teams-bot";
@@ -13,7 +12,6 @@ import { apiBackendUrl } from "../../lib/api-backend-url";
 import { logger } from "../../lib/log";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
 import {
   createTeamsPersonalConversation,
   sendTeamsMessageReply,
@@ -22,7 +20,10 @@ import {
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
-import { getMemberRoleAndUpdateCache$ } from "./auth.service";
+import {
+  createPendingConnectWelcomeDeliverer,
+  publishOrgAdminSignal$,
+} from "./integration-oauth-callback";
 
 import {
   teamsAccountConnection,
@@ -82,6 +83,24 @@ function setOptionalParam(
   }
 }
 
+const TEAMS_BROWSER_CONNECT_PARAM_KEYS = [
+  "teamsUserId",
+  "teamsAadObjectId",
+  "tenantName",
+  "teamsUserDisplayName",
+  "teamsUserPrincipalName",
+  "teamId",
+  "teamName",
+  "serviceUrl",
+  "conversationId",
+  "conversationType",
+  "activityId",
+  "channelId",
+  "threadId",
+  "orgId",
+  "botName",
+] as const;
+
 function buildTeamsBrowserConnectUrl(args: {
   readonly tenantId: string;
   readonly tenantName?: string | null;
@@ -103,25 +122,9 @@ function buildTeamsBrowserConnectUrl(args: {
   const params = new URLSearchParams({
     tenantId: args.tenantId,
   });
-  setOptionalParam(params, "teamsUserId", args.teamsUserId);
-  setOptionalParam(params, "teamsAadObjectId", args.teamsAadObjectId);
-  setOptionalParam(params, "tenantName", args.tenantName);
-  setOptionalParam(params, "teamsUserDisplayName", args.teamsUserDisplayName);
-  setOptionalParam(
-    params,
-    "teamsUserPrincipalName",
-    args.teamsUserPrincipalName,
-  );
-  setOptionalParam(params, "teamId", args.teamId);
-  setOptionalParam(params, "teamName", args.teamName);
-  setOptionalParam(params, "serviceUrl", args.serviceUrl);
-  setOptionalParam(params, "conversationId", args.conversationId);
-  setOptionalParam(params, "conversationType", args.conversationType);
-  setOptionalParam(params, "activityId", args.activityId);
-  setOptionalParam(params, "channelId", args.channelId);
-  setOptionalParam(params, "threadId", args.threadId);
-  setOptionalParam(params, "orgId", args.orgId);
-  setOptionalParam(params, "botName", args.botName);
+  for (const key of TEAMS_BROWSER_CONNECT_PARAM_KEYS) {
+    setOptionalParam(params, key, args[key]);
+  }
   return `${env("APP_URL")}${INTEGRATION_SETTINGS_PATHS.teams}?${params.toString()}`;
 }
 
@@ -426,42 +429,17 @@ const notifyTeamsConnect$ = command(
   },
 );
 
-const deliverPendingTeamsConnectWelcome$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly tenantId: string;
-      readonly connection: typeof teamsOrgConnections.$inferSelect;
-      readonly installation: TeamsInstallation;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const membership = await set(
-      getMemberRoleAndUpdateCache$,
-      args.orgId,
-      args.connection.userId,
-      signal,
-    );
-    if (membership.kind !== "member") {
-      return;
-    }
-    await set(
-      notifyTeamsConnect$,
-      {
-        connectionId: args.connection.id,
-        installation: args.installation,
-        tenantId: args.tenantId,
-        serviceUrl: args.installation.serviceUrl ?? undefined,
-        teamsUserId: args.connection.teamsUserId ?? undefined,
-        teamsUserDisplayName: args.connection.teamsUserDisplayName ?? undefined,
-      },
-      signal,
-    );
-  },
-);
-
 /** Deliver pending welcomes only through the account's own workspace bot. */
+const deliverPendingTeamsWelcomes$ = createPendingConnectWelcomeDeliverer({
+  deliver$: notifyTeamsConnect$,
+  onError: (connectionId, error) => {
+    L.warn("Failed to deliver pending Teams connect welcome", {
+      connectionId,
+      error,
+    });
+  },
+});
+
 export const notifyPendingTeamsConnectWelcomes$ = command(
   async (
     { set },
@@ -495,27 +473,28 @@ export const notifyPendingTeamsConnectWelcomes$ = command(
         ),
       );
     signal.throwIfAborted();
-    for (const { connection, installation } of rows) {
-      const result = await settle(
-        set(
-          deliverPendingTeamsConnectWelcome$,
-          {
-            orgId: args.orgId,
-            tenantId: args.tenantId,
-            connection,
-            installation,
-          },
-          signal,
-        ),
-        signal,
-      );
-      if (!result.ok) {
-        L.warn("Failed to deliver pending Teams connect welcome", {
-          connectionId: connection.id,
-          error: result.error,
-        });
-      }
-    }
+    await set(
+      deliverPendingTeamsWelcomes$,
+      {
+        orgId: args.orgId,
+        entries: rows.map(({ connection, installation }) => {
+          return {
+            connectionId: connection.id,
+            userId: connection.userId,
+            payload: {
+              connectionId: connection.id,
+              installation,
+              tenantId: args.tenantId,
+              serviceUrl: installation.serviceUrl ?? undefined,
+              teamsUserId: connection.teamsUserId ?? undefined,
+              teamsUserDisplayName:
+                connection.teamsUserDisplayName ?? undefined,
+            },
+          };
+        }),
+      },
+      signal,
+    );
   },
 );
 
@@ -608,6 +587,24 @@ export const disconnectTeamsConnection$ = command(
   },
 );
 
+const removeTeamsInstallationWithUsers$ = command(
+  async (
+    { set },
+    tenantId: string,
+    signal: AbortSignal,
+  ): Promise<readonly string[]> => {
+    const connections = await set(writeDb$)
+      .select({ userId: teamsOrgConnections.userId })
+      .from(teamsOrgConnections)
+      .where(eq(teamsOrgConnections.teamsTenantId, tenantId));
+    signal.throwIfAborted();
+    await set(removeTeamsInstallation$, tenantId, signal);
+    return connections.map((connection) => {
+      return connection.userId;
+    });
+  },
+);
+
 export const uninstallTeamsInstallation$ = command(
   async (
     { set },
@@ -616,8 +613,7 @@ export const uninstallTeamsInstallation$ = command(
     },
     signal: AbortSignal,
   ): Promise<TeamsUninstallResult> => {
-    const writeDb = set(writeDb$);
-    const [installation] = await writeDb
+    const [installation] = await set(writeDb$)
       .select()
       .from(teamsOrgInstallations)
       .where(eq(teamsOrgInstallations.orgId, args.orgId))
@@ -628,27 +624,21 @@ export const uninstallTeamsInstallation$ = command(
       return { kind: "not_found", message: installationNotFoundMessage };
     }
 
-    const connections = await writeDb
-      .select({ userId: teamsOrgConnections.userId })
-      .from(teamsOrgConnections)
-      .where(eq(teamsOrgConnections.teamsTenantId, installation.teamsTenantId));
-    signal.throwIfAborted();
-
-    await set(removeTeamsInstallation$, installation.teamsTenantId, signal);
-
     return {
       kind: "ok",
       orgId: args.orgId,
-      userIds: connections.map((connection) => {
-        return connection.userId;
-      }),
+      userIds: await set(
+        removeTeamsInstallationWithUsers$,
+        installation.teamsTenantId,
+        signal,
+      ),
     };
   },
 );
 
 export const publishTeamsChanged$ = command(
-  async (
-    { get },
+  (
+    { set },
     args: {
       readonly orgId?: string | null;
       readonly userIds?: readonly string[];
@@ -656,31 +646,11 @@ export const publishTeamsChanged$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const userIds = new Set(args.userIds ?? []);
-
-    if (args.orgId) {
-      const db = get(db$);
-      const admins = await db
-        .select({ userId: orgMembersCache.userId })
-        .from(orgMembersCache)
-        .where(
-          and(
-            eq(orgMembersCache.orgId, args.orgId),
-            eq(orgMembersCache.role, "admin"),
-          ),
-        );
-      signal.throwIfAborted();
-      for (const admin of admins) {
-        userIds.add(admin.userId);
-      }
-    }
-
-    if (userIds.size === 0) {
-      return;
-    }
-
-    await publishUserSignal([...userIds], "teams:changed", args.payload);
-    signal.throwIfAborted();
+    return set(
+      publishOrgAdminSignal$,
+      { ...args, topic: "teams:changed", skipWhenEmpty: true },
+      signal,
+    );
   },
 );
 
@@ -688,23 +658,13 @@ function activityRecipient(activity: TeamsInboundActivity): {
   readonly id: string | null;
   readonly name: string | null;
 } {
-  if (activity.kind === "message") {
-    return {
-      id: activity.recipient?.id ?? null,
-      name: activity.recipient?.name ?? null,
-    };
+  if (activity.kind === "unsupported") {
+    return { id: null, name: null };
   }
-  if (
-    activity.kind === "conversation_update" ||
-    activity.kind === "installation_update" ||
-    activity.kind === "bot_removed"
-  ) {
-    return {
-      id: activity.recipient?.id ?? null,
-      name: activity.recipient?.name ?? null,
-    };
-  }
-  return { id: null, name: null };
+  return {
+    id: activity.recipient?.id ?? null,
+    name: activity.recipient?.name ?? null,
+  };
 }
 
 export const recordTeamsInstallationActivity$ = command(
@@ -732,20 +692,14 @@ export const recordTeamsInstallationActivity$ = command(
         return { kind: "removed", orgId: null, userIds: [] };
       }
 
-      const connections = await writeDb
-        .select({ userId: teamsOrgConnections.userId })
-        .from(teamsOrgConnections)
-        .where(eq(teamsOrgConnections.teamsTenantId, activity.tenantId));
-      signal.throwIfAborted();
-
-      await set(removeTeamsInstallation$, activity.tenantId, signal);
-
       return {
         kind: "removed",
         orgId: installation.orgId,
-        userIds: connections.map((connection) => {
-          return connection.userId;
-        }),
+        userIds: await set(
+          removeTeamsInstallationWithUsers$,
+          activity.tenantId,
+          signal,
+        ),
       };
     }
 

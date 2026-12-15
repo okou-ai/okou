@@ -17,6 +17,8 @@ import ai.okou.android.chat.BankingCardKey
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationHistoryService
 import ai.okou.android.chat.ConversationRoute
@@ -24,7 +26,7 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalBankingActions
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.bankingBlock
 import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
@@ -67,14 +69,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -85,7 +86,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -482,16 +482,16 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
-        var starts = 0
-        var stops = 0
+    fun lifecycleResumeEffectDefersOnStartedUnderlayAndRunsOnCommit() {
+        var resumes = 0
+        var pauses = 0
         var active = false
         renderUnderlay {
-            InteractiveLifecycleStartEffect(Unit) {
-                starts++
+            LifecycleResumeEffect(Unit) {
+                resumes++
                 active = true
-                onStopOrDispose {
-                    stops++
+                onPauseOrDispose {
+                    pauses++
                     active = false
                 }
             }
@@ -499,16 +499,16 @@ internal class OkouLiveTransitionEffectsTest {
 
         drag()
         compose.runOnIdle {
-            assertEquals(0, starts)
-            assertEquals(0, stops)
+            assertEquals(0, resumes)
+            assertEquals(0, pauses)
             assertFalse(active)
         }
 
         compose.runOnIdle { input.backCancelled() }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(0, starts)
-            assertEquals(0, stops)
+            assertEquals(0, resumes)
+            assertEquals(0, pauses)
             assertFalse(active)
         }
 
@@ -516,17 +516,91 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnIdle { input.backCompleted() }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(1, starts)
-            assertEquals(0, stops)
+            assertEquals(1, resumes)
+            assertEquals(0, pauses)
             assertTrue(active)
         }
 
         compose.runOnIdle { showingDetail = true }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(1, starts)
-            assertEquals(1, stops)
+            assertEquals(1, resumes)
+            assertEquals(1, pauses)
             assertFalse(active)
+        }
+    }
+
+    @Test
+    fun startedLifecycleWithDefaultInteractivityDefersPrimitivesAndLatchesCompletionAcrossPause() {
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var resumedNow = true
+        var activated = true
+        var oneShotRuns = 0
+        var whileStarts = 0
+        var whileActive = false
+        var backCalls = 0
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            ScopedEntryLifecycleOwner(maxState) {
+                resumedNow = rememberDestinationResumed()
+                activated = rememberDestinationActivated(Unit)
+                LaunchedWhenInteractive(Unit) { oneShotRuns++ }
+                LaunchedWhileInteractive(Unit) {
+                    whileStarts++
+                    whileActive = true
+                    try {
+                        awaitCancellation()
+                    } catch (cancelled: CancellationException) {
+                        whileActive = false
+                        throw cancelled
+                    }
+                }
+                LiveDestinationBackHandler { backCalls++ }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertFalse(activated)
+            assertEquals(0, oneShotRuns)
+            assertEquals(0, whileStarts)
+            assertFalse(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(0, backCalls)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(1, whileStarts)
+            assertTrue(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, backCalls)
+            maxState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(1, whileStarts)
+            assertFalse(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, backCalls)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(2, whileStarts)
+            assertTrue(whileActive)
         }
     }
 
@@ -551,6 +625,122 @@ internal class OkouLiveTransitionEffectsTest {
             assertTrue(observedStarted.isNotEmpty())
             assertFalse(Lifecycle.State.INITIALIZED in observedStarted)
             assertEquals(Lifecycle.State.STARTED, observedStarted.first())
+        }
+    }
+
+    @Test
+    fun scopedEntryLifecycleOwnerSynchronizesResumedHelpersOnSameFrameAsMaxStateChange() {
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var resumedNow = true
+        var activated = true
+        var oneShotRuns = 0
+        var nestedLifecycle: Lifecycle? = null
+        val resumedStatesWhileInteractive = mutableListOf<Boolean>()
+        val resumedStatesWhilePausedAfterCommit = mutableListOf<Boolean>()
+        var committed = false
+        compose.setContent {
+            val currentMax = maxState
+            ScopedEntryLifecycleOwner(currentMax) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides (currentMax == Lifecycle.State.RESUMED),
+                ) {
+                    ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                        nestedLifecycle = LocalLifecycleOwner.current.lifecycle
+                        val interactive = LocalDestinationInteractive.current
+                        resumedNow = rememberDestinationResumed()
+                        activated = rememberDestinationActivated(Unit)
+                        if (interactive) {
+                            resumedStatesWhileInteractive += resumedNow
+                        } else if (committed) {
+                            resumedStatesWhilePausedAfterCommit += resumedNow
+                        }
+                        LaunchedWhenInteractive(Unit) { oneShotRuns++ }
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertFalse(activated)
+            assertEquals(0, oneShotRuns)
+            assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                committed = true
+                maxState = Lifecycle.State.RESUMED
+            }
+            var frames = 0
+            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.RESUMED) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                frames++
+            }
+            assertEquals(Lifecycle.State.RESUMED, nestedLifecycle?.currentState)
+            assertTrue(resumedStatesWhileInteractive.isNotEmpty())
+            assertTrue(resumedStatesWhileInteractive.all { it })
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+
+            compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+            frames = 0
+            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.STARTED) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                frames++
+            }
+            assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
+            assertTrue(resumedStatesWhilePausedAfterCommit.isNotEmpty())
+            assertTrue(resumedStatesWhilePausedAfterCommit.none { it })
+            assertFalse(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun customLocalLifecycleOwnerOverridesOuterScopedEntryLifecycleState() {
+        val startedOverride =
+            object : LifecycleOwner {
+                override val lifecycle =
+                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            }
+        val resumedOverride =
+            object : LifecycleOwner {
+                override val lifecycle =
+                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+            }
+        var insideResumedOuter = true
+        var insideStartedOuter = false
+        compose.setContent {
+            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                CompositionLocalProvider(LocalLifecycleOwner provides startedOverride) {
+                    insideResumedOuter = rememberDestinationResumed()
+                }
+            }
+            ScopedEntryLifecycleOwner(Lifecycle.State.STARTED) {
+                CompositionLocalProvider(LocalLifecycleOwner provides resumedOverride) {
+                    insideStartedOuter = rememberDestinationResumed()
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(insideResumedOuter)
+            assertTrue(insideStartedOuter)
+            startedOverride.lifecycle.currentState = Lifecycle.State.RESUMED
+            resumedOverride.lifecycle.currentState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(insideResumedOuter)
+            assertFalse(insideStartedOuter)
         }
     }
 
@@ -696,22 +886,22 @@ internal class OkouLiveTransitionEffectsTest {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
             val store = ViewModelStore()
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
+            val cards = compose.runOnUiThread {
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            bankingActions =
                                 BankingActionModel(
                                     api.service,
                                     api.composer.service,
-                                    emptyFlow(),
                                     {},
                                     { throw it },
-                                )
-                            }
-                        },
-                    )[BankingActionModel::class]
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { store.put("cards", it) }
             }
+            val model = checkNotNull(cards.bankingActions)
             val cardKey =
                 BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             var interactive by mutableStateOf(false)
@@ -731,7 +921,7 @@ internal class OkouLiveTransitionEffectsTest {
                     OkouTheme(dark = false) {
                         CompositionLocalProvider(
                             LocalDestinationInteractive provides interactive,
-                            LocalBankingActions provides model,
+                            LocalConversationActionCards provides cards,
                         ) {
                             BankingActionCard(bankingBlock, "message")
                         }

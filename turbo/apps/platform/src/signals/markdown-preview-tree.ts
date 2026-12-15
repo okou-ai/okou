@@ -50,7 +50,7 @@ export function createMarkdownPreviewTree(
       mermaid: true,
       footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
       tableExportThreadId: threadId,
-      htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview],
+      htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "report",
     });
     const baseUrl =
       typeof options.baseUrl === "string"

@@ -1,23 +1,15 @@
 import Darwin
 import Foundation
 
-/// Loopback port the resident node serves.
-public struct NodeEndpoint: Equatable, Sendable {
-  public let port: Int
-
-  public init(port: Int) {
-    self.port = port
-  }
-}
-
 /// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
 /// `pipeWake` payloads carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue)
+    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
   case pipeWake(JSONValue)
+  case rtcSignal(String, JSONValue)
   case prepareUpdate
   case agentAccessRevoked
   case accessRevoked
@@ -26,7 +18,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let workspaces, let permissions):
+    case .configure(let hostId, let workspaces, let permissions, let nativeScreen):
       value = .object([
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
@@ -34,11 +26,14 @@ public enum NodeControlMessage: Sendable, Equatable {
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
           }),
+        "nativeScreen": .bool(nativeScreen),
         "permissions": .object([
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
       ])
+    case .rtcSignal(let pipeId, let data):
+      value = .object(["type": .string("rtcSignal"), "pipeId": .string(pipeId), "data": data])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
     case .prepareUpdate:
@@ -57,17 +52,14 @@ public enum NodeControlMessage: Sendable, Equatable {
     return data
   }
 
-  /// Returns the bound port from the node's `ready` line when it speaks protocol v2.
-  public static func readyPort(_ line: Data) -> Int? {
+  public static func isReady(_ line: Data) -> Bool {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line),
       value["type"].string == "ready",
-      let port = value["port"].number, port.rounded(.towardZero) == port,
-      port >= 1, port <= 65_535,
       let minimum = value["protocol"]["min"].number,
       let maximum = value["protocol"]["max"].number,
       minimum <= 2, maximum >= 2
-    else { return nil }
-    return Int(port)
+    else { return false }
+    return true
   }
 }
 
@@ -111,7 +103,7 @@ public typealias NodeLauncher =
 /// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
-/// Recording and Accessibility use to Okou.app. The node serves the loopback
+/// Recording and Accessibility use to Okou.app. The node serves the
 /// tunnel and services, and runs every Ably `pipeWake` in-process. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
@@ -131,13 +123,15 @@ public actor NodeProcessManager {
   private var launchedAt: ContinuousClock.Instant?
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
-  private var endpoint: NodeEndpoint?
+  public private(set) var isReady = false
+  public private(set) var supportsTrickle = false
   private var hostId: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
-  private var endpointObserver: (@Sendable () async -> Void)?
+  private var offerRelease: (@Sendable (String) async -> Void)?
+  private var readinessObserver: (@Sendable () async -> Void)?
 
   public init(
     helpersDirectory: URL? = nil,
@@ -172,21 +166,21 @@ public actor NodeProcessManager {
     self.launcher = nil
   }
 
-  /// Launches the node (once) and waits briefly for its loopback port.
+  /// Launches the node (once) and waits briefly for protocol readiness.
   @discardableResult
-  public func start() async -> NodeEndpoint? {
-    guard isAvailable else { return nil }
+  public func start() async -> Bool {
+    guard isAvailable else { return false }
     if !wanted {
       wanted = true
       restartAttempt = 0
       launch()
     }
     var waited: Duration = .zero
-    while wanted, endpoint == nil, waited < Self.readyTimeout {
+    while wanted, !isReady, waited < Self.readyTimeout {
       try? await Task.sleep(for: Self.readyPollInterval)
       waited += Self.readyPollInterval
     }
-    return endpoint
+    return isReady
   }
 
   /// The bundled node keeps serving until it can atomically close admission.
@@ -207,7 +201,7 @@ public actor NodeProcessManager {
     wanted = false
     restartTask?.cancel()
     restartTask = nil
-    endpoint = nil
+    isReady = false
     hostId = nil
     guard let running = process else { return }
     let generation = processGeneration
@@ -224,12 +218,17 @@ public actor NodeProcessManager {
     }
   }
 
-  public func currentEndpoint() -> NodeEndpoint? {
-    endpoint
+  public func setOfferRelease(_ release: @escaping @Sendable (String) async -> Void) {
+    offerRelease = release
   }
 
-  public func setEndpointObserver(_ observer: @escaping @Sendable () async -> Void) {
-    endpointObserver = observer
+  public func setReadinessObserver(_ observer: @escaping @Sendable () async -> Void) {
+    readinessObserver = observer
+  }
+
+  public var nativeScreenEnabled: Bool {
+    hostId != nil && permissions["accessibility"].bool == true
+      && permissions["screenRecording"].bool == true
   }
 
   public func setHostId(_ id: String?) {
@@ -250,10 +249,15 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
+  public func forwardRtcSignal(pipeId: String, data: JSONValue) {
+    guard isReady, supportsTrickle else { return }
+    _ = send(.rtcSignal(pipeId, data))
+  }
+
   /// Forwards an Ably `pipeWake` payload; the node validates it and runs the pipe.
   @discardableResult
   public func forwardPipeWake(_ payload: JSONValue) -> Bool {
-    guard endpoint != nil else { return false }
+    guard isReady else { return false }
     return send(.pipeWake(payload))
   }
 
@@ -288,26 +292,28 @@ public actor NodeProcessManager {
 
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted else { return }
-    if updateWaiter != nil, let value = try? JSONDecoder().decode(JSONValue.self, from: line),
-      value["type"].string == "updateReady"
-    {
+    guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "rtcDone", let channel = value["channel"].string, let offerRelease {
+      Task { await offerRelease(channel) }
+      return
+    }
+    if updateWaiter != nil, value["type"].string == "updateReady" {
       finishUpdateWait(ready: true)
       return
     }
-    guard endpoint == nil,
-      let port = NodeControlMessage.readyPort(line)
-    else { return }
-    endpoint = NodeEndpoint(port: port)
-    notifyEndpointObserver()
+    guard !isReady, NodeControlMessage.isReady(line) else { return }
+    supportsTrickle = value["trickle"].bool == true
+    isReady = true
+    notifyReadinessObserver()
   }
 
   private func handleExit(generation: Int) {
     guard generation == processGeneration, process != nil else { return }
     finishUpdateWait(ready: false)
     process = nil
-    let hadEndpoint = endpoint != nil
-    endpoint = nil
-    if hadEndpoint { notifyEndpointObserver() }
+    let wasReady = isReady
+    isReady = false
+    if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }
 
@@ -333,7 +339,8 @@ public actor NodeProcessManager {
   private func sendConfiguration() {
     _ = send(
       .configure(
-        hostId: hostId, workspaces: workspaces, permissions: permissions))
+        hostId: hostId, workspaces: workspaces, permissions: permissions,
+        nativeScreen: nativeScreenEnabled))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
@@ -346,8 +353,8 @@ public actor NodeProcessManager {
     }
   }
 
-  private func notifyEndpointObserver() {
-    guard let observer = endpointObserver else { return }
+  private func notifyReadinessObserver() {
+    guard let observer = readinessObserver else { return }
     Task { await observer() }
   }
 

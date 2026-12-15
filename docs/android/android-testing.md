@@ -92,6 +92,40 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Local Sandbox Verification
+
+If no Android SDK is installed locally (neither an existing `ANDROID_HOME` or
+default `${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk` directory nor a
+configured `android/local.properties` `sdk.dir`), do not bootstrap the SDK or
+run Android SDK-dependent verification locally—including
+`android/scripts/check.sh`, Android Gradle verification tasks through
+`android/scripts/gradle.sh`, `android/scripts/release-signing.test.py`, and
+ADB, emulator, or `apkanalyzer` helpers. Run applicable SDK-free local checks
+instead (such as non-SDK Python policy or script tests in `android/scripts/`,
+`.github/scripts/checks/android_launcher.py`, or theme verification when
+relevant), let CI (`ci-gate-android`) run the Android SDK and Gradle checks,
+and report clearly which checks ran locally and which were deferred to CI.
+
+When a local Android SDK is installed in a memory-constrained sandbox
+(~4 GiB RAM, no swap), scope iterative verification to the affected surface:
+formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+`:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
+daemon heap adapts to available host/cgroup memory and warm runs reuse the local
+Gradle daemon instead of paying a cold JVM/classpath startup on every command.
+
+A `--tests` filter runs only after Gradle compiles the targeted module's
+complete main and unit-test source sets (`:core:api` for `:core:api:test`,
+`:core:auth` for `:core:auth:testDebugUnitTest`, or
+`:app`'s Debug main and unit-test source sets for `:app:testDebugUnitTest`). It
+shortens test execution, not Kotlin compilation memory or cold build time within
+that module. Stop the idle Gradle daemon
+(`bash android/scripts/gradle.sh --stop`) before switching to unrelated
+memory-heavy toolchains (such as Rust or TypeScript checks) in the same sandbox.
+A narrower local check—or skipping local SDK-dependent checks when no SDK is
+installed—does not replace full verification or required CI
+(`ci-gate-android`); report only the checks actually run.
+
 ## Saved-State Boundaries
 
 Exercise the actual Activity save path. Debug saves use the shared

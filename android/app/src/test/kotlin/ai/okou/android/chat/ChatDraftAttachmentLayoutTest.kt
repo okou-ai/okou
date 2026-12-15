@@ -9,8 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -114,7 +114,7 @@ internal class ChatDraftAttachmentLayoutTest {
                                 openUploaded = { opened.add(it) },
                                 remoteImages = null,
                                 threadId = "",
-                                openLocalImages = { _, _ -> error("Unexpected image viewer") },
+                                openLocalPreview = { error("Unexpected full-screen preview") },
                                 restoreImage = null,
                                 onImageFocusRestored = {},
                             )
@@ -152,43 +152,17 @@ internal class ChatDraftAttachmentLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun restoringAnOpenFileAfterEvictionDoesNotNavigateToTheUpload() {
-        val reference = ChatAttachmentReference("file-1", "notes.txt", "text/plain")
+        val reference = ChatAttachmentReference("file-1", "archive.zip", "application/zip")
         val attachment = reference.restoredAttachment().copy(staged = true)
         withAttachment(attachment) { model ->
             val local = model.attachmentFile(attachment.key)
             local.parentFile!!.mkdirs()
-            local.writeText("Draft contents")
+            local.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
             try {
                 val file = compose.onNodeWithContentDescription(reference.filename)
                 file.performClick()
-                try {
-                    compose.waitUntilExactlyOneExists(hasText("Draft contents"), 5_000)
-                } catch (timeout: ComposeTimeoutException) {
-                    val diagnostics = runCatching {
-                        val draftTextNodes =
-                            compose.onAllNodes(hasText("Draft contents")).fetchSemanticsNodes().size
-                        val unavailableNodes =
-                            compose
-                                .onAllNodes(hasText("Preview unavailable"))
-                                .fetchSemanticsNodes()
-                                .size
-                        val closeNodes =
-                            compose.onAllNodes(hasText("Close")).fetchSemanticsNodes().size
-                        val openedSnapshot = compose.runOnIdle { opened.toList() }
-                        "localExists=${local.isFile}, localReadable=${local.canRead()}, " +
-                            "draftTextNodes=$draftTextNodes, " +
-                            "unavailableNodes=$unavailableNodes, " +
-                            "closeNodes=$closeNodes, opened=$openedSnapshot"
-                    }
-                        .getOrElse { error ->
-                            "localExists=${local.isFile}, localReadable=${local.canRead()}, " +
-                                "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
-                        }
-                    throw AssertionError(
-                        "Local attachment preview did not appear ($diagnostics)",
-                        timeout,
-                    )
-                }
+                compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
+                compose.onNodeWithText("Save").assertIsDisplayed()
                 assertTrue(local.delete())
                 restoration.emulateSavedInstanceStateRestore()
                 compose.waitUntilExactlyOneExists(hasText("Preview unavailable"), 5_000)

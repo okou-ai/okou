@@ -173,11 +173,11 @@ test("an owner can paste an address, choose the invitation role and manage the r
     },
   );
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares });
+    return respond(200, { shares, invitations: [] });
   });
   context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
     expect(body).toStrictEqual({ userId: account.userId, role: "editor" });
-    const share = { ...account, role: body.role };
+    const share = { ...account, role: "editor" as const };
     shares = [share];
     return respond(200, { share });
   });
@@ -221,6 +221,7 @@ test("an owner can paste an address, choose the invitation role and manage the r
 test("public links have one role and switching back restores the invitation controls", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {
+      invitations: [],
       shares: [
         { userId: "invitee", email: "invitee@example.test", role: "editor" },
       ],

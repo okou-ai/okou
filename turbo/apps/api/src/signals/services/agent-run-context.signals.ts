@@ -265,6 +265,7 @@ export interface BootstrapConnectorAccount extends ConnectorSourceRow {
 interface RunContextRequestInputs {
   readonly inputId: string;
   readonly newThread: boolean;
+  readonly warmRunnerGroup?: string;
   readonly requireVisibleThread?: boolean;
   readonly presentationIds: readonly string[];
   readonly userTemplateIds: readonly string[];
@@ -330,6 +331,7 @@ function createOrgContextReferences(
         ? scope.chatThreadId
         : undefined,
     requireVisibleThread: requestInputs?.requireVisibleThread,
+    warmRunnerGroup: requestInputs?.warmRunnerGroup,
     observeTiming: requestInputs?.observeExecutionSnapshotTiming,
   });
   return { sharedOrg, sharedMember, memberContext };

@@ -1,4 +1,4 @@
-import { Button, Input, ToggleButton, cn } from "@okouai/ui";
+import { Button, ToggleButton, cn } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
@@ -19,72 +19,12 @@ import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
 
-function DesktopPrompt({
-  signals,
-  name,
-}: {
-  readonly signals: DesktopSignals;
-  readonly name: string;
-}) {
+function DesktopPrompt({ signals }: { readonly signals: DesktopSignals }) {
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
-  const login = useSet(signals.login$);
   const retry = useSet(signals.retry$);
   if (phase === "watching" || phase === "controlling") {
     return null;
-  }
-  if (phase === "login" || phase === "password") {
-    return (
-      <form
-        className="ph-no-capture grid w-full max-w-xs gap-4"
-        autoComplete="off"
-        onSubmit={(event) => {
-          event.preventDefault();
-          login(event.currentTarget);
-        }}
-      >
-        <div className="grid gap-1">
-          <h2 className="break-words text-base font-medium">
-            {t(
-              ($) => {
-                return $.remoteDesktop.signInTo;
-              },
-              { name },
-            )}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteDesktop.privacy;
-            })}
-          </p>
-        </div>
-        {phase === "login" && (
-          <label className="grid gap-1.5 text-sm font-medium">
-            {t(($) => {
-              return $.remoteDesktop.username;
-            })}
-            <Input
-              name="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              autoComplete="off"
-              required
-            />
-          </label>
-        )}
-        <label className="grid gap-1.5 text-sm font-medium">
-          {t(($) => {
-            return $.remoteDesktop.password;
-          })}
-          <Input type="password" name="password" autoComplete="off" required />
-        </label>
-        <Button type="submit">
-          {t(($) => {
-            return $.remoteDesktop.connect;
-          })}
-        </Button>
-      </form>
-    );
   }
   return (
     <div className="grid max-w-xs justify-items-center gap-4 text-center">
@@ -240,7 +180,7 @@ export function RemoteDesktop({
         />
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
-            <DesktopPrompt signals={signals} name={name} />
+            <DesktopPrompt signals={signals} />
           </div>
         )}
       </div>

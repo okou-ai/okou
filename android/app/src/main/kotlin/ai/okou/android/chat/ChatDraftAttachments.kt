@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -8,6 +9,8 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,10 +40,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,7 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -83,11 +82,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,15 +103,15 @@ internal fun ChatDraftAttachments(
     openUploaded: ((ChatAttachmentReference) -> Unit)?,
     remoteImages: InlineArtifactImages?,
     threadId: String,
-    openLocalImages: (List<String>, Int) -> Unit,
+    openLocalPreview: (ChatDraftPreviewTarget) -> Unit,
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
-    openLocalPdf: ((String) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
     var openFileKey by rememberDraftAttachmentPreview()
     LaunchedEffect(dismissToken) {
@@ -122,7 +119,7 @@ internal fun ChatDraftAttachments(
     }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
-        if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
+        if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
@@ -144,7 +141,7 @@ internal fun ChatDraftAttachments(
                     remoteImages,
                     threadId,
                     open = { requestedKey = attachment.key },
-                    restoreFocus = interactive && restoreImage == attachment.key,
+                    restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
                         if (
@@ -160,32 +157,51 @@ internal fun ChatDraftAttachments(
             }
         }
     }
-    if (!interactive) return
+    if (!interactive || !rememberDestinationActivated()) return
     val request = requestedKey
     val previewKey = request ?: openFileKey ?: return
     val preview = attachments.firstOrNull { it.key == previewKey } ?: return
     key(preview.key) {
         val file = model.attachmentFile(preview.key)
         var cached by remember(file) { mutableStateOf<Boolean?>(null) }
-        LaunchedEffect(file, preview) {
+        LaunchedWhenInteractive(file, preview) {
+            val resolvedType = preview.resolvedContentType()
             val images =
-                if (request != null && preview.staged && preview.contentType.isAttachmentImage)
+                if (request != null && preview.staged && resolvedType.isAttachmentImage)
                     model.readableDraftImages(attachments)
                 else null
             val start = images?.indexOf(preview.key) ?: -1
-            val available =
-                if (images != null) start >= 0
-                else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
-            if (request != requestedKey) return@LaunchedEffect
+            val localFileSize =
+                if (images != null || !preview.staged) null
+                else
+                    withContext(Dispatchers.IO) {
+                        if (file.isFile && file.canRead()) file.length() else null
+                    }
+            val available = if (images != null) start >= 0 else localFileSize != null
+            val previewKind =
+                if (request != null && images == null && available) {
+                    localFilePreviewKind(
+                        contentType = resolvedType,
+                        filename = preview.filename,
+                        fileSizeBytes = localFileSize,
+                    )
+                } else null
+            if (request != requestedKey) return@LaunchedWhenInteractive
             requestedKey = null
             val reference = preview.reference
             when {
-                images != null && available -> openLocalImages(images, start)
-                request != null &&
-                    preview.staged &&
-                    preview.isAttachmentPdf &&
-                    available &&
-                    openLocalPdf != null -> openLocalPdf(preview.key)
+                images != null && available ->
+                    openLocalPreview(ChatDraftPreviewTarget.Images(images, start))
+                previewKind != null ->
+                    openLocalPreview(
+                        ChatDraftPreviewTarget.File(
+                            key = preview.key,
+                            kind = previewKind,
+                            filename = preview.filename,
+                            contentType = resolvedType,
+                            size = preview.size,
+                        ),
+                    )
                 request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
                 else -> {
@@ -214,7 +230,8 @@ private suspend fun ChatComposerModel.readableDraftImages(
 ): List<String> =
     withContext(Dispatchers.IO) {
         attachments.mapNotNull { image ->
-            if (!image.staged || !image.contentType.isAttachmentImage) return@mapNotNull null
+            if (!image.staged || !image.resolvedContentType().isAttachmentImage)
+                return@mapNotNull null
             val file = attachmentFile(image.key)
             image.key.takeIf { file.isFile && file.canRead() }
         }
@@ -283,7 +300,8 @@ private fun ChatDraftAttachmentCard(
     val shape = RoundedCornerShape(12.dp)
     val density = LocalDensity.current
     val base = with(density) { 16.sp.toDp() }
-    val image = attachment.contentType.isAttachmentImage
+    val resolvedType = attachment.resolvedContentType()
+    val image = resolvedType.isAttachmentImage
     val width = minOf(base * if (image) 8.25f else 12f, availableWidth)
     val card =
         Modifier.width(width)
@@ -348,21 +366,23 @@ private fun ChatDraftAttachmentCard(
                 contentAlignment = Alignment.Center,
             ) {
                 val reference = attachment.reference
-                if (reference != null && remoteImages != null)
+                var localFailed by remember(local) { mutableStateOf(false) }
+                if (local != null && !localFailed)
+                    AsyncImage(
+                        model = local,
+                        contentDescription = null,
+                        modifier = Modifier.matchParentSize().testTag("chat-draft-local-image"),
+                        contentScale = ContentScale.Fit,
+                        onError = { localFailed = true },
+                    )
+                else if (reference != null && remoteImages != null)
                     ChatAttachmentImage(
                         reference,
                         remoteImages,
                         threadId,
-                        local,
+                        localFile = null,
                         Modifier.matchParentSize(),
                         describe = false,
-                    )
-                else if (local != null)
-                    AsyncImage(
-                        model = local,
-                        contentDescription = null,
-                        modifier = Modifier.matchParentSize(),
-                        contentScale = ContentScale.Fit,
                     )
                 else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
@@ -423,7 +443,7 @@ private fun ChatDraftAttachmentCard(
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
         }
     } else {
-        val videoFrame = attachment.contentType.isAttachmentVideo && local != null
+        val videoFrame = resolvedType.isAttachmentVideo && local != null
         val leadingWidth = if (videoFrame) 40.dp else 20.dp
         val labelWidth = width - 4.dp * 2 - 48.dp - 8.dp - leadingWidth - 8.dp
         val statusStyle = MaterialTheme.typography.bodySmall
@@ -570,8 +590,6 @@ internal fun attachmentIcon(type: String) =
         else -> R.drawable.ic_folder
     }
 
-private val ConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
-
 @Composable
 internal fun ChatAttachmentFilePreview(
     filename: String,
@@ -586,33 +604,9 @@ internal fun ChatAttachmentFilePreview(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
-    val mediaType =
-        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).takeIf {
-            ConcreteMediaType.matches(it)
-        } ?: "application/octet-stream"
-    val safeFilename =
-        filename
-            .substringAfterLast('/')
-            .substringAfterLast('\\')
-            .filterNot { it.isISOControl() }
-            .trim()
-            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
+    val mediaType = normalizeExportMediaType(contentType, filename)
+    val safeFilename = sanitizeAttachmentFilename(filename)
     var unavailable by remember(cached) { mutableStateOf(!cached) }
-    val text by
-        produceState<String?>(null, file, cached, mediaType) {
-            if (cached && (mediaType.startsWith("text/") || mediaType == "application/json"))
-                value =
-                    withContext(Dispatchers.IO) {
-                        try {
-                            file
-                                .takeIf { it.isFile && it.length() <= 256 * 1024 }
-                                ?.readText()
-                                ?.removePrefix("\uFEFF")
-                        } catch (_: IOException) {
-                            null
-                        }
-                    }
-        }
     val save =
         rememberLauncherForActivityResult(CreateDocument(mediaType)) { uri ->
             if (uri != null)
@@ -667,65 +661,40 @@ internal fun ChatAttachmentFilePreview(
                     ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
-                    if (!mediaType.isAttachmentImage)
-                        TextButton(
-                            onClick = {
-                                val uri =
-                                    FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.chat-attachments",
-                                        file,
-                                        safeFilename,
-                                    )
-                                try {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(uri, mediaType)
-                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    )
-                                } catch (_: ActivityNotFoundException) {
-                                    unavailable = true
-                                } catch (_: SecurityException) {
-                                    unavailable = true
-                                }
-                            },
-                        ) {
-                            Text(stringResource(R.string.chat_attachment_open))
-                        }
+                    TextButton(
+                        onClick = {
+                            val uri =
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.chat-attachments",
+                                    file,
+                                    safeFilename,
+                                )
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(uri, mediaType)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                unavailable = true
+                            } catch (_: SecurityException) {
+                                unavailable = true
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.chat_attachment_open))
+                    }
                 }
                 TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
             }
         },
     ) {
-        if (mediaType.isAttachmentImage && !unavailable) {
-            val imageRequest =
-                remember(file, context) {
-                    ImageRequest.Builder(context)
-                        .data(file)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
-                        .diskCachePolicy(CachePolicy.DISABLED)
-                        .build()
-                }
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = filename,
-                modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-                contentScale = ContentScale.Fit,
-                onError = { unavailable = true },
-            )
-        }
         Text(
             attachmentSummary(mediaType, size),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-        text?.let {
-            Text(
-                it,
-                Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
         if (tooLarge)
             Text(
                 stringResource(R.string.chat_attachment_too_large),

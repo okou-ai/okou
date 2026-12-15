@@ -9,6 +9,12 @@ import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-acces
 
 import { inferMimetype } from "../../lib/mimetype";
 import { logger } from "../../lib/log";
+import {
+  buildDownloadFileHeaders,
+  INTEGRATION_DOWNLOAD_MAX_BYTES,
+  jsonErrorResponse,
+  parseContentLength,
+} from "../../lib/uploads-constants";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
@@ -24,30 +30,14 @@ import type { RouteEntry } from "../route-entry";
 import { tapError } from "../utils";
 
 const log = logger("api:integrations:phone:download-file");
-const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-
-function jsonResponse(status: number, message: string, code: string): Response {
-  return Response.json({ error: { message, code } }, { status });
-}
-
-function parseContentLength(value: string | null): number | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const size = Number(value);
-  if (!Number.isSafeInteger(size) || size < 0) {
-    return undefined;
-  }
-  return size;
-}
 
 function phoneFileRedirect(
   downloadUrl: string,
   filename: string,
   artifact: { readonly size: number; readonly contentType: string } | null,
 ): Response {
-  if (artifact && artifact.size > MAX_FILE_SIZE_BYTES) {
-    return jsonResponse(
+  if (artifact && artifact.size > INTEGRATION_DOWNLOAD_MAX_BYTES) {
+    return jsonErrorResponse(
       413,
       "Phone file exceeds maximum size",
       "PAYLOAD_TOO_LARGE",
@@ -112,13 +102,13 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (!message?.mediaUrl) {
-    return jsonResponse(404, "Phone file not found", "NOT_FOUND");
+    return jsonErrorResponse(404, "Phone file not found", "NOT_FOUND");
   }
   const mediaUrl = message.mediaUrl;
   const reference = await set(resolveArtifactFileReference$, mediaUrl, signal);
   signal.throwIfAborted();
   if (reference && !reference.id) {
-    return jsonResponse(404, "Phone file not found", "NOT_FOUND");
+    return jsonErrorResponse(404, "Phone file not found", "NOT_FOUND");
   }
   const artifact = reference
     ? await set(
@@ -134,7 +124,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     : null;
   signal.throwIfAborted();
   if (reference && !artifact) {
-    return jsonResponse(404, "Phone file not found", "NOT_FOUND");
+    return jsonErrorResponse(404, "Phone file not found", "NOT_FOUND");
   }
   const downloadUrl = artifact
     ? await set(uploadedArtifactFetchUrl$, artifact, signal)
@@ -163,31 +153,35 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (!downloadResponse) {
-    return jsonResponse(502, "Failed to download phone file", "BAD_GATEWAY");
+    return jsonErrorResponse(
+      502,
+      "Failed to download phone file",
+      "BAD_GATEWAY",
+    );
   }
   signal.throwIfAborted();
   const contentLength = downloadResponse.headers.get("content-length");
   const contentLengthBytes = parseContentLength(contentLength);
   if (
     contentLengthBytes !== undefined &&
-    contentLengthBytes > MAX_FILE_SIZE_BYTES
+    contentLengthBytes > INTEGRATION_DOWNLOAD_MAX_BYTES
   ) {
-    return jsonResponse(
+    return jsonErrorResponse(
       413,
-      `File exceeds maximum size of ${MAX_FILE_SIZE_BYTES} bytes`,
+      `File exceeds maximum size of ${INTEGRATION_DOWNLOAD_MAX_BYTES} bytes`,
       "PAYLOAD_TOO_LARGE",
     );
   }
   const contentType =
     downloadResponse.headers.get("content-type") ?? fallbackMimetype;
-  const headers = new Headers();
-  headers.set("Content-Type", contentType);
-  headers.set("X-File-Name", encodeURIComponent(fileName));
-  headers.set("X-File-Mimetype", contentType);
-  if (contentLength) {
-    headers.set("Content-Length", contentLength);
-  }
-  return new Response(downloadResponse.body, { status: 200, headers });
+  return new Response(downloadResponse.body, {
+    status: 200,
+    headers: buildDownloadFileHeaders({
+      contentType,
+      filename: fileName,
+      contentLength,
+    }),
+  });
 });
 
 const phoneReadAuth = {

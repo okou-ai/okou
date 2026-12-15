@@ -34,6 +34,14 @@ export const getStartedTaskFacts = pgTable(
       uniqueIndex("uq_get_started_task_event").on(t.id),
       index("idx_get_started_task_user").on(t.userId),
       index("idx_get_started_task_org").on(t.orgId),
+      index("idx_get_started_task_progress_user")
+        .on(sql`(${t.input}->>'type')`, t.userId)
+        .where(
+          sql`${t.input}->>'type' in ('connector.oauth-authorized', 'workflow.run-completed', 'invitation.accepted', 'imessage.identity-linked', 'slack.oauth-authorized')`,
+        ),
+      index("idx_get_started_task_progress_slack")
+        .on(t.orgId)
+        .where(sql`${t.input}->>'type' = 'slack.oauth-authorized'`),
       check(
         "get_started_task_source_check",
         sql`${t.source} IN ('app','legacy','history')`,

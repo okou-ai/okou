@@ -3,6 +3,7 @@ import type {
   MailDraft,
   MailDraftBatchMember,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
   Button,
   buttonVariants,
@@ -470,7 +471,7 @@ function MailDraftBatchEmailStatus({
  * The collapsed row names its first recipient and counts the rest, like the
  * single email card. A first recipient that is only Cc or Bcc keeps its label.
  */
-function useBatchRecipientSummary(draft: MailDraft | null) {
+function useBatchRecipientSummary(draft: MailReviewDraft | null) {
   const { t } = useTranslation();
   const to = draft?.to ?? [];
   const cc = draft?.cc ?? [];
@@ -628,7 +629,11 @@ function MailDraftBatchEmailActions({
   const refresh = useSet(row.signals.reloadDraft$);
   const signal = useGet(pageSignal$);
   const { draft, unknown, discarded, sent, discardable, ready } = state;
-  const providerUrl = draft ? getMailDraftProviderUrl(draft) : undefined;
+  const detail = useLoadable(row.signals.draft$);
+  const providerUrl =
+    detail.state === "hasData" && detail.data
+      ? getMailDraftProviderUrl(detail.data)
+      : undefined;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {/* The icon, not the button padding, lines up with the text column. */}
@@ -700,7 +705,7 @@ function MailDraftBatchEmailActions({
   );
 }
 
-function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
+function BatchRecipientLines({ draft }: { readonly draft: MailReviewDraft }) {
   const { t } = useTranslation();
   return (
     <>
@@ -765,8 +770,14 @@ function MailDraftBatchEmailDetails({
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
 }) {
-  // A discarded row collapses with the content it had, not an unavailable notice.
-  const draft = state.draft ?? (state.discarded ? row.snapshot : null);
+  const detail = useLastLoadable(row.signals.draft$);
+  if (detail.state === "loading") {
+    return <Skeleton className="h-16 w-full rounded" />;
+  }
+  if (detail.state === "hasError") {
+    return <BatchUnavailableDetails draft={state.draft} readFailed />;
+  }
+  const draft = detail.data;
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
@@ -832,7 +843,7 @@ function BatchUnavailableDetails({
   draft,
   readFailed,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
   readonly readFailed: boolean;
 }) {
   const { t } = useTranslation();
@@ -1024,7 +1035,7 @@ function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
 function BatchConfirmationRecipient({
   draft,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
 }) {
   const summary = useBatchRecipientSummary(draft);
   return (
@@ -1082,7 +1093,7 @@ function BatchConfirmationHeading({
 }: {
   readonly sending: boolean;
   readonly quantity: number;
-  readonly singleDraft: MailDraft | null | undefined;
+  readonly singleDraft: MailReviewDraft | null | undefined;
 }) {
   const { t } = useTranslation();
   return (

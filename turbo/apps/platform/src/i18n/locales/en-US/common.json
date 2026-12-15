@@ -3,92 +3,14 @@
     "close": "Close"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex error",
-      "commandStatus": "Command {{status}}",
-      "contextCompaction": "Compacted context",
-      "error": "Error: {{error}}",
-      "fileChangeKind": "change",
-      "fileOperationCompleted": "File operation completed",
-      "fileOperationStatus": "File operation {{status}}",
-      "fileReadCompleted": "File read completed",
-      "fileReadStatus": "File read {{status}}",
-      "filesChanged": "[files] Files changed:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "item",
-      "moreChanges_one": "- ... +{{count}} more change",
-      "moreChanges_other": "- ... +{{count}} more changes",
-      "moreSteps_one": "- ... +{{count}} more step",
-      "moreSteps_other": "- ... +{{count}} more steps",
-      "planPrefix": "[plan]",
-      "planStatus": {
-        "completed": "completed",
-        "inProgress": "in progress",
-        "pending": "pending",
-        "step": "step"
-      },
-      "status": "Status: {{status}}",
-      "statusDetail": "status: {{status}}",
-      "subAgentActivity": {
-        "completed": "Completed subagent",
-        "interacted": "Interacted with subagent",
-        "interrupted": "Interrupted subagent",
-        "started": "Started subagent"
-      },
-      "turnFailed": "Turn failed",
-      "turnStatus": "Turn {{status}}",
-      "warning": "[warning] {{message}}",
-      "warningFallback": "Codex warning"
-    },
     "context": {
-      "access": "Access",
-      "cleanupPaths": "Cleanup Paths",
-      "environmentMapping": "Environment Mapping",
-      "featureFlags": "Feature Flags",
-      "filterSkills": "Filter skills by name or path",
-      "firewalls": "Firewalls",
-      "mountKind": {
-        "instructions": "Instructions",
-        "memory": "Memory",
-        "skill": "Skill",
-        "template": "Template"
-      },
-      "mountOutcome": {
-        "applied": "Applied",
-        "empty": "Empty",
-        "failed": "Failed",
-        "reused": "Reused",
-        "skipped": "Skipped"
-      },
-      "mountPath": "Mount Path",
-      "name": "Name",
-      "networkPolicies": "Network Policies",
-      "noMatchingSkills": "No matching skills",
-      "none": "None",
-      "prompt": "Prompt",
-      "readOnly": "Read only",
-      "readWrite": "Read/write",
-      "runId": "Run ID",
-      "secrets": "Secrets",
-      "session": "Session",
-      "skillsCount": "Skills ({{total}})",
-      "status": "Status",
-      "storageMounts": "Storage Mounts",
-      "storageName": "Storage Name",
-      "systemPrompt": "System Prompt",
-      "type": "Type",
-      "value": "Value",
-      "variables": "Variables",
-      "version": "Version"
+      "access": "Access"
     },
     "detail": {
-      "activity": "Activity",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Wait for your current run to complete before starting a new one.",
-          "title": "Concurrent run limit reached"
+          "guidance": "Wait for a cloud computer to become available, then try again.",
+          "title": "All cloud computers are busy"
         },
         "paidPlanRequired": {
           "title": "Paid plan required"
@@ -97,229 +19,26 @@
           "guidance": "The model provider is temporarily unavailable.",
           "title": "Provider temporarily unavailable"
         }
-      },
-      "fields": {
-        "duration": "Duration",
-        "model": "Model",
-        "source": "Source",
-        "status": "Status",
-        "time": "Time"
-      },
-      "modelProvidedBy": "{{model}} provided by {{provider}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} matched)",
-        "noEvents": "No events available",
-        "search": "Search steps",
-        "systemPrompt": "System Prompt",
-        "title": "Steps",
-        "total": "{{total}} total",
-        "userPrompt": "Prompt"
-      },
-      "tabs": {
-        "context": "Context",
-        "network": "Network",
-        "steps": "Steps"
       }
     },
     "events": {
-      "agents_one": "agent",
-      "agents_other": "agents",
-      "allTasksCompleted": "All tasks completed",
-      "argsLabel": "args:",
-      "calls_one": "{{formattedCount}} call",
-      "calls_other": "{{formattedCount}} calls",
-      "commands_one": "command",
-      "commands_other": "commands",
-      "duration": "Duration: {{duration}}",
-      "emptyOutput": "(empty output)",
-      "files_one": "{{formattedCount}} file",
-      "files_other": "{{formattedCount}} files",
-      "initialize": "Initialize",
-      "inputTokens": "in: {{formattedCount}}",
-      "models_one": "{{formattedCount}} model",
-      "models_other": "{{formattedCount}} models",
-      "moreItems_one": "... {{count}} more item",
-      "moreItems_other": "... {{count}} more items",
-      "nameLabel": "name:",
-      "outputTokens": "out: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} line",
-      "remainingLines_other": "+{{formattedCount}} lines",
-      "searches_one": "{{formattedCount}} search",
-      "searches_other": "{{formattedCount}} searches",
       "steps_one": "{{formattedCount}} step",
-      "steps_other": "{{formattedCount}} steps",
-      "summary": "Summary",
-      "task": "Task",
-      "thinking": "Thinking",
-      "todo": "Todo",
-      "toolFailed": "{{toolName}} failed",
-      "tools_one": "tool",
-      "tools_other": "tools",
-      "truncated": "truncated",
-      "turns_one": "{{formattedCount}} turn",
-      "turns_other": "{{formattedCount}} turns",
-      "unknownTool": "Unknown"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "Execution context is not available in this imported log.",
-        "title": "Context not available"
-      },
-      "documentTitle": "Inspect Log",
-      "errors": {
-        "invalid": "Invalid JSON file. Upload an exported activity log JSON file.",
-        "oversized": "JSON file is too large. Upload an exported activity log JSON file under 25 MB."
-      },
-      "fallbackName": "Imported Log",
-      "inspect": "Inspect",
-      "networkUnavailable": {
-        "description": "Network logs are not available in this imported log.",
-        "title": "Network logs not available"
-      },
-      "noLog": {
-        "description": "Upload an activity log JSON file to inspect it.",
-        "title": "No log loaded",
-        "upload": "Upload JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOCK"
-      },
-      "browser": "browser",
-      "capture": {
-        "binaryData": "[Binary data, {{size}} base64-encoded]",
-        "complete": "complete",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "Request Body",
-        "requestHeaders": "Request Headers",
-        "responseBody": "Response Body",
-        "responseHeaders": "Response Headers",
-        "truncated": "truncated"
-      },
-      "details": {
-        "action": "Action",
-        "authCacheHit": "Cache Hit",
-        "authRefreshedConnectors": "Refreshed Connectors",
-        "authRefreshedSecrets": "Refreshed Secrets",
-        "authResolvedSecrets": "Resolved Secrets",
-        "authUrlRewrite": "URL Rewrite",
-        "baseUrl": "Base URL",
-        "billable": "Billable",
-        "browserUserAgent": "Browser User-Agent",
-        "connectorBaseUrl": "Connector Base URL",
-        "connectorDiagnostic": "Connector Diagnostic",
-        "connectorEnvNames": "Connector Env Names",
-        "connectorReason": "Connector Reason",
-        "connectorRouteCandidates": "Connector Route Candidates",
-        "connectorRouteReason": "Connector Route Reason",
-        "dnsEvent": "DNS Event",
-        "dnsQueryType": "DNS Query Type",
-        "dnsResult": "DNS Result",
-        "dnsSerial": "DNS Serial",
-        "error": "Error",
-        "firewall": "Firewall",
-        "host": "Host",
-        "latency": "Latency",
-        "method": "Method",
-        "modelCatalogCacheBypassReason": "Model Catalog Cache Bypass Reason",
-        "modelCatalogCacheEntryAge": "Model Catalog Cache Entry Age",
-        "modelCatalogCacheEvictionCount": "Model Catalog Cache Eviction Count",
-        "modelCatalogCacheStatus": "Model Catalog Cache Status",
-        "modelCatalogCacheValidationLatency": "Model Catalog Cache Validation Latency",
-        "modelCatalogPrefetchRole": "Model Catalog Prefetch Role",
-        "modelCatalogUpstreamEncoding": "Model Catalog Upstream Encoding",
-        "openrouterAttempts": "OpenRouter Provider attempts",
-        "openrouterAttemptsIncomplete": "OpenRouter Incomplete attempts",
-        "openrouterGenerationId": "OpenRouter Generation ID",
-        "openrouterModel": "OpenRouter Model",
-        "openrouterProvider": "OpenRouter Provider",
-        "params": "Params",
-        "permission": "Permission",
-        "permissionError": "Permission Error",
-        "port": "Port",
-        "requestSize": "Request Size",
-        "responseSize": "Response Size",
-        "ruleMatch": "Rule Match",
-        "status": "Status",
-        "timestamp": "Timestamp",
-        "type": "Type",
-        "upstreamBindingClientBindingCount": "Upstream Client Binding Count",
-        "upstreamBindingClientBindingEndpointMatch": "Upstream Client Binding Endpoint Match",
-        "upstreamBindingClientBindingHosts": "Upstream Client Binding Hosts",
-        "upstreamBindingClientBindingMatch": "Upstream Client Binding Match",
-        "upstreamBindingClientId": "Upstream Binding Client ID",
-        "upstreamBindingClientSockname": "Upstream Binding Client Sockname",
-        "upstreamBindingDirectBindingHost": "Upstream Direct Binding Host",
-        "upstreamBindingDirectBindingKinds": "Upstream Direct Binding Kinds",
-        "upstreamBindingDirectBindingPort": "Upstream Direct Binding Port",
-        "upstreamBindingDirectBindingPresent": "Upstream Direct Binding Present",
-        "upstreamBindingReason": "Upstream Binding Reason",
-        "upstreamBindingRequestHost": "Upstream Binding Request Host",
-        "upstreamBindingRequestPort": "Upstream Binding Request Port",
-        "upstreamBindingServerAddress": "Upstream Binding Server Address",
-        "upstreamBindingServerConnected": "Upstream Binding Server Connected",
-        "upstreamBindingServerId": "Upstream Binding Server ID",
-        "upstreamBindingServerPeername": "Upstream Binding Server Peername",
-        "upstreamBindingServerSockname": "Upstream Binding Server Sockname",
-        "upstreamBindingTrustedHost": "Upstream Binding Trusted Host",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "All types",
-        "selectedTypes_one": "{{formattedCount}} type",
-        "selectedTypes_other": "{{formattedCount}} types",
-        "type": "Type filter"
-      },
-      "headers": {
-        "latency": "Latency",
-        "method": "Method",
-        "permission": "Permission",
-        "status": "Status",
-        "time": "Time",
-        "type": "Type",
-        "urlHost": "URL / Host"
-      },
-      "no": "No",
-      "noMatchingLogs": "No matching logs in loaded results",
-      "unknown": "unknown",
-      "yes": "Yes"
-    },
-    "sources": {
-      "agent": "Agent",
-      "agentphone": "iMessage",
-      "automationEvent": "Automation event",
-      "automationSchedule": "Automation schedule",
-      "discord": "Discord",
-      "email": "Email",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "Test",
-      "web": "Web",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} steps"
     },
     "statuses": {
-      "cancelled": "Cancelled",
       "completed": "Done",
-      "failed": "Failed",
-      "pending": "Pending",
-      "queued": "Queued",
-      "running": "Running",
-      "timeout": "Timeout"
+      "running": "Running"
     }
   },
   "agentContext": {
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
+    "instruction": "Follow-up",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
@@ -959,7 +678,13 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Access history"
+    "title": "Access history",
+    "upgrade": {
+      "action": "Upgrade to Team",
+      "description": "Your plan shows only the 3 most recent events.",
+      "memberHint": "Ask a workspace admin to upgrade to Team.",
+      "title": "See your full access history"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1086,47 +811,47 @@
     },
     "concurrency": {
       "activeUntil": "Active until {{date}}",
-      "addSlots": "Add slots",
+      "addSlots": "Add cloud computers",
       "billedMonthly": "Billed monthly",
       "buyAmount": "Buy {{amount}}",
-      "buyButton": "Buy concurrency",
-      "buyTitle": "Buy concurrency",
-      "cancelDescription": "This stops renewal at the end of the current billing period. Existing slots stay active until then.",
+      "buyButton": "Add cloud computers",
+      "buyTitle": "Add cloud computers",
+      "cancelDescription": "This stops renewal at the end of the current billing period. Existing cloud computers stay active until then.",
       "cancelEntireOption": "Cancel entire subscription",
       "cancellationScheduled": "Cancellation scheduled",
       "changeButton": "Change",
       "changeQuantityOptionDescription": "Increases apply immediately. Decreases start on the next billing date.",
-      "changeTitle": "Change concurrency",
-      "concurrentRun_one": "{{value}} concurrent run",
-      "concurrentRun_other": "{{value}} concurrent runs",
-      "decreaseAria": "Decrease additional concurrency quantity",
+      "changeTitle": "Manage cloud computers",
+      "concurrentRun_one": "{{value}} cloud computer",
+      "concurrentRun_other": "{{value}} cloud computers",
+      "decreaseAria": "Decrease cloud computer count",
       "dueNow": "Due now",
       "dueToday": "Due today",
-      "emptyDescription": "Buy additional concurrent runs for this workspace.",
-      "emptyTitle": "No concurrency subscriptions",
+      "emptyDescription": "Add cloud computers to this workspace, billed monthly.",
+      "emptyTitle": "No cloud computer subscriptions",
       "includedWithPlan": "included with your plan",
-      "increaseAria": "Increase additional concurrency quantity",
+      "increaseAria": "Increase cloud computer count",
       "monthlyTotal": "Monthly total",
       "paidAddOn": "paid add-on",
-      "payAndAddSlots": "Pay and add slots",
+      "payAndAddSlots": "Pay and add cloud computers",
       "payAndUpdate": "Pay and update",
-      "restoreConcurrency": "Restore concurrency",
-      "restoreQuantityDescription": "This restores renewal for your paid concurrency ({{quantity}}). Your plan will not change.",
+      "restoreConcurrency": "Restore cloud computers",
+      "restoreQuantityDescription": "This restores renewal for your cloud computer subscription ({{quantity}}). Your plan will not change.",
       "restoreTeamPlan": "Restore Team plan",
-      "restoreTitle": "Restore concurrency subscription?",
+      "restoreTitle": "Restore cloud computer subscription?",
       "reviewChange": "Review change",
       "reviewDescription": "Review the amount due now and your updated monthly subscription.",
       "reviewPurchase": "Review purchase",
-      "reviewPurchaseTitle": "Review concurrency purchase",
-      "reviewTitle": "Review concurrency change",
+      "reviewPurchaseTitle": "Review cloud computer purchase",
+      "reviewTitle": "Review cloud computer change",
       "scheduleChange": "Schedule change",
       "scheduledChange": "Changes to {{quantity}} on {{date}}",
-      "scheduledReviewDescription": "Your current slots stay active through this billing period. The lower quantity starts at renewal with no refund or account credit.",
-      "slot_one": "{{value}} slot",
-      "slot_other": "{{value}} slots",
-      "slots": "Slots",
-      "title": "Concurrency",
-      "updateSlots": "Update slots"
+      "scheduledReviewDescription": "Your current cloud computers stay active through this billing period. The lower quantity starts at renewal with no refund or account credit.",
+      "slot_one": "{{value}} cloud computer",
+      "slot_other": "{{value}} cloud computers",
+      "slots": "Cloud computers",
+      "title": "Cloud computers",
+      "updateSlots": "Update cloud computers"
     },
     "credits": {
       "amount": "Amount",
@@ -1149,8 +874,8 @@
     "downgrade": {
       "cancelSubscription": "Cancel subscription",
       "chooseTarget": "Choose which plan to downgrade to.",
-      "concurrencyEndsDate": "Your paid concurrency ({{quantity}}) will remain active until {{date}}, then end with your Team plan. Any slots added before then will end on the same date.",
-      "concurrencyEndsPeriod": "Your paid concurrency ({{quantity}}) will remain active until the end of the billing period, then end with your Team plan. Any slots added before then will end at the same time.",
+      "concurrencyEndsDate": "Your cloud computer subscription ({{quantity}}) will remain active until {{date}}, then end with your Team plan. Any cloud computers added before then will end on the same date.",
+      "concurrencyEndsPeriod": "Your cloud computer subscription ({{quantity}}) will remain active until the end of the billing period, then end with your Team plan. Any cloud computers added before then will end at the same time.",
       "confirmProCancellation": "Are you sure you want to cancel your Pro plan?",
       "confirmTarget": "Downgrade to {{plan}}?",
       "inProgress": "Downgrading...",
@@ -1189,7 +914,7 @@
         "name": "Free"
       },
       "highlights": {
-        "addOnConcurrency": "Add more capacity",
+        "addOnConcurrency": "Add cloud computers",
         "advancedTools": "Dozens of advanced tools, built in",
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
@@ -1235,7 +960,7 @@
         "bonusCredits": "Bonus credits",
         "bonusIncluded": "{{credits}} bonus included",
         "choosePlan": "Choose a plan",
-        "concurrentSlots": "Concurrent slots",
+        "concurrentSlots": "Cloud computers",
         "configurePackages": "Configure member packages",
         "credits": "Credits",
         "currentMember": "Current member",
@@ -1290,25 +1015,45 @@
         "planChangeError": "Could not prepare the subscription change.",
         "planStep": "Plan",
         "priceFrom": "from",
+        "promotion": {
+          "add": "Add promotion code",
+          "adjustments": "Taxes and adjustments",
+          "apply": "Apply",
+          "code": "Promotion code",
+          "confirm": "Confirm {{amount}}",
+          "discount": "Discount",
+          "estimate": "Estimated monthly bill",
+          "expired": "Your quote changed or expired. Apply the code again or remove it.",
+          "failed": "Couldn’t update the price. Try again.",
+          "forever": "Your discount applies every month.",
+          "invalid": "This code is invalid or unavailable for this purchase.",
+          "listPrice": "Monthly price before discounts",
+          "once": "Your discount applies to your first payment only.",
+          "percent": "{{percent}}% off",
+          "permanent": "Forever",
+          "remove": "Remove promotion code",
+          "repeating": "Your discount applies for {{months}} months.",
+          "subtotal": "Subtotal"
+        },
         "purchasedCredits": "Purchased credits",
         "selectPlan": "Start with {{plan}}",
         "selectUsage": "Usage for {{name}}",
         "stepOfTotal": "Step {{current}} of {{total}}",
         "taskEstimate": "≈ {{everyday}} everyday tasks or ≈ {{research}} research tasks",
-        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers for parallel runs.",
+        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers to handle tasks at the same time.",
         "totalCreditsWithBonus": "{{credits}} credits · {{bonus}} bonus"
       }
     },
     "restore": {
       "cancellationDescription": "This will undo the scheduled cancellation for your {{plan}} plan.",
       "cancellationDescriptionDate": "This will undo the scheduled cancellation for your {{plan}} plan. It will renew on {{date}}.",
-      "concurrencyContinues": "Your paid concurrency ({{quantity}}) will remain active and continue renewing with your plan.",
+      "concurrencyContinues": "Your cloud computer subscription ({{quantity}}) will remain active and continue renewing with your plan.",
       "downgradeDescription": "This will cancel the scheduled downgrade to {{target}}. Your {{plan}} plan will continue renewing.",
       "inProgress": "Restoring...",
       "title": "Restore {{plan}} plan?"
     },
     "sidebar": {
-      "description": "More credits & concurrent runs",
+      "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}"
     },
     "toasts": {
@@ -1316,12 +1061,12 @@
       "cancellationScheduledDate": "Cancellation scheduled. Your current plan stays active until {{date}}.",
       "cancellationScheduledPeriod": "Cancellation scheduled. Your current plan stays active until the billing period ends.",
       "checkoutCompleted": "{{plan}} checkout completed. Credits will be added after the invoice is paid.",
-      "concurrencyAdded": "Concurrency added. Your new slots will become available after Stripe confirms the subscription.",
-      "concurrencyCanceled": "Concurrency subscription canceled.",
-      "concurrencyCanceledDate": "Concurrency subscription canceled. Slots stay active until {{date}}.",
-      "concurrencyChanged": "Concurrency change confirmed. Your slot count will update after Stripe processes the change.",
-      "concurrencyReduced": "Concurrency reduction scheduled for the next billing date.",
-      "concurrencyRestored": "Concurrency subscription restored.",
+      "concurrencyAdded": "Cloud computers added. Your new cloud computers will become available after Stripe confirms the subscription.",
+      "concurrencyCanceled": "Cloud computer subscription canceled.",
+      "concurrencyCanceledDate": "Cloud computer subscription canceled. Cloud computers stay active until {{date}}.",
+      "concurrencyChanged": "Cloud computer change confirmed. Your cloud computer count will update after Stripe processes the change.",
+      "concurrencyReduced": "You’ll have fewer cloud computers starting on your next billing date.",
+      "concurrencyRestored": "Cloud computer subscription restored.",
       "creditPurchaseConfirmed": "Payment confirmed. Credits will appear after Stripe processes the invoice.",
       "creditsAdded": "Credits added. You can continue chatting with {{assistantName}}.",
       "downgradeScheduledDate": "Downgrade scheduled. Your current plan stays active until {{date}}.",
@@ -1558,6 +1303,7 @@
     "attachments": {
       "attach": "Attach",
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
+      "foldersUnsupported": "Folder uploads aren’t supported. Upload files instead.",
       "googleDrivePicker": {
         "action": "Upload from Google Drive",
         "authorizationError": "Couldn't open Google Drive. Check that pop-ups are allowed, then try again.",
@@ -2022,8 +1768,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Cancel request",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Decline",
+      "declineAnswer": "Decline to answer",
       "defaultTitle": "Action required",
       "loadFailed": "Could not load this request.",
       "openConversation": "Open conversation",
@@ -2074,6 +1822,8 @@
         "filesystemFullDescription": "This run couldn't save more files. Try again to continue.",
         "filesystemFullTitle": "This run ran out of space",
         "fiveHourReset": "5h resets {{time}}",
+        "googleAccountVerificationDescription": "Open Antigravity with the same Google account, complete verification, then try again.",
+        "googleAccountVerificationTitle": "Google account verification required",
         "inputTooLargeDescription": "Shorten your message and send it again.",
         "inputTooLargeTitle": "Your message is too large",
         "invalidApiKeyTitle": "Your subscription sign-in needs updating",
@@ -2377,6 +2127,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Pause voice message",
       "playVoice": "Play voice message",
+      "retrySend": "Retry sending message",
       "retryVoice": "Retry voice playback",
       "template": "[Template: {{title}}]",
       "voice": "Voice message"
@@ -2514,14 +2265,8 @@
       },
       "estimate": {
         "credits": "{{credits}} credits",
-        "details": "Task details",
         "duration": "Est. {{duration}}",
-        "elapsed": "Elapsed",
-        "minutes": "{{range}} min",
-        "takingLonger": "This one has a lot in it, and we're polishing it carefully. Thanks for your patience.",
-        "title": "Task estimate",
-        "totalCredits": "Estimated credits",
-        "totalTime": "Estimated total time"
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Expand work history",
       "fastModelName": "{{model}} Fast",
@@ -2941,6 +2686,10 @@
       "categoryLabel": "Website purpose",
       "empty": "No matching examples",
       "items": {
+        "beauty-riot": {
+          "prompt": "Build a website for an independent fashion label where visitors can explore seasonal collections, discover the brand story and shop limited-edition pieces.",
+          "title": "Independent fashion label"
+        },
         "black-slabs": {
           "prompt": "Build a product site for operations software with customer stories, pricing, and a way to book a demo.",
           "title": "Enterprise software demo"
@@ -2953,9 +2702,29 @@
           "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
           "title": "Plans and free trials"
         },
+        "consumer-ember": {
+          "prompt": "Build a website for a sparkling beverage brand where customers can explore three flavors, choose a case size and subscribe to recurring deliveries.",
+          "title": "Sparkling beverage shop"
+        },
+        "creative-orbit": {
+          "prompt": "Build a portfolio website for a creative studio with an interactive globe of projects, detailed case studies and a clear way for clients to start a project.",
+          "title": "Creative studio portfolio"
+        },
+        "creator-signature": {
+          "prompt": "Build a website for a leadership coach where visitors can discover the coaching philosophy, explore one-on-one programs and book an introductory call.",
+          "title": "Leadership coaching"
+        },
+        "culture-stickerbomb": {
+          "prompt": "Build a website for an interactive science museum where visitors can explore the exhibits and book timed-entry tickets.",
+          "title": "Museum ticket booking"
+        },
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
           "title": "Brand studio consulting"
+        },
+        "events-cobalt": {
+          "prompt": "Build a website for a business conference where attendees can explore speakers, plan their schedule, compare passes and register online.",
+          "title": "Conference registration"
         },
         "frame-stack": {
           "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
@@ -2972,6 +2741,34 @@
         "glass-bloom": {
           "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
           "title": "Product intro and FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Build a website for a boutique dental practice that shares its approach, presents its treatments and practitioners, and takes appointment requests.",
+          "title": "Boutique dental practice"
+        },
+        "hotel-cumulus": {
+          "prompt": "Build a website for a family-run lakeside holiday home where guests can explore the rooms, meet the hosts and book their stay directly.",
+          "title": "Holiday home booking"
+        },
+        "hotel-daylight": {
+          "prompt": "Build a website for six host-run design apartments in Ghent where guests can explore the rooms, meet the host and request a direct booking.",
+          "title": "Design apartment booking"
+        },
+        "professional-halftone": {
+          "prompt": "Build a website for a strategy consultancy where visitors can explore an interactive essay, meet the partners and book an introductory consultation.",
+          "title": "Strategy consulting firm"
+        },
+        "realestate-axon": {
+          "prompt": "Build a website for a waterfront apartment development where buyers can explore the building floor by floor, compare available homes and request a viewing.",
+          "title": "Waterfront apartments"
+        },
+        "restaurant-roundel": {
+          "prompt": "Build a website for a neighborhood family restaurant where guests can browse daily specials, book a table and order takeout.",
+          "title": "Family restaurant booking"
+        },
+        "saas-glassline": {
+          "prompt": "Build a website for an AI meeting assistant for small teams that shows how it records, transcribes and summarizes meetings, and invites visitors to start a trial or book a demo.",
+          "title": "AI meeting notes"
         },
         "serif-stack": {
           "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",
@@ -3014,6 +2811,33 @@
       "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
       "upOneLevel": "Parent folder"
     }
+  },
+  "computers": {
+    "active": "My active Okou Computers",
+    "busy": "All Okou Computers are busy",
+    "buy": "Increase active limit · {{price}}/month",
+    "connect": "Connect computer",
+    "empty": "No active Okou Computers",
+    "increase": "Increase active limit",
+    "limit": "Active Okou Computer limit",
+    "manage": "Manage active limit",
+    "members": "View usage",
+    "mine": "My Computers",
+    "noneShared": "No computers shared with you",
+    "okou": "Okou Computers",
+    "one": "One active computer per task",
+    "others": "Other members",
+    "plan": "Up to {{slots}} active Okou Computers",
+    "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
+    "quantity_one": "{{count}} Okou Computer",
+    "quantity_other": "{{count}} Okou Computers",
+    "queued": "Your task is queued and will start automatically when one is available.",
+    "team": "Team Computers",
+    "title": "Computers",
+    "usage": "{{active}} / {{limit}} active in workspace",
+    "view": "View computers",
+    "waiting": "Waiting for an Okou Computer",
+    "you": "You"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
@@ -5149,36 +4973,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} concurrent run",
-    "concurrentRuns_other": "{{count}} concurrent runs",
-    "description": "See how many concurrent runs are in use and upgrade to skip the wait.",
+    "concurrentRuns_one": "{{count}} cloud computer",
+    "concurrentRuns_other": "{{count}} cloud computers",
+    "description": "Your task is queued and will start automatically when a cloud computer becomes available.",
     "perMonth": "/month",
     "pricePerMonth": "{{price}}/month",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Adds to your current limit",
       "appliedAfterCheckout": "Applied after checkout completes",
-      "buy": "Buy {{price}}/month",
-      "decreaseQuantity": "Decrease concurrency quantity",
-      "description": "Add dedicated concurrent runs to this workspace, billed monthly.",
-      "increaseQuantity": "Increase concurrency quantity",
+      "buy": "Add cloud computers · {{price}}/month",
+      "decreaseQuantity": "Decrease cloud computer count",
+      "description": "Add cloud computers to this workspace, billed monthly.",
+      "increaseQuantity": "Increase cloud computer count",
       "quantity": "Quantity",
-      "subscription_one": "{{count}} slot monthly subscription",
-      "subscription_other": "{{count}} slots monthly subscription",
-      "title": "Additional concurrency"
+      "subscription_one": "{{count}} cloud computer billed monthly",
+      "subscription_other": "{{count}} cloud computers billed monthly",
+      "title": "Add cloud computers"
     },
     "redirecting": "Redirecting...",
     "status": {
       "availableNow": "Available now",
-      "inUse_one": "{{active}} of {{limit}} slot in use",
-      "inUse_other": "{{active}} of {{limit}} slots in use"
+      "inUse_one": "{{active}} of {{limit}} cloud computer in use",
+      "inUse_other": "{{active}} of {{limit}} cloud computers in use"
     },
     "tiers": {
       "free": "Free",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Your request is queued",
+    "title": "All cloud computers are busy",
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {
@@ -5190,7 +5014,9 @@
       "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
       "teamDescription": "Run more tasks in parallel with Team."
-    }
+    },
+    "usageDescription": "Each cloud computer can work on one task at a time.",
+    "usageTitle": "Cloud computer usage"
   },
   "remoteAccessGuide": {
     "bannerTitle": "How to use remote access"
@@ -5203,7 +5029,6 @@
     "resourceUnavailable": "This configuration is unavailable or you no longer have access."
   },
   "remoteDesktop": {
-    "connect": "Connect",
     "connecting": "Connecting to the desktop…",
     "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",
@@ -5213,29 +5038,23 @@
     "disconnected": "Disconnected. Check your device access before reconnecting.",
     "download": "Download",
     "expired": "This session expired. Check device access and reconnect.",
-    "failed": "Sign-in failed. Check your username and password.",
     "frames": "Display updates",
     "fullscreen": "Toggle full screen",
     "history": "Download · 60 s",
     "idle": "No recent screen changes",
     "input": "Remote input",
     "latency": "Round trip",
+    "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
-    "password": "Password",
     "popout": "Open in a new tab",
-    "privacy": "Use your computer login. Okou doesn’t save your password.",
     "received": "Received",
     "release": "Stop control",
     "retry": "Reconnect",
     "sent": "Sent",
-    "signInTo": "Sign in to {{name}}",
     "stats": "Connection stats",
-    "title": "Remote desktop",
-    "unavailable": "Can’t reach the desktop. Check that Screen Sharing is enabled.",
+    "title": "Desktop",
     "unsupported": "Update Okou Desktop to use remote desktop.",
     "upload": "Upload",
-    "username": "Username",
-    "view": "View desktop",
     "watching": "View only"
   },
   "remoteDevices": {
@@ -5265,6 +5084,7 @@
     "deleteDescription": "This permanently deletes this connection.",
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
+    "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
@@ -5311,24 +5131,30 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can view and control the desktop via VNC. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
     "usage": {
+      "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Computer egress",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
+      "direct": "Direct",
       "diskUsed": "Disk used",
       "download": "↓ Download",
       "load": "Load",
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
+      "relayNode": "Relay node",
       "unavailable": "Resources unavailable",
+      "unknownLocation": "Unknown",
       "upload": "↑ Upload"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {
@@ -5390,6 +5216,7 @@
         "label": "Subscription usage",
         "limitReached": "Limit reached",
         "lowUsage": "Subscription usage: less than 20% remaining",
+        "modelWeeklyLimit": "{{model}} weekly limit",
         "resetTimeUnavailable": "Reset time unavailable",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
@@ -5618,9 +5445,12 @@
         "status": {
           "connected": "Connected",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} left",
+          "modelWeekly": "{{model}} weekly",
           "stale": "Attention",
-          "week": "Week"
+          "week": "Week",
+          "weekShort": "W"
         },
         "useAccount": "Use"
       },
@@ -6817,6 +6647,7 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
+      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }
@@ -6835,9 +6666,9 @@
     "apps": {
       "description": "Use the {{displayName}} apps or connect through your favorite channels",
       "desktop": {
-        "description": "Use apps, run commands, and handle local files",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} for macOS"
+        "description": "Run commands and work with local files",
+        "macos": "macOS",
+        "title": "{{brandName}} for computer"
       },
       "ios": {
         "beta": "TestFlight",

@@ -1,6 +1,11 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
-import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
+import {
+  orgTierSchema,
+  type OrgTier,
+} from "@okouai/api-contracts/contracts/orgs";
 import type { OrgPlanEntitlementSourceMetadata } from "@okouai/db/jsonb-contracts/org-plan-entitlement";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { sql, type SQL } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 
@@ -36,7 +41,7 @@ export function resolveStripeSubscriptionSnapshot(
   >,
   existingOrgId: string | null = null,
 ): ResolvedStripeSubscriptionSnapshot {
-  const sourceMetadata = retireMarketingMetadata(args.sourceMetadata ?? {});
+  const sourceMetadata = stripAttributionMetadata(args.sourceMetadata ?? {});
   const stripeSubscriptionId = args.stripeSubscriptionId ?? null;
   if (!stripeSubscriptionId) {
     return { stripeSubscriptionId: null, sourceMetadata };
@@ -92,33 +97,145 @@ export function orgPlanEntitlementValues(
   };
 }
 
+export type PlanEntitlementProjection = Omit<
+  ReturnType<typeof orgPlanEntitlementValues>,
+  "orgId"
+>;
+
 export function orgPlanEntitlementUpdateValues(
-  values: ReturnType<typeof orgPlanEntitlementValues>,
+  values: PlanEntitlementProjection,
 ) {
   return {
-    planKey: values.planKey,
-    planRank: values.planRank,
-    source: values.source,
-    status: values.status,
-    baseConcurrencyLimit: values.baseConcurrencyLimit,
-    canBuyConcurrency: values.canBuyConcurrency,
-    canBuyCredits: values.canBuyCredits,
-    showUsagePack: values.showUsagePack,
-    autoRechargeAllowed: values.autoRechargeAllowed,
-    restrictedBuiltInModels: values.restrictedBuiltInModels,
-    workflowWebhookTriggerAllowed: values.workflowWebhookTriggerAllowed,
-    audioLifetimeLimit: values.audioLifetimeLimit,
-    audioDailyRateLimit: values.audioDailyRateLimit,
-    audioDailyDurationSeconds: values.audioDailyDurationSeconds,
-    stripeSubscriptionId: values.stripeSubscriptionId,
+    ...values,
     stripeProductId: null,
-    stripePriceId: values.stripePriceId,
-    currentPeriodStart: values.currentPeriodStart,
-    currentPeriodEnd: values.currentPeriodEnd,
-    cancelAt: values.cancelAt,
-    expiresAt: values.expiresAt,
     metadataHash: null,
-    sourceMetadata: values.sourceMetadata,
-    updatedAt: values.updatedAt,
   };
+}
+
+export function usagePackSubscriptionEntitlementValues(args: {
+  readonly orgId: string;
+  readonly tier: OrgTier;
+  readonly planPriceId: string;
+  readonly periodStart: Date | null;
+  readonly periodEnd: Date | null;
+  readonly subscription: {
+    readonly id: string;
+    readonly status: string;
+    readonly cancel_at?: number | null;
+    readonly cancel_at_period_end?: boolean | null;
+  };
+  readonly subscriptionOwner: string | undefined;
+}) {
+  const duplicateOwner =
+    args.subscriptionOwner !== undefined &&
+    args.subscriptionOwner !== args.orgId;
+  const cancelAt =
+    typeof args.subscription.cancel_at === "number" &&
+    Number.isSafeInteger(args.subscription.cancel_at) &&
+    args.subscription.cancel_at > 0
+      ? new Date(args.subscription.cancel_at * 1000)
+      : args.subscription.cancel_at_period_end
+        ? args.periodEnd
+        : null;
+  return {
+    ...orgPlanEntitlementValues(
+      {
+        orgId: args.orgId,
+        tier: args.tier,
+        source: "stripe_subscription",
+        status: args.subscription.status,
+        stripeSubscriptionId: args.subscription.id,
+        stripePriceId: args.planPriceId,
+        currentPeriodStart: args.periodStart,
+        currentPeriodEnd: args.periodEnd,
+        cancelAt,
+        expiresAt: cancelAt,
+        showUsagePack: true,
+      },
+      {
+        stripeSubscriptionId: duplicateOwner ? null : args.subscription.id,
+        sourceMetadata: duplicateOwner
+          ? {
+              stripeSubscriptionSnapshotSkipped:
+                "duplicate_stripe_subscription_id",
+            }
+          : {},
+      },
+    ),
+    stripeProductId: null,
+    metadataHash: null,
+  };
+}
+
+const DEFAULT_ENTITLEMENT_VALUE_COLUMNS = sql`
+  plan_key, plan_rank, source, status, base_concurrency_limit,
+  can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
+  restricted_built_in_models, workflow_webhook_trigger_allowed,
+  audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
+  stripe_subscription_id, stripe_price_id, current_period_start,
+  current_period_end, cancel_at, expires_at, source_metadata, updated_at
+`;
+
+function defaultOrgPlanEntitlementValueRows(orgId: string): SQL[] {
+  return orgTierSchema.options.map((tier) => {
+    const values = orgPlanEntitlementValues(
+      { orgId, tier, source: "org_metadata_migration" },
+      { stripeSubscriptionId: null, sourceMetadata: {} },
+    );
+    return sql`(${values.planKey}, ${values.planRank}::integer,
+      ${values.source}, ${values.status}, ${values.baseConcurrencyLimit}::integer,
+      ${values.canBuyConcurrency}::boolean, ${values.canBuyCredits}::boolean,
+      ${values.showUsagePack}::boolean, ${values.autoRechargeAllowed}::boolean,
+      ${values.restrictedBuiltInModels}::boolean,
+      ${values.workflowWebhookTriggerAllowed}::boolean,
+      ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
+      ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
+      ${values.stripePriceId},
+      ${sql.param(values.currentPeriodStart, orgPlanEntitlements.currentPeriodStart)}::timestamp,
+      ${sql.param(values.currentPeriodEnd, orgPlanEntitlements.currentPeriodEnd)}::timestamp,
+      ${sql.param(values.cancelAt, orgPlanEntitlements.cancelAt)}::timestamp,
+      ${sql.param(values.expiresAt, orgPlanEntitlements.expiresAt)}::timestamp,
+      ${sql.param(values.sourceMetadata, orgPlanEntitlements.sourceMetadata)}::jsonb,
+      ${sql.param(values.updatedAt, orgPlanEntitlements.updatedAt)}::timestamp)`;
+  });
+}
+
+/**
+ * Insert the default entitlement matching a parent metadata CTE's actual tier
+ * without touching any existing entitlement row.
+ */
+export function defaultOrgPlanEntitlementInsertSql(args: {
+  readonly orgId: string;
+  readonly metadataFrom: SQL;
+  readonly metadataOrgId: SQL;
+  readonly metadataTier: SQL;
+}): SQL {
+  const entitlementRows = defaultOrgPlanEntitlementValueRows(args.orgId);
+  return sql`INSERT INTO ${orgPlanEntitlements} (
+    org_id, ${DEFAULT_ENTITLEMENT_VALUE_COLUMNS}
+  ) SELECT ${args.metadataOrgId}, entitlement_values.* FROM ${args.metadataFrom}
+    JOIN (VALUES ${sql.join(entitlementRows, sql`, `)}) AS entitlement_values (
+      ${DEFAULT_ENTITLEMENT_VALUE_COLUMNS}
+    ) ON ${args.metadataTier} = entitlement_values.plan_key
+  ON CONFLICT (org_id) DO NOTHING`;
+}
+
+/**
+ * Execute an org_metadata bootstrap CTE together with its default
+ * org_plan_entitlements initialization in one atomic statement.
+ */
+export function bootstrapOrgMetadataWithDefaultEntitlementSql(args: {
+  readonly orgId: string;
+  readonly metadata: SQL;
+  readonly selectSql?: SQL;
+}): SQL {
+  const insertEntitlement = defaultOrgPlanEntitlementInsertSql({
+    orgId: args.orgId,
+    metadataFrom: sql`metadata`,
+    metadataOrgId: sql`metadata.org_id`,
+    metadataTier: sql`metadata.tier`,
+  });
+  return args.selectSql
+    ? sql`WITH metadata AS (${args.metadata}), default_entitlement AS (${insertEntitlement}) ${args.selectSql}`
+    : sql`WITH metadata AS (${args.metadata}) ${insertEntitlement}`;
 }

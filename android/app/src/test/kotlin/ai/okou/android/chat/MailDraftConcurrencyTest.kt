@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModelStore
 import java.io.File
@@ -9,7 +10,9 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -49,6 +52,9 @@ class MailDraftConcurrencyTest {
 
                     override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected batch send")
+
                     override suspend fun delete(id: String) = error("Unexpected delete")
 
                     override suspend fun part(id: String, partId: String, maxBytes: Long) =
@@ -65,10 +71,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { throw AssertionError(it) })
 
             model.activate(failingIds)
             runCurrent()
@@ -100,6 +103,9 @@ class MailDraftConcurrencyTest {
 
                     override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected batch send")
+
                     override suspend fun delete(id: String) = error("Unexpected delete")
 
                     override suspend fun part(id: String, partId: String, maxBytes: Long) =
@@ -126,13 +132,13 @@ class MailDraftConcurrencyTest {
                     })
                     .also { store.put("switches", it) }
             val model =
-                MailDraftModel(
-                        service,
-                        featureSwitches = switches,
-                        onSessionFailure = { throw AssertionError(it) },
-                        changes = changes,
-                    )
-                    .also { store.put("mail", it) }
+                createModel(
+                    store,
+                    service,
+                    switches,
+                    onSessionFailure = { throw AssertionError(it) },
+                    changes = changes,
+                )
 
             model.observeSwitches()
             // First attempt fails transiently; virtual time advances to the bounded retry, which
@@ -188,6 +194,9 @@ class MailDraftConcurrencyTest {
                             throw ApiFailure.Unauthenticated()
                         }
 
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected batch send")
+
                     override suspend fun delete(id: String) = error("Unexpected delete")
 
                     override suspend fun part(id: String, partId: String, maxBytes: Long) =
@@ -204,10 +213,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { sessionFailures += it })
 
             model.activate(listOf(firstMailId, secondMailId))
             runCurrent()
@@ -248,6 +254,9 @@ class MailDraftConcurrencyTest {
 
                     override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected batch send")
+
                     override suspend fun delete(id: String) = error("Unexpected delete")
 
                     override suspend fun part(
@@ -269,10 +278,7 @@ class MailDraftConcurrencyTest {
                 WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                     store.put("switches", it)
                 }
-            val model =
-                MailDraftModel(service, switches, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+            val model = createModel(store, service, switches, { sessionFailures += it })
 
             assertTrue(
                 runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
@@ -290,5 +296,123 @@ class MailDraftConcurrencyTest {
             store.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun singleDraftWriteIsBlockedWhileBulkSendIsActiveAndDeactivationPreservesQueuedDiscards() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            try {
+                val first = mailDraft("First")
+                val second = mailDraft("Second")
+                val drafts = mutableMapOf(firstMailId to first, secondMailId to second)
+                val singleSends = mutableListOf<String>()
+                val deletes = mutableListOf<String>()
+                val releaseSend = CompletableDeferred<Unit>()
+                val releaseFirstDelete = CompletableDeferred<Unit>()
+                val service =
+                    object : MailDraftService {
+                        override suspend fun get(id: String): MailDraft = drafts.getValue(id)
+
+                        override suspend fun getBatch(id: String): MailDraftBatch =
+                            mailBatch(drafts)
+
+                        override suspend fun send(id: String): MailDraft {
+                            singleSends += id
+                            return drafts.getValue(id).copy(status = MailDraftStatus.SENT)
+                        }
+
+                        override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse {
+                            releaseSend.await()
+                            return SendMailDraftsResponse(
+                                ids.map { id ->
+                                    MailDraftBatchSendResult(
+                                        mailDraftId = id,
+                                        outcome = MailDraftBatchSendOutcome.NOT_STARTED,
+                                    )
+                                },
+                            )
+                        }
+
+                        override suspend fun delete(id: String) {
+                            deletes += id
+                            if (id == firstMailId) releaseFirstDelete.await()
+                            drafts[id] =
+                                drafts
+                                    .getValue(id)
+                                    .copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+                        }
+
+                        override suspend fun part(id: String, partId: String, maxBytes: Long) =
+                            error("Unexpected part")
+
+                        override suspend fun downloadPart(
+                            id: String,
+                            partId: String,
+                            file: File,
+                            maxBytes: Long,
+                        ) = error("Unexpected download")
+                    }
+                val switches =
+                    WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                        store.put("switches", it)
+                    }
+                val model = createModel(store, service, switches, { throw AssertionError(it) })
+
+                model.activateBatch(mailBatchId)
+                model.activate(listOf(firstMailId, secondMailId))
+                runCurrent()
+
+                model.sendBatch(mailBatchId, listOf(firstMailId))
+                runCurrent()
+                assertTrue(model.batchActions.value[mailBatchId]?.busy == true)
+                // Single-draft send on an item locked by an active bulk send must be ignored.
+                model.send(firstMailId, first)
+                runCurrent()
+                assertTrue(singleSends.isEmpty())
+
+                releaseSend.complete(Unit)
+                advanceUntilIdle()
+                assertTrue(model.batchActions.value[mailBatchId]?.busy != true)
+
+                // Deactivating panel observers mid-bulk discard must not evict remaining queued
+                // items before their sequential delete executes.
+                model.discardBatch(mailBatchId, listOf(firstMailId, secondMailId))
+                runCurrent()
+                assertEquals(listOf(firstMailId), deletes)
+                model.deactivate(listOf(firstMailId, secondMailId))
+                model.deactivateBatch(mailBatchId)
+                releaseFirstDelete.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(listOf(firstMailId, secondMailId), deletes)
+            } finally {
+                store.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    private fun createModel(
+        store: ViewModelStore,
+        service: MailDraftService,
+        switches: WorkspaceFeatureSwitches,
+        onSessionFailure: (ApiFailure) -> Unit,
+        changes: Flow<ChatChanges> = emptyFlow(),
+    ): MailDraftModel {
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    mailDrafts =
+                        MailDraftModel(
+                            service,
+                            featureSwitches = switches,
+                            onSessionFailure = onSessionFailure,
+                            scope = scope,
+                        ),
+                )
+            }
+        store.put("mail", cards)
+        return checkNotNull(cards.mailDrafts)
     }
 }

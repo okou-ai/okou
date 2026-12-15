@@ -48,11 +48,67 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     ))
 }
 
+// A LaunchAgent defaults to Aqua, which is unavailable on an SSH-only Mac.
+#[derive(Clone, Copy)]
+pub struct LaunchdSession {
+    session_type: &'static str,
+    pub domain: &'static str,
+}
+
+impl LaunchdSession {
+    #[cfg(target_os = "macos")]
+    pub fn current(label: &str) -> io::Result<Self> {
+        // Reinstalling from another session must not create a second job.
+        // SAFETY: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        for name in ["Background", "Aqua"] {
+            let session = Self::from_manager_name(name)?;
+            let target = format!("{}/{uid}/{label}", session.domain);
+            if std::process::Command::new("/bin/launchctl")
+                .args(["print", &target])
+                .output()?
+                .status
+                .success()
+            {
+                return Ok(session);
+            }
+        }
+        let output = std::process::Command::new("/bin/launchctl")
+            .arg("managername")
+            .output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "launchctl managername failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Self::from_manager_name(String::from_utf8_lossy(&output.stdout).trim())
+    }
+
+    pub fn from_manager_name(name: &str) -> io::Result<Self> {
+        match name {
+            "Aqua" => Ok(Self {
+                session_type: "Aqua",
+                domain: "gui",
+            }),
+            "Background" => Ok(Self {
+                session_type: "Background",
+                domain: "user",
+            }),
+            _ => Err(io::Error::other(format!(
+                "Unsupported launchd session '{name}'. Run install as the signed-in user or over SSH."
+            ))),
+        }
+    }
+}
+
 pub fn render_launchd_plist(
     opts: &InstallOptions,
     log_dir: &Path,
     label: &str,
+    session: LaunchdSession,
 ) -> io::Result<String> {
+    let session_type = session.session_type;
     let exe_str = opts.executable.to_string_lossy().to_string();
     validate_no_control_chars("executable path", &exe_str)?;
     let mut args = vec![exe_str, "run".to_string()];
@@ -79,6 +135,8 @@ pub fn render_launchd_plist(
            <array>\n\
          {arg_xml}\
            </array>\n\
+           <key>LimitLoadToSessionType</key>\n\
+           <string>{session_type}</string>\n\
            <key>RunAtLoad</key>\n\
            <true/>\n\
            <key>KeepAlive</key>\n\
@@ -128,8 +186,12 @@ pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
     Ok(current)
 }
 
-pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<ServiceFile> {
-    let service = service_file(home)?;
+pub fn install_user_service(
+    service: &ServiceFile,
+    #[cfg(target_os = "macos")] home: &Path,
+    opts: &InstallOptions,
+    #[cfg(target_os = "macos")] session: LaunchdSession,
+) -> io::Result<()> {
     if let Some(parent) = service.path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -137,13 +199,12 @@ pub fn install_user_service(home: &Path, opts: &InstallOptions) -> io::Result<Se
     let content = {
         let log_dir = home.join("Library").join("Logs").join("Okou");
         fs::create_dir_all(&log_dir)?;
-        render_launchd_plist(opts, &log_dir, service.name)?
+        render_launchd_plist(opts, &log_dir, service.name, session)?
     };
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
 
-    fs::write(&service.path, content)?;
-    Ok(service)
+    fs::write(&service.path, content)
 }
 
 pub fn uninstall_user_service(home: &Path) -> io::Result<Option<PathBuf>> {
@@ -190,11 +251,36 @@ mod tests {
             &opts,
             Path::new("/Users/test/Library/Logs/Okou"),
             LAUNCHD_LABEL,
+            LaunchdSession::from_manager_name("Aqua").unwrap(),
         )
         .unwrap();
         assert!(plist.contains("<string>ai.okou.node</string>"));
         assert!(plist.contains("<string>/usr/local/bin/okou-node</string>"));
         assert!(plist.contains("<string>dev-box</string>"));
+    }
+
+    #[test]
+    fn pairs_launch_agent_session_with_bootstrap_domain() {
+        let opts = InstallOptions {
+            executable: PathBuf::from("/usr/local/bin/okou-node"),
+            host_name: None,
+        };
+        for (manager, domain) in [("Background", "user"), ("Aqua", "gui")] {
+            let session = LaunchdSession::from_manager_name(manager).unwrap();
+            let plist =
+                render_launchd_plist(&opts, Path::new("/tmp"), "ai.okou.gateway", session).unwrap();
+            assert_eq!(session.domain, domain);
+            let (_, value) = plist
+                .split_once("<key>LimitLoadToSessionType</key>")
+                .unwrap();
+            assert!(
+                value
+                    .trim_start()
+                    .starts_with(&format!("<string>{manager}</string>"))
+            );
+            assert!(plist.contains("<string>ai.okou.gateway</string>"));
+        }
+        assert!(LaunchdSession::from_manager_name("System").is_err());
     }
 
     #[test]

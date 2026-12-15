@@ -89,32 +89,6 @@ export class GmailRateLimitError extends Error {
   }
 }
 
-type GmailHistoryReadFailure =
-  | { readonly kind: "stale_cursor" }
-  | { readonly kind: "retryable_error" }
-  | { readonly kind: "gmail_error"; readonly status: number };
-
-export function classifyGmailHistoryReadError(
-  status: number,
-  body: string,
-): GmailHistoryReadFailure {
-  if (status === 404) {
-    return { kind: "stale_cursor" };
-  }
-  if (
-    status === 0 ||
-    status === 408 ||
-    status === 429 ||
-    (status >= 500 && status < 600)
-  ) {
-    return { kind: "retryable_error" };
-  }
-  if (isGmailRateLimit(status, parseGmailError(safeJsonParse(body)))) {
-    return { kind: "retryable_error" };
-  }
-  return { kind: "gmail_error", status };
-}
-
 async function readGmailErrorBody(
   response: Response,
   signal?: AbortSignal,

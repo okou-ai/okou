@@ -892,7 +892,9 @@ merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" '.["turbo/apps/a
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 
 for native_source in desktop/Okou/App.swift desktop/ComputerUse/Package.swift desktop/ComputerUse/Package.resolved \
-  android/app/src/main/kotlin/App.kt android/app/build.gradle.kts android/gradle/libs.versions.toml; do
+  android/app/src/main/kotlin/App.kt android/app/build.gradle.kts android/gradle/libs.versions.toml \
+  android/core/database/src/main/kotlin/Db.kt android/core/database/src/release/AndroidManifest.xml \
+  android/core/api/build.gradle.kts android/core/api/gradle.properties; do
 component=${native_source%%/*}
 setup_repo "standalone-${native_source//\//-}"
 mkdir -p "$(dirname "$REPO/$native_source")"
@@ -915,6 +917,33 @@ release_head=$(create_release_head "$REPO" release-both ".[\"turbo/apps/api\"] =
 merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" ".[\"turbo/apps/api\"] = \"1.0.1\" | .$component = \"0.1.1\"")
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 done
+
+setup_repo "standalone-android-nested-test-only"
+mkdir -p \
+  "$REPO/android/app/src/main/kotlin" \
+  "$REPO/android/core/api/src/test/kotlin" \
+  "$REPO/android/core/database/src/androidTest/kotlin" \
+  "$REPO/android/core/database/src/sharedTest/kotlin"
+printf 'object App\n' > "$REPO/android/app/src/main/kotlin/App.kt"
+printf 'class ApiTest\n' > "$REPO/android/core/api/src/test/kotlin/ApiTest.kt"
+printf 'class DbTest\n' > "$REPO/android/core/database/src/androidTest/kotlin/DbTest.kt"
+printf 'object Fixture\n' > "$REPO/android/core/database/src/sharedTest/kotlin/Fixture.kt"
+update_manifest "$REPO" '.android = "0.1.0"'
+jq '.packages.android = {"release-type":"simple","component":"android"}' "$REPO/release-please-config.json" > "$REPO/config.next"
+mv "$REPO/config.next" "$REPO/release-please-config.json"
+git -C "$REPO" add --all
+git -C "$REPO" commit -qm "baseline android tests"
+BASE=$(git -C "$REPO" rev-parse HEAD)
+release_head=$(create_release_head "$REPO" release-api '.["turbo/apps/api"] = "1.0.1"')
+git -C "$REPO" switch -q main
+printf '// updated\n' >> "$REPO/android/core/api/src/test/kotlin/ApiTest.kt"
+printf '// updated\n' >> "$REPO/android/core/database/src/androidTest/kotlin/DbTest.kt"
+printf '// updated\n' >> "$REPO/android/core/database/src/sharedTest/kotlin/Fixture.kt"
+git -C "$REPO" add --all
+git -C "$REPO" commit -qm "test(android): update nested module tests"
+merge_base=$(git -C "$REPO" rev-parse HEAD)
+merge_head=$(create_merge_head "$REPO" merge-api "$merge_base" '.["turbo/apps/api"] = "1.0.1"')
+expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 }
 
 run_batch core batch_core_dependencies

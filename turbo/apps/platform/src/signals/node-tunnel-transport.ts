@@ -1,15 +1,20 @@
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelService,
+  NodeTunnelPipeGrant,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   workspaceFileSearchResponseSchema,
   type WorkspaceFileSearchResponse,
 } from "@okouai/api-contracts/validators/workspaces";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import {
+  type TunnelStage,
   RelayWakeTimeoutError,
-  openLoopbackTunnel,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
@@ -21,8 +26,6 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
 import { detach, Reason, waitLoopUntil } from "./utils.ts";
 
-const LOCAL_CONNECT_TIMEOUT_MS = 150;
-const LOCAL_RETRY_AFTER_MS = 15_000;
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 // Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s.
 const RELAY_WAKE_WINDOWS_MS = [2500, 4000, 9500] as const;
@@ -42,12 +45,6 @@ interface ActiveTunnel {
   readonly nodeId: string;
   readonly ticket: string;
   readonly ticketExp: number;
-}
-
-interface TunnelHostEntry {
-  readonly tunnel: ActiveTunnel | null;
-  /** Loopback is skipped until this time after a failed local attempt. */
-  readonly localRetryAt: number;
 }
 
 type TunnelApiStatus = 400 | 403 | 404 | 409 | 503;
@@ -83,7 +80,7 @@ type ResolvedTunnel =
 const tunnelCache$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return state<ReadonlyMap<string, TunnelHostEntry>>(new Map());
+  return state<ReadonlyMap<string, ActiveTunnel>>(new Map());
 });
 
 export const invalidateNodeTunnels$ = command(
@@ -92,12 +89,12 @@ export const invalidateNodeTunnels$ = command(
     const current = get(cache$);
     if (!hostId) {
       for (const entry of current.values()) {
-        entry.tunnel?.session.close("Remote Devices changed");
+        entry.session.close("Remote Devices changed");
       }
       set(cache$, new Map());
       return;
     }
-    current.get(hostId)?.tunnel?.session.close("Remote Device changed");
+    current.get(hostId)?.session.close("Remote Device changed");
     const next = new Map(current);
     next.delete(hostId);
     set(cache$, next);
@@ -122,11 +119,11 @@ const dropTunnel$ = command(
     session.close("Request failed");
     const cache$ = get(tunnelCache$);
     const entry = get(cache$).get(connectionId);
-    if (!entry || entry.tunnel?.session !== session) {
+    if (!entry || entry.session !== session) {
       return;
     }
     const next = new Map(get(cache$));
-    next.set(connectionId, { ...entry, tunnel: null });
+    next.delete(connectionId);
     set(cache$, next);
   },
 );
@@ -151,17 +148,17 @@ const evictClosedTunnel$ = command(
 
 /** Stores an entry; a session it replaces is closed rather than orphaned. */
 const storeTunnelEntry$ = command(
-  ({ get, set }, connectionId: string, entry: TunnelHostEntry) => {
+  ({ get, set }, connectionId: string, entry: ActiveTunnel) => {
     const cache$ = get(tunnelCache$);
-    const previous = get(cache$).get(connectionId)?.tunnel?.session;
-    const stored = entry.tunnel?.session;
+    const previous = get(cache$).get(connectionId)?.session;
+    const stored = entry.session;
     if (previous && previous !== stored) {
       previous.close("Replaced by a newer tunnel");
     }
     const next = new Map(get(cache$));
     next.set(connectionId, entry);
     set(cache$, next);
-    if (stored && stored !== previous) {
+    if (stored !== previous) {
       detach(
         set(evictClosedTunnel$, connectionId, stored, get(rootSignal$)),
         Reason.Daemon,
@@ -179,45 +176,39 @@ function apiFailure(status: TunnelApiStatus, body: unknown): ResolvedTunnel {
 
 export const openTunnel$ = command(
   async (
-    { get, set },
+    { get },
     connectionId: string,
-    ticket: { readonly nodeId: string; readonly ticket: string },
-    {
-      localPort,
-      services,
-    }: { localPort: number | null; services?: NodeTunnelService[] },
+    ticket: {
+      readonly nodeId: string;
+      readonly ticket: string;
+      readonly grant?: NodeTunnelPipeGrant;
+    },
+    options: {
+      readonly services?: NodeTunnelService[];
+      readonly rtc?: ReturnType<typeof prepareTrickle>;
+      readonly onStage?: (stage: TunnelStage) => void;
+    },
     signal: AbortSignal,
   ): Promise<{ readonly session: NodeTunnelSession } | ResolvedTunnel> => {
-    const entry = get(get(tunnelCache$)).get(connectionId);
-    let localRetryAt = entry?.localRetryAt ?? 0;
-    if (localPort !== null && now() >= localRetryAt) {
-      const [local] = await Promise.allSettled([
-        openLoopbackTunnel({
-          port: localPort,
-          ticket: ticket.ticket,
-          expectedNodeId: ticket.nodeId,
-          client: TUNNEL_CLIENT,
-          signal,
-          connectTimeoutMs: LOCAL_CONNECT_TIMEOUT_MS,
-        }),
-      ]);
-      signal.throwIfAborted();
-      if (local.status === "fulfilled") {
-        return { session: local.value };
-      }
-      localRetryAt = now() + LOCAL_RETRY_AFTER_MS;
-      set(storeTunnelEntry$, connectionId, {
-        tunnel: get(get(tunnelCache$)).get(connectionId)?.tunnel ?? null,
-        localRetryAt,
-      });
-    }
-
+    // Older APIs issue only the ticket. Every retry needs a fresh wake.
+    let firstGrant = ticket.grant;
+    let session = options.rtc?.session;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
+        onStage: options.onStage,
+        rtc: options.rtc,
         requestPipe: async () => {
+          const rtcSession = session;
+          session = undefined;
+          if (firstGrant) {
+            const grant = firstGrant;
+            firstGrant = undefined;
+            return grant;
+          }
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              body: { connectionId, ...(services ? { services } : {}) },
+              query: { rtcSession },
+              body: { connectionId, services: options.services },
               fetchOptions: { signal },
             }),
             [200, 400, 403, 404, 409, 503],
@@ -288,11 +279,7 @@ async function reauthOrDrop(
   return reauthed.status === "fulfilled";
 }
 
-/**
- * Returns a usable tunnel for one connection: a cached session (re-authenticated
- * before its ticket expires), a loopback session when this browser runs on the
- * node's machine, or a relay session through pipe-worker.
- */
+/** Reuse a live session when possible, renewing its ticket before expiry. */
 const resolveTunnel$ = command(
   async (
     { get, set },
@@ -301,7 +288,7 @@ const resolveTunnel$ = command(
     signal: AbortSignal,
   ): Promise<ResolvedTunnel> => {
     const entry = get(get(tunnelCache$)).get(connectionId);
-    const existing = allowReuse ? (entry?.tunnel ?? null) : null;
+    const existing = allowReuse ? entry : null;
     if (
       existing &&
       existing.ticketExp * 1000 - now() > TICKET_REFRESH_MARGIN_MS
@@ -309,6 +296,7 @@ const resolveTunnel$ = command(
       return { kind: "tunnel", tunnel: existing, reused: true };
     }
 
+    using rtc = prepareTrickle(get(rtcSignaling$), signal);
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
         body: { connectionId, services: [...TUNNEL_SERVICES] },
@@ -339,28 +327,25 @@ const resolveTunnel$ = command(
           ticket: ticket.ticket,
           ticketExp: ticket.ticketExp,
         };
-        set(storeTunnelEntry$, connectionId, {
-          tunnel,
-          localRetryAt: entry?.localRetryAt ?? 0,
-        });
+        set(storeTunnelEntry$, connectionId, tunnel);
         return { kind: "tunnel", tunnel, reused: true };
       }
-    } else if (entry?.tunnel) {
-      set(dropTunnel$, connectionId, entry.tunnel.session);
+    } else if (entry) {
+      set(dropTunnel$, connectionId, entry.session);
     }
 
     const opened = await set(
       openTunnel$,
       connectionId,
       ticket,
-      { localPort: ticket.localPort },
+      { rtc },
       signal,
     );
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened;
     }
-    const raced = get(get(tunnelCache$)).get(connectionId)?.tunnel;
+    const raced = get(get(tunnelCache$)).get(connectionId);
     if (raced?.nodeId === ticket.nodeId) {
       // A concurrent request stored its tunnel first; share that one.
       opened.session.close("Superseded by a concurrent tunnel");
@@ -372,10 +357,7 @@ const resolveTunnel$ = command(
       ticket: ticket.ticket,
       ticketExp: ticket.ticketExp,
     };
-    set(storeTunnelEntry$, connectionId, {
-      tunnel,
-      localRetryAt: get(get(tunnelCache$)).get(connectionId)?.localRetryAt ?? 0,
-    });
+    set(storeTunnelEntry$, connectionId, tunnel);
     return { kind: "tunnel", tunnel, reused: false };
   },
 );

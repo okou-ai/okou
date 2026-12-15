@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
@@ -28,13 +29,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,30 +74,25 @@ class ArtifactCatalogSkeletonTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
-    fun inactiveSelectionPreviewRetainsItsItemWhenSharedPreviewSwitchesAndReflectsRevocation() {
+    fun keyAddressedSelectionPreviewRetainsItsItemOnSwitchAndReflectsModelRevocation() {
         val owners = ViewModelStore()
         try {
             ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val unavailable = MutableStateFlow<Set<String>>(emptySet())
                 val model =
-                    ArtifactCatalogModel(api.service.artifacts) {
+                    ArtifactCatalogModel(
+                        api.service.artifacts,
+                        unavailableThreads = unavailable,
+                    ) {
                         throw AssertionError("Unexpected session failure", it)
                     }
                 owners.put("artifactCatalog", model)
-                val firstItem = ArtifactItem("art-1", "First note", ArtifactKind.File, null)
-                val secondItem = ArtifactItem("art-2", "Second note", ArtifactKind.File, null)
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
                 var interactive by mutableStateOf(true)
-                var catalogState by
-                    mutableStateOf(
-                        ArtifactCatalogState(
-                            preview =
-                                ArtifactPreviewState(
-                                    id = firstItem.id,
-                                    item = firstItem,
-                                    content = ArtifactContent.Text(AnnotatedString("First body")),
-                                ),
-                        ),
-                    )
                 val page = ArtifactPageState()
                 compose.setContent {
                     OkouTheme(dark = false) {
@@ -102,9 +100,8 @@ class ArtifactCatalogSkeletonTest {
                         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
                             ArtifactSelectionPreview(
                                 model = model,
-                                state = catalogState,
                                 page = page,
-                                selectedId = firstItem.id,
+                                selectedId = fixture.summary.id,
                                 wide = false,
                                 saveLauncher = saveLauncher,
                                 onBack = {},
@@ -113,35 +110,67 @@ class ArtifactCatalogSkeletonTest {
                         }
                     }
                 }
-                compose.onNodeWithText("First body").assertIsDisplayed()
+                compose.waitUntilExactlyOneExists(
+                    hasText("Positioning: help teams", substring = true),
+                    10_000,
+                )
 
+                // Switch active model selection to another artifact while keeping this preview
+                // mounted as an inactive route: it keeps displaying its own key-addressed preview.
                 compose.runOnIdle {
                     interactive = false
-                    catalogState =
-                        ArtifactCatalogState(
-                            preview =
-                                ArtifactPreviewState(
-                                    id = secondItem.id,
-                                    item = secondItem,
-                                    content = ArtifactContent.Text(AnnotatedString("Second body")),
-                                ),
-                        )
+                    model.select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
                 }
-                compose.onNodeWithText("First body", useUnmergedTree = true).assertExists()
-                compose.onNodeWithText("Second body", useUnmergedTree = true).assertDoesNotExist()
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.checklist.id).value?.content is
+                            ArtifactContent.Text
+                    }
+                }
+                compose
+                    .onNodeWithText(
+                        "Positioning: help teams",
+                        substring = true,
+                        useUnmergedTree = true,
+                    )
+                    .assertExists()
+                compose
+                    .onNodeWithText(
+                        "Check the release notes",
+                        substring = true,
+                        useUnmergedTree = true,
+                    )
+                    .assertDoesNotExist()
 
-                compose.runOnIdle {
-                    catalogState =
-                        ArtifactCatalogState(
-                            preview =
-                                ArtifactPreviewState(
-                                    id = firstItem.id,
-                                    item = null,
-                                    problem = ArtifactProblem.Denied,
-                                ),
-                        )
+                // Revoking CHAT_PERSONAL through unavailableThreads immediately revokes the
+                // inactive summary preview while leaving checklist intact.
+                compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.summary.id).value?.problem ==
+                            ArtifactProblem.Missing
+                    }
                 }
-                compose.onNodeWithText("First body", useUnmergedTree = true).assertDoesNotExist()
+                compose
+                    .onNodeWithText(
+                        "Positioning: help teams",
+                        substring = true,
+                        useUnmergedTree = true,
+                    )
+                    .assertDoesNotExist()
+                assertNull(model.observePreview(fixture.checklist.id).value?.problem)
+                assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
+
+                // Workspace-wide catalog denial also revokes the remaining preview cleanly.
+                compose.runOnIdle { model.evictDeniedCatalogs() }
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.checklist.id).value?.problem ==
+                            ArtifactProblem.Denied &&
+                            model.observePreview(fixture.summary.id).value?.problem ==
+                                ArtifactProblem.Denied
+                    }
+                }
             }
         } finally {
             owners.clear()

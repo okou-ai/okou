@@ -1,5 +1,7 @@
 import {
+  fileOrImageArtifactPredicate,
   liveArtifactFile$,
+  resolveCatalogFileId$,
   resolveInvitedArtifactFile$,
 } from "./artifact-file-share-access.service";
 import { command } from "ccstate";
@@ -9,7 +11,7 @@ import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/ar
 import { isArtifactDeliveryFilePath } from "@okouai/api-contracts/contracts/artifact-delivery";
 import type { ArtifactFavoriteDetail } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
-import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
+import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { sharedThreads } from "@okouai/db/schema/shared-thread";
 import {
@@ -333,16 +335,12 @@ const favoriteFileSource$ = command(
     catalog: typeof artifacts.$inferSelect,
     signal: AbortSignal,
   ) => {
-    let fileId = catalog.kind === "file" ? catalog.entityId : null;
-    if (catalog.kind === "image") {
-      const [image] = await get(db$)
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, catalog.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      fileId = image?.fileId ?? null;
-    }
+    const fileId = await set(
+      resolveCatalogFileId$,
+      catalog.kind,
+      catalog.entityId,
+      signal,
+    );
     if (!fileId) {
       return null;
     }
@@ -541,12 +539,13 @@ export const readFavoriteArtifact$ = command(
 
 const favoriteDeploymentSiteId$ = command(
   async ({ get }, deploymentId: string, signal: AbortSignal) => {
-    const [deployment] = await get(db$)
+    const db = get(db$);
+    const [deployment] = await db
       .select({ siteId: hostedDeployments.siteId })
       .from(hostedDeployments)
       .where(eq(hostedDeployments.id, deploymentId))
       .union(
-        get(db$)
+        db
           .select({ siteId: privateHostedDeployments.siteId })
           .from(privateHostedDeployments)
           .where(eq(privateHostedDeployments.id, deploymentId)),
@@ -722,22 +721,7 @@ export const favoriteArtifactIdFromUrl$ = command(
         ? eq(artifacts.logicalKey, sharedThreadArtifactLogicalKey(threadId))
         : undefined,
       validFile.success
-        ? or(
-            and(
-              eq(artifacts.kind, "file"),
-              eq(artifacts.entityId, validFile.data),
-            ),
-            and(
-              eq(artifacts.kind, "image"),
-              inArray(
-                artifacts.entityId,
-                get(db$)
-                  .select({ id: imageArtifacts.id })
-                  .from(imageArtifacts)
-                  .where(eq(imageArtifacts.fileId, validFile.data)),
-              ),
-            ),
-          )
+        ? fileOrImageArtifactPredicate(validFile.data)
         : undefined,
       inArray(artifacts.sourceUrl, address.urls),
       inArray(artifacts.aliasUrl, address.urls),

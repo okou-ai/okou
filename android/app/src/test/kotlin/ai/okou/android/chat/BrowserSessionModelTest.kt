@@ -10,7 +10,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -43,14 +45,15 @@ class BrowserSessionModelTest {
                     MockResponse()
                         .setBody(browserSessionWire(threadId = other, name = "Refreshed browser")),
                 )
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
-                    val model =
-                        BrowserSessionModel(
-                            BrowserSessionService(api),
-                            MutableSharedFlow(),
-                            { fail("Unexpected session failure") },
-                        )
-                    store.put("browser", model)
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
+                    val model = createModel(store, BrowserSessionService(api))
                     model.activate(CHAT_PERSONAL)
                     model.state.first { it[CHAT_PERSONAL]?.summary != null }
                     model.activate(other)
@@ -98,15 +101,16 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     try {
-                        val model =
-                            BrowserSessionModel(
-                                BrowserSessionService(api),
-                                MutableSharedFlow(),
-                                { fail("Unexpected session failure") },
-                            )
-                        store.put("browser", model)
+                        val model = createModel(store, BrowserSessionService(api))
                         model.activate(CHAT_PERSONAL)
                         entered.await()
                         model.deactivate(CHAT_PERSONAL)
@@ -133,7 +137,14 @@ class BrowserSessionModelTest {
     fun summaryReadsOmitViewerAcquisitionAndMapCanonicalStates() = runTest {
         MockWebServer().use { server ->
             server.start()
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val service = BrowserSessionService(api)
                 server.enqueue(MockResponse().setBody(browserSessionWire()))
                 assertEquals(BrowserSessionStatus.Live, service.read(CHAT_PERSONAL).status)
@@ -214,16 +225,17 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     try {
                         val changes = MutableSharedFlow<ChatChanges>()
-                        val model =
-                            BrowserSessionModel(
-                                BrowserSessionService(api),
-                                changes,
-                                { fail("Unexpected session failure") },
-                            )
-                        store.put("browser", model)
+                        val model = createModel(store, BrowserSessionService(api), changes)
                         model.activate(CHAT_PERSONAL)
                         model.activate(CHAT_PERSONAL)
                         entered.await()
@@ -273,15 +285,16 @@ class BrowserSessionModelTest {
                 server.enqueue(MockResponse().setBody(browserSessionWire()))
                 server.enqueue(MockResponse().setResponseCode(400))
                 server.enqueue(MockResponse().setBody(browserSessionWire(active = false)))
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     val changes = MutableSharedFlow<ChatChanges>()
-                    val model =
-                        BrowserSessionModel(
-                            BrowserSessionService(api),
-                            changes,
-                            { fail("Unexpected session failure") },
-                        )
-                    store.put("browser", model)
+                    val model = createModel(store, BrowserSessionService(api), changes)
                     model.activate(CHAT_PERSONAL)
                     model.state.first { it[CHAT_PERSONAL]?.summary != null }
                     changes.emit(ChatChanges(resync = true))
@@ -334,17 +347,21 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     try {
                         val changes = MutableSharedFlow<ChatChanges>()
                         val failures = mutableListOf<ApiFailure>()
                         val model =
-                            BrowserSessionModel(
-                                BrowserSessionService(api),
-                                changes,
-                                { failures.add(it) },
-                            )
-                        store.put("browser", model)
+                            createModel(store, BrowserSessionService(api), changes) {
+                                failures.add(it)
+                            }
                         model.activate(CHAT_PERSONAL)
                         model.state.first { it[CHAT_PERSONAL]?.summary != null }
                         changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
@@ -371,5 +388,21 @@ class BrowserSessionModelTest {
             store.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    private fun createModel(
+        store: ViewModelStore,
+        service: BrowserSessionService,
+        changes: Flow<ChatChanges> = emptyFlow(),
+        onSessionFailure: (ApiFailure) -> Unit = { fail("Unexpected session failure") },
+    ): BrowserSessionModel {
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    browserSessions = BrowserSessionModel(service, onSessionFailure, scope),
+                )
+            }
+        store.put("cards", cards)
+        return checkNotNull(cards.browserSessions)
     }
 }

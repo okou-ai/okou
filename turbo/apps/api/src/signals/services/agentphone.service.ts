@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -22,13 +18,17 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { THREAD_CONTEXT_PRIORITY } from "../../lib/conversation-guidance";
 import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { inferMimetype } from "../../lib/mimetype";
+import {
+  timingSafeBufferEqual,
+  timingSafeTextEqual,
+} from "../../lib/signed-token";
 import { now } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
@@ -37,10 +37,7 @@ import {
 } from "../external/agentphone-client";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
-import {
-  publishThreadListChangedSafely,
-  publishUserSignal,
-} from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import { safeUrlParse, settle, tapError } from "../utils";
 import {
   AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS,
@@ -66,16 +63,11 @@ import {
   type AgentPhoneUserLink,
 } from "./agentphone-shared.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
-import {
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -84,7 +76,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 const MAX_CONNECT_AGE_SECONDS = 600;
 const MAX_WEBHOOK_AGE_SECONDS = 300;
@@ -202,19 +193,6 @@ function signAgentPhoneConnectParams(params: {
     .digest("hex");
 }
 
-function safeHexSignatureEqual(expected: string, actual: string): boolean {
-  if (actual.length !== expected.length || !/^[0-9a-f]+$/iu.test(actual)) {
-    return false;
-  }
-
-  const expectedBuffer = Buffer.from(expected, "hex");
-  const signatureBuffer = Buffer.from(actual, "hex");
-  if (expectedBuffer.length !== signatureBuffer.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuffer, signatureBuffer);
-}
-
 export function verifyAgentPhoneConnectSignature(params: {
   readonly phoneHandle: string;
   readonly agentphoneAgentId: string;
@@ -224,19 +202,16 @@ export function verifyAgentPhoneConnectSignature(params: {
   readonly secret: string;
 }): boolean {
   const nowSeconds = Math.floor(now() / 1000);
-  if (Math.abs(nowSeconds - params.timestamp) > MAX_CONNECT_AGE_SECONDS) {
+  if (
+    Math.abs(nowSeconds - params.timestamp) > MAX_CONNECT_AGE_SECONDS ||
+    !/^[0-9a-f]{64}$/iu.test(params.signature)
+  ) {
     return false;
   }
 
-  return safeHexSignatureEqual(
-    signAgentPhoneConnectParams({
-      phoneHandle: params.phoneHandle,
-      agentphoneAgentId: params.agentphoneAgentId,
-      timestamp: params.timestamp,
-      channel: params.channel,
-      secret: params.secret,
-    }),
-    params.signature,
+  return timingSafeBufferEqual(
+    Buffer.from(signAgentPhoneConnectParams(params), "hex"),
+    Buffer.from(params.signature, "hex"),
   );
 }
 
@@ -251,25 +226,20 @@ export function verifyAgentPhoneWebhook(params: {
   }
 
   const timestamp = Number(params.timestamp);
-  if (!Number.isFinite(timestamp)) {
-    return false;
-  }
-
-  const nowSeconds = Math.floor(now() / 1000);
-  if (Math.abs(nowSeconds - timestamp) > MAX_WEBHOOK_AGE_SECONDS) {
+  if (
+    !Number.isFinite(timestamp) ||
+    Math.abs(Math.floor(now() / 1000) - timestamp) > MAX_WEBHOOK_AGE_SECONDS
+  ) {
     return false;
   }
 
   const expectedDigest = createHmac("sha256", params.secret)
     .update(`${params.timestamp}.${params.rawBody}`)
     .digest("hex");
-  const expected = `${SIGNATURE_PREFIX}${expectedDigest}`;
-  const expectedBuffer = Buffer.from(expected);
-  const signatureBuffer = Buffer.from(params.signature);
-  if (expectedBuffer.length !== signatureBuffer.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuffer, signatureBuffer);
+  return timingSafeTextEqual(
+    `${SIGNATURE_PREFIX}${expectedDigest}`,
+    params.signature,
+  );
 }
 
 export function buildAgentPhoneConnectUrl(params: {
@@ -566,9 +536,7 @@ const fetchAgentPhoneContext$ = command(
         ? ""
         : formatAgentPhoneRecentHistoryContext(
             params.recentHistory.filter((message) => {
-              return params.channel === "whatsapp"
-                ? message.channel?.trim().toLowerCase() === "whatsapp"
-                : message.channel?.trim().toLowerCase() !== "whatsapp";
+              return message.channel?.trim().toLowerCase() !== "whatsapp";
             }),
             params.currentMessageId,
             false,
@@ -577,52 +545,44 @@ const fetchAgentPhoneContext$ = command(
       return { executionContext: providerContext };
     }
 
-    const messages =
-      params.isGroup && params.groupId
-        ? await db
-            .select({
-              messageId: agentphoneMessages.agentphoneMessageId,
-              body: agentphoneMessages.body,
-              mediaUrl: agentphoneMessages.mediaUrl,
-              isBot: agentphoneMessages.isBot,
-              direction: agentphoneMessages.direction,
-              fromNumber: agentphoneMessages.fromNumber,
-            })
-            .from(agentphoneMessages)
-            .where(
-              and(
-                eq(
-                  agentphoneMessages.agentphoneAgentId,
-                  params.agentphoneAgentId,
-                ),
-                eq(agentphoneMessages.groupId, params.groupId),
-                agentPhoneMessageVisibleTo(params),
+    const isStoredGroup = Boolean(params.isGroup && params.groupId);
+    const messages = await db
+      .select({
+        messageId: agentphoneMessages.agentphoneMessageId,
+        body: agentphoneMessages.body,
+        mediaUrl: agentphoneMessages.mediaUrl,
+        isBot: agentphoneMessages.isBot,
+        direction: agentphoneMessages.direction,
+        fromNumber: agentphoneMessages.fromNumber,
+      })
+      .from(agentphoneMessages)
+      .where(
+        isStoredGroup && params.groupId
+          ? and(
+              eq(
+                agentphoneMessages.agentphoneAgentId,
+                params.agentphoneAgentId,
               ),
+              eq(agentphoneMessages.groupId, params.groupId),
+              agentPhoneMessageVisibleTo(params),
             )
-            .orderBy(desc(agentphoneMessages.receivedAt))
-            .limit(MAX_CONTEXT_MESSAGES)
-        : await db
-            .select({
-              messageId: agentphoneMessages.agentphoneMessageId,
-              body: agentphoneMessages.body,
-              mediaUrl: agentphoneMessages.mediaUrl,
-              isBot: agentphoneMessages.isBot,
-              direction: agentphoneMessages.direction,
-              fromNumber: agentphoneMessages.fromNumber,
-            })
-            .from(agentphoneMessages)
-            .where(
-              and(
-                eq(
-                  agentPhoneMessageLinkColumn(params.channel),
-                  params.userLinkId,
-                ),
-                eq(agentphoneMessages.phoneHandle, phoneHandle),
-                isNull(agentphoneMessages.groupId),
+          : and(
+              eq(
+                agentPhoneMessageLinkColumn(params.channel),
+                params.userLinkId,
               ),
-            )
-            .orderBy(desc(agentphoneMessages.createdAt))
-            .limit(MAX_CONTEXT_MESSAGES);
+              eq(agentphoneMessages.phoneHandle, phoneHandle),
+              isNull(agentphoneMessages.groupId),
+            ),
+      )
+      .orderBy(
+        desc(
+          isStoredGroup
+            ? agentphoneMessages.receivedAt
+            : agentphoneMessages.createdAt,
+        ),
+      )
+      .limit(MAX_CONTEXT_MESSAGES);
 
     return {
       executionContext: formatAgentPhoneStoredContext({
@@ -1001,21 +961,6 @@ const sendConnectPrompt$ = command(
   },
 );
 
-const sendGroupAccountCommandBlockedMessage$ = command(
-  async (
-    { set },
-    event: AgentPhoneMessageEvent,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      sendAgentPhoneText$,
-      event,
-      AGENTPHONE_GROUP_ACCOUNT_COMMAND_MESSAGE,
-      signal,
-    );
-  },
-);
-
 const blockUnauthorizedGroupAccountCommand$ = command(
   async (
     { set },
@@ -1033,7 +978,12 @@ const blockUnauthorizedGroupAccountCommand$ = command(
       return false;
     }
 
-    await set(sendGroupAccountCommandBlockedMessage$, args.event, signal);
+    await set(
+      sendAgentPhoneText$,
+      args.event,
+      AGENTPHONE_GROUP_ACCOUNT_COMMAND_MESSAGE,
+      signal,
+    );
     return true;
   },
 );
@@ -1378,56 +1328,45 @@ const persistAgentPhoneChatMessage$ = command(
           .filter(Boolean)
           .join("\n\n")
       : args.prompt;
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const eventId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: route.chatThreadId,
         orgId: args.userLink.orgId,
         userId: args.userLink.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: chatEventId,
-      chatThreadId: route.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      userMessage: createUserMessageDocument({
-        text: canonicalAsset ? args.event.body.trim() : args.prompt,
-        files: integrationInputMessageFiles(assets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "agentphone",
-          channel: args.event.channel,
-          toNumber: normalizeAgentPhoneHandle(args.event.toNumber, "sms"),
-          isGroup: args.event.isGroup,
-        }),
-      }),
-      runId: null,
-      agentphoneContext: {
-        messageText: prompt,
-        threadContext: args.event.replyToMessageId
-          ? `${THREAD_CONTEXT_PRIORITY}\nReply to message ID: ${args.event.replyToMessageId}\n\n${args.threadContext}`
-          : args.threadContext,
-        messageId: args.event.messageId,
-        rootMessageId: args.rootMessageId,
-        conversationId: args.event.conversationId,
-        groupId: args.event.groupId,
-        channel: args.event.channel,
-        isGroup: isAgentPhoneGroupEvent(args.event),
-        phoneHandle: args.event.fromNumber,
-        fromNumber: args.event.fromNumber,
-        toNumber: args.event.toNumber,
-        userLinkId: args.userLink.id,
-        agentphoneAgentId: args.event.agentphoneAgentId,
-      },
-      createdAt: currentTime,
-    } as const;
-    const eventId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.userLink.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: chatEventId,
+          chatThreadId: route.chatThreadId,
+          eventType: "input.prompt",
+          userMessage: createUserMessageDocument({
+            text: canonicalAsset ? args.event.body.trim() : args.prompt,
+            files: integrationInputMessageFiles(assets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "agentphone",
+              channel: args.event.channel,
+              toNumber: normalizeAgentPhoneHandle(args.event.toNumber, "sms"),
+              isGroup: args.event.isGroup,
+            }),
+          }),
+          runId: null,
+          agentphoneContext: {
+            messageText: prompt,
+            threadContext: args.event.replyToMessageId
+              ? `${THREAD_CONTEXT_PRIORITY}\nReply to message ID: ${args.event.replyToMessageId}\n\n${args.threadContext}`
+              : args.threadContext,
+            messageId: args.event.messageId,
+            rootMessageId: args.rootMessageId,
+            conversationId: args.event.conversationId,
+            groupId: args.event.groupId,
+            channel: args.event.channel,
+            isGroup: isAgentPhoneGroupEvent(args.event),
+            phoneHandle: args.event.fromNumber,
+            fromNumber: args.event.fromNumber,
+            toNumber: args.event.toNumber,
+            userLinkId: args.userLink.id,
+            agentphoneAgentId: args.event.agentphoneAgentId,
+          },
+          createdAt: currentTime,
+        },
       },
       signal,
     );
@@ -1443,10 +1382,9 @@ const replyAgentPhoneChatQueueWait$ = command(
   async (
     { set },
     event: AgentPhoneMessageEvent,
-    reason: ChatQueueWaitReason,
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(reason);
     if (notice) {
       await set(sendAgentPhoneText$, event, notice, signal);
     }
@@ -1478,88 +1416,23 @@ const runAgentForAgentPhone$ = command(
       return;
     }
 
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: args.userLink.orgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: new Date(args.apiStartTime),
-            eventId: persisted.chatEventId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: args.userLink.userId,
-          orgId: args.userLink.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.userLink.userId,
-              orgId: args.userLink.orgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.userLink.userId,
-            orgId: args.userLink.orgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          (async () => {
-            const pick = await set(
-              enqueuedChatQueueWaitReason$,
-              {
-                orgId: args.userLink.orgId,
-                chatThreadId: persisted.chatThreadId,
-                eventId: persisted.chatEventId,
-              },
-              signal,
-            );
-            await set(
-              replyAgentPhoneChatQueueWait$,
-              args.event,
-              pick.reason,
-              signal,
-            );
-          })(),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleAgentPhoneChannelChat$,
+      {
+        orgId: args.userLink.orgId,
+        userId: args.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: args.event,
+      },
+      signal,
     );
   },
+);
+
+const scheduleAgentPhoneChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyAgentPhoneChatQueueWait$,
 );
 
 export const handleAgentPhoneMessage$ = command(
@@ -1639,13 +1512,13 @@ export const handleAgentPhoneMessage$ = command(
       recentHistory: params.event.recentHistory,
       currentMessageId: params.event.messageId,
     });
-    const { executionContext } = await (async () => {
-      const read = contextRead;
-      const result = await settle(read, signal);
-      return resolveOptionalChatEnrichment("agentphone", result, () => {
+    const { executionContext } = resolveOptionalChatEnrichment(
+      "agentphone",
+      await settle(contextRead, signal),
+      () => {
         return { executionContext: "" };
-      });
-    })();
+      },
+    );
     signal.throwIfAborted();
 
     const prompt = enrichAgentPhonePrompt({

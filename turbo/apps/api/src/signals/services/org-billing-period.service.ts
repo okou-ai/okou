@@ -7,7 +7,7 @@ import { writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import { nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { knownBillingPlanPriceItem } from "./billing-checkout.service";
+import { knownBillingPlanPeriodEnd } from "./billing-checkout.service";
 import { archivedSubscriptionHasSurvivingPlan } from "./archived-billing-components";
 
 const L = logger("OrgBillingPeriod");
@@ -111,11 +111,8 @@ export const getOrgBillingPeriod$ = command(
       if (!archivedSubscriptionHasSurvivingPlan(subscription)) {
         return null;
       }
-      const itemPeriodEnd = knownBillingPlanPriceItem(
-        subscription.items.data,
-      )?.current_period_end;
-      if (itemPeriodEnd) {
-        const refreshed = new Date(itemPeriodEnd * 1000);
+      const refreshed = knownBillingPlanPeriodEnd(subscription.items.data);
+      if (refreshed) {
         // Don't cache a past-dated period. If Stripe returns a past-dated
         // current_period_end for a subscription we believe is active,
         // something is wrong (stale Stripe data, field confusion from a

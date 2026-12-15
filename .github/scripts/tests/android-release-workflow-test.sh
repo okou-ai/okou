@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 root = Path(sys.argv[1])
@@ -80,33 +81,351 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
 
 # Execute the shared release action and Android's aggregate gate as Actions does.
-android = json.loads(subprocess.check_output(
-    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))['jobs']
+android_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
+android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
-screenshots = json.loads(subprocess.check_output(
-    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))['jobs']['capture']
+screenshot_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
+screenshots = screenshot_workflow['jobs']['capture']
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
 
-# A path or pin mismatch changes the Actions cache version even when the key matches.
-restores = []
+resolver_name = 'resolve-r2-cache-credentials'
+assert set(job['needs']) == {'release-please', resolver_name}
+assert manual_job['needs'] == resolver_name
+assert resolver_name in jobs['build-runner-production']['needs']
+assert resolver_name in jobs['builds-complete']['needs']
+resolve_if = jobs[resolver_name]['if']
+for runner, apk in [('true', ''), ('', 'true'), ('true', 'true'), ('', ''), ('false', 'false')]:
+    expression = (resolve_if.replace('||', 'or')
+                  .replace('needs.release-please.outputs.runner_rs_release_created', repr(runner))
+                  .replace('needs.release-please.outputs.android_release_created', repr(apk)))
+    assert eval(expression, {'__builtins__': {}}, {}) == ('true' in (runner, apk))
+
+credentials = {
+    'R2_BUCKET_NAME': '${{ vars.R2_USER_STORAGES_BUCKET_NAME }}',
+    'R2_ACCOUNT_ID': '${{ vars.R2_ACCOUNT_ID }}',
+    'AWS_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
+    'AWS_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
+}
+cache_drivers = set()
+ci_restores = set()
+checksums = []
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
-    setup, = (step for step in consumer['steps'] if step.get('uses', '').startswith('gradle/actions/setup-gradle@'))
+    steps = consumer['steps']
+    setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
-    restore, = (step for step in consumer['steps'] if step.get('uses', '').startswith('actions/cache/restore@'))
-    restores.append((restore['uses'], restore['with']))
-    saves = [step for step in consumer['steps'] if step.get('uses', '').startswith('actions/cache/save@')]
-    if consumer is android['instrumentation']:
-        save, = saves
-        assert save['with']['path'] == restore['with']['path']
-        assert save['with']['key'] == '${{ steps.' + restore['id'] + '.outputs.cache-primary-key }}'
-        assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in save['if']
+    checksum, = (s for s in steps if s.get('id') == 'gradle-checksum')
+    reader, = (s for s in steps if s.get('id') == 'gradle-r2')
+    assert steps.index(checksum) < steps.index(reader)
+    assert checksum['continue-on-error']
+    assert not reader.get('continue-on-error', False)
+    checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
+    assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
+    assert checksum['with']['restore-keys'].startswith('android-gradle-r2-v2-')
+    assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
+    assert checksum['with']['key'].startswith(checksum['with']['restore-keys'])
+    if consumer is job or consumer is manual_job:
+        build = next(s for s in steps if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+        assert steps.index(reader) < steps.index(build)
+        assert reader['if'] == "steps.gradle-checksum.outputs.cache-matched-key != ''"
+        assert 'R2_USER_STORAGES_BUCKET_NAME' not in str(consumer)
+        assert 'secrets.R2_ACCESS_KEY_ID' not in str(consumer)
+        assert 'secrets.R2_SECRET_ACCESS_KEY' not in str(consumer)
+        for step in steps:
+            if step is not reader:
+                assert 'GRAFANA_CLOUD_API_KEY' not in str(step)
+                assert 'needs.resolve-r2-cache-credentials.outputs' not in str(step)
+            assert 'gradle-cache.py publish' not in str(step)
+            assert not step.get('uses', '').startswith('actions/cache/save@')
+        continue
+    assert 'environment' not in consumer
+    assert credentials.items() <= reader['env'].items()
+    driver = reader['env']['CACHE_DRIVER']
+    pr_head_expr = reader['env']['PULL_REQUEST_HEAD_SHA']
+    cache_drivers.add((driver, pr_head_expr))
+    assert 'github.event.pull_request.base.sha' in driver
+    assert 'github.event.merge_group.base_sha' in driver
+    assert 'github.workflow_sha' in driver
+    assert pr_head_expr == '${{ github.event.pull_request.head.sha }}'
+    assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
+    assert 'dependabot[bot]' in reader['if']
+    if consumer is screenshots:
+        screenshot_restore = reader['run']
     else:
-        assert not saves
-assert all(spec == restores[0] for spec in restores)
+        ci_restores.add(reader['run'])
+    writers = [s for s in steps if s.get('id') == 'publish-gradle']
+    saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
+    if consumer is android['instrumentation']:
+        writer, = writers
+        save, = saves
+        for step in (writer, save):
+            assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in step['if']
+        assert not writer.get('continue-on-error', False)
+        assert save['continue-on-error']
+        assert credentials.items() <= writer['env'].items()
+        assert "steps.gradle-r2.outputs.refresh == 'true'" in writer['if']
+        assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
+        assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
+        assert "steps.publish-gradle.outputs.published == 'true'" in save['if']
+        assert save['with']['path'] == checksum['with']['path']
+        assert save['with']['key'] == '${{ steps.gradle-checksum.outputs.cache-primary-key }}'
+    else:
+        assert not saves and not writers
+    for step in steps:
+        if step is not reader and step not in writers:
+            assert 'secrets.R2_' not in str(step)
+assert len(cache_drivers) == 1
+assert len(ci_restores) == 1
+ci_restore, = ci_restores
+assert screenshot_restore.endswith(ci_restore)
+assert all(spec == checksums[0] for spec in checksums)
+
+# A PR or screenshot target can contain its own helper and merge history.
+# Exercise both shared restore steps across shallow PR merges, target checkouts,
+# push/merge_group/dispatch events, and safe online resolution failures.
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    bin_dir = work / 'bin'
+    bin_dir.mkdir()
+    runner_temp = work / 'runner-temp'
+    runner_temp.mkdir()
+
+    def git_fixture(directory, *args):
+        return subprocess.check_output(['git', '-C', str(directory), *args], text=True).strip()
+
+    git_author = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com']
+    origin = work / 'origin'
+    origin.mkdir()
+    git_fixture(origin, 'init', '-q', '--initial-branch=main')
+    git_fixture(origin, *git_author, 'commit', '-q', '--allow-empty', '-m', 'stale base before helper')
+    stale_base = git_fixture(origin, 'rev-parse', 'HEAD')
+    git_fixture(origin, 'checkout', '-q', '-b', 'pr-branch')
+    (origin / 'android/scripts').mkdir(parents=True)
+    (origin / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
+    git_fixture(origin, 'add', 'android/scripts/gradle-cache.py')
+    git_fixture(origin, *git_author, 'commit', '-q', '-m', 'pr head with untrusted helper')
+    pr_head = git_fixture(origin, 'rev-parse', 'HEAD')
+    git_fixture(origin, 'checkout', '-q', 'main')
+    git_fixture(origin, *git_author, 'commit', '-q', '--allow-empty', '-m', 'main with trusted helper')
+    tested_base = git_fixture(origin, 'rev-parse', 'HEAD')
+    git_fixture(origin, *git_author, 'merge', '-q', '--no-ff', 'pr-branch', '-m', 'GitHub PR test merge')
+    merge_sha = git_fixture(origin, 'rev-parse', 'HEAD')
+    git_fixture(origin, 'update-ref', 'refs/pull/56143/merge', merge_sha)
+
+    shallow_pr = work / 'shallow-pr'
+    shallow_pr.mkdir()
+    git_fixture(shallow_pr, 'init', '-q')
+    git_fixture(shallow_pr, 'remote', 'add', 'origin', origin.as_uri())
+    git_fixture(shallow_pr, 'fetch', '-q', '--depth=1', 'origin', 'refs/pull/56143/merge')
+    git_fixture(shallow_pr, 'checkout', '-q', '--detach', 'FETCH_HEAD')
+    assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
+    assert git_fixture(shallow_pr, 'rev-parse', 'HEAD') == merge_sha
+
+    # Screenshot capture checks out inputs.commit_sha, which can be a different
+    # merge commit with untrusted parents and its own gradle-cache.py.
+    screenshot_checkout = work / 'screenshot-target'
+    screenshot_checkout.mkdir()
+    git_fixture(screenshot_checkout, 'init', '-q', '--initial-branch=attacker-base')
+    (screenshot_checkout / 'android/scripts').mkdir(parents=True)
+    (screenshot_checkout / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
+    git_fixture(screenshot_checkout, 'add', 'android/scripts/gradle-cache.py')
+    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '-m', 'untrusted base')
+    git_fixture(screenshot_checkout, 'checkout', '-q', '-b', 'attacker-side')
+    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted side')
+    git_fixture(screenshot_checkout, 'checkout', '-q', 'attacker-base')
+    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted base tip')
+    git_fixture(screenshot_checkout, *git_author, 'merge', '-q', '--no-ff', 'attacker-side', '-m', 'untrusted target merge')
+    assert git_fixture(screenshot_checkout, 'rev-parse', 'HEAD') != merge_sha
+
+    gh = bin_dir / 'gh'
+    gh.write_text("""#!/usr/bin/env python3
+import json
+import os
+import sys
+
+endpoint = sys.argv[-1]
+assert sys.argv[1] == 'api', sys.argv
+with open(os.environ['MOCK_GH_LOG'], 'a', encoding='utf-8') as log:
+    log.write(endpoint + '\\n')
+config = json.loads(os.environ['MOCK_GH_CONFIG'])
+if endpoint.startswith('repos/owner/repo/git/commits/'):
+    if config.get('commit_exit', 0):
+        sys.stderr.write(config.get('commit_err', 'gh: API error\\n'))
+        sys.exit(config['commit_exit'])
+    sys.stdout.write(config['commit_stdout'])
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/contents/android/scripts/gradle-cache.py?ref='):
+    assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
+    ref = endpoint.split('?ref=', 1)[1]
+    if ref != config.get('expected_ref') or config.get('content_exit', 0):
+        sys.stderr.write('gh: Not Found (HTTP 404)\\n')
+        sys.exit(config.get('content_exit', 1) or 1)
+    print(
+        'import os, pathlib, re, sys; '
+        'assert sys.argv[1:] == ["restore"]; '
+        'ms = os.environ.get("GRADLE_CACHE_HELPER_FETCH_MS", ""); '
+        'assert (re.fullmatch(r"[0-9]+", ms) is not None) if pathlib.Path("/proc/uptime").is_file() else (ms == ""); '
+        f'print("trusted restore:{ref}")'
+    )
+    sys.exit(0)
+raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
+""")
+    gh.chmod(0o755)
+
+    def run_restore(script, cwd, extra_env, config):
+        log_file = work / 'gh-calls.log'
+        log_file.write_text('')
+        helper_copy = runner_temp / 'gradle-cache.py'
+        if helper_copy.exists():
+            helper_copy.unlink()
+        base_env = dict(
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            RUNNER_TEMP=str(runner_temp),
+            GITHUB_REPOSITORY='owner/repo',
+            MOCK_GH_LOG=str(log_file),
+            MOCK_GH_CONFIG=json.dumps(config),
+        )
+        result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script], cwd=cwd, text=True,
+                                capture_output=True, env=base_env | extra_env, check=True)
+        calls = [line for line in log_file.read_text().splitlines() if line]
+        return result.stdout.strip(), calls
+
+    valid_merge_json = json.dumps({
+        'sha': merge_sha,
+        'parents': [{'sha': tested_base}, {'sha': pr_head}],
+    })
+    pr_env = dict(
+        GITHUB_REF='refs/pull/56143/merge',
+        GITHUB_SHA=merge_sha,
+        CACHE_DRIVER=stale_base,
+        PULL_REQUEST_HEAD_SHA=pr_head,
+    )
+    screenshot_caller_env = dict(
+        GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android.yml@refs/pull/56143/merge',
+        AWS_ACCESS_KEY_ID='key',
+        AWS_SECRET_ACCESS_KEY='secret',
+    )
+
+    # Stale PR payload base resolves tested base (parent 1) on shallow checkout and target checkout.
+    out, calls = run_restore(ci_restore, shallow_pr, pr_env,
+                             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
+    assert out == f'trusted restore:{tested_base}', out
+    assert calls == [
+        f'repos/owner/repo/git/commits/{merge_sha}',
+        f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
+    ], calls
+    assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
+
+    out, calls = run_restore(screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env,
+                             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
+    assert out == f'trusted restore:{tested_base}', out
+    assert calls == [
+        f'repos/owner/repo/git/commits/{merge_sha}',
+        f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
+    ], calls
+
+    # Ordinary push, merge_group, and workflow_dispatch fetch CACHE_DRIVER directly without git/commits.
+    main_sha = '1' * 40
+    queue_base = '2' * 40
+    queue_sha = '3' * 40
+    for ref, sha, driver_sha, screenshot_env in [
+        (
+            'refs/heads/main', main_sha, main_sha,
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-screenshots.yml@refs/heads/main',
+                 AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY=''),
+        ),
+        (
+            'refs/heads/gh-readonly-queue/main/pr-1', queue_sha, queue_base,
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android.yml@refs/heads/gh-readonly-queue/main/pr-1',
+                 AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret'),
+        ),
+    ]:
+        event_env = dict(GITHUB_REF=ref, GITHUB_SHA=sha, CACHE_DRIVER=driver_sha, PULL_REQUEST_HEAD_SHA='')
+        out, calls = run_restore(ci_restore, shallow_pr, event_env, {'expected_ref': driver_sha})
+        assert out == f'trusted restore:{driver_sha}', out
+        assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
+        out, calls = run_restore(
+            screenshot_restore, screenshot_checkout,
+            event_env | screenshot_env,
+            {'expected_ref': driver_sha},
+        )
+        assert out == f'trusted restore:{driver_sha}', out
+        assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
+
+    # A reusable caller can run with only the two screenshot inputs. Direct
+    # dispatch and partial grants must still reach the CLI's configuration checks.
+    grants = screenshot_workflow['on']['workflow_call']['secrets']
+    for key in ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'):
+        assert not grants[key]['required']
+    for workflow_name, access, secret, selected in [
+        ('android-screenshots', '', '', True),
+        ('android', '', '', False),
+        ('android', 'key', '', True),
+        ('android', 'key', 'secret', True),
+    ]:
+        caller = f'owner/repo/.github/workflows/{workflow_name}.yml@refs/heads/main'
+        out, calls = run_restore(
+            screenshot_restore, screenshot_checkout,
+            pr_env | dict(GITHUB_WORKFLOW_REF=caller, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret),
+            {'commit_stdout': valid_merge_json, 'expected_ref': tested_base},
+        )
+        assert (f'trusted restore:{tested_base}' in out) == selected, (workflow_name, access, secret, out)
+        if not selected:
+            assert calls == [], calls
+
+    # Missing helper at the resolved trusted base exits 0 with warning and leaves Gradle online.
+    for script, cwd, extra in [
+        (ci_restore, shallow_pr, pr_env),
+        (screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env),
+    ]:
+        out, calls = run_restore(script, cwd, extra,
+                                 {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1})
+        assert '::warning::Unable to fetch the Android cache helper' in out, out
+        assert calls == [
+            f'repos/owner/repo/git/commits/{merge_sha}',
+            f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
+        ], calls
+
+    # Failed or invalid PR merge resolution warns, exits 0, and never falls back to stale CACHE_DRIVER.
+    bad_pr_cases = [
+        (pr_env, {'commit_exit': 1, 'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': 'not-json', 'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': json.dumps({'sha': 'f' * 40, 'parents': [{'sha': tested_base}, {'sha': pr_head}]}),
+                  'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': json.dumps({'sha': merge_sha, 'parents': [{'sha': tested_base}]}),
+                  'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': json.dumps({'sha': merge_sha, 'parents': [{'sha': tested_base}, {'sha': pr_head}, {'sha': main_sha}]}),
+                  'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': json.dumps({'sha': merge_sha, 'parents': [{'sha': tested_base}, {'sha': 'e' * 40}]}),
+                  'expected_ref': stale_base}),
+        (pr_env, {'commit_stdout': json.dumps({'sha': merge_sha, 'parents': [{'sha': 'main'}, {'sha': pr_head}]}),
+                  'expected_ref': stale_base}),
+        (pr_env | {'PULL_REQUEST_HEAD_SHA': ''}, {'commit_stdout': valid_merge_json, 'expected_ref': stale_base}),
+        (pr_env | {'GITHUB_SHA': 'not-a-sha'}, {'commit_stdout': valid_merge_json, 'expected_ref': stale_base}),
+    ]
+    for extra, config in bad_pr_cases:
+        for script, cwd, caller_extra in [
+            (ci_restore, shallow_pr, {}),
+            (screenshot_restore, screenshot_checkout, screenshot_caller_env),
+        ]:
+            out, calls = run_restore(script, cwd, extra | caller_extra, config)
+            assert '::warning::Unable to resolve the trusted Android cache helper revision' in out, (extra, config, out)
+            assert all('/contents/' not in call for call in calls), (extra, config, calls)
+
+    # Non-40-hex CACHE_DRIVER (e.g. mutable branch name) is rejected before fetching.
+    out, calls = run_restore(
+        ci_restore, shallow_pr,
+        dict(GITHUB_REF='refs/heads/main', GITHUB_SHA=main_sha, CACHE_DRIVER='main', PULL_REQUEST_HEAD_SHA=''),
+        {'expected_ref': 'main'},
+    )
+    assert '::warning::Unable to fetch the Android cache helper' in out, out
+    assert calls == [], calls
+
 action = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/actions/detect-release/action.yml')], text=True))
 classify = action['runs']['steps'][0]['run']
@@ -134,13 +453,33 @@ jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM te
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
 assert 'continue-on-error' not in jvm_step
 assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
-build_step, = (step for step in build_steps if step.get('name') == 'Run source checks, lint, and build the Debug APK')
+build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
 assert 'continue-on-error' not in build_step
-debug_artifact, = (step for step in build_steps if step.get('with', {}).get('name', '').startswith('okou-android-debug-'))
+core_count_step, = (step for step in build_steps if step.get('name') == 'Check core JVM test class size')
+assert core_count_step['run'] == (
+    'python3 android/scripts/check-jvm-test-counts.py '
+    'android/core/api/build/test-results/test '
+    'android/core/auth/build/test-results/testDebugUnitTest'
+)
+assert build_steps.index(build_step) < build_steps.index(core_count_step)
+device_steps = android['instrumentation']['steps']
+device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
+debug_artifact, = (step for job in android.values() for step in job['steps']
+                   if step.get('with', {}).get('name', '').startswith('okou-android-debug-'))
+assert device_steps.index(debug_artifact) > device_steps.index(device_step)
+assert not device_step.get('continue-on-error') and not debug_artifact.get('continue-on-error')
+assert debug_artifact['uses'].startswith('actions/upload-artifact@')
+assert debug_artifact['if'] == (
+    "matrix.shard == 2 && !cancelled() && "
+    "(success() || hashFiles('android/app/build/outputs/apk/debug/output-metadata.json') != '')"
+)
+assert debug_artifact['with']['name'] == 'okou-android-debug-${{ github.sha }}'
+assert debug_artifact['with']['path'] == 'android/app/build/outputs/apk/debug/app-debug.apk'
+assert debug_artifact['with']['if-no-files-found'] == 'error'
+assert debug_artifact['with']['overwrite'] is True
 assert debug_artifact['with']['retention-days'] == 1
-assert not any(step.get('with', {}).get('name', '').startswith('okou-android-debug-') for step in jvm_steps)
 native_results, = (
-    step['with'] for step in android['instrumentation']['steps']
+    step['with'] for step in device_steps
     if step.get('with', {}).get('name', '').startswith('android-native-results-')
 )
 assert native_results['retention-days'] == 1
@@ -153,14 +492,76 @@ assert 'retrace-failure' not in android['ci-gate-android']['needs']
 download, = (step for step in retrace['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
 assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retrace-artifact-id }}'
 
+# Run the real workflow command and APK builder. Neither tool can finish until
+# both have started. A surviving child would also keep the output pipe open.
+for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        sdk = work / 'sdk'
+        for filename in ('android/scripts/test-release.sh', 'android/scripts/version-code.sh',
+                         '.github/scripts/artifacts/build-okou-android-apk.sh'):
+            (work / filename).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / filename, work / filename)
+        (work / 'android/version.txt').write_text('1.2.3')
+        git(work, 'init', '-q')
+        git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+            '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
+        (work / 'keytool').symlink_to('/bin/true')
+        (sdk / 'licenses').mkdir(parents=True)
+        (sdk / 'platform-tools').mkdir()
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_text('''#!/usr/bin/env bash
+set -eu
+name=$(basename "$0")
+if [[ $name == sdkmanager ]]; then
+  test "$ANDROID_HOME" != "$FIXTURE/sdk"
+  test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
+  test "$1" = "--sdk_root=$ANDROID_HOME"
+  echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
+  code=42
+else
+  test "$ANDROID_HOME" = "$FIXTURE/sdk"
+  code=41
+fi
+touch "$FIXTURE/$name.ready"
+until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
+if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+exec sleep 30
+''')
+            tool.chmod(0o755)
+        env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
+                   ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
+                   GITHUB_OUTPUT=str(work / 'output'))
+        with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+            try:
+                if failure == 'cancel':
+                    deadline = time.monotonic() + 5
+                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', 'sdkmanager')):
+                        assert process.poll() is None and time.monotonic() < deadline
+                        time.sleep(0.01)
+                    process.terminate()
+                output, _ = process.communicate(timeout=5)
+                assert process.returncode == expected, output
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        assert not Path((work / 'device-sdk').read_text().strip()).exists()
+        assert not (work / 'output').exists()
+
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     scripts = work / 'scripts'
     scripts.mkdir()
     shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
+    shutil.copyfile(root / 'android/scripts/gradle.sh', scripts / 'gradle.sh')
+    shutil.copyfile(root / 'android/scripts/run-native-tests.py', scripts / 'run-native-tests.py')
+    (work / 'platform-tools').mkdir()
+    (work / 'platform-tools/adb').symlink_to('/bin/true')
     python = work / 'python3'
     python.write_text('''#!/usr/bin/env bash
-if [[ "$1" == scripts/generate-open-source-licenses.test.py ]]; then
+if [[ "$1" == scripts/gradle.test.py || "$1" == scripts/generate-open-source-licenses.test.py ]]; then
     printf '%s\\n' "$1"
 fi
 ''')
@@ -168,30 +569,62 @@ fi
     gradlew = work / 'gradlew'
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
     gradlew.chmod(0o755)
-    env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ['PATH'], SHARD_COUNT='3')
+    env = dict(os.environ, SHARD_COUNT='3')
+    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP'):
+        env.pop(key, None)
+    android_env = {
+        key: str(value).lower() if isinstance(value, bool) else str(value)
+        for key, value in android_workflow['env'].items()
+    }
     for shard in range(3):
         args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
                 f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
-        result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work,
-                                env=env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7'},
+        shard_env = env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work)}
+        result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
-    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work, env=env | {'GRADLE_EXIT': '7'},
+        # The device wrapper and tee must preserve Gradle failures on every shard.
+        result = subprocess.run(['bash', '-c', device_step['run']], cwd=work, env=shard_env,
+                                text=True, capture_output=True)
+        assert result.returncode == 7, result.stderr
+        assert (work / 'build/reports/instrumentation/gradle.log').read_text() == result.stdout
+        assert (work / 'build/reports/instrumentation/logcat/adb.log').is_file()
+        assembly = [':app:assembleDebug'] if shard == 2 else []
+        assert result.stdout.splitlines() == [
+            *assembly, ':app:pixel2Api35DebugAndroidTest', '--no-daemon',
+            f'-Pandroid.testInstrumentationRunnerArguments.shardIndex={shard}',
+            '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+            '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
+            '--stacktrace', '--console=plain',
+        ], result.stdout
+    env['PATH'] = str(work) + os.pathsep + env['PATH']
+    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
+                            env=env | android_env | {'GRADLE_EXIT': '7'},
                             text=True, capture_output=True)
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
+        'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
-        ':app:assembleDebug', '--no-daemon',
-        '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
+        'spotlessCheck', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        '--no-daemon',
+        '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
-    local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True)
-    assert local.splitlines() == [
+    local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
+    assert local[:2] == [
+        'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
-        ':app:assembleDebug', '--no-daemon',
     ], local
+    assert local[2] in {
+        f'-Dorg.gradle.jvmargs=-Xmx{heap} -Dfile.encoding=UTF-8'
+        for heap in ('2304m', '3072m', '4g')
+    }, local
+    assert local[3:] == [
+        'spotlessCheck', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+    ], local
+    assert '--no-daemon' not in local, local
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
@@ -501,6 +934,7 @@ else:
     assert manual_job['environment'] == 'production'
     assert manual_job['permissions'] == {'contents': 'read'}
     manual_if = manual_job['if'].removeprefix('${{').removesuffix('}}').strip()
+    assert manual_job['if'] == manual_workflow['jobs'][resolver_name]['if']
     for event_name, ref, expected in [
         ('workflow_dispatch', 'refs/heads/main', True),
         ('workflow_dispatch', 'refs/heads/feature', False),
@@ -516,6 +950,9 @@ else:
 
     manual_steps = manual_job['steps']
     manual_checkout = next(s for s in manual_steps if s.get('uses', '').startswith('actions/checkout@'))
+    resolver_checkout, = (s for s in manual_workflow['jobs'][resolver_name]['steps']
+                          if s.get('uses', '').startswith('actions/checkout@'))
+    assert resolver_checkout['with']['ref'] == manual_checkout['with']['ref']
     assert manual_checkout['with'] == {
         'ref': '${{ github.sha }}',
         'persist-credentials': False,
@@ -585,7 +1022,7 @@ else:
 
     manual_serialized = json.dumps(manual_workflow)
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
-                      'R2_', 'slackapi/slack-github-action'):
+                      'R2_STATIC_', 'slackapi/slack-github-action'):
         assert forbidden not in manual_serialized, f'Manual APK workflow must not reference {forbidden}'
 
     # Exercise manual unshallow + build identity + fail-closed DSN + Sentry upload + summary steps.
@@ -697,3 +1134,4 @@ else:
 print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
+python3 "$root/android/scripts/gradle-cache.test.py"

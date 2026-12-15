@@ -1,10 +1,6 @@
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
-import {
-  mergeRunPrompt,
-  renderRunPrompts,
-  type SystemPromptVariables,
-} from "../run-prompt-and-skills";
+import { mergeRunPrompt, renderRunPrompts } from "../run-prompt-and-skills";
 import { createPhoneUsePrompt } from "./phone-use";
 import { createEmailThreadPrompt } from "./email";
 import { createSuggestionsPrompt } from "./suggestions";
@@ -40,10 +36,12 @@ import { createWebThreadPrompt } from "./web";
 import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
-  readonly systemPromptVariables: SystemPromptVariables;
+  readonly runContext: string;
+  readonly titleContext: string | undefined;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
   readonly titlePrompt: string;
+  readonly incompleteRequests: readonly string[];
   readonly userTimezone: string | undefined;
   readonly selectedImageModel: ImageModel | null;
 }
@@ -72,7 +70,7 @@ function unavailablePromptContext(
 function createIntegrationPrompts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
-  framework$: Computed<Promise<LaunchFramework>>,
+  framework$: Computed<Promise<LaunchFramework | "pi">>,
   threadContext: ThreadContext,
   actor: { readonly orgId: string; readonly userId: string },
 ) {
@@ -322,6 +320,7 @@ export function createPromptAndPackageSignals(
     featureSwitches$,
     disabledPaidTools$,
     plan$,
+    framework$,
     contextType$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
@@ -381,7 +380,7 @@ export function createPromptAndPackageSignals(
     const combined = mergeRunPrompt([
       agent,
       integration,
-      ...(continuation ? [continuation] : []),
+      ...(continuation ? [continuation.prompt] : []),
       ...(templates ? [templates] : []),
       user,
       deviceUse,
@@ -389,7 +388,7 @@ export function createPromptAndPackageSignals(
       runtime.prompt,
       suggestions,
     ]);
-    const prompts = renderRunPrompts(combined);
+    const prompts = renderRunPrompts(combined, contextType);
     timing.recordDuration(
       "api_dispatch_prepare_prompt_render",
       "nested",
@@ -397,10 +396,12 @@ export function createPromptAndPackageSignals(
       now(),
     );
     return {
-      systemPromptVariables: combined.systemPromptVariables,
+      runContext: prompts.runContext,
+      titleContext: prompts.titleContext,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
       titlePrompt: combined.userPromptVariables.message ?? "",
+      incompleteRequests: continuation?.userRequests ?? [],
       // createUserPrompt already consumed this memoized member observation.
       userTimezone:
         (await get(memberMetadata$)).preferences?.timezone ?? undefined,
@@ -433,12 +434,14 @@ function createDeviceUsePrompt(
 
 function createLaunchFramework(
   modelRoute$: ThreadContext["modelRoute$"],
-): Computed<Promise<LaunchFramework>> {
+): Computed<Promise<LaunchFramework | "pi">> {
   return computed(async (get) => {
     const model = await get(modelRoute$);
     if ("status" in model) {
       throw new Error("Runtime prompt requires a valid run model route");
     }
-    return launchFrameworkForProviderType(model.type);
+    return model.piModelConfig === undefined
+      ? launchFrameworkForProviderType(model.type)
+      : "pi";
   });
 }

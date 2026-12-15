@@ -319,16 +319,11 @@ function parseFutureExpiry(value: string | null | undefined): Date | null {
     : null;
 }
 
-/** Coordinate warm-instance reset-credit expiry caching and upstream cooldowns
- * across EphemeralTask launches for one winning DB-claimed Codex account read. */
-export function prepareCodexEphemeralResetCreditExpiry(
-  expiryOwner: CodexExpiryOwner,
-  account: {
-    readonly id: string;
-    readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-  },
+function createEntrySession(
+  cache: Map<string, Entry>,
+  key: string,
+  entry: Entry,
 ) {
-  const { cache, key, entry } = acquireEntry(expiryOwner, account);
   let version = entry.version;
   const current = () => {
     return cache.get(key) === entry && entry.version === version;
@@ -341,21 +336,42 @@ export function prepareCodexEphemeralResetCreditExpiry(
       ? entry.expiresAt
       : null;
   };
+  const syncCredentials = (args: Credentials) => {
+    const credentialKey = digest([args.accountId, args.accessToken]);
+    if (entry.credentialKey !== credentialKey) {
+      if (entry.credentialKey !== undefined) {
+        invalidate(entry);
+        version = entry.version;
+      }
+      entry.credentialKey = credentialKey;
+      entry.accountKey = digest([args.accountId]);
+    }
+  };
+  return { current, cachedValue, syncCredentials };
+}
+
+/** Coordinate warm-instance reset-credit expiry caching and upstream cooldowns
+ * across EphemeralTask launches for one winning DB-claimed Codex account read. */
+export function prepareCodexEphemeralResetCreditExpiry(
+  expiryOwner: CodexExpiryOwner,
+  account: {
+    readonly id: string;
+    readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
+  },
+) {
+  const { cache, key, entry } = acquireEntry(expiryOwner, account);
+  const { current, cachedValue, syncCredentials } = createEntrySession(
+    cache,
+    key,
+    entry,
+  );
 
   return {
     beforeDispatch(args: Credentials): { readonly excludeDetails: boolean } {
       if (!current()) {
         return { excludeDetails: true };
       }
-      const credentialKey = digest([args.accountId, args.accessToken]);
-      if (entry.credentialKey !== credentialKey) {
-        if (entry.credentialKey !== undefined) {
-          invalidate(entry);
-          version = entry.version;
-        }
-        entry.credentialKey = credentialKey;
-        entry.accountKey = digest([args.accountId]);
-      }
+      syncCredentials(args);
       const nowMs = now();
       if (entry.cooldownUntil > nowMs) {
         record("cooldown");
@@ -391,14 +407,9 @@ export function prepareCodexEphemeralResetCreditExpiry(
           record("rate_limited");
           return null;
         }
-        if (observation.status === 503) {
+        if (observation.status === 503 || observation.status === 401) {
           entry.cooldownUntil = now() + COOLDOWN_MS;
-          record("unavailable");
-          return null;
-        }
-        if (observation.status === 401) {
-          entry.cooldownUntil = now() + COOLDOWN_MS;
-          record("unauthorized");
+          record(observation.status === 503 ? "unavailable" : "unauthorized");
           return null;
         }
         if (observation.status !== 200) {
@@ -435,32 +446,17 @@ export function prepareCodexEphemeralResetCreditExpiry(
 }
 
 function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
-  let version = entry.version;
-  const current = () => {
-    return cache.get(key) === entry && entry.version === version;
-  };
-  const value = () => {
-    return current() &&
-      entry.trustedUntil > now() &&
-      entry.expiresAt &&
-      entry.expiresAt.getTime() > now()
-      ? entry.expiresAt
-      : null;
-  };
+  const {
+    current,
+    cachedValue: value,
+    syncCredentials,
+  } = createEntrySession(cache, key, entry);
   return async (args: Credentials, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (!current()) {
       return value;
     }
-    const credentialKey = digest([args.accountId, args.accessToken]);
-    if (entry.credentialKey !== credentialKey) {
-      if (entry.credentialKey !== undefined) {
-        invalidate(entry);
-        version = entry.version;
-      }
-      entry.credentialKey = credentialKey;
-      entry.accountKey = digest([args.accountId]);
-    }
+    syncCredentials(args);
     if (entry.cooldownUntil > now()) {
       record("cooldown");
       return value;

@@ -875,11 +875,18 @@ describe("server policy", () => {
     expect(out).toContain("--permission 'chat:admin'");
     expect(out).not.toContain("--permission 'chat:read'");
     const body = await json(...byUrl);
-    expect(out).toContain("--callback-prompt");
+    const commands = out.split("\n").filter((line) => {
+      return line.includes("okou connector permission-request");
+    });
+    expect(commands).toHaveLength(2);
+    for (const command of commands) {
+      expect(command).toContain("--callback-prompt");
+    }
     expect(body).toMatchObject({
       diagnostic: { permission: matches },
       actions: expect.arrayContaining([
         expect.objectContaining({
+          command: expect.stringContaining("--callback-prompt"),
           callbackCommand: expect.stringContaining("--callback-prompt"),
         }),
       ]),

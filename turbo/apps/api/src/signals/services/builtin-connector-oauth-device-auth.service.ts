@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import { createHash, randomBytes } from "node:crypto";
 
 import type {
   BuiltinConnectorResponse,
@@ -7,16 +6,11 @@ import type {
   BuiltinConnectorOauthDeviceAuthSessionStartResponse,
 } from "@okouai/api-contracts/contracts/connector-schemas";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  connectorAuthMethodIdSchema,
-  type ConnectorAuthMethodId,
-  type ConnectorSlug,
+import type {
+  ConnectorAuthMethodId,
+  ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  connectorGrantScopes,
-  resolveConnectorAuthClient,
-  type ConnectorAuthClient,
-} from "@okouai/connectors/connector-auth-method";
+import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import {
   pollConnectorDeviceAuthorizationWithMethod,
   startConnectorDeviceAuthorizationWithMethod,
@@ -26,10 +20,9 @@ import type {
   OAuthDeviceAuthPollResultBase,
 } from "@okouai/connectors/auth-providers/provider-flow-types";
 import { builtinConnectorOauthDeviceAuthorizationSessions } from "@okouai/db/schema/connector-oauth-device-authorization-session";
-import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
-import { and, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
-import { boolean, literal, object, uuid } from "zod";
+import { and, eq, lt, or } from "drizzle-orm";
+import { boolean, literal, object } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { safeSqlStateCode } from "../../lib/pg-errors";
@@ -40,7 +33,6 @@ import {
   deviceAuthRejectedPublicationSql,
 } from "./builtin-device-auth-publication";
 import { badRequestMessage, notFound } from "../../lib/error";
-import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
@@ -62,18 +54,26 @@ import {
   type PreparedBuiltinConnectorTokenConnection,
   type PreparedBuiltinTokenPublication,
   type CommittedBuiltinConnectorTokenConnection,
-  readBuiltinConnectorById$,
   connectorConnectionWriteRejection,
   committedBuiltinTokenConnection,
   prepareBuiltinConnectorTokenPublication$,
   finalizeBuiltinConnectorTokenConnection$,
   prepareBuiltinConnectorTokenConnection$,
 } from "./connector-data.service";
-import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
+import {
+  builtinAuthSessionLookupWhere,
+  builtinConnectorAuthUnavailable,
+  createBuiltinAuthSession$,
+  generateBuiltinAuthSessionToken,
+  hashBuiltinAuthSessionToken,
+  readCompletedBuiltinAuthSessionConnector$,
+  resolveBuiltinAuthSessionRequestedScopes,
+  resolveRequiredBuiltinAuthClient,
+  resolveStoredBuiltinAuthSessionMethod,
+  type ResolvedBuiltinConnectorAuthClient,
+} from "./builtin-connector-auth-session.service";
 import { normalizeDeviceAuthStartOptionsWithMethod } from "./connector-catalog-form-fields.service";
 import { storedConnectorAccountMutationSelection } from "./connector-account-mutation.service";
-
-const createdDeviceAuthSessionSchema = object({ id: uuid() });
 
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
 const SLOW_DOWN_INCREMENT_SECONDS = 5;
@@ -82,7 +82,6 @@ const ACTIVE_DEVICE_AUTHORIZATION_SESSION_STATUSES = [
   "awaiting_user_authorization",
   "polling",
 ] as const;
-const SUPERSEDED_SESSION_ERROR_CODE = "session_superseded";
 const SUPERSEDED_SESSION_ERROR_MESSAGE =
   "OAuth device authorization session was superseded";
 
@@ -122,15 +121,6 @@ const deviceAuthSessionSelection = Object.freeze({
 type BuiltinConnectorDeviceAuthSessionRow =
   typeof builtinConnectorOauthDeviceAuthorizationSessions.$inferSelect;
 
-function deviceRequestedOauthScopes(
-  storedScopes: string | null,
-  resolvedMethod: ResolvedConnectorActionMethod,
-): readonly string[] {
-  return resolveOAuthRequestedScopeSnapshot(
-    storedScopes,
-    connectorGrantScopes(resolvedMethod.method.grant),
-  );
-}
 type PendingPollBody = Extract<
   BuiltinConnectorOauthDeviceAuthSessionPollResponse,
   {
@@ -146,7 +136,7 @@ type PendingSuccess = {
 type PollSuccess = {
   readonly status: 200;
   readonly body: BuiltinConnectorOauthDeviceAuthSessionPollResponse;
-  readonly marketingRewardEventId?: string | null;
+  readonly getStartedTaskEventId?: string | null;
 };
 
 function deviceAuthStartResponse(args: {
@@ -187,12 +177,7 @@ function validatedDeviceAuthPollState(
   return pollState;
 }
 
-type ResolvedBuiltinConnectorDeviceAuthClient = {
-  readonly resolvedMethod: ResolvedConnectorActionMethod;
-  readonly authClient: ConnectorAuthClient;
-};
-
-type PollClaimedSessionArgs = ResolvedBuiltinConnectorDeviceAuthClient & {
+type PollClaimedSessionArgs = ResolvedBuiltinConnectorAuthClient & {
   readonly orgId: string;
   readonly userId: string;
   readonly session: BuiltinConnectorDeviceAuthSessionRow;
@@ -209,17 +194,6 @@ const connectorOauthDeviceAuthDisabled = Object.freeze({
   }),
 });
 
-function connectorOauthDeviceAuthUnavailable(connectorSlug: ConnectorSlug) {
-  return {
-    status: 403 as const,
-    body: {
-      error: {
-        message: `${connectorSlug} connector is not available`,
-        code: "FORBIDDEN",
-      },
-    },
-  };
-}
 function deviceAuthResolutionError(
   resolution: Exclude<
     ConnectorActionMethodResolution,
@@ -270,29 +244,9 @@ function deviceAuthResolutionError(
       return connectorOauthDeviceAuthDisabled;
     }
     case "missing_executable_capability": {
-      return connectorOauthDeviceAuthUnavailable(args.connectorSlug);
+      return builtinConnectorAuthUnavailable(args.connectorSlug);
     }
   }
-}
-
-function internalServerError(message: string) {
-  return {
-    status: 500 as const,
-    body: {
-      error: {
-        message,
-        code: "INTERNAL_SERVER_ERROR",
-      },
-    },
-  };
-}
-
-function sessionTokenHash(sessionToken: string): string {
-  return createHash("sha256").update(sessionToken).digest("hex");
-}
-
-function generateSessionToken(): string {
-  return randomBytes(32).toString("base64url");
 }
 
 function terminalErrorBody(
@@ -346,63 +300,18 @@ function isFreshPollingSession(
   );
 }
 
-function resolveRequiredAuthClient(
-  resolvedMethod: ResolvedConnectorActionMethod,
-):
-  | ResolvedBuiltinConnectorDeviceAuthClient
-  | ReturnType<typeof internalServerError> {
-  if (
-    resolvedMethod.method.grant.kind !== "device-auth" ||
-    resolvedMethod.method.client === undefined
-  ) {
-    return internalServerError("Connector execution is not configured");
-  }
-  const authClient = resolveConnectorAuthClient(
-    resolvedMethod.method.client,
-    optionalEnv,
-  );
-  if (!authClient) {
-    return internalServerError(
-      `${resolvedMethod.connectorSlug} auth client not configured`,
-    );
-  }
-  return { resolvedMethod, authClient };
-}
-
-async function resolveRequestedDeviceAuthMethod(args: {
+function resolveRequestedDeviceAuthMethod(args: {
   readonly resolver: ConnectorActionResolver;
   readonly connectorSlug: ConnectorSlug;
   readonly authMethodId: ConnectorAuthMethodId;
 }) {
-  const resolved = await args.resolver.resolveNewActionMethod({
+  const resolved = args.resolver.resolveNewActionMethod({
     connectorSlug: args.connectorSlug,
     authMethodId: args.authMethodId,
     expectedGrantKind: "device-auth",
   });
   if (!resolved.ok) {
     return deviceAuthResolutionError(resolved, args);
-  }
-  return resolved;
-}
-
-async function resolveStoredDeviceAuthMethod(args: {
-  readonly resolver: ConnectorActionResolver;
-  readonly connectorSlug: ConnectorSlug;
-  readonly authMethodId: string;
-}) {
-  const storedAuthMethod = connectorAuthMethodIdSchema.safeParse(
-    args.authMethodId,
-  );
-  if (!storedAuthMethod.success) {
-    return internalServerError("Invalid OAuth device authorization session");
-  }
-  const resolved = await args.resolver.resolveMethod({
-    connectorSlug: args.connectorSlug,
-    authMethodId: storedAuthMethod.data,
-    expectedGrantKind: "device-auth",
-  });
-  if (!resolved.ok) {
-    return connectorOauthDeviceAuthUnavailable(args.connectorSlug);
   }
   return resolved;
 }
@@ -637,7 +546,7 @@ function deviceAuthTokenConnectionInput(
     snapshot: args.resolvedMethod.snapshot,
     outputs: args.result.token.outputs,
     userInfo: args.result.token.userInfo,
-    oauthRequestedScopes: deviceRequestedOauthScopes(
+    oauthRequestedScopes: resolveBuiltinAuthSessionRequestedScopes(
       session.oauthRequestedScopes,
       args.resolvedMethod,
     ),
@@ -831,9 +740,9 @@ const completeClaimedSession$ = command(
     return {
       result,
       postCommitAbort: null,
-      marketingRewardEventId:
+      getStartedTaskEventId:
         publication.kind === "ready" && result.status === "connected"
-          ? publication.publication.marketingRewardEventId
+          ? publication.publication.getStartedTaskEventId
           : null,
     };
   },
@@ -850,25 +759,19 @@ const completedDeviceSessionResponse$ = command(
     },
     signal: AbortSignal,
   ) => {
-    if (!args.session.completedConnectorId) {
-      throw new Error(
-        "Completed OAuth device session is missing its connector ID",
-      );
-    }
     const connector = await set(
-      readBuiltinConnectorById$,
+      readCompletedBuiltinAuthSessionConnector$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        connectorSlug: args.method.connectorSlug,
-        connectorId: args.session.completedConnectorId,
-        snapshot: args.method.snapshot,
+        completedConnectorId: args.session.completedConnectorId,
+        method: args.method,
+        missingIdMessage:
+          "Completed OAuth device session is missing its connector ID",
+        notFoundMessage: "Completed OAuth connector not found",
       },
       signal,
     );
-    if (!connector) {
-      throw new Error("Completed OAuth connector not found");
-    }
     return completedDeviceAuthResponse(connector);
   },
 );
@@ -884,7 +787,7 @@ const runClaimedSession$ = command(
       connectorSlug: args.resolvedMethod.connectorSlug,
     });
     signal.throwIfAborted();
-    const requestedScopes = deviceRequestedOauthScopes(
+    const requestedScopes = resolveBuiltinAuthSessionRequestedScopes(
       args.session.oauthRequestedScopes,
       args.resolvedMethod,
     );
@@ -954,7 +857,7 @@ const runClaimedSession$ = command(
     );
     return {
       ...response,
-      marketingRewardEventId: committed.marketingRewardEventId,
+      getStartedTaskEventId: committed.getStartedTaskEventId,
     };
   },
 );
@@ -1007,86 +910,41 @@ const createDeviceAuthSession$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const writeDb = set(writeDb$);
-    signal.throwIfAborted();
-    if (args.account.intent === "reconnect") {
-      const [existing] = await writeDb
-        .select({ id: connectors.id })
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.id, args.account.connectionId),
-            eq(connectors.orgId, args.orgId),
-            eq(connectors.userId, args.userId),
-            eq(connectors.connectorSlug, args.connectorSlug),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!existing) {
-        return { kind: "missing" as const };
-      }
-    }
-
-    const sessions = builtinConnectorOauthDeviceAuthorizationSessions;
-    const createSession = writeDb
-      .insert(sessions)
-      .values({
+    return await set(
+      createBuiltinAuthSession$,
+      {
+        table: builtinConnectorOauthDeviceAuthorizationSessions,
         orgId: args.orgId,
         userId: args.userId,
         connectorSlug: args.connectorSlug,
         authMethod: args.authMethod,
-        status: "awaiting_user_authorization",
-        sessionTokenHash: sessionTokenHash(args.sessionToken),
-        encryptedProviderState: args.encryptedProviderState,
-        accountMutation: args.account,
-        oauthRequestedScopes: JSON.stringify(args.oauthRequestedScopes),
-        userCode: args.userCode,
-        verificationUri: args.verificationUri,
-        verificationUriComplete: args.verificationUriComplete,
-        intervalSeconds: args.intervalSeconds,
-        createdAt: args.now,
-        updatedAt: args.now,
-        expiresAt: args.expiresAt,
-      })
-      .returning({ id: sessions.id });
-    const supersedeActiveSessions = writeDb
-      .update(sessions)
-      .set({
-        status: "error",
-        errorCode: SUPERSEDED_SESSION_ERROR_CODE,
-        errorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
-        updatedAt: args.now,
-        completedAt: args.now,
-      })
-      .where(
-        and(
-          eq(sessions.orgId, args.orgId),
-          eq(sessions.userId, args.userId),
-          eq(sessions.connectorSlug, args.connectorSlug),
-          eq(sessions.authMethod, args.authMethod),
-          inArray(sessions.status, [
-            ...ACTIVE_DEVICE_AUTHORIZATION_SESSION_STATUSES,
-          ]),
-          ne(sessions.id, sql`(SELECT id FROM created_device_auth_session)`),
-        ),
-      );
-    const [session] = parseRawRows(
-      createdDeviceAuthSessionSchema,
-      await writeDb.execute(sql`
-        WITH created_device_auth_session AS (
-          ${createSession.getSQL()}
-        ), superseded_device_auth_sessions AS (
-          ${supersedeActiveSessions.getSQL()}
-        )
-        SELECT id FROM created_device_auth_session
-      `),
+        account: args.account,
+        values: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorSlug: args.connectorSlug,
+          authMethod: args.authMethod,
+          status: "awaiting_user_authorization",
+          sessionTokenHash: hashBuiltinAuthSessionToken(args.sessionToken),
+          encryptedProviderState: args.encryptedProviderState,
+          accountMutation: args.account,
+          oauthRequestedScopes: JSON.stringify(args.oauthRequestedScopes),
+          userCode: args.userCode,
+          verificationUri: args.verificationUri,
+          verificationUriComplete: args.verificationUriComplete,
+          intervalSeconds: args.intervalSeconds,
+          createdAt: args.now,
+          updatedAt: args.now,
+          expiresAt: args.expiresAt,
+        },
+        supersedableStatuses: ACTIVE_DEVICE_AUTHORIZATION_SESSION_STATUSES,
+        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
+        now: args.now,
+        createErrorMessage:
+          "Failed to create OAuth device authorization session",
+      },
+      signal,
     );
-    signal.throwIfAborted();
-    if (!session) {
-      throw new Error("Failed to create OAuth device authorization session");
-    }
-    return { kind: "created" as const, session };
   },
 );
 
@@ -1105,17 +963,19 @@ export const startBuiltinConnectorOauthDeviceAuthSession$ = command(
   ) => {
     const resolver = await set(readConnectorResolver$, [args.connectorSlug]);
     signal.throwIfAborted();
-    const resolvedMethod = await resolveRequestedDeviceAuthMethod({
+    const resolvedMethod = resolveRequestedDeviceAuthMethod({
       resolver,
       connectorSlug: args.connectorSlug,
       authMethodId: args.authMethod,
     });
-    signal.throwIfAborted();
     if ("status" in resolvedMethod) {
       return resolvedMethod;
     }
 
-    const resolvedClient = resolveRequiredAuthClient(resolvedMethod);
+    const resolvedClient = resolveRequiredBuiltinAuthClient(
+      resolvedMethod,
+      "device-auth",
+    );
     if ("status" in resolvedClient) {
       return resolvedClient;
     }
@@ -1139,7 +999,7 @@ export const startBuiltinConnectorOauthDeviceAuthSession$ = command(
     });
     signal.throwIfAborted();
 
-    const sessionToken = generateSessionToken();
+    const sessionToken = generateBuiltinAuthSessionToken();
     const intervalSeconds =
       startResult.interval ?? DEFAULT_POLL_INTERVAL_SECONDS;
     const now = nowDate();
@@ -1249,23 +1109,13 @@ export const pollBuiltinConnectorOauthDeviceAuthSession$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const { orgId, userId, connectorSlug, sessionId, sessionToken } = args;
     const [session] = await get(db$)
       .select(deviceAuthSessionSelection)
       .from(builtinConnectorOauthDeviceAuthorizationSessions)
       .where(
-        and(
-          eq(builtinConnectorOauthDeviceAuthorizationSessions.id, sessionId),
-          eq(builtinConnectorOauthDeviceAuthorizationSessions.orgId, orgId),
-          eq(builtinConnectorOauthDeviceAuthorizationSessions.userId, userId),
-          eq(
-            builtinConnectorOauthDeviceAuthorizationSessions.connectorSlug,
-            connectorSlug,
-          ),
-          eq(
-            builtinConnectorOauthDeviceAuthorizationSessions.sessionTokenHash,
-            sessionTokenHash(sessionToken),
-          ),
+        builtinAuthSessionLookupWhere(
+          builtinConnectorOauthDeviceAuthorizationSessions,
+          args,
         ),
       )
       .limit(1);
@@ -1276,17 +1126,21 @@ export const pollBuiltinConnectorOauthDeviceAuthSession$ = command(
 
     const resolver = await set(readConnectorResolver$, [args.connectorSlug]);
     signal.throwIfAborted();
-    const resolvedMethod = await resolveStoredDeviceAuthMethod({
+    const resolvedMethod = resolveStoredBuiltinAuthSessionMethod({
       resolver,
       connectorSlug: args.connectorSlug,
       authMethodId: session.authMethod,
+      expectedGrantKind: "device-auth",
+      invalidSessionMessage: "Invalid OAuth device authorization session",
     });
-    signal.throwIfAborted();
     if ("status" in resolvedMethod) {
       return resolvedMethod;
     }
 
-    const resolvedClient = resolveRequiredAuthClient(resolvedMethod);
+    const resolvedClient = resolveRequiredBuiltinAuthClient(
+      resolvedMethod,
+      "device-auth",
+    );
     if ("status" in resolvedClient) {
       return resolvedClient;
     }

@@ -286,17 +286,16 @@ class ConversationUrlScannerTest {
     @Test
     fun mailReviewUsesTrustedStoredBatchIdsAndSingleDraftPaths() {
         val shortLink = "/mail/drafts/batch?batch=$actionId"
-        assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink, true))
-        assertNull(mailReviewLink(shortLink, false))
-        assertNull(mailReviewLink("$shortLink&batch=$actionId", true))
-        assertNull(mailReviewLink("$shortLink&title=Other", true))
-        assertNull(mailReviewLink("$shortLink#frag", true))
-        assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid", true))
-        assertNull(mailReviewLink("https://example.com$shortLink", true))
-        assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId", true))
+        assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink))
+        assertNull(mailReviewLink("$shortLink&batch=$actionId"))
+        assertNull(mailReviewLink("$shortLink&title=Other"))
+        assertNull(mailReviewLink("$shortLink#frag"))
+        assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid"))
+        assertNull(mailReviewLink("https://example.com$shortLink"))
+        assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId"))
         assertEquals(
             MailReviewLink.Single(actionId),
-            mailReviewLink("/mail/drafts/$actionId/", false),
+            mailReviewLink("/mail/drafts/$actionId/"),
         )
     }
 
@@ -350,11 +349,11 @@ class ConversationUrlScannerTest {
             classify("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
         )
         assertEquals(
-            ConnectorConversationAction.Browser(reconnect = false),
+            ConnectorConversationAction.CustomConnect("_my-conn"),
             classify("/connectors/_my-conn/connect?threadId=$threadId").action,
         )
         assertEquals(
-            ConnectorConversationAction.Browser(reconnect = true),
+            ConnectorConversationAction.CustomReconnect(accountId, deviceId),
             classify("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId").action,
         )
         assertEquals(

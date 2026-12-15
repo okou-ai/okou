@@ -43,6 +43,8 @@ const account = {
   email: "taylor@example.com",
 } as const;
 
+const viewer = { ...account, role: "viewer" } as const;
+
 function audienceControl(container?: HTMLElement) {
   return (container ? within(container) : screen).getByRole("combobox", {
     name: "Who can access",
@@ -128,7 +130,7 @@ async function previewArtifact(
     artifactAccessContract.listShares,
     ({ params, respond }) => {
       expect(params).toMatchObject({ artifactId: fileId });
-      return respond(200, { shares });
+      return respond(200, { shares, invitations: [] });
     },
   );
   context.mocks.api(
@@ -142,9 +144,7 @@ async function previewArtifact(
     ({ params, body, respond }) => {
       expect(params).toMatchObject({ artifactId: fileId });
       expect(body).toStrictEqual({ userId: account.userId });
-      shares = [
-        { userId: account.userId, email: account.email, name: account.name },
-      ];
+      shares = [viewer];
       return respond(200, { share: shares[0]! });
     },
   );
@@ -379,7 +379,7 @@ test("Closing a preview cancels its pending invitation and reopening reads the s
   let shares: ArtifactUserShareEntry[] = [];
   const { menu } = await openArtifact("catalog", () => {
     context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-      return respond(200, { shares });
+      return respond(200, { shares, invitations: [] });
     });
     context.mocks.api(
       artifactAccessContract.addShare,
@@ -393,9 +393,7 @@ test("Closing a preview cancels its pending invitation and reopening reads the s
         );
         began.resolve();
         await release.promise;
-        shares = [
-          { userId: account.userId, email: account.email, name: account.name },
-        ];
+        shares = [viewer];
         processed.resolve();
         return respond(200, { share: shares[0]! });
       },
@@ -510,13 +508,8 @@ test.each(["file", "website"] as const)(
             });
           }
           return respond(200, {
-            shares: [
-              {
-                userId: account.userId,
-                email: account.email,
-                name: account.name,
-              },
-            ],
+            invitations: [],
+            shares: [viewer],
           });
         },
       );
@@ -558,25 +551,17 @@ test.each(["invite", "remove"] as const)(
     const began = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     let shares: ArtifactUserShareEntry[] =
-      operation === "remove"
-        ? [{ userId: account.userId, email: account.email, name: account.name }]
-        : [];
+      operation === "remove" ? [viewer] : [];
     const { menu } = await openArtifact("catalog", () => {
       context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-        return respond(200, { shares });
+        return respond(200, { shares, invitations: [] });
       });
       context.mocks.api(
         artifactAccessContract.addShare,
         async ({ respond }) => {
           began.resolve();
           await release.promise;
-          shares = [
-            {
-              userId: account.userId,
-              email: account.email,
-              name: account.name,
-            },
-          ];
+          shares = [viewer];
           return respond(200, { share: shares[0]! });
         },
       );

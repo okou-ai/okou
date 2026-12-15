@@ -28,7 +28,7 @@ import { waitForAnimationFrame } from "../../../signals/utils.ts";
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
 
-// A local VNC peer with the same framing as the Desktop node. Keep the real
+// A local RFB peer with the same framing as the Desktop node. Keep the real
 // transport, cryptography, browser RFB decoder and display queue in the test.
 async function pairStream(stream: TestStream, purpose: string) {
   await stream.accept();
@@ -71,7 +71,7 @@ async function pairStream(stream: TestStream, purpose: string) {
   return { reader, send, receiveKey: key.subarray(0, 32) };
 }
 async function openScreen(stream: TestStream) {
-  const { reader, send } = await pairStream(stream, "okou-vnc-v1");
+  const { reader, send } = await pairStream(stream, "okou-screen-v1");
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
   await send(Buffer.from("RFB 003.008\n"));
   await reader.read();
@@ -153,7 +153,12 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     }
   }
 }
-function arrangeDesktop(terminal?: TerminalPeer) {
+function arrangeDesktop(
+  terminal?: TerminalPeer,
+  open: (
+    stream: TestStream,
+  ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
@@ -165,8 +170,9 @@ function arrangeDesktop(terminal?: TerminalPeer) {
           ticket: "test-ticket",
           ticketExp,
           nodeId,
-          localPort: 43_127,
+          localPort: null,
         },
+        ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
         grant: {
           mode: "tunnel",
@@ -181,11 +187,19 @@ function arrangeDesktop(terminal?: TerminalPeer) {
     },
   );
   const nodes = new Map<number, TestNode>();
+  let pipeUrl = "";
   const sockets = context.mocks.browser.webSocket(
     () => {
       return null;
     },
     {
+      onConnecting(url, socket) {
+        pipeUrl = url;
+        queueMicrotask(() => {
+          socket.open();
+          socket.receive(JSON.stringify({ type: "paired" }));
+        });
+      },
       onBinary(bytes, _url, peer) {
         queueMicrotask(() => {
           let node = nodes.get(peer.id);
@@ -201,8 +215,8 @@ function arrangeDesktop(terminal?: TerminalPeer) {
                     version: 2,
                     nodeId,
                     kind: "desktop",
-                    nodeVersion: "1.9.0",
-                    services: [terminal ? "svc:terminal" : "svc:vnc"],
+                    nodeVersion: "1.18.0",
+                    services: [terminal ? "svc:terminal" : "svc:screen"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
                     ticketExp,
@@ -213,8 +227,8 @@ function arrangeDesktop(terminal?: TerminalPeer) {
                     await listTerminals(stream, terminal);
                     return;
                   }
-                  const draw = await openScreen(stream);
-                  if (!ready.settled()) {
+                  const draw = await open(stream);
+                  if (draw && !ready.settled()) {
                     ready.resolve(draw);
                   }
                 },
@@ -227,8 +241,52 @@ function arrangeDesktop(terminal?: TerminalPeer) {
       },
     },
   );
-  return { ready: ready.promise, sockets };
+  return {
+    ready: ready.promise,
+    disconnect: () => {
+      sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
+    },
+  };
 }
+
+test("a paired native desktop renders a frame and can switch to view only", async () => {
+  context.mocks.browser.secureContext();
+  const canvas = context.mocks.browser.canvasRendering();
+  const { ready } = arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const control = await screen.findByLabelText("Remote input");
+  const before = canvas.imageDraws.length;
+  await (
+    await ready
+  )();
+  await waitFor(() => {
+    expect(canvas.imageDraws.length).toBeGreaterThan(before);
+  });
+  click(control);
+  expect(control).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a failed native session offers reconnection", async () => {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop(undefined, async (stream) => {
+    await pairStream(stream, "okou-screen-v1");
+    stream.reset();
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
+  await expect(
+    findFastControl("button", "Reconnect", desktop),
+  ).resolves.toBeInTheDocument();
+});
 
 test("an authorized desktop starts with input enabled and measures only fresh screen updates", async () => {
   let elapsed = 0;
@@ -238,14 +296,14 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   context.mocks.browser.secureContext();
   const visibility = context.mocks.browser.visibilityState("visible");
   const canvas = context.mocks.browser.canvasRendering();
-  const { ready, sockets } = arrangeDesktop();
+  const { ready, disconnect } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
 
   const control = await within(
-    await screen.findByRole("region", { name: "Remote desktop" }),
+    await screen.findByRole("region", { name: "Desktop" }),
   ).findByLabelText("Remote input");
   expect(control).toHaveAttribute("aria-pressed", "true");
   click(control);
@@ -281,10 +339,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   await panel.findByText("0 FPS");
   click(panel.getByLabelText("Close"));
   expect(control).toHaveAttribute("aria-pressed", "false");
-  sockets.disconnect("ws://127.0.0.1:43127/v2/tunnel", {
-    code: 1006,
-    wasClean: false,
-  });
+  disconnect();
   click(await screen.findByText("Reconnect"));
   const reconnected = await screen.findByLabelText("Remote input");
   expect(reconnected).toHaveAttribute("aria-pressed", "true");
@@ -305,14 +360,14 @@ test("opening the active desktop from the folder again preserves watch-only mode
     path: `/chats/${thread.id}`,
   });
   click(await findFastControl("button", "build"));
-  click(await screen.findByText("VNC"));
+  click(await screen.findByText("Desktop"));
   click(await screen.findByLabelText("Remote input"));
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
   );
   click(await findFastControl("button", "build"));
-  click(await screen.findByText("VNC"));
+  click(await screen.findByText("Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
@@ -346,7 +401,7 @@ function mockDevice(connectionId: string) {
   });
 }
 
-test("switching away from VNC releases control without discarding the desktop", async () => {
+test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
   context.mocks.browser.secureContext();
@@ -358,8 +413,7 @@ test("switching away from VNC releases control without discarding the desktop", 
     path: "/connectors?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
   });
-  click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("button", "VNC"));
+  click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "false");
   click(input);
@@ -368,7 +422,7 @@ test("switching away from VNC releases control without discarding the desktop", 
   await waitFor(() => {
     expect(input).toHaveAttribute("aria-pressed", "false");
   });
-  click(await findFastControl("button", "VNC"));
+  click(await findFastControl("button", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
 
@@ -390,6 +444,12 @@ test.each([true, false])(
         [FeatureSwitchKey.WebTerminal]: true,
       },
     });
+    await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
+      "href",
+      "/connectors?scope=remote-control&terminal=" +
+        connectionId +
+        "&sidebar=1",
+    );
     click(await findFastControl("link", /Build Mac/));
     const label = existing ? "Build" : "Terminal";
     const tab = await findFastControl("button", label);

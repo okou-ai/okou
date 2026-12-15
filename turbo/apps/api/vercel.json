@@ -21,7 +21,7 @@
       "schedule": "* * * * *"
     },
     {
-      "path": "/api/cron/process-marketing-reward-jobs",
+      "path": "/api/cron/process-get-started-tasks",
       "schedule": "*/5 * * * *"
     },
     {
@@ -83,6 +83,14 @@
     {
       "path": "/api/cron/compact-chat-thread-snapshots",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/reconcile-run-estimates",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/calibrate-run-estimates",
+      "schedule": "17 0 * * *"
     },
     {
       "path": "/api/cron/compact-usage-events",

@@ -7,9 +7,10 @@ import {
   parseElicitationActionUrlParts,
   validateElicitationContent,
   type ElicitationContentValidationResult,
-  type McpElicitationContent,
+  type McpElicitationAction,
   type McpElicitationContentValue,
   type McpElicitationPayload,
+  type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
@@ -44,7 +45,7 @@ export type ElicitationCardReceiptState =
 export const mcpFormElicitationEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.McpFormElicitation];
 });
-export type ElicitationInFlightAction = "accept" | "decline" | null;
+export type ElicitationInFlightAction = McpElicitationAction | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   readonly answeredInTranscript$: Computed<boolean>;
@@ -65,8 +66,10 @@ export interface ElicitationActionSignals extends ElicitationActionDescriptor {
     void,
     [key: string, optionValue: string, checked: boolean]
   >;
-  readonly submit$: Command<Promise<void>, [AbortSignal]>;
-  readonly decline$: Command<Promise<void>, [AbortSignal]>;
+  readonly respond$: Command<
+    Promise<void>,
+    [McpElicitationAction, AbortSignal]
+  >;
 }
 
 type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
@@ -243,8 +246,7 @@ export function createElicitationActionSignals(
   const performSendOutcome$ = command(
     async (
       { get, set },
-      action: "accept" | "decline",
-      validatedContent: McpElicitationContent | undefined,
+      result: McpElicitationResult,
       signal: AbortSignal,
     ): Promise<void> => {
       if (!(await get(mcpFormElicitationEnabled$))) {
@@ -256,8 +258,7 @@ export function createElicitationActionSignals(
         elicitationId: requestId,
         title: payload.title,
         source: payload.source,
-        action,
-        content: validatedContent,
+        ...result,
         requestedSchema: schema,
       });
 
@@ -279,10 +280,10 @@ export function createElicitationActionSignals(
     },
   );
 
-  const sendOutcome$ = command(
+  const respond$ = command(
     async (
       { get, set },
-      action: "accept" | "decline",
+      action: McpElicitationAction,
       signal: AbortSignal,
     ): Promise<void> => {
       if (
@@ -293,24 +294,23 @@ export function createElicitationActionSignals(
         return;
       }
 
-      let validatedContent: McpElicitationContent | undefined;
+      let result: McpElicitationResult;
       if (action === "accept") {
         set(showValidationState$, true);
         const validation = get(draftSignals.validation$);
         if (!validation.valid) {
           return;
         }
-        validatedContent = validation.content;
+        result = { action, content: validation.content };
       } else {
         set(showValidationState$, false);
+        result = { action };
       }
 
       set(inFlightActionState$, action);
-      await set(performSendOutcome$, action, validatedContent, signal).finally(
-        () => {
-          set(inFlightActionState$, null);
-        },
-      );
+      await set(performSendOutcome$, result, signal).finally(() => {
+        set(inFlightActionState$, null);
+      });
     },
   );
 
@@ -325,12 +325,7 @@ export function createElicitationActionSignals(
     inFlightAction$: computed((get) => {
       return get(inFlightActionState$);
     }),
-    submit$: command(async ({ set }, signal: AbortSignal) => {
-      await set(sendOutcome$, "accept", signal);
-    }),
-    decline$: command(async ({ set }, signal: AbortSignal) => {
-      await set(sendOutcome$, "decline", signal);
-    }),
+    respond$,
   };
 }
 

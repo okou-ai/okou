@@ -267,8 +267,8 @@ internal class ConversationCardStartupRootTest {
 
     private fun connectorConversation(): ConnectorConversationModel? {
         val state = ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
-        return state.ready?.connectorConversation
-            ?: (state.opening as? OpeningWorkspace.Authorized)?.connectorConversation
+        return state.ready?.actionCards?.connectorConversation
+            ?: (state.opening as? OpeningWorkspace.Authorized)?.actionCards?.connectorConversation
     }
 
     private fun openCachedChat() {

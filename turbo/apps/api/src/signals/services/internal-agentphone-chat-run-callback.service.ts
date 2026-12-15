@@ -3,7 +3,6 @@ import { formatIntegrationChatMessage$ } from "./integration-run-errors.service"
 import { sendPendingAgentPhoneContactCard$ } from "./agentphone-contact-card.service";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { agentphoneChatThreadRoutes } from "@okouai/db/schema/agentphone-chat-thread-route";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { logger } from "../../lib/log";
@@ -31,11 +30,7 @@ import {
   storeOutboundAgentPhoneMessage$,
 } from "./agentphone-shared.service";
 import {
-  canonicalChatEventContent,
-  canonicalChatEventError,
-} from "./canonical-chat-event-read.service";
-import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
   runChannelChatDeliveryDispatch,
 } from "./channel-chat-delivery.service";
@@ -388,7 +383,7 @@ export const dispatchAgentPhoneChatDeliveryOnce$ = command(
 
 export const deliverAgentPhoneChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -398,16 +393,8 @@ export const deliverAgentPhoneChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const [event] = await get(db$)
-      .select({
-        content: canonicalChatEventContent(),
-        error: canonicalChatEventError(),
-      })
-      .from(chatEvents)
-      .where(admissionFailureEventCondition(args))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    if (!event) {
       return;
     }
 

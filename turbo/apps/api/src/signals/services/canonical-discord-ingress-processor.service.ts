@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { boolean, object } from "zod";
 import { discordIngressFailureSql } from "./discord-chat-ingress.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -12,10 +8,18 @@ import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-r
 import { discordOrgConnections } from "@okouai/db/schema/discord-org-connection";
 import { discordOauthStates } from "@okouai/db/schema/discord-oauth-state";
 import { command } from "ccstate";
-import { and, asc, eq, gte, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  CANONICAL_INGRESS_MAX_ATTEMPTS,
+  CANONICAL_INGRESS_STALE_AFTER_MS,
+  CANONICAL_INGRESS_SWEEP_LIMIT,
+  claimableRetryableIngressCondition,
+  createEnqueuedChannelChatScheduler,
+  drainCanonicalIngressRows,
+  isRetryableIngressSystemErrorCode,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import { THREAD_CONTEXT_PRIORITY } from "../../lib/conversation-guidance";
 
 import {
@@ -35,6 +39,8 @@ import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { publishThreadListChanged } from "../external/realtime";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import {
   discordClient,
   type DiscordApiResult,
@@ -46,9 +52,7 @@ import {
   fetchDiscordAttachment,
   type DiscordAttachmentDownload,
 } from "../external/discord-file-fetcher";
-import { publishThreadListChanged } from "../external/realtime";
 import { safeJsonParse, settle, settleIncludingAbort } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import {
   canonicalInputContentType,
   canonicalInputMessageFiles,
@@ -63,17 +67,10 @@ import {
   type CanonicalInputAsset,
 } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import {
   type DiscordChatEventContext,
   prepareChatEvent,
 } from "./chat-event.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import {
-  pickEnqueuedChatThread$,
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import {
   requireDiscordConversationAccess$,
@@ -92,16 +89,13 @@ import {
 } from "./discord-route-admission.service";
 import { authorizeDiscordSnapshot } from "./discord-provider-access";
 import { scheduleDiscordAdmissionTyping } from "./discord-run-typing.service";
+import { requireNonNullFields } from "./channel-chat-delivery.service";
 import {
   sendDiscordChatReply$,
   sendDiscordIngressNotice$,
   type DiscordIngressNotice,
   type DiscordReplyRequest,
 } from "./internal-discord-chat-run-callback.service";
-
-const STALE_AFTER_MS = 5 * 60 * 1000;
-const MAX_ATTEMPTS = 5;
-const SWEEP_LIMIT = 20;
 
 /** Preserve a provider cooldown while the canonical importer records its failure. */
 class DiscordAttachmentImportError extends InputFileImportError {
@@ -271,47 +265,15 @@ function discordResult<T>(result: DiscordApiResult<T>): T {
 }
 
 function claimableIngress(currentTime: Date) {
-  return or(
-    and(
-      eq(discordChatIngress.status, "pending"),
-      lt(discordChatIngress.processingAttemptCount, MAX_ATTEMPTS),
-    ),
-    and(
-      eq(discordChatIngress.status, "retryable"),
-      lte(discordChatIngress.retryAt, currentTime),
-      lt(discordChatIngress.processingAttemptCount, MAX_ATTEMPTS),
-    ),
-    and(
-      eq(discordChatIngress.status, "processing"),
-      lt(
-        discordChatIngress.claimedAt,
-        new Date(currentTime.getTime() - STALE_AFTER_MS),
-      ),
-      lt(discordChatIngress.processingAttemptCount, MAX_ATTEMPTS),
-    ),
-  );
-}
-
-function discordIngressClaimWritePlan(ingressId: string) {
-  const currentTime = nowDate();
-  const claimToken = randomUUID();
-  return {
-    claimToken,
-    values: {
-      status: "processing" as const,
-      claimToken,
-      claimedAt: currentTime,
-      processingAttemptCount: sql`${discordChatIngress.processingAttemptCount} + 1`,
-      retryAt: null,
-      lastErrorClass: null,
-      lastError: null,
-      updatedAt: currentTime,
+  return claimableRetryableIngressCondition(
+    {
+      status: discordChatIngress.status,
+      processingAttemptCount: discordChatIngress.processingAttemptCount,
+      retryAt: discordChatIngress.retryAt,
+      staleTimestamp: discordChatIngress.claimedAt,
     },
-    condition: and(
-      eq(discordChatIngress.id, ingressId),
-      claimableIngress(currentTime),
-    ),
-  };
+    currentTime,
+  );
 }
 
 type ClaimedIngress = Pick<
@@ -344,38 +306,27 @@ const enqueueMessage$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const eventId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: args.ingress.chatThreadId,
         orgId: args.orgId,
         userId: args.ingress.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: args.ingress.id,
-      chatThreadId: args.ingress.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      runId: null,
-      userMessage: createUserMessageDocument({
-        text: args.context.messageText,
-        files: canonicalInputMessageFiles(args.assets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "discord",
-          messagePermalink: args.messagePermalink,
-        }),
-      }),
-      discordContext: args.context,
-      createdAt: args.ingress.createdAt,
-    } as const;
-    const eventId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: args.ingress.id,
+          chatThreadId: args.ingress.chatThreadId,
+          eventType: "input.prompt",
+          runId: null,
+          userMessage: createUserMessageDocument({
+            text: args.context.messageText,
+            files: canonicalInputMessageFiles(args.assets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "discord",
+              messagePermalink: args.messagePermalink,
+            }),
+          }),
+          discordContext: args.context,
+          createdAt: args.ingress.createdAt,
+        },
         ingress: {
           kind: "discord",
           ingressId: args.ingress.id,
@@ -386,10 +337,7 @@ const enqueueMessage$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (eventId === null) {
-      return false;
-    }
-    return true;
+    return eventId !== null;
   },
 );
 
@@ -982,21 +930,7 @@ function ingressFailure(error: unknown) {
     safeSqlStateCode(error) ??
     (error instanceof Error && "code" in error ? error.code : null);
   const retryable =
-    typeof code === "string" &&
-    (code.startsWith("08") ||
-      [
-        "40001",
-        "40P01",
-        "53300",
-        "57P01",
-        "57P03",
-        "EAI_AGAIN",
-        "ECONNREFUSED",
-        "ECONNRESET",
-        "EPIPE",
-        "ETIMEDOUT",
-        "UND_ERR_CONNECT_TIMEOUT",
-      ].includes(code));
+    typeof code === "string" && isRetryableIngressSystemErrorCode(code);
   return new DiscordIngressFailure(
     typeof code === "string" ? `system:${code}` : "unclassified",
     retryable ||
@@ -1036,7 +970,9 @@ interface IngressFailureArgs {
 }
 
 function ingressFailurePlan(args: IngressFailureArgs) {
-  const retry = args.failure.retryable && args.attemptCount < MAX_ATTEMPTS;
+  const retry =
+    args.failure.retryable &&
+    args.attemptCount < CANONICAL_INGRESS_MAX_ATTEMPTS;
   const currentTime = nowDate();
   return {
     currentTime,
@@ -1164,8 +1100,27 @@ const recordIngressFailure$ = command(async function recordIngressFailure(
           connectionId: discordChatIngress.connectionId,
           routeId: discordChatIngress.routeId,
           payload: discordChatIngress.payload,
+          route: terminalIngressRouteSelection,
         })
         .from(discordChatIngress)
+        .leftJoin(
+          discordChatThreadRoutes,
+          and(
+            eq(discordChatThreadRoutes.id, discordChatIngress.routeId),
+            eq(
+              discordChatThreadRoutes.connectionId,
+              discordChatIngress.connectionId,
+            ),
+          ),
+        )
+        .leftJoin(
+          discordOrgConnections,
+          eq(discordOrgConnections.id, discordChatThreadRoutes.connectionId),
+        )
+        .leftJoin(
+          discordOauthStates,
+          eq(discordOauthStates.id, discordOrgConnections.oauthGrantId),
+        )
         .where(
           and(
             eq(discordChatIngress.id, args.ingressId),
@@ -1177,28 +1132,17 @@ const recordIngressFailure$ = command(async function recordIngressFailure(
     : [];
   signal.throwIfAborted();
   const message = claimed ? terminalIngressMessage(claimed.payload) : null;
-  const [route] =
-    message && claimed?.routeId
-      ? await db
-          .select(terminalIngressRouteSelection)
-          .from(discordChatThreadRoutes)
-          .innerJoin(
-            discordOrgConnections,
-            eq(discordOrgConnections.id, discordChatThreadRoutes.connectionId),
-          )
-          .innerJoin(
-            discordOauthStates,
-            eq(discordOauthStates.id, discordOrgConnections.oauthGrantId),
-          )
-          .where(
-            and(
-              eq(discordChatThreadRoutes.id, claimed.routeId),
-              eq(discordChatThreadRoutes.connectionId, claimed.connectionId),
-            ),
-          )
-          .limit(1)
-      : [];
-  signal.throwIfAborted();
+  const route =
+    (message &&
+      requireNonNullFields(claimed?.route ?? undefined, [
+        "id",
+        "chatThreadId",
+        "userId",
+        "sessionKey",
+        "orgId",
+        "discordUserId",
+      ])) ||
+    undefined;
   const publication =
     route?.destinationChannelId && message
       ? {
@@ -1246,11 +1190,8 @@ const finishRecordedIngressFailure$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     if (recorded?.notification) {
-      waitUntil(
-        set(projectCommittedChatThreadSearch$, recorded.notification, signal),
-      );
       await set(
-        publishChatThreadMessageCreated$,
+        publishCommittedChatThreadEvents$,
         recorded.notification,
         signal,
       );
@@ -1266,39 +1207,53 @@ const finishRecordedIngressFailure$ = command(
   },
 );
 
-const sendIngressQueueWaitNotice$ = command(
+const claimDiscordIngress$ = command(
+  async ({ set }, ingressId: string, signal: AbortSignal) => {
+    const currentTime = nowDate();
+    const claimToken = randomUUID();
+    const [claimed] = await set(writeDb$)
+      .update(discordChatIngress)
+      .set({
+        status: "processing",
+        claimToken,
+        claimedAt: currentTime,
+        processingAttemptCount: sql`${discordChatIngress.processingAttemptCount} + 1`,
+        retryAt: null,
+        lastErrorClass: null,
+        lastError: null,
+        updatedAt: currentTime,
+      })
+      .where(
+        and(
+          eq(discordChatIngress.id, ingressId),
+          claimableIngress(currentTime),
+        ),
+      )
+      .returning({ attemptCount: discordChatIngress.processingAttemptCount });
+    signal.throwIfAborted();
+    return claimed ? { ...claimed, claimToken } : null;
+  },
+);
+
+const sendDiscordQueueWaitNotice$ = command(
   async (
     { set },
-    args: Omit<DiscordIngressNotice, "content"> & {
-      readonly orgId: string;
-      readonly chatThreadId: string;
+    target: {
+      readonly ingressId: string;
+      readonly connectionId: string;
+      readonly channelId: string;
     },
+    content: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const { orgId, chatThreadId, ...target } = args;
-    const pick = await set(
-      enqueuedChatQueueWaitReason$,
-      { orgId, chatThreadId, eventId: target.ingressId },
-      signal,
-    );
-    const content = chatQueueWaitNotice(pick.reason);
     if (content) {
       await set(sendDiscordIngressNotice$, { ...target, content }, signal);
     }
   },
 );
 
-const claimDiscordIngress$ = command(
-  async ({ set }, ingressId: string, signal: AbortSignal) => {
-    const plan = discordIngressClaimWritePlan(ingressId);
-    const [claimed] = await set(writeDb$)
-      .update(discordChatIngress)
-      .set(plan.values)
-      .where(plan.condition)
-      .returning({ attemptCount: discordChatIngress.processingAttemptCount });
-    signal.throwIfAborted();
-    return claimed ? { ...claimed, claimToken: plan.claimToken } : null;
-  },
+const scheduleDiscordChannelChat$ = createEnqueuedChannelChatScheduler(
+  sendDiscordQueueWaitNotice$,
 );
 
 export const processCanonicalDiscordIngress$ = command(
@@ -1349,81 +1304,23 @@ export const processCanonicalDiscordIngress$ = command(
       return false;
     }
     const ingress = result.value;
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: ingress.orgId,
-              chatThreadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: ingress.chatThreadId,
-            createdAt: ingress.createdAt,
-            eventId: args.ingressId,
-            authorizedScope: { userId: ingress.userId, orgId: ingress.orgId },
-          },
-          signal,
-        );
-        await publishThreadListChanged({
-          userId: ingress.userId,
-          orgId: ingress.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: ingress.userId,
-              orgId: ingress.orgId,
-              threadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: ingress.userId,
-            orgId: ingress.orgId,
-            threadId: ingress.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          set(
-            sendIngressQueueWaitNotice$,
-            {
-              ingressId: args.ingressId,
-              connectionId: ingress.connectionId,
-              channelId: ingress.destinationChannelId,
-              orgId: ingress.orgId,
-              chatThreadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, ingress.chatThreadId, signal),
+    set(
+      scheduleDiscordChannelChat$,
+      {
+        orgId: ingress.orgId,
+        userId: ingress.userId,
+        chatThreadId: ingress.chatThreadId,
+        createdAt: ingress.createdAt,
+        eventId: args.ingressId,
+        authorizedScope: { userId: ingress.userId, orgId: ingress.orgId },
+        propagateThreadListError: true,
+        waitPayload: {
+          ingressId: args.ingressId,
+          connectionId: ingress.connectionId,
+          channelId: ingress.destinationChannelId,
+        },
+      },
+      signal,
     );
     return true;
   },
@@ -1449,12 +1346,15 @@ export const drainStaleCanonicalDiscordIngress$ = command(
           eq(discordChatIngress.status, "processing"),
           lt(
             discordChatIngress.claimedAt,
-            new Date(currentTime.getTime() - STALE_AFTER_MS),
+            new Date(currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS),
           ),
-          gte(discordChatIngress.processingAttemptCount, MAX_ATTEMPTS),
+          gte(
+            discordChatIngress.processingAttemptCount,
+            CANONICAL_INGRESS_MAX_ATTEMPTS,
+          ),
         ),
       )
-      .limit(SWEEP_LIMIT);
+      .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
     for (const row of exhausted) {
       if (row.claimToken === null) {
@@ -1486,19 +1386,14 @@ export const drainStaleCanonicalDiscordIngress$ = command(
         asc(discordChatIngress.createdAt),
         asc(discordChatIngress.id),
       )
-      .limit(SWEEP_LIMIT);
+      .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
-    let processed = 0;
-    for (const row of rows) {
-      const result = await settle(
-        set(processCanonicalDiscordIngress$, { ingressId: row.id }, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.ok && result.value) {
-        processed++;
-      }
-    }
-    return processed;
+    return await drainCanonicalIngressRows(
+      rows,
+      (ingressId) => {
+        return set(processCanonicalDiscordIngress$, { ingressId }, signal);
+      },
+      signal,
+    );
   },
 );

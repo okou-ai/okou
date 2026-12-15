@@ -33,7 +33,17 @@ export function createDiscordThreadPrompt(
     }
     const target = context.target;
     return {
-      userPromptVariables: { message: projectUserMessage(message).agentPrompt },
+      userPromptVariables: {
+        channelHistory:
+          context.conversationContext === null
+            ? ""
+            : context.conversationContextAllowed
+              ? context.conversationContext
+              : context.messageContentEnabled
+                ? "# Prior Discord Messages\nPrior messages are unavailable under current Discord permissions. Only the current message is included."
+                : "# Prior Discord Messages\nOrdinary guild history was not read because Discord MESSAGE_CONTENT is unavailable. Only the current message is included.",
+        message: projectUserMessage(message).agentPrompt,
+      },
       systemPromptVariables: {
         integrationContext: [
           CONVERSATION_GUIDANCE,
@@ -51,15 +61,6 @@ export function createDiscordThreadPrompt(
             triggerSource: "discord",
             featureSwitchContext: await get(featureSwitches$),
           }),
-          ...(context.conversationContext === null
-            ? []
-            : [
-                context.conversationContextAllowed
-                  ? context.conversationContext
-                  : context.messageContentEnabled
-                    ? "# Prior Discord Messages\nPrior messages are unavailable under current Discord permissions. Only the current message is included."
-                    : "# Prior Discord Messages\nOrdinary guild history was not read because Discord MESSAGE_CONTENT is unavailable. Only the current message is included.",
-              ]),
         ]
           .filter((part) => {
             return part.length > 0;

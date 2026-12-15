@@ -119,16 +119,16 @@ internal fun BrowserUserActionSheet(
         when {
             locked || entry.operation == BrowserActionOperation.Preflight -> null
             entry.operation == BrowserActionOperation.PickingFiles ->
-                R.string.browser_input_checking_files to false
+                ActionStatusNote(R.string.browser_input_checking_files)
             editor.problem == BrowserEditorProblem.InvalidValue ->
-                R.string.browser_input_invalid to true
+                ActionStatusNote(R.string.browser_input_invalid, error = true)
             editor.problem == BrowserEditorProblem.CheckFailed ->
-                R.string.browser_input_preflight_failed to false
+                ActionStatusNote(R.string.browser_input_preflight_failed)
             editor.problem == BrowserEditorProblem.FileFailed ->
-                R.string.browser_input_files_failed to true
+                ActionStatusNote(R.string.browser_input_files_failed, error = true)
             entry.problem == BrowserActionProblem.ReadFailed ->
-                R.string.chat_remote_check_failed to false
-            form?.resetFields == true -> R.string.browser_input_fields_changed to false
+                ActionStatusNote(R.string.conversation_action_check_failed)
+            form?.resetFields == true -> ActionStatusNote(R.string.browser_input_fields_changed)
             else -> null
         }
     val dismiss = { model.dismiss(request) }
@@ -144,15 +144,7 @@ internal fun BrowserUserActionSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = browserFormStatusLabels,
-                status = {
-                    if (status != null) {
-                        RecoveryNote(
-                            stringResource(status.first),
-                            error = status.second,
-                            announced = true,
-                        )
-                    }
-                },
+                status = { status?.let { ConversationActionNote(it) } },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
@@ -221,6 +213,6 @@ private val browserFormStatusLabels =
         R.string.browser_input_invalid,
         R.string.browser_input_preflight_failed,
         R.string.browser_input_files_failed,
-        R.string.chat_remote_check_failed,
+        R.string.conversation_action_check_failed,
         R.string.browser_input_fields_changed,
     )

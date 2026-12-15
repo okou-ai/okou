@@ -12,6 +12,9 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAttachmentsItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftInlineImagesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftProvider
 import ai.okou.android.api.generated.MailDraftResponseMailDraftStatus
+import ai.okou.android.api.generated.SendMailDraftsResponse
+import ai.okou.android.api.generated.SendMailDraftsResponseResultsItem
+import ai.okou.android.api.generated.SendMailDraftsResponseResultsItemOutcome
 import android.net.Uri
 import java.io.File
 import okhttp3.HttpUrl
@@ -26,6 +29,10 @@ internal typealias MailDraftProvider = MailDraftResponseMailDraftProvider
 internal typealias MailDraftAttachment = MailDraftResponseMailDraftAttachmentsItem
 
 internal typealias MailDraftImage = MailDraftResponseMailDraftInlineImagesItem
+
+internal typealias MailDraftBatchSendResult = SendMailDraftsResponseResultsItem
+
+internal typealias MailDraftBatchSendOutcome = SendMailDraftsResponseResultsItemOutcome
 
 internal val MailDraftBatchDraftsItem.draftProvider: MailDraftProvider?
     get() = provider?.let { MailDraftProvider.valueOf(it.name) }
@@ -108,6 +115,8 @@ interface MailDraftService {
 
     suspend fun send(id: String): MailDraft
 
+    suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse
+
     suspend fun delete(id: String)
 
     suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray
@@ -121,6 +130,8 @@ internal class CanonicalMailDraftService(private val api: ApiClient) : MailDraft
     override suspend fun getBatch(id: String) = api.getMailDraftBatch(id)
 
     override suspend fun send(id: String) = api.submitMailDraft(id).draftFor(id)
+
+    override suspend fun sendBatch(ids: List<String>) = api.submitMailDrafts(ids)
 
     override suspend fun delete(id: String) = api.discardMailDraft(id)
 

@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9Type
 import ai.okou.android.artifacts.artifactFileType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
@@ -24,23 +22,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 internal const val AttachmentOnlyPrompt = "(see attached files)"
-
-@Serializable
-data class ChatAttachmentReference(
-    val id: String,
-    val filename: String,
-    val contentType: String,
-    val size: Long? = null,
-    val url: String? = null,
-) {
-    internal fun part() =
-        SendRequestVariant1UserMessagePartsItemVariant9(
-            SendRequestVariant1UserMessagePartsItemVariant9Type.FILE,
-            id,
-            filename,
-            contentType,
-        )
-}
 
 @Serializable
 data class DraftChatAttachment(
@@ -89,8 +70,26 @@ internal val String.isAttachmentAudio: Boolean
 internal val String.isAttachmentPdf: Boolean
     get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
 
-internal fun DraftChatAttachment.resolvedContentType(): String =
+private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+
+internal fun resolveAttachmentContentType(contentType: String, filename: String): String =
     artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+
+internal fun normalizeExportMediaType(contentType: String, filename: String): String {
+    val resolved = resolveAttachmentContentType(contentType, filename)
+    return resolved.takeIf { ExportConcreteMediaType.matches(it) } ?: FallbackAttachmentMimeType
+}
+
+internal fun sanitizeAttachmentFilename(filename: String): String =
+    filename
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .filterNot { it.isISOControl() }
+        .trim()
+        .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
+
+internal fun DraftChatAttachment.resolvedContentType(): String =
+    resolveAttachmentContentType(contentType, filename)
 
 internal val DraftChatAttachment.isAttachmentPdf: Boolean
     get() = resolvedContentType().isAttachmentPdf

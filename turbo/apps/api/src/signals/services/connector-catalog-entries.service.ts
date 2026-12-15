@@ -250,7 +250,7 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
     hint === null ? undefined : uncached(hint.hash, hint.cachedSlugs),
     snapshot === undefined || snapshot.hash === hint?.hash
       ? undefined
-      : uncached(snapshot.hash, snapshot.slugs),
+      : uncached(snapshot.hash, snapshot.coveredSlugs),
   );
   const candidateJoin = cacheMiss
     ? baseQuery.innerJoin(candidateSlugs, cacheMiss)
@@ -461,7 +461,7 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
     snapshot?.schemaVersion === cache.schemaVersion &&
     snapshot.hash === cache.hash
   ) {
-    for (const slug of snapshot.slugs) {
+    for (const slug of snapshot.coveredSlugs) {
       if (!entries.has(slug)) {
         cachedSlugs.push(slug);
       }
@@ -716,6 +716,9 @@ export function createRunConnectorCatalogCapture(
           const row = snapshot.rows.get(slug);
           if (row !== undefined) {
             missingRows.push(row);
+            snapshotHitSlugCount += 1;
+          } else if (snapshot.absentSlugs.has(slug)) {
+            // A verified absence resolved a cache miss without returning a row.
             snapshotHitSlugCount += 1;
           }
         }

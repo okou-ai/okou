@@ -162,9 +162,6 @@ internal constructor(
     internal val followupKey: String? = null,
     internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
 ) {
-    internal val answeredInputIds: Set<String>
-        get() = inputReceipts.keys
-
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
     }

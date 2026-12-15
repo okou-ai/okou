@@ -148,7 +148,6 @@ class ElicitationActionModelTest {
             model.submit(form, "form")
             runCurrent()
             assertEquals(ElicitationReceipt.Unconfirmed, model.observe(form).first().entry.receipt)
-            assertEquals(setOf(form.receiptKey), model.recoverRequests())
             changes.emit(ChatChanges(resync = true))
             runCurrent()
             model.decline(form)
@@ -159,22 +158,28 @@ class ElicitationActionModelTest {
             runCurrent()
             assertEquals(ElicitationReceipt.Answered, model.observe(form).first().entry.receipt)
             assertEquals(listOf(form.threadId), accepted)
-            assertTrue(model.recoverRequests().isEmpty())
         }
     }
 
     @Test
-    fun recoveredRequestCanBeCheckedWithoutReconstructingTheDraft() = runTest {
-        withModel(recovered = setOf(form.receiptKey)) { api, model, _, _, _ ->
+    fun unconfirmedRequestCanBeCheckedWithoutReconstructingTheDraft() = runTest {
+        withModel { api, model, _, _, _ ->
             show(model, form)
+            model.open(form, "form")
+            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+            model.submit(form, "form")
+            runCurrent()
+            model.dismiss(form, "form")
             val state = model.observe(form).first()
             assertEquals(ElicitationReceipt.Unconfirmed, state.entry.receipt)
             assertNull(state.editor)
             model.check(form)
             runCurrent()
             assertTrue(model.observe(form).first().entry.canRespond)
-            assertTrue(api.writes.isEmpty())
-            assertTrue(model.recoverRequests().isEmpty())
+            assertEquals(1, api.writes.size)
+            assertTrue(model.open(form, "form"))
+            assertTrue(model.observe(form).first().editor!!.draft.isEmpty())
         }
     }
 
@@ -268,9 +273,9 @@ class ElicitationActionModelTest {
                 ElicitationProblem.ReadFailed,
                 model.observe(confirmation).first().entry.problem,
             )
-            model.pause(confirmation)
+            model.deactivate(confirmation)
             api.read = { throw ApiFailure.Http(404, null, null, null) }
-            model.resume(confirmation)
+            model.activate(confirmation)
             runCurrent()
             assertEquals(
                 ElicitationReceipt.Unavailable,
@@ -314,7 +319,7 @@ class ElicitationActionModelTest {
     }
 
     @Test
-    fun unauthorizedSendClearsRecoveryWhileUnconfirmedReadbackRetainsIt() = runTest {
+    fun unauthorizedSendRemainsRespondableWhileUnconfirmedReadbackStaysUnconfirmed() = runTest {
         val failures = mutableListOf<ApiFailure>()
         withModel(onSessionFailure = { failures += it }) { api, model, _, _, _ ->
             show(model, confirmation)
@@ -322,7 +327,7 @@ class ElicitationActionModelTest {
             model.decline(confirmation)
             runCurrent()
             assertEquals(1, failures.size)
-            assertTrue(model.recoverRequests().isEmpty())
+            assertTrue(model.observe(confirmation).first().entry.canRespond)
         }
         val reconcileFailures = mutableListOf<ApiFailure>()
         withModel(onSessionFailure = { reconcileFailures += it }) { api, model, _, _, _ ->
@@ -334,7 +339,10 @@ class ElicitationActionModelTest {
             model.decline(confirmation)
             runCurrent()
             assertEquals(1, reconcileFailures.size)
-            assertEquals(setOf(confirmation.receiptKey), model.recoverRequests())
+            assertEquals(
+                ElicitationReceipt.Unconfirmed,
+                model.observe(confirmation).first().entry.receipt,
+            )
         }
     }
 
@@ -467,13 +475,12 @@ class ElicitationActionModelTest {
 
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.mount(request)
-        model.resume(request)
+        model.activate(request)
         runCurrent()
     }
 
     private suspend fun TestScope.withModel(
         enabled: suspend () -> Boolean = { true },
-        recovered: Set<ElicitationReceiptKey> = emptySet(),
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block:
             suspend (
@@ -495,21 +502,26 @@ class ElicitationActionModelTest {
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
             })
         store.put("switches", switches)
-        val model =
-            ElicitationActionModel(
-                api,
-                switches,
-                history,
-                { accepted.add(it) },
-                onSessionFailure,
-                changes,
-                recovered,
-            )
-        store.put("elicitation", model)
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    elicitationActions =
+                        ElicitationActionModel(
+                            api,
+                            switches,
+                            history,
+                            { accepted.add(it) },
+                            onSessionFailure,
+                            scope = scope,
+                        ),
+                )
+            }
+        store.put("elicitation", cards)
+        val model = checkNotNull(cards.elicitationActions)
         try {
             block(api, model, history, changes, accepted)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -140,6 +141,7 @@ function ConnectionsMenuItems({
   readonly mobile?: boolean;
 }) {
   const { t } = useTranslation();
+  const computers = useLastResolved(computersEnabled$);
   const enabled = useLastResolved(chatConnectionsSidebarEnabled$);
   const open = useSet(openThreadConnections$);
   const transitioning = useChatHeaderTransitioning(thread);
@@ -158,7 +160,9 @@ function ConnectionsMenuItems({
       type: "remote-access",
       icon: Monitor,
       label: t(($) => {
-        return $.connectors.catalog.remoteAccess;
+        return computers
+          ? $.computers.title
+          : $.connectors.catalog.remoteAccess;
       }),
     },
   ] as const;

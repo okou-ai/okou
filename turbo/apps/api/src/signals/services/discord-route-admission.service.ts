@@ -21,9 +21,9 @@ import {
   type DiscordProviderSnapshot,
 } from "./discord-provider-access";
 import {
-  discordChatThreadRouteWhere,
   ensureCanonicalDiscordChatThreadRoute$,
   findDiscordChatThreadRoute$,
+  syncDiscordDmRouteDestination$,
   type DiscordChatThreadRouteBinding,
 } from "./discord-chat-ingress.service";
 import {
@@ -247,26 +247,16 @@ const resolveCanonicalDiscordRoute$ = command(
     const db = set(writeDb$);
     const { ingress, message, source } = context;
     const { binding, channel, isDm, isThread, routeChannelId } = source;
-    const {
-      ingress: assignedIngress,
-      source: {
-        binding: assignedBinding,
-        routeChannelId: assignedRouteChannelId,
-      },
-    } = context;
     let assignedRoute: DiscordChatThreadRouteBinding | undefined;
-    if (assignedIngress.routeId) {
+    if (ingress.routeId) {
       const [selectedAssignedRoute] = await db
         .select()
         .from(discordChatThreadRoutes)
         .where(
           and(
-            eq(discordChatThreadRoutes.id, assignedIngress.routeId),
-            eq(
-              discordChatThreadRoutes.connectionId,
-              assignedBinding.connectionId,
-            ),
-            eq(discordChatThreadRoutes.userId, assignedBinding.userId),
+            eq(discordChatThreadRoutes.id, ingress.routeId),
+            eq(discordChatThreadRoutes.connectionId, binding.connectionId),
+            eq(discordChatThreadRoutes.userId, binding.userId),
           ),
         )
         .limit(1);
@@ -274,35 +264,12 @@ const resolveCanonicalDiscordRoute$ = command(
       if (!selectedAssignedRoute) {
         throw new Error("Discord ingress route ownership is inconsistent");
       }
-      const route = selectedAssignedRoute;
-      const channelId = assignedRouteChannelId;
-      assignedRoute = route;
-      if (
-        route.sessionKey === INTEGRATION_DM_SESSION_KEY &&
-        (route.channelId !== channelId ||
-          (route.destinationChannelId !== null &&
-            route.destinationChannelId !== channelId))
-      ) {
-        const [updated] = await db
-          .update(discordChatThreadRoutes)
-          .set({ channelId, destinationChannelId: channelId })
-          .where(
-            and(
-              eq(discordChatThreadRoutes.id, route.id),
-              discordChatThreadRouteWhere(route),
-            ),
-          )
-          .returning({
-            channelId: discordChatThreadRoutes.channelId,
-            destinationChannelId: discordChatThreadRoutes.destinationChannelId,
-          });
-        signal.throwIfAborted();
-        if (!updated) {
-          throw new Error("Failed to update Discord DM route destination");
-        }
-        assignedRoute = { ...route, ...updated };
-      }
-      signal.throwIfAborted();
+      assignedRoute = await set(
+        syncDiscordDmRouteDestination$,
+        selectedAssignedRoute,
+        routeChannelId,
+        signal,
+      );
     }
     signal.throwIfAborted();
     const routeKey = assignedRoute ?? {

@@ -7,8 +7,6 @@ import {
   revokeGetStartedInvitation$,
 } from "../services/get-started-invitation.service";
 import { command, computed, type Command } from "ccstate";
-import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
-import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { UsagePackUsd } from "@okouai/api-contracts/contracts/billing";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import type { OrgRole } from "@okouai/api-contracts/contracts/org-members";
@@ -16,7 +14,6 @@ import type { OrgRole } from "@okouai/api-contracts/contracts/org-members";
 import { env, optionalEnv } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
 import {
   workspaceMemberLimitReached,
   badRequestMessage,
@@ -36,10 +33,7 @@ import {
   isClerkOrganizationMemberLimitReached,
   readClerkInvitationAuthority,
 } from "../external/clerk";
-import { db$, writeDb$ } from "../external/db";
-import { getStripeClient } from "../external/stripe-client";
 import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
-import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
 import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
 import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import {
@@ -48,10 +42,9 @@ import {
   revokeUsagePackInvitationPurchase$,
   type UsagePackInvitationPurchaseConflictReason,
 } from "../services/usage-pack-invitation-purchase.service";
-import { TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES } from "../services/usage-pack-subscription.service";
 import {
-  revalidateBillingPurchase,
-  routeBillingPurchasePreview,
+  revalidateUsagePackPaymentPreview$,
+  routeUsagePackPaymentPreview$,
   type BillingPurchasePaymentMethod,
 } from "../services/billing-payment-method.service";
 import type { RouteEntry } from "../route-entry";
@@ -375,14 +368,14 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw invitationResult.error;
   }
   if (rewardClaim) {
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       linkGetStartedInvitation$,
       rewardClaim.id,
       invitationResult.value.id,
       signal,
     );
-    if (marketingRewardEventId) {
-      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    if (getStartedTaskEventId) {
+      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
     }
     signal.throwIfAborted();
   }
@@ -414,9 +407,9 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (result.status !== "not_found" && result.marketingRewardEventId) {
+  if (result.status !== "not_found" && result.getStartedTaskEventId) {
     waitUntil(
-      set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+      set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -454,14 +447,14 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
 
-  const marketingRewardEventId = await set(
+  const getStartedTaskEventId = await set(
     revokeGetStartedInvitation$,
     { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
-  if (marketingRewardEventId) {
-    waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+  if (getStartedTaskEventId) {
+    waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
   }
   return {
     status: 200 as const,
@@ -478,38 +471,6 @@ const invitationPlanState$ = orgPlanCapabilities(
   computed((get) => {
     return get(organizationAuthContext$).orgId;
   }),
-);
-
-const invitationPurchaseBilling$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    const [subscription] = await db
-      .select({
-        stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-        stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-      })
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, orgId),
-          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            "canceled",
-            "incomplete_expired",
-            "invalid",
-          ]),
-        ),
-      )
-      .orderBy(desc(usagePackSubscriptions.updatedAt))
-      .limit(1);
-    signal.throwIfAborted();
-    return subscription?.stripeSubscriptionId
-      ? {
-          stripeCustomerId: subscription.stripeCustomerId,
-          stripeSubscriptionId: subscription.stripeSubscriptionId,
-        }
-      : null;
-  },
 );
 
 const purchasePreviewBody$ = bodyResultOf(orgInviteContract.previewPurchase);
@@ -556,7 +517,6 @@ const purchasePreviewInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    signal.throwIfAborted();
     if (result.status === "not_found") {
       return invitationPurchaseError({
         phase: "preview",
@@ -577,9 +537,18 @@ const purchasePreviewInner$ = command(
       });
     }
     if (previewEnabled && body.data.returnUrl) {
-      const billing = await set(invitationPurchaseBilling$, auth.orgId, signal);
-      signal.throwIfAborted();
-      if (!billing) {
+      const route = await set(
+        routeUsagePackPaymentPreview$,
+        {
+          orgId: auth.orgId,
+          operation: "usage_pack_invitation",
+          operationId: result.preview.purchaseId,
+          returnUrl: body.data.returnUrl,
+          useWriteDb: true,
+        },
+        signal,
+      );
+      if (route.kind === "not_found") {
         return invitationPurchaseError({
           phase: "preview",
           reason: "subscription_not_found",
@@ -589,18 +558,6 @@ const purchasePreviewInner$ = command(
           role: body.data.role,
         });
       }
-      const route = await routeBillingPurchasePreview(
-        {
-          stripe: getStripeClient(),
-          orgId: auth.orgId,
-          customerId: billing.stripeCustomerId,
-          subscriptionId: billing.stripeSubscriptionId,
-          operation: "usage_pack_invitation",
-          operationId: result.preview.purchaseId,
-          returnUrl: body.data.returnUrl,
-        },
-        signal,
-      );
       return {
         status: 200 as const,
         body: {
@@ -612,89 +569,6 @@ const purchasePreviewInner$ = command(
       };
     }
     return { status: 200 as const, body: result.preview };
-  },
-);
-
-const activeInvitationUsagePackBillingContext$ = computed(async (get) => {
-  const db = get(db$);
-  const orgId = get(organizationAuthContext$).orgId;
-  const [subscription] = await db
-    .select({
-      usagePackSubscriptionId: usagePackSubscriptions.id,
-      stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-      stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-    })
-    .from(usagePackSubscriptions)
-    .where(
-      and(
-        eq(usagePackSubscriptions.orgId, orgId),
-        isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-        notInArray(usagePackSubscriptions.subscriptionStatus, [
-          ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-        ]),
-      ),
-    )
-    .orderBy(desc(usagePackSubscriptions.updatedAt))
-    .limit(1);
-  return subscription?.stripeSubscriptionId
-    ? {
-        usagePackSubscriptionId: subscription.usagePackSubscriptionId,
-        stripeCustomerId: subscription.stripeCustomerId,
-        stripeSubscriptionId: subscription.stripeSubscriptionId,
-      }
-    : null;
-});
-
-const revalidateInvitationPurchasePreview$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly purchaseId: string;
-      readonly token: string;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "continue";
-        readonly paymentMethod?: BillingPurchasePaymentMethod;
-      }
-    | { readonly kind: "invalid_preview" }
-  > => {
-    const preview = parseBillingPaymentMethodPreviewToken(args.token);
-    const billing = await get(activeInvitationUsagePackBillingContext$);
-    signal.throwIfAborted();
-    if (
-      !preview ||
-      !billing ||
-      preview.operation !== "usage_pack_invitation" ||
-      preview.operationId !== args.purchaseId ||
-      preview.orgId !== args.orgId ||
-      preview.customerId !== billing.stripeCustomerId ||
-      preview.subscriptionId !== billing.stripeSubscriptionId ||
-      new Date(preview.expiresAt) <= nowDate()
-    ) {
-      return { kind: "invalid_preview" };
-    }
-    const revalidated = await revalidateBillingPurchase(
-      {
-        stripe: getStripeClient(),
-        orgId: args.orgId,
-        customerId: preview.customerId,
-        subscriptionId: preview.subscriptionId,
-        paymentMethodId: preview.paymentMethodId,
-        operation: preview.operation,
-        operationId: preview.operationId,
-        returnUrl: preview.returnUrl,
-      },
-      signal,
-    );
-    if (revalidated.kind === "invalid_preview") {
-      return { kind: "invalid_preview" };
-    }
-    return revalidated.kind === "hosted_invoice"
-      ? { kind: "continue" }
-      : { kind: "continue", paymentMethod: revalidated };
   },
 );
 
@@ -723,10 +597,11 @@ const purchaseConfirmInner$ = command(
     let paymentMethod: BillingPurchasePaymentMethod | undefined;
     if (body.data.paymentMethodPreviewToken) {
       const revalidated = await set(
-        revalidateInvitationPurchasePreview$,
+        revalidateUsagePackPaymentPreview$,
         {
           orgId: auth.orgId,
-          purchaseId,
+          operation: "usage_pack_invitation",
+          operationId: purchaseId,
           token: body.data.paymentMethodPreviewToken,
         },
         signal,
@@ -755,9 +630,9 @@ const purchaseConfirmInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "confirmed" && result.marketingRewardEventId) {
+    if (result.status === "confirmed" && result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     if (result.status === "not_found") {

@@ -36,6 +36,7 @@ const MODEL_FAILURES = Object.freeze([
   "invalid_credentials",
   "terms_acceptance_required",
   "account_verification_required",
+  "google_account_verification_required",
   "provider_rate_limited",
   "provider_overloaded",
   "provider_stream_timeout",
@@ -242,17 +243,19 @@ export const loadIntegrationModelChoices$ = command(
   },
 );
 
+export interface SaveIntegrationModelChoiceArgs extends ModelRecoveryIdentity {
+  readonly model: string;
+  readonly expectedModelState: {
+    readonly selectedModel: string;
+    readonly updatedAt: string;
+  };
+}
+
 /** A validated recovery choice continues the failed request on its original integration. */
 export const saveIntegrationModelChoice$ = command(
   async (
     { get, set },
-    args: ModelRecoveryIdentity & {
-      readonly model: string;
-      readonly expectedModelState: {
-        readonly selectedModel: string;
-        readonly updatedAt: string;
-      };
-    },
+    args: SaveIntegrationModelChoiceArgs,
     signal: AbortSignal,
   ): Promise<{
     readonly message: string;

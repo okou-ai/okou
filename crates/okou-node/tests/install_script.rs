@@ -759,11 +759,11 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     fs::create_dir_all(service.parent().unwrap()).unwrap();
     fs::write(&service, "previous service").unwrap();
 
-    let run = |command| {
+    let run = |command: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .env_clear()
             .env("HOME", home.path())
-            .arg(command)
+            .args(command.split_whitespace())
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -776,7 +776,7 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
             .lines()
             .any(|line| line.starts_with("Enrolled:") && line.ends_with("yes"))
     );
-    run("install");
+    run("install --no-start");
     assert!(fs::read_to_string(&service).unwrap().contains("okou-node"));
     run("uninstall");
     assert!(!service.exists());
@@ -796,11 +796,11 @@ fn upgrade_stops_when_the_previous_service_cannot_be_inspected() {
     fs::create_dir_all(service.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&service, &service).unwrap();
 
-    for command in ["install", "status", "uninstall"] {
+    for command in ["install --no-start", "status", "uninstall"] {
         let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .env_clear()
             .env("HOME", home.path())
-            .arg(command)
+            .args(command.split_whitespace())
             .output()
             .unwrap();
         assert!(!output.status.success(), "{command}: {output:?}");
@@ -858,4 +858,71 @@ fn service_update_preference_is_local_to_the_installation() {
                 .any(|line| line.starts_with("Auto update:") && line.ends_with(state))
         );
     }
+}
+
+#[tokio::test]
+async fn install_script_replaces_existing_binary_atomically_without_leaving_temp_files() {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let asset_name = current_asset_name();
+    let server = MockServer::start_async().await;
+
+    let (old_bin, _) = fake_binary_and_checksums("1.15.0", &asset_name);
+    mock_complete_release(&server, "1.15.0", &asset_name).await;
+    mock_complete_release(&server, "1.16.0", &asset_name).await;
+
+    let install_dir = temp.path().join("bin");
+    let first = installer_command(temp.path(), &install_dir, &server)
+        .args(["--version", "1.15.0"])
+        .output()
+        .unwrap();
+    assert!(
+        first.status.success(),
+        "initial install failed: {}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+
+    let installed = install_dir.join("okou-node");
+    let old_ino = fs::metadata(&installed).unwrap().ino();
+    let mut old_handle = fs::File::open(&installed).unwrap();
+
+    let upgrade = installer_command(temp.path(), &install_dir, &server)
+        .args(["--version", "1.16.0"])
+        .output()
+        .unwrap();
+    assert!(
+        upgrade.status.success(),
+        "upgrade failed: {}",
+        String::from_utf8_lossy(&upgrade.stderr)
+    );
+
+    let new_ino = fs::metadata(&installed).unwrap().ino();
+    assert_ne!(old_ino, new_ino, "upgrade should replace binary via rename");
+
+    let mut old_bytes = Vec::new();
+    old_handle.read_to_end(&mut old_bytes).unwrap();
+    assert_eq!(old_bytes, old_bin);
+
+    let version_out = Command::new(&installed).arg("--version").output().unwrap();
+    assert!(version_out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&version_out.stdout).trim(),
+        "okou-node 1.16.0"
+    );
+
+    let leftover_temps: Vec<_> = fs::read_dir(&install_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(".okou-node.tmp.")
+        })
+        .collect();
+    assert!(
+        leftover_temps.is_empty(),
+        "leftover staging files: {leftover_temps:?}"
+    );
 }

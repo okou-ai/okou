@@ -7,10 +7,12 @@ struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
   let isStreaming: Bool
+  let htmlPreviewEnabled: Bool
 
-  init(threadID: String, isStreaming: Bool = false) {
+  init(threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false) {
     self.threadID = threadID
     self.isStreaming = isStreaming
+    self.htmlPreviewEnabled = htmlPreviewEnabled
   }
 }
 
@@ -75,12 +77,21 @@ struct MessageBodyView: View, Equatable {
   }
 
   var body: some View {
-    let plan = prepared?.request == request ? prepared?.plan : nil
+    let preview =
+      request.context.action?.htmlPreviewEnabled == true && text.contains("html-preview")
+    // Retain only this growing reply while its next Markdown plan is being prepared.
+    let extending =
+      preview && prepared?.request.context == request.context
+      && request.context.action?.isStreaming == true
+      && text.hasPrefix(prepared?.request.source ?? "")
+    let plan = prepared?.request == request || extending ? prepared?.plan : nil
     Group {
       if let plan {
         MessageRenderUnitView(
           unit: plan.root, message: self, resources: plan.resources,
           measurement: plan.hasIndependentUnits ? unitMeasurement : nil)
+      } else if preview {
+        MessageHTMLPlaceholder()
       } else {
         Text(text).textSelection(.enabled)
       }
@@ -213,6 +224,17 @@ private struct MessageRenderUnitView: View {
         BrowserUserActionCard(
           store: approvals.browserUserAction(action), loadsState: message.loadsActions)
       }
+    case .elicitation(let form):
+      if message.actionContext?.isStreaming == true {
+        ChatCardSummary(
+          title: String(localized: "Loading request…"), icon: "file-text",
+          subtitle: nil, status: nil, showsDisclosure: false)
+      } else if let form, let store = message.approvals?.elicitation(form) {
+        ElicitationCard(store: store, loadsState: message.loadsActions)
+          .id(ObjectIdentifier(store))
+      } else {
+        ElicitationUnavailableCard()
+      }
     case .bankingAction(let action):
       if let approvals = message.approvals {
         BankingActionCard(store: approvals.banking(action), loadsState: message.loadsActions)
@@ -242,6 +264,13 @@ private struct MessageRenderUnitView: View {
       }
     case .table(let table):
       MessageTableView(table: table)
+    case .htmlPreview(let code, let original):
+      if let code, message.loadsDiagrams {
+        MessageHTMLPreview(code: code, original: original, artifacts: message.artifacts)
+          .id(code)
+      } else {
+        MessageHTMLPlaceholder()
+      }
     case .diagram(let code, let original):
       MessageMermaidView(
         code: code, original: original, renderer: message.markdown.diagrams,

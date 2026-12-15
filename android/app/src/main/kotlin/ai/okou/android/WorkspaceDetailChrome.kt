@@ -2,12 +2,24 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,23 +33,41 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,6 +77,10 @@ import androidx.compose.ui.unit.dp
 private const val DETAIL_TOP_BAR_BACK = "back"
 private const val DETAIL_TOP_BAR_TITLE = "title"
 private const val DETAIL_TOP_BAR_ACTIONS = "actions"
+private const val TitleExitFadeMillis = 75
+private const val TitleEnterDelayMillis = 40
+private const val TitleEnterFadeMillis = 150
+private val TitleTransitionDrift = 5.dp
 internal val DetailTitleGap = 4.dp
 internal val WorkspaceDetailMaxContentWidth = 720.dp
 
@@ -70,9 +104,77 @@ internal fun WorkspaceDetailEmptyPlaceholder(
 }
 
 @Composable
+internal fun AnimatedTitleText(
+    text: String,
+    transitionKey: Any?,
+    modifier: Modifier = Modifier,
+    textModifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+) {
+    val reducedMotion = rememberReducedMotion()
+    if (transitionKey == null || reducedMotion) {
+        Text(
+            text,
+            modifier = modifier.then(textModifier),
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+        return
+    }
+    val viewport = LocalWindowInfo.current.containerSize
+    val transition =
+        key(transitionKey, viewport) { updateTransition(text, label = "Chat title transition") }
+    val driftPx = with(LocalDensity.current) { TitleTransitionDrift.roundToPx() }
+    val container =
+        if (transition.isRunning || transition.currentState != transition.targetState)
+            modifier.clipToBounds()
+        else modifier
+    transition.AnimatedContent(
+        modifier = container,
+        transitionSpec = {
+            val enter =
+                fadeIn(tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.Enter)) +
+                    slideInVertically(
+                        tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.Enter),
+                    ) {
+                        minOf(driftPx, it / 3)
+                    }
+            val exit =
+                fadeOut(tween(TitleExitFadeMillis, easing = OkouMotion.Exit)) +
+                    slideOutVertically(tween(TitleExitFadeMillis, easing = OkouMotion.Exit)) {
+                        -minOf(driftPx, it / 3)
+                    }
+            (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ -> snap() })
+        },
+        contentAlignment = Alignment.CenterStart,
+    ) { displayed ->
+        val active = displayed == transition.targetState
+        Text(
+            displayed,
+            modifier =
+                if (active) textModifier
+                else Modifier.clearAndSetSemantics { hideFromAccessibility() },
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+    }
+}
+
+@Composable
 internal fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
+    titleTransitionKey: Any? = null,
     subtitle: (@Composable () -> Unit)? = null,
     titleActionModifier: Modifier? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
@@ -116,9 +218,10 @@ internal fun WorkspaceDetailTopBar(
                         .then(titleActionModifier?.padding(DetailTitleGap) ?: Modifier),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        title,
-                        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+                    AnimatedTitleText(
+                        text = title,
+                        transitionKey = titleTransitionKey.takeUnless { wrapTitle },
+                        textModifier = Modifier.semantics(mergeDescendants = true) { heading() },
                         style = titleStyle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (wrapTitle) Int.MAX_VALUE else 1,
@@ -223,6 +326,7 @@ internal fun WorkspaceTwoPaneLayout(
             it.onBack,
         )
     }
+    val expandHost = remember { WideDetailExpandHost() }
     val listPane = remember {
         movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
     }
@@ -252,6 +356,8 @@ internal fun WorkspaceTwoPaneLayout(
         val active = page.pane == pane
         val listContent = retainLivePageContent(active, list)
         val detailContent = retainLivePageContent(active, detail)
+        val detailExpanded =
+            active && listWidth != null && page.pane.start && page.showDetail && expandHost.expanded
         Box(Modifier.fillMaxSize()) {
             if (page.pane == WorkspacePane.ExpandedCode && expandedCodeContent != null) {
                 expandedCodeContent(Modifier.fillMaxSize())
@@ -260,8 +366,36 @@ internal fun WorkspaceTwoPaneLayout(
                     val bounds =
                         if (listWidth == null) Modifier.fillMaxSize()
                         else Modifier.width((listWidth - 1).dp).fillMaxHeight()
-                    Box(bounds.align(Alignment.CenterStart)) { listPane(listContent) }
-                    if (listWidth != null) {
+                    val listFocus = LocalFocusManager.current
+                    val listFocusPresence = remember { WideListFocusPresence() }
+                    LaunchedEffect(detailExpanded) {
+                        if (detailExpanded && listFocusPresence.hasFocus) {
+                            listFocus.clearFocus(force = true)
+                        }
+                    }
+                    val listModifier =
+                        bounds
+                            .align(Alignment.CenterStart)
+                            .then(
+                                if (detailExpanded) {
+                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .onFocusChanged { listFocusPresence.hasFocus = it.hasFocus }
+                            .focusProperties {
+                                canFocus = false
+                                if (detailExpanded) onEnter = { cancelFocusChange() }
+                            }
+                            .focusGroup()
+                    Box(listModifier) {
+                        listPane(listContent)
+                        if (detailExpanded) {
+                            Spacer(Modifier.matchParentSize().then(WidePaneHitTarget))
+                        }
+                    }
+                    if (listWidth != null && !detailExpanded) {
                         VerticalDivider(
                             modifier =
                                 Modifier.align(Alignment.CenterStart)
@@ -271,21 +405,48 @@ internal fun WorkspaceTwoPaneLayout(
                     }
                 }
                 if (page.showDetail) {
-                    Box(
+                    val detailModifier =
                         Modifier.fillMaxSize()
                             .padding(
                                 start =
-                                    if (page.pane.start && listWidth != null) listWidth.dp
-                                    else 0.dp,
-                            ),
-                    ) {
-                        detailPane(detailContent)
+                                    if (page.pane.start && listWidth != null && !detailExpanded) {
+                                        listWidth.dp
+                                    } else {
+                                        0.dp
+                                    },
+                            )
+                            .then(if (detailExpanded) WidePaneHitTarget else Modifier)
+                    Box(detailModifier) {
+                        CompositionLocalProvider(LocalWideDetailExpandHost provides expandHost) {
+                            detailPane(detailContent)
+                        }
                     }
                 }
             }
         }
     }
 }
+
+internal class WideDetailExpandHost {
+    private var activeTokens by mutableStateOf<Set<Any>>(emptySet())
+
+    val expanded: Boolean
+        get() = activeTokens.isNotEmpty()
+
+    fun acquire(): Any = Any().also { token -> activeTokens = activeTokens + token }
+
+    fun release(token: Any) {
+        if (token in activeTokens) activeTokens = activeTokens - token
+    }
+}
+
+internal val LocalWideDetailExpandHost = compositionLocalOf<WideDetailExpandHost?> { null }
+
+private class WideListFocusPresence {
+    var hasFocus = false
+}
+
+private val WidePaneHitTarget = Modifier.pointerInput(Unit) {}
 
 internal enum class WorkspacePane(val start: Boolean) {
     Start(true),

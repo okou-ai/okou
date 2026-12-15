@@ -21,6 +21,19 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:serif-stack",
   "website-template:sticker-pop",
   "website-template:warm-cards",
+  "website-template:culture-stickerbomb",
+  "website-template:hotel-daylight",
+  "website-template:hotel-cumulus",
+  "website-template:restaurant-roundel",
+  "website-template:beauty-riot",
+  "website-template:health-monochrome",
+  "website-template:professional-halftone",
+  "website-template:realestate-axon",
+  "website-template:creative-orbit",
+  "website-template:creator-signature",
+  "website-template:consumer-ember",
+  "website-template:events-cobalt",
+  "website-template:saas-glassline",
 ] as const;
 
 const EXPECTED_OPEN_DESIGN_WEBSITE_TEMPLATE_IDS = [
@@ -67,6 +80,32 @@ const EXPECTED_WEBSITE_TEMPLATE_SHA256: Record<string, string> = {
     "3f7fb7f11dcf6524eec1aa2f94fb3df145ae78fc21b7797c23fdfd2ec5ec481a",
   "warm-cards":
     "52f5f9670b3d0fba697635d35784bc021a2150f1c84cc73af87c6fd049ed8234",
+  "culture-stickerbomb":
+    "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
+  "hotel-daylight":
+    "56282d8ed037a9bc76d85a5005b3e0707a550c4d092be50c227adea2f0ce7565",
+  "hotel-cumulus":
+    "29ad08cb608918d002fccc289408d8127c34994bf62912a81d214f2cb2c93b05",
+  "restaurant-roundel":
+    "c0d8a5d5ac01fdc687cf3f9da890ffca1df744a8ab51a4e2d13fc1ab3f075d2c",
+  "beauty-riot":
+    "c25e9df5995dccbe1617e422889ce819278f84b5576ef6d5393166824dfe05c1",
+  "health-monochrome":
+    "405fbbabb8e64bd499bde21b15dcd8801b187ccd4125ad37c4342747c5a3c3b3",
+  "professional-halftone":
+    "24b51a6d836554556105a0c140900670e77120001d87311ce262d8146dc26252",
+  "realestate-axon":
+    "5969b2f20b6b6845f2ca16fbe57dce024134445f643750e198b47f121af88855",
+  "creative-orbit":
+    "2028cbbfeac924e39473a7f7012a4894efce0ec6211304489f94de6132e79156",
+  "creator-signature":
+    "13fba460a70655c1666e788fa35df1e277bec8b3c6d900f2cd8b4315934df40a",
+  "consumer-ember":
+    "8b97795376a9122024cf072598cf871abef821b43a307a47bf421bfdd8d64f4a",
+  "events-cobalt":
+    "2e7540e0a365b679edd9b7ed5524f369ebb15feec6b5eaaddd5183d4cf3be99c",
+  "saas-glassline":
+    "76ce445dd74ecf8b2d09b41919c0fcb723b65582705f02bd4e767a532b70544f",
 };
 
 const EXPECTED_WEBSITE_TEMPLATE_V2_SHA256: Record<string, string> = {
@@ -225,7 +264,11 @@ describe("website template items", () => {
   });
 
   it("keeps all v2 packages additive to the picker catalog", () => {
-    for (const item of WEBSITE_TEMPLATE_ITEMS) {
+    const refreshedItems = WEBSITE_TEMPLATE_ITEMS.filter((item) => {
+      return Object.hasOwn(EXPECTED_WEBSITE_TEMPLATE_V2_SHA256, item.slug);
+    });
+    expect(refreshedItems).toHaveLength(11);
+    for (const item of refreshedItems) {
       const resourceId = `${item.templateId}-v2`;
       const pkg = findWebsiteTemplatePackage(resourceId);
 

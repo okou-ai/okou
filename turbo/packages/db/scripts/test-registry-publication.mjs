@@ -39,6 +39,7 @@ const configs = new Map();
 for (const [format, file] of [
   ["html", "presentation-template-release.json"],
   ["pptx", "presentation-template-release-pptx.json"],
+  ["website", "website-template-release.json"],
 ]) {
   configs.set(
     format,
@@ -111,6 +112,7 @@ for (const file of [
   "publish-presentation-template-archives.mjs",
   "presentation-template-release.json",
   "presentation-template-release-pptx.json",
+  "website-template-release.json",
 ]) {
   await cp(path.join(releaseDir, file), path.join(toolDir, file));
 }
@@ -145,7 +147,13 @@ async function build(label, outputFormat = "html") {
       path.join(dir, "SKILL.md"),
       `# ${label}\n${"Presentation guidance.\n".repeat(100)}`,
     );
-    if (outputFormat === "pptx") {
+    if (outputFormat === "website") {
+      await writeFile(
+        path.join(dir, "template.json"),
+        JSON.stringify({ slug: release.slug, label }),
+      );
+      await writeFile(path.join(dir, "design-system.md"), "# Design system\n");
+    } else if (outputFormat === "pptx") {
       const bloom = release.resourceId === "template:pptx-bloom-runbook";
       const palettePath = bloom
         ? "assets/bloom/palettes.json"
@@ -806,6 +814,58 @@ try {
     } finally {
       await nativeConcurrent.sql.end();
     }
+  }
+
+  const website = await build("website", "website");
+  const site = await fixture(initial, { updateHeads: false });
+  try {
+    const htmlBefore = await registryState(site.sql, initial);
+    await assert.rejects(run(publishArgs(website, true), site.env), (error) => {
+      return /--initialize-missing-heads requires --format pptx/.test(
+        error.stderr,
+      );
+    });
+    const result = await run(publishArgs(website), site.env);
+    const receipts = result.stdout.split("\n").filter((line) => {
+      return line.startsWith("PUBLISHED ");
+    });
+    assert.equal(receipts.length, website.publication.packages.length);
+    assert.ok(
+      receipts.every((line) => {
+        return line.endsWith("archiveOnly=true");
+      }),
+    );
+    const published = await registryState(site.sql, website);
+    assert.equal(published.heads.length, 0);
+    assert.equal(
+      published.archives.length,
+      website.publication.packages.length,
+    );
+    for (const pkg of website.publication.packages) {
+      const row = published.archives.find((entry) => {
+        return entry.resource_id === pkg.resourceId;
+      });
+      assert.equal(row.sha256, pkg.archive.sha256);
+      assert.equal(row.version_id, pkg.versionId);
+      assert.equal(Number(row.archive_bytes), pkg.archive.byteSize);
+      assert.equal(row.file_count, pkg.fileCount);
+      assert.equal(Number(row.total_bytes), pkg.totalSize);
+      assert.deepEqual(
+        objects.get(`private/${pkg.registryArchive.objectKey}`),
+        await readFile(path.join(website.output, pkg.archive.path)),
+      );
+    }
+    const retainedObjects = new Map(objects);
+    await run(publishArgs(website), site.env);
+    assert.deepEqual(await registryState(site.sql, website), published);
+    assert.deepEqual(objects, retainedObjects);
+    assert.deepEqual(await registryState(site.sql, initial), htmlBefore);
+    await verifyLegacy(site);
+    console.log(
+      "PASS website publication registers digest-pinned archives without HEAD privileges and reruns idempotently",
+    );
+  } finally {
+    await site.sql.end();
   }
 } finally {
   interceptPut = undefined;

@@ -163,7 +163,7 @@ class DefaultModelSettingTest {
                     DefaultModelSettings(scope, api.service, api.identity, store, { true }) {
                         throw it
                     }
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     model.foreground(true)
                     model.showSettings(SettingsDestination.Overview)
                 }
@@ -474,7 +474,7 @@ class DefaultModelSettingTest {
                     DefaultModelSettings(scope, api.service, api.identity, store, { true }) {
                         throw it
                     }
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     model.foreground(true)
                     model.showSettings(SettingsDestination.Overview)
                 }
@@ -556,7 +556,7 @@ class DefaultModelSettingTest {
                     DefaultModelSettings(scope, service, api.identity, store, { true }) {
                         if (!catalogFails || it !is ApiFailure.Http || it.status != 400) throw it
                     }
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     model.foreground(true)
                     model.showSettings(SettingsDestination.Overview)
                 }
@@ -675,7 +675,7 @@ class DefaultModelSettingTest {
                     DefaultModelSettings(scope, api.service, api.identity, store, { true }) {
                         throw it
                     }
-                compose.runOnIdle {
+                compose.runOnUiThread {
                     model.foreground(true)
                     model.showSettings(SettingsDestination.Overview)
                 }

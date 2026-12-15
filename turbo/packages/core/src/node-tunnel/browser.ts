@@ -1,18 +1,15 @@
-import {
-  openLoopbackTunnel,
-  openRelayTunnel,
-  type NodeTunnelPipeGrant,
-} from "./index";
+import type { PreparedRtc } from "./webrtc";
+import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
 
 /** One fresh, scoped browser session. Only transport establishment may fall
  * back to the relay. Never replay a service open or application bytes. */
 export async function openBrowserService(options: {
   readonly authorization: {
-    readonly localPort: number | null;
     readonly nodeId: string;
     readonly ticket: string;
   };
+  readonly rtc?: PreparedRtc;
   readonly grant: NodeTunnelPipeGrant;
   readonly version: string;
   readonly target: string;
@@ -25,16 +22,11 @@ export async function openBrowserService(options: {
     client: { kind: "web" as const, version: options.version },
     signal,
   };
-  const local = authorization.localPort
-    ? await openLoopbackTunnel({
-        ...link,
-        port: authorization.localPort,
-      }).catch(() => {
-        return null;
-      })
-    : null;
-  const session =
-    local ?? (await openRelayTunnel({ ...link, grant: options.grant }));
+  const session = await openRelayTunnel({
+    ...link,
+    grant: options.grant,
+    rtc: options.rtc,
+  });
   try {
     signal.throwIfAborted();
     if (!session.welcome.services.includes(target)) {
@@ -87,7 +79,7 @@ function counter() {
 export async function secureDesktopStream(
   stream: NodeTunnelStream,
   pairingKey: string,
-  purpose: "okou-terminal-v1" | "okou-vnc-v1" = "okou-vnc-v1",
+  purpose: "okou-screen-v1" | "okou-terminal-v1",
 ) {
   const read = exactReader(stream);
   const writer = stream.writable.getWriter();

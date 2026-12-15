@@ -207,7 +207,7 @@ const writeGithubConnectorConnection$ = command(
     );
     signal.throwIfAborted();
     return result.status === "connected"
-      ? { marketingRewardEventId: result.marketingRewardEventId }
+      ? { getStartedTaskEventId: result.getStartedTaskEventId }
       : null;
   },
 );
@@ -275,7 +275,7 @@ type GithubSetupUserConnectionResolution =
   | {
       readonly ok: true;
       readonly connected: boolean;
-      readonly marketingRewardEventId: string | null;
+      readonly getStartedTaskEventId: string | null;
     }
   | {
       readonly ok: false;
@@ -649,7 +649,7 @@ const connectGithubUserAfterSetup$ = command(
     return {
       ok: true,
       connected: true,
-      marketingRewardEventId: connected.marketingRewardEventId,
+      getStartedTaskEventId: connected.getStartedTaskEventId,
     };
   },
 );
@@ -697,9 +697,9 @@ const connectExistingGithubInstallation$ = command(
       },
       signal,
     );
-    if (connection.ok && connection.marketingRewardEventId) {
+    if (connection.ok && connection.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, connection.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
       );
     }
     return connection.ok
@@ -1085,9 +1085,9 @@ const completeGithubAppInstallationCallback$ = command(
       },
       signal,
     );
-    if (connection.ok && connection.marketingRewardEventId) {
+    if (connection.ok && connection.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, connection.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
       );
     }
     return connection.ok

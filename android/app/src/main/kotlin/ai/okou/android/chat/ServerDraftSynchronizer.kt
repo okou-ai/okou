@@ -109,12 +109,9 @@ internal class ServerDraftSynchronizer(
                             syncStatus(target.key, ComposerSync.Unsupported)
                             return@launch
                         }
-                        if (target.threadId != null && indexVersion != null)
-                            list.confirmDraftPresence(
-                                target.threadId,
-                                remote.hasContent,
-                                indexVersion,
-                            )
+                        val threadId = target.threadId
+                        if (threadId != null && indexVersion != null)
+                            list.confirmDraftPresence(threadId, remote.hasContent, indexVersion)
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()

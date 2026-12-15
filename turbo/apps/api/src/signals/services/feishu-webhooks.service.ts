@@ -16,7 +16,6 @@ import {
 
 import { feishuEventsContract } from "@okouai/api-contracts/contracts/feishu-events";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 
 import { logger } from "../../lib/log";
 import { request$ } from "../context/hono";
@@ -43,7 +42,6 @@ import {
   loadFeishuInstallationContext$,
 } from "../external/feishu-client";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import {
   safeSync,
@@ -65,10 +63,7 @@ import {
   formatFeishuMessageContent,
   parseFeishuMessageContent,
 } from "../../lib/feishu-message-content";
-import {
-  feishuOrgChangedAdminReadPlan,
-  feishuOrgChangedUserIds,
-} from "./feishu-realtime.service";
+import { publishFeishuOrgChanged$ } from "./feishu-realtime.service";
 
 const L = logger("FeishuWebhooks");
 
@@ -141,18 +136,15 @@ const markCallbackVerified$ = command(
       .set({ callbackVerifiedAt: nowDate(), updatedAt: nowDate() })
       .where(eq(feishuOrgInstallations.id, args.config.id));
     signal.throwIfAborted();
-    await (async () => {
-      const plan = feishuOrgChangedAdminReadPlan(args.config.orgId);
-      const admins = await db
-        .select(plan.columns)
-        .from(orgMembersCache)
-        .where(plan.condition);
-      const userIds = feishuOrgChangedUserIds(admins, args.config.ownerUserId);
-      if (userIds.length === 0) {
-        return;
-      }
-      await publishUserSignal(userIds, "feishu:changed");
-    })();
+    await set(
+      publishFeishuOrgChanged$,
+      {
+        orgId: args.config.orgId,
+        ownerUserId: args.config.ownerUserId,
+        useWriteDb: true,
+      },
+      signal,
+    );
   },
 );
 
@@ -410,6 +402,27 @@ const processFeishuArtifactAction$ = command(
   },
 );
 
+async function awaitBoundedPreviewStep<T>(
+  operation: Promise<T>,
+  previewSignal: AbortSignal,
+  signal: AbortSignal,
+): Promise<
+  { readonly timedOut: true } | { readonly timedOut: false; readonly value: T }
+> {
+  waitUntil(settleIncludingAbort(operation));
+  const settled = await settleIncludingAbort(
+    awaitWithSignal(operation, previewSignal),
+  );
+  signal.throwIfAborted();
+  if (!settled.ok) {
+    if (previewSignal.aborted) {
+      return { timedOut: true };
+    }
+    throw settled.error;
+  }
+  return { timedOut: false, value: settled.value };
+}
+
 const handleFeishuArtifactPreview$ = command(
   async (
     { get, set },
@@ -422,19 +435,12 @@ const handleFeishuArtifactPreview$ = command(
   ) => {
     // The provider requires a response within three seconds; optional preview work cannot hold its callback open.
     const previewSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
-    const operation = set(prepareFeishuArtifactPreview$, args, previewSignal);
-    waitUntil(settleIncludingAbort(operation));
-    const prepared = await settleIncludingAbort(
-      awaitWithSignal(operation, previewSignal),
+    const prepared = await awaitBoundedPreviewStep(
+      set(prepareFeishuArtifactPreview$, args, previewSignal),
+      previewSignal,
+      signal,
     );
-    signal.throwIfAborted();
-    if (!prepared.ok) {
-      if (previewSignal.aborted) {
-        return jsonResponse({});
-      }
-      throw prepared.error;
-    }
-    if (!prepared.value) {
+    if (prepared.timedOut || !prepared.value) {
       return jsonResponse({});
     }
     if (prepared.value.prompt) {
@@ -451,26 +457,19 @@ const handleFeishuArtifactPreview$ = command(
         ),
       );
     }
-    const rendering = set(
-      renderFeishuArtifactPreview$,
-      {
-        resource: prepared.value.resource,
-        credentials: prepared.value.credentials,
-      },
+    const rendered = await awaitBoundedPreviewStep(
+      set(
+        renderFeishuArtifactPreview$,
+        {
+          resource: prepared.value.resource,
+          credentials: prepared.value.credentials,
+        },
+        previewSignal,
+      ),
       previewSignal,
+      signal,
     );
-    waitUntil(settleIncludingAbort(rendering));
-    const rendered = await settleIncludingAbort(
-      awaitWithSignal(rendering, previewSignal),
-    );
-    signal.throwIfAborted();
-    if (!rendered.ok) {
-      if (previewSignal.aborted) {
-        return jsonResponse({});
-      }
-      throw rendered.error;
-    }
-    return jsonResponse(rendered.value);
+    return jsonResponse(rendered.timedOut ? {} : rendered.value);
   },
 );
 

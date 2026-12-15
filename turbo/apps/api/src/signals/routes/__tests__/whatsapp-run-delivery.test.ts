@@ -191,12 +191,21 @@ async function whatsappTask() {
     expect(intake).toBeGreaterThan(0);
     expect(typing).toContain(conversationId);
     expect(environment.OKOU_CURRENT_INTEGRATION).toBe("whatsapp");
-    const prompt = [execution.prompt, execution.appendSystemPrompt].join("\n");
-    expect(prompt).toContain("# WhatsApp Message Context");
-    expect(prompt).toContain("currently running inside: WhatsApp");
-    expect(prompt).toContain("okou whatsapp upload-file");
-    expect(prompt).toContain("okou whatsapp message send --help");
-    expect(prompt).toContain("/help");
+    const prompt = [
+      execution.prompt,
+      execution.appendSystemPrompt,
+      environment.OKOU_RUN_CONTEXT,
+    ].join("\n");
+    expect(execution.prompt).toContain("# WhatsApp Message Context");
+    expect(execution.prompt).toContain("/help");
+    expect(environment.OKOU_RUN_CONTEXT).toContain(
+      "currently running inside: WhatsApp",
+    );
+    expect(environment.OKOU_RUN_CONTEXT).not.toContain(
+      "# WhatsApp Message Context",
+    );
+    expect(execution.appendSystemPrompt).toContain(", whatsapp");
+    expect(execution.appendSystemPrompt).toContain("okou <channel> --help");
     expect(prompt).not.toContain("The meeting is on Tuesday.");
     expect(prompt).not.toContain("Private SMS history");
     const config = execution.integrationHeartbeat;

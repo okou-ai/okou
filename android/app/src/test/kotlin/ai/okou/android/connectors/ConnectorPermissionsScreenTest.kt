@@ -446,7 +446,7 @@ class ConnectorPermissionsScreenTest {
             }
             configure(fixture)
             val store = ViewModelStore()
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider.create(
                         store,
                         viewModelFactory {

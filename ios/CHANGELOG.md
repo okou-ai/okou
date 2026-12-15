@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.98.0](https://github.com/okou-ai/okou/compare/ios-v0.97.0...ios-v0.98.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+## [0.97.0](https://github.com/okou-ai/okou/compare/ios-v0.96.0...ios-v0.97.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** support mcp form elicitation cards in conversations ([#56321](https://github.com/okou-ai/okou/issues/56321)) ([613b59f](https://github.com/okou-ai/okou/commit/613b59fc30b91d2af9f3abe8d1cae308bedbb84d))
+
+## [0.96.0](https://github.com/okou-ai/okou/compare/ios-v0.95.1...ios-v0.96.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** display model-scoped weekly subscription usage windows ([#56345](https://github.com/okou-ai/okou/issues/56345)) ([a9bfe3d](https://github.com/okou-ai/okou/commit/a9bfe3d161aa3d63e528820e4e87649e33efeed4))
+
 ## [0.95.1](https://github.com/okou-ai/okou/compare/ios-v0.95.0...ios-v0.95.1) (2026-12-14)
 
 

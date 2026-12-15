@@ -83,4 +83,85 @@
         <item quantity="many">%d na fila</item>
         <item quantity="other">%d na fila</item>
     </plurals>
+    <string name="mail_review_filter_all">Todos</string>
+    <string name="mail_review_filter_drafts">Rascunhos</string>
+    <string name="mail_review_filter_sent">Enviados</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">Nenhum e-mail correspondente</string>
+    <string name="mail_review_filter_no_drafts">Não há rascunhos restantes</string>
+    <string name="mail_review_select_all_ready">Selecionar todos os prontos</string>
+    <string name="mail_review_select_email">Selecionar %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d selecionado</item>
+        <item quantity="many">%d selecionados</item>
+        <item quantity="other">%d selecionados</item>
+    </plurals>
+    <string name="mail_review_discard">Descartar</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Enviar %d</item>
+        <item quantity="many">Enviar %d</item>
+        <item quantity="other">Enviar %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">Enviar %d e-mail?</item>
+        <item quantity="many">Enviar %d e-mails?</item>
+        <item quantity="other">Enviar %d e-mails?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Cada e-mail será enviado separadamente.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d outro e-mail</item>
+        <item quantity="many">+%d outros e-mails</item>
+        <item quantity="other">+%d outros e-mails</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">Descartar %d rascunho?</item>
+        <item quantity="many">Descartar %d rascunhos?</item>
+        <item quantity="other">Descartar %d rascunhos?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Os rascunhos selecionados serão removidos da sua conta de e-mail. Os e-mails enviados não são afetados.</string>
+    <string name="mail_review_batch_switch_check_failed">Não foi possível verificar a disponibilidade do envio em lote. Tente novamente.</string>
+    <string name="mail_review_batch_discarding_progress">Descartando %1$d de %2$d…</string>
+    <string name="mail_review_batch_row_failed">Falhou</string>
+    <string name="mail_review_batch_row_unconfirmed">Resultado desconhecido</string>
+    <string name="mail_review_batch_row_rate_limited">Limite atingido</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d enviado</item>
+        <item quantity="many">%d enviados</item>
+        <item quantity="other">%d enviados</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d descartado</item>
+        <item quantity="many">%d descartados</item>
+        <item quantity="other">%d descartados</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d já excluído</item>
+        <item quantity="many">%d já excluídos</item>
+        <item quantity="other">%d já excluídos</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d falhou</item>
+        <item quantity="many">%d falharam</item>
+        <item quantity="other">%d falharam</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d sem confirmação</item>
+        <item quantity="many">%d sem confirmação</item>
+        <item quantity="other">%d sem confirmação</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d não enviado</item>
+        <item quantity="many">%d não enviados</item>
+        <item quantity="other">%d não enviados</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d não descartado</item>
+        <item quantity="many">%d não descartados</item>
+        <item quantity="other">%d não descartados</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d ignorado</item>
+        <item quantity="many">%d ignorados</item>
+        <item quantity="other">%d ignorados</item>
+    </plurals>
 </resources>

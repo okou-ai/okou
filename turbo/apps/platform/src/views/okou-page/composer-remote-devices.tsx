@@ -1,3 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { NodeActions } from "./remote-node-actions.tsx";
 import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import {
   ServicePermissionButton,
@@ -61,7 +63,6 @@ export function NodeShortcut({
   readonly time: number;
   readonly popover?: boolean;
 }) {
-  const { t } = useTranslation();
   const open = useSet(openThreadRemote$);
   const paired = device.connections.find((c) => {
     return c.kind === "desktop";
@@ -78,31 +79,18 @@ export function NodeShortcut({
       className="min-w-0 flex-1 py-2"
     />
   );
-  const title = t(($) => {
-    return $.remoteDesktop.view;
-  });
   const offline = host?.status === "offline";
-  const control = (desktop: boolean) => {
-    const mode = desktop ? "desktop" : "dashboard";
-    const className = desktop
-      ? buttonVariants({ variant: "quiet", size: "icon-sm" })
-      : "flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover";
-    const label = desktop ? title : undefined;
-    const content = desktop ? <Monitor size={16} aria-hidden /> : identity;
-    const button = (
-      <button
-        type="button"
-        aria-label={label}
-        className={className}
-        onClick={() => {
-          open(threadId, paired.id, device.displayName, mode);
-        }}
-      >
-        {content}
-      </button>
-    );
-    return popover ? <PopoverClose render={button} /> : button;
-  };
+  const dashboard = (
+    <button
+      type="button"
+      className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
+      onClick={() => {
+        open(threadId, paired.id, device.displayName, "dashboard");
+      }}
+    >
+      {identity}
+    </button>
+  );
   return (
     <div className="flex min-w-0 items-center gap-1 px-2">
       {offline ? (
@@ -110,12 +98,28 @@ export function NodeShortcut({
           {identity}
         </OfflineNode>
       ) : (
-        control(false)
+        <>
+          {popover ? <PopoverClose render={dashboard} /> : dashboard}
+          <NodeActions device={device} connection={paired} time={time}>
+            {(tab, Icon, label) => {
+              const button = (
+                <Button
+                  variant="quiet"
+                  size="icon-xs"
+                  aria-label={label}
+                  showTooltip
+                  onClick={() => {
+                    open(threadId, paired.id, device.displayName, tab);
+                  }}
+                >
+                  <Icon size={16} aria-hidden />
+                </Button>
+              );
+              return popover ? <PopoverClose render={button} /> : button;
+            }}
+          </NodeActions>
+        </>
       )}
-      {!offline &&
-        paired.supportsRemoteDesktop &&
-        (device.ownerAccess || deviceAccessAllowed(device, time, "desktop")) &&
-        control(true)}
       {device.services ? (
         <ServicePermissionButton
           device={device}
@@ -209,7 +213,7 @@ function ComposerDeviceRow({
             }
           >
             {t(($) => {
-              return $.remoteDesktop.view;
+              return $.remoteDesktop.title;
             })}
           </PopoverClose>
         )}
@@ -427,7 +431,17 @@ export function useComposerDevices() {
   return { mount, load, devices, time, allowed, expiry };
 }
 
-export function ComposerRemoteDevicesMenu({
+export function ComposerRemoteDevicesMenu(
+  props: Parameters<typeof LegacyDeviceMenu>[0],
+) {
+  const computers = useLastResolved(computersEnabled$);
+  return computers ? (
+    <ChatConnectorMenu {...props} footer={null} />
+  ) : (
+    <LegacyDeviceMenu {...props} />
+  );
+}
+function LegacyDeviceMenu({
   signals,
   onOpenAddDialog,
 }: {

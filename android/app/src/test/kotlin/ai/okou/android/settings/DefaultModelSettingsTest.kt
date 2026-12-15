@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UserModels
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
@@ -801,6 +802,47 @@ class DefaultModelSettingsTest {
             val expanded = model.state.first { it.effort == ModelEffort.ULTRA }
             assertTrue(ModelEffort.ULTRA in checkNotNull(expanded.selected).efforts)
             assertTrue(fixture.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun modelCatalogPropagatesEveryProviderIntoChoices() = runTest {
+        ChatListApiFixture().use { api ->
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/v2/models") {
+                    jsonResponse(
+                        """
+                        {
+                          "preference": {"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},
+                          "models": [
+                            {"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},
+                            {"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},
+                            {"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},
+                            {"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},
+                            {"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}
+                          ]
+                        }
+                        """
+                            .trimIndent(),
+                    )
+                } else {
+                    previous(request)
+                }
+            }
+            val model = model(api)
+            model.showSettings(SettingsDestination.Overview)
+            model.foreground(true)
+            val choices = checkNotNull(model.state.first { it.options != null }.options).choices
+            assertEquals(
+                mapOf(
+                    "okou-pro" to UserModelsModelsItemProvider.BUILT_IN,
+                    "gpt-5" to UserModelsModelsItemProvider.CODEX,
+                    "claude-sonnet" to UserModelsModelsItemProvider.CLAUDE,
+                    "gemini-3" to UserModelsModelsItemProvider.ANTIGRAVITY,
+                ),
+                choices.associate { it.id to it.provider },
+            )
         }
     }
 }

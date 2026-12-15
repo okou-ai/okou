@@ -3,7 +3,8 @@
 //! prompts; it streams NDJSON control messages on stdin and the node reports
 //! readiness on stdout. stdin EOF means the parent exited.
 
-use std::collections::HashSet;
+use futures_util::{StreamExt, stream::FuturesUnordered};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +14,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::server;
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::{self, WakeDispatcher};
@@ -24,7 +24,6 @@ const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
     pub app_version: String,
-    pub port: u16,
     pub home: PathBuf,
     /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
     pub dev_node_id: Option<String>,
@@ -40,9 +39,16 @@ enum ControlMessage {
         host_id: Option<String>,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
+        #[serde(default)]
+        native_screen: bool,
     },
     PipeWake {
         payload: serde_json::Value,
+    },
+    #[serde(rename_all = "camelCase")]
+    RtcSignal {
+        pipe_id: String,
+        data: serde_json::Value,
     },
     PrepareUpdate,
     AccessRevoked,
@@ -65,17 +71,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
-    let listener = server::bind(options.port)
-        .await
-        .map_err(|err| format!("Could not bind the node port: {err}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|err| format!("Could not read the node port: {err}"))?
-        .port();
-    let server_task = tokio::spawn(server::serve(listener, ctx.clone()));
     let ready = serde_json::json!({
         "type": "ready",
-        "port": port,
+        "trickle": true,
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
     let mut stdout = tokio::io::stdout();
@@ -86,9 +84,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     stdout.flush().await.map_err(|err| err.to_string())?;
 
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
+    let mut signals = HashMap::new();
+    let mut completed = FuturesUnordered::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut preparing = false;
-    let mut admission = None;
+    let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
     loop {
         let line = tokio::select! {
@@ -96,13 +96,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 Ok(Some(line)) => line,
                 _ => break,
             },
+            Some((pipe_id, channel)) = completed.next(), if !completed.is_empty() => {
+                signals.remove(&pipe_id);
+                let done = serde_json::json!({"type": "rtcDone", "channel": channel});
+                stdout.write_all(format!("{done}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             _ = retry.tick(), if preparing => {
-                // Control messages are serialized here. Freeze loopback admission
-                // in the same decision that confirms all existing work is gone.
-                if let Ok(guard) = ctx.loopback.clone().try_write_owned()
-                    && wakes.idle() && !ctx.has_active_sessions()
+                if wakes.idle() && !ctx.has_active_sessions()
                     && ctx.terminals.is_empty() && super::exec_job::idle() {
-                    admission = Some(guard);
+                    update_ready = true;
                     preparing = false;
                     stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
@@ -125,7 +129,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 host_id,
                 workspaces,
                 permissions,
+                native_screen,
             } => {
+                let enabled =
+                    native_screen && permissions.screen_recording && permissions.accessibility;
+                ctx.native_screen.send_if_modified(|active| {
+                    let changed = *active != enabled;
+                    *active = enabled;
+                    changed
+                });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
                         state.node_id = host_id;
@@ -134,10 +146,21 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.permissions = Some(permissions);
                 });
             }
-            ControlMessage::PrepareUpdate => preparing = admission.is_none(),
+            ControlMessage::PrepareUpdate => preparing = !update_ready,
             ControlMessage::PipeWake { payload } => {
-                if admission.is_none() {
-                    wakes.dispatch(&payload);
+                if !update_ready {
+                    wakes.dispatch(&payload, |pipe_id, channel, sender| {
+                        signals.insert(pipe_id.clone(), sender.clone());
+                        completed.push(async move {
+                            sender.closed().await;
+                            (pipe_id, channel)
+                        });
+                    });
+                }
+            }
+            ControlMessage::RtcSignal { pipe_id, data } => {
+                if let Some(sender) = signals.get(&pipe_id) {
+                    let _ = sender.try_send(data);
                 }
             }
             ControlMessage::AgentAccessRevoked => {
@@ -158,7 +181,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     tokio::time::sleep_until(grace_deadline).await;
-    server_task.abort();
     Ok(())
 }
 

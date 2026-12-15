@@ -9,12 +9,10 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
 import ai.okou.android.settings.availableResetCredits
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -32,9 +30,8 @@ class CodexResetModel
 internal constructor(
     private val service: CodexResetService,
     private val onFailure: (ApiFailure) -> Unit,
-    recovered: Map<ResetRequest, Entry> = emptyMap(),
-    invalidations: Flow<Unit> = emptyFlow(),
-) : ViewModel() {
+    private val scope: CoroutineScope,
+) {
     internal enum class Phase {
         Reading,
         Ready,
@@ -52,17 +49,14 @@ internal constructor(
         val outcome: ResetSubscriptionResultOutcome? = null,
     )
 
-    private val mutable = MutableStateFlow(recovered)
-    private val visible = VisibleConversationCards<ResetRequest>()
-    private val refreshAgain = mutableSetOf<ResetRequest>()
+    private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
+    private val cards = ConversationCardTracker<ResetRequest>(scope)
     private val refreshingCompleted = mutableSetOf<ResetRequest>()
-    private val recent = RecentConversationEntries<ResetRequest>()
     internal val state = mutable.asStateFlow()
 
-    init {
-        for (request in recovered.keys) pruneInactive(request)
-        viewModelScope.launch {
-            invalidations.collect { for (request in visible.keys) refresh(request) }
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (changes.resync || changes.runModels) {
+            for (request in cards.visibleKeys) refresh(request)
         }
     }
 
@@ -71,28 +65,13 @@ internal constructor(
     internal fun observe(request: ResetRequest): Flow<Entry> =
         mutable.observeEntry(request, Entry())
 
-    internal fun recoveryEntries(): Map<ResetRequest, Entry> = buildMap {
-        for ((request, entry) in mutable.value) {
-            val phase =
-                when (entry.phase) {
-                    Phase.Applying -> Phase.RetryApply
-                    Phase.RetryApply,
-                    Phase.ResetDone -> entry.phase
-                    else -> continue
-                }
-            put(request, entry.copy(phase = phase))
-        }
-    }
-
     internal fun activate(request: ResetRequest) {
-        if (!visible.enter(request)) return
-        recent.remove(request)
+        if (!cards.activate(request)) return
         refresh(request)
     }
 
     internal fun deactivate(request: ResetRequest) {
-        visible.leave(request)
-        pruneInactive(request)
+        if (cards.deactivate(request)) pruneInactive(request)
     }
 
     internal fun reset(request: ResetRequest, reviewed: SubscriptionItem) {
@@ -113,13 +92,13 @@ internal constructor(
 
     private fun refresh(request: ResetRequest) {
         if (request in refreshingCompleted) {
-            refreshAgain.add(request)
+            cards.requestPending(request)
             return
         }
         when (mutable.value[request]?.phase) {
             Phase.Reading,
             Phase.CheckingReset,
-            Phase.Applying -> refreshAgain.add(request)
+            Phase.Applying -> cards.requestPending(request)
             Phase.ResetDone -> refreshCompleted(request, mutable.value.getValue(request))
             else -> read(request)
         }
@@ -129,10 +108,10 @@ internal constructor(
         val previous = mutable.value[request]
         if (previous != null && previous.phase !in setOf(Phase.Ready, Phase.ReadFailed)) return
         put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val entry =
-                    readWithBoundedRetry({ viewModelScope.isActive }) {
+                    readWithBoundedRetry({ scope.isActive }) {
                         resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
                     }
                 put(request, entry ?: Entry(Phase.Unavailable))
@@ -146,11 +125,10 @@ internal constructor(
 
     private fun refreshCompleted(request: ResetRequest, entry: Entry) {
         refreshingCompleted.add(request)
-        recent.remove(request)
-        viewModelScope.launch {
+        cards.markActive(request)
+        scope.launch {
             try {
-                val account =
-                    readWithBoundedRetry({ viewModelScope.isActive }) { resetAccount(request) }
+                val account = readWithBoundedRetry({ scope.isActive }) { resetAccount(request) }
                 put(request, entry.copy(account = account))
             } catch (error: ApiFailure) {
                 if (error.targetUnavailable()) put(request, entry.copy(account = null))
@@ -166,7 +144,7 @@ internal constructor(
         val initial =
             entry.copy(phase = if (reviewed == null) Phase.Applying else Phase.CheckingReset)
         put(request, initial)
-        viewModelScope.launch {
+        scope.launch {
             var submission = initial
             try {
                 if (reviewed != null) {
@@ -191,7 +169,7 @@ internal constructor(
                 fail(request, submission, error, Phase.RetryApply)
             } finally {
                 if (mutable.value[request]?.phase == Phase.ResetDone) {
-                    refreshAgain.remove(request)
+                    cards.clearPending(request)
                     refresh(request)
                 } else {
                     drainRefresh(request)
@@ -201,7 +179,7 @@ internal constructor(
     }
 
     private fun drainRefresh(request: ResetRequest) {
-        if (refreshAgain.remove(request) && request in visible.keys) refresh(request)
+        if (cards.takePending(request) && cards.isVisible(request)) refresh(request)
         pruneInactive(request)
     }
 
@@ -217,14 +195,14 @@ internal constructor(
     }
 
     private fun put(request: ResetRequest, entry: Entry) {
-        recent.remove(request)
+        cards.markActive(request)
         mutable.update { it + (request to entry) }
     }
 
     private fun pruneInactive(request: ResetRequest) {
         val entries = mutable.value
         val entry = entries[request] ?: return
-        if (request in visible.keys || request in refreshAgain || request in refreshingCompleted)
+        if (cards.isVisible(request) || cards.hasPending(request) || request in refreshingCompleted)
             return
         val retain =
             when (entry.phase) {
@@ -235,7 +213,7 @@ internal constructor(
                 Phase.ReadFailed -> entry.account != null
                 else -> return
             }
-        val evicted = recent.keyToEvict(request, retain) ?: return
+        val evicted = cards.keyToEvict(request, retain) ?: return
         mutable.value = entries - evicted
     }
 }

@@ -23,7 +23,9 @@ import {
 import {
   CreditAdditionTable,
   CreditBalanceCard,
+  CreditSegmentBar,
   type CreditAddition,
+  type CreditBarSegment,
 } from "../../org-manage/org-usage-tab.tsx";
 import { UserAvatar } from "../../../../components/avatar.tsx";
 import { isOrgAdmin$ } from "../../../../../signals/org.ts";
@@ -54,21 +56,13 @@ import {
 } from "../../../../../signals/okou-page/settings/personal-usage-record.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 
-interface UsagePackSegment {
-  readonly key: "purchased" | "bonus";
-  readonly credits: number;
-  readonly label: string;
-  readonly color: string;
-  readonly expiresAt: string | undefined;
-}
-
 type UsagePackMemberCredit = NonNullable<
   UsagePackCreditsResponse["memberCredits"]
 >[number];
 
 function earliestExpiry(
   data: UsagePackCreditsResponse,
-  grantType: UsagePackSegment["key"],
+  grantType: "purchased" | "bonus",
 ): string | undefined {
   return data.creditGrants
     .filter((grant) => {
@@ -80,111 +74,72 @@ function earliestExpiry(
     .sort()[0];
 }
 
-function usagePackSegments(
+function useUsagePackBreakdown(
   data: UsagePackCreditsResponse,
-  purchasedLabel: string,
-  bonusLabel: string,
-): readonly UsagePackSegment[] {
-  const segments: readonly UsagePackSegment[] = [
-    {
-      key: "purchased",
-      credits: data.purchasedCredits,
-      label: purchasedLabel,
-      color: "bg-credit-plan-pro",
-      expiresAt: earliestExpiry(data, "purchased"),
-    },
-    {
-      key: "bonus",
-      credits: data.bonusCredits,
-      label: bonusLabel,
-      color: "bg-credit-promotional",
-      expiresAt: earliestExpiry(data, "bonus"),
-    },
-  ];
-  return segments.filter((segment) => {
-    return segment.credits > 0;
-  });
-}
-
-function usagePackCreditAdditions(
-  data: UsagePackCreditsResponse,
-  purchasedLabel: string,
-  bonusLabel: string,
-): readonly CreditAddition[] {
-  return data.creditGrants.map((grant) => {
-    return {
-      ...grant,
-      label: grant.grantType === "purchased" ? purchasedLabel : bonusLabel,
-    };
-  });
-}
-
-function UsagePackSegmentBar({
-  segments,
-  testIdPrefix,
-  totalCredits,
-}: {
-  segments: readonly UsagePackSegment[];
-  testIdPrefix: string;
-  totalCredits: number;
-}) {
+  testIdPrefix: string,
+): {
+  readonly segments: readonly CreditBarSegment[];
+  readonly additions: readonly CreditAddition[];
+} {
   const { t } = useTranslation();
   const dateFormat = useGet(monthDayYearFormat$);
   const numberFormat = useGet(numberFormat$);
-  return (
-    <TooltipProvider delay={100}>
-      <div
-        data-testid={`${testIdPrefix}-bar`}
-        className="mt-4 flex h-2 w-full gap-[3px]"
-      >
-        {segments.map((segment) => {
-          const formattedCredits = numberFormat.format(segment.credits);
-          const expiryLabel = segment.expiresAt
-            ? t(
-                ($) => {
-                  return $.billing.usage.expires;
-                },
-                { date: dateFormat.format(new Date(segment.expiresAt)) },
-              )
-            : undefined;
-          const accessibleLabel = expiryLabel
-            ? `${segment.label} — ${formattedCredits}. ${expiryLabel}`
-            : `${segment.label} — ${formattedCredits}`;
-          return (
-            <Tooltip key={segment.key}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    data-testid={`${testIdPrefix}-${segment.key}`}
-                    aria-label={accessibleLabel}
-                    className={`h-2 ${segment.color} cursor-default first:rounded-l-full last:rounded-r-full ring-0 outline-none transition-shadow hover:z-10 hover:ring-2 hover:ring-foreground/30 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-foreground/30`}
-                    style={{
-                      width: `${(segment.credits / totalCredits) * 100}%`,
-                    }}
-                  />
-                }
-              />
-              <TooltipContent
-                side="top"
-                sideOffset={8}
-                className="border shadow-md bg-popover! text-popover-foreground!"
-              >
-                <div className="font-medium text-foreground">
-                  {segment.label} — {formattedCredits}
-                </div>
-                {expiryLabel ? (
-                  <div className="mt-0.5 text-muted-foreground">
-                    {expiryLabel}
-                  </div>
-                ) : null}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-    </TooltipProvider>
+  const purchasedLabel = t(($) => {
+    return $.billing.usage.usagePack.purchased;
+  });
+  const bonusLabel = t(($) => {
+    return $.billing.usage.usagePack.bonus;
+  });
+  const rawSegments = [
+    {
+      key: "purchased" as const,
+      credits: data.purchasedCredits,
+      label: purchasedLabel,
+      color: "bg-credit-plan-pro",
+    },
+    {
+      key: "bonus" as const,
+      credits: data.bonusCredits,
+      label: bonusLabel,
+      color: "bg-credit-promotional",
+    },
+  ];
+  const segments: readonly CreditBarSegment[] = rawSegments
+    .filter((segment) => {
+      return segment.credits > 0;
+    })
+    .map((segment) => {
+      const expiresAt = earliestExpiry(data, segment.key);
+      const description = expiresAt
+        ? t(
+            ($) => {
+              return $.billing.usage.expires;
+            },
+            { date: dateFormat.format(new Date(expiresAt)) },
+          )
+        : undefined;
+      const formattedCredits = numberFormat.format(segment.credits);
+      return {
+        key: segment.key,
+        credits: segment.credits,
+        label: segment.label,
+        color: segment.color,
+        description,
+        testId: `${testIdPrefix}-${segment.key}`,
+        ariaLabel: description
+          ? `${segment.label} — ${formattedCredits}. ${description}`
+          : `${segment.label} — ${formattedCredits}`,
+      };
+    });
+  const additions: readonly CreditAddition[] = data.creditGrants.map(
+    (grant) => {
+      return {
+        ...grant,
+        label: grant.grantType === "purchased" ? purchasedLabel : bonusLabel,
+      };
+    },
   );
+  return { segments, additions };
 }
 
 function UsagePackCreditDetails({
@@ -194,41 +149,19 @@ function UsagePackCreditDetails({
   data: UsagePackCreditsResponse;
   testIdPrefix?: string;
 }) {
-  const { t } = useTranslation();
-  const purchasedLabel = t(($) => {
-    return $.billing.usage.usagePack.purchased;
-  });
-  const bonusLabel = t(($) => {
-    return $.billing.usage.usagePack.bonus;
-  });
-  const segments = usagePackSegments(data, purchasedLabel, bonusLabel);
-  const additions = usagePackCreditAdditions(data, purchasedLabel, bonusLabel);
-
+  const { segments, additions } = useUsagePackBreakdown(data, testIdPrefix);
   return (
     <>
-      {data.totalCredits > 0 && segments.length > 0 ? (
-        <UsagePackSegmentBar
-          segments={segments}
-          testIdPrefix={testIdPrefix}
-          totalCredits={data.totalCredits}
-        />
-      ) : null}
+      <CreditSegmentBar
+        barTestId={`${testIdPrefix}-bar`}
+        segments={segments}
+        total={data.totalCredits}
+      />
       <CreditAdditionTable
         grants={additions}
         testIdPrefix={`${testIdPrefix}-grants`}
       />
     </>
-  );
-}
-
-function UsagePackCreditTitle() {
-  const { t } = useTranslation();
-  return (
-    <p className="text-sm font-semibold text-foreground">
-      {t(($) => {
-        return $.billing.usage.usagePack.title;
-      })}
-    </p>
   );
 }
 
@@ -239,11 +172,16 @@ function UsagePackCreditHeader({
   action?: ReactNode;
   totalCredits: number;
 }) {
+  const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
     <div className="flex items-baseline justify-between gap-3">
       <div className="flex items-center gap-1">
-        <UsagePackCreditTitle />
+        <p className="text-sm font-semibold text-foreground">
+          {t(($) => {
+            return $.billing.usage.usagePack.title;
+          })}
+        </p>
         {action}
       </div>
       <p className="text-xl font-medium tabular-nums text-foreground">
@@ -260,16 +198,6 @@ function usagePackMemberName(member: OrgMember): string {
     })
     .join(" ");
   return fullName || member.email;
-}
-
-function emptyMemberCredits(memberId: string): UsagePackMemberCredit {
-  return {
-    memberId,
-    totalCredits: 0,
-    purchasedCredits: 0,
-    bonusCredits: 0,
-    creditGrants: [],
-  };
 }
 
 interface UsagePackMemberRow {
@@ -362,19 +290,10 @@ function UsagePackMemberCreditAdditions({
 }
 
 function UsagePackMemberCard({ row }: { row: UsagePackMemberRow }) {
-  const { t } = useTranslation();
   const expandedMemberId = useGet(usagePackMemberAdditionsExpandedMemberId$);
   const { member, credits } = row;
   const testIdPrefix = `usage-pack-member-${member.userId}`;
-  const purchasedLabel = t(($) => {
-    return $.billing.usage.usagePack.purchased;
-  });
-  const bonusLabel = t(($) => {
-    return $.billing.usage.usagePack.bonus;
-  });
-  const grants = usagePackCreditAdditions(credits, purchasedLabel, bonusLabel);
-  const segments = usagePackSegments(credits, purchasedLabel, bonusLabel);
-  const expanded = expandedMemberId === member.userId;
+  const { segments, additions } = useUsagePackBreakdown(credits, testIdPrefix);
   return (
     <div
       role="listitem"
@@ -383,66 +302,20 @@ function UsagePackMemberCard({ row }: { row: UsagePackMemberRow }) {
     >
       <div className="px-5 py-4">
         <UsagePackMemberHeader credits={credits} member={member} />
-
-        {credits.totalCredits > 0 && segments.length > 0 ? (
-          <UsagePackSegmentBar
-            segments={segments}
-            testIdPrefix={testIdPrefix}
-            totalCredits={credits.totalCredits}
-          />
-        ) : null}
+        <CreditSegmentBar
+          barTestId={`${testIdPrefix}-bar`}
+          segments={segments}
+          total={credits.totalCredits}
+        />
         <UsagePackMemberCreditAdditions
-          expanded={expanded}
-          grants={grants}
+          expanded={expandedMemberId === member.userId}
+          grants={additions}
           memberId={member.userId}
           testIdPrefix={testIdPrefix}
         />
       </div>
     </div>
   );
-}
-
-function UsagePackMemberList({
-  rows,
-}: {
-  rows: readonly UsagePackMemberRow[];
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="list"
-      aria-label={t(($) => {
-        return $.billing.usage.usagePack.members;
-      })}
-      className="space-y-3"
-    >
-      {rows.map((row) => {
-        return <UsagePackMemberCard key={row.member.userId} row={row} />;
-      })}
-    </div>
-  );
-}
-
-function UsagePackMemberBalances({
-  memberCredits,
-  members,
-}: {
-  memberCredits: NonNullable<UsagePackCreditsResponse["memberCredits"]>;
-  members: readonly OrgMember[];
-}) {
-  const creditsByMember = new Map(
-    memberCredits.map((credits) => {
-      return [credits.memberId, credits] as const;
-    }),
-  );
-  const rows = members.map((member) => {
-    return {
-      member,
-      credits:
-        creditsByMember.get(member.userId) ?? emptyMemberCredits(member.userId),
-    };
-  });
-  return <UsagePackMemberList rows={rows} />;
 }
 
 function UsagePackMemberBalancesDialog({
@@ -464,6 +337,11 @@ function UsagePackMemberBalancesDialog({
   ) {
     return null;
   }
+  const creditsByMember = new Map(
+    memberCredits.map((credits) => {
+      return [credits.memberId, credits] as const;
+    }),
+  );
   return (
     <Dialog
       open={open}
@@ -528,44 +406,37 @@ function UsagePackMemberBalancesDialog({
           data-testid="usage-pack-members-dialog-scroll-area"
           className="min-h-0 overflow-y-auto px-6 py-5"
         >
-          <UsagePackMemberBalances
-            memberCredits={memberCredits}
-            members={membersLoadable.data}
-          />
+          <div
+            role="list"
+            aria-label={t(($) => {
+              return $.billing.usage.usagePack.members;
+            })}
+            className="space-y-3"
+          >
+            {membersLoadable.data.map((member) => {
+              const credits = creditsByMember.get(member.userId) ?? {
+                memberId: member.userId,
+                totalCredits: 0,
+                purchasedCredits: 0,
+                bonusCredits: 0,
+                creditGrants: [],
+              };
+              return (
+                <UsagePackMemberCard
+                  key={member.userId}
+                  row={{ member, credits }}
+                />
+              );
+            })}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function UsagePackCreditActions({
-  loading,
-  onConfigure,
-}: {
-  loading: boolean;
-  onConfigure: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="-mx-5 -mb-4 mt-4 flex items-center justify-end gap-3 border-t border-border px-5 py-[18px]">
-      <Button
-        type="button"
-        variant="default"
-        size="sm"
-        data-testid="usage-pack-credit-configure"
-        disabled={loading}
-        onClick={onConfigure}
-      >
-        {loading ? <Loader2 className="animate-spin" /> : null}
-        {t(($) => {
-          return $.billing.plans.usagePacks.configurePackages;
-        })}
-      </Button>
-    </div>
-  );
-}
-
 function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
+  const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const capabilities = useLastResolved(orgPlanCapabilities$);
   const [configureLoadable, openConfiguration] = useLoadableSet(
@@ -577,6 +448,7 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
   }
   const data =
     creditsLoadable.state === "hasData" ? creditsLoadable.data : null;
+  const configuring = configureLoadable.state === "loading";
 
   return (
     <div
@@ -602,15 +474,26 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
           />
           <UsagePackCreditDetails data={data} />
           {isAdmin && capabilities?.showUsagePack ? (
-            <UsagePackCreditActions
-              loading={configureLoadable.state === "loading"}
-              onConfigure={() => {
-                detach(
-                  openConfiguration("member_packages", pageSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            />
+            <div className="-mx-5 -mb-4 mt-4 flex items-center justify-end gap-3 border-t border-border px-5 py-[18px]">
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                data-testid="usage-pack-credit-configure"
+                disabled={configuring}
+                onClick={() => {
+                  detach(
+                    openConfiguration("member_packages", pageSignal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                {configuring ? <Loader2 className="animate-spin" /> : null}
+                {t(($) => {
+                  return $.billing.plans.usagePacks.configurePackages;
+                })}
+              </Button>
+            </div>
           ) : null}
         </>
       ) : null}

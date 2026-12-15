@@ -4,6 +4,10 @@
     <string name="chat_resources">चैट के संसाधन</string>
     <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
     <string name="artifact_title">आर्टिफ़ैक्ट</string>
+    <string name="artifact_scope_reply_content">जवाब की सामग्री</string>
+    <string name="artifact_scope_message_attachments">मैसेज के अटैचमेंट</string>
+    <string name="artifact_scope_unsent_images">भेजे जाने वाले चित्र</string>
+    <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
     <string name="artifact_search">आर्टिफ़ैक्ट खोजें</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
     <string name="artifact_return_list">आर्टिफ़ैक्ट सूची पर वापस जाएँ</string>

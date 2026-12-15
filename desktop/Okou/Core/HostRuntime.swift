@@ -185,16 +185,13 @@ public actor HostRuntime {
     }
   }
   private func body() async -> JSONValue {
-    var fields: [String: JSONValue] = [
+    let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(await executor.supportedCapabilities()),
       "permissions": permissions,
     ]
-    if let local = await executor.node.currentEndpoint() {
-      fields["localPort"] = .number(Double(local.port))
-    }
     return .object(fields)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
@@ -229,8 +226,11 @@ public actor HostRuntime {
     state.lastError = nil
     state.updateRequired = false
     state.minimumSupportedVersion = nil
-    await executor.node.setEndpointObserver { [weak self] in
+    await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
+    }
+    await executor.node.setOfferRelease { [notifications] name in
+      await notifications.releaseOffer(name)
     }
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
@@ -614,12 +614,10 @@ public actor HostRuntime {
           requestAccessSync(generation: current, connection: connection)
           scheduleNotificationReport("ready", connection: connection)
         case .pipeWake(let payload):
-          // Launch direct pipe hosts concurrently in the background so multiple
-          // runs never block each other.
-          let executor = self.executor
-          Task {
-            _ = await executor.handlePipeWake(payload)
-          }
+          // Order the stdin writes. The node runs each accepted wake concurrently.
+          await executor.handlePipeWake(payload)
+        case .rtcSignal(let pipeId, let data):
+          await executor.node.forwardRtcSignal(pipeId: pipeId, data: data)
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .agentAccessRevoked:

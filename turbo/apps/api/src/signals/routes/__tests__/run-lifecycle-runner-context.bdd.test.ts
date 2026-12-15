@@ -28,7 +28,6 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { PRESENTATION_DELIVERY_INSTRUCTION } from "@okouai/core/presentation-generation-instructions";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
@@ -799,30 +798,32 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const orderedSnippets = [
         "# Identity",
         "Your name is Okou.",
-        "# Execution Time Limit",
-        "maximum execution time of 2 hours",
+        "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
-        "okou workflow automation --help",
-        "okou browser use",
-        "- Managed research data:",
+        "okou <channel> --help",
+        "slack, imessage",
+        "explicit authorization",
+        "okou browser --help",
+        "okou remote --help",
         "okou data tools",
-        "okou chat send --thread-id <thread-id>",
-        "okou slack message send --help",
-        "okou host <dir> --site <slug> [--spa]",
-        "okou connector search <service-name>",
-        "okou generate -h",
-        "okou connector permission-request",
-        "okou instructions view",
-        "Create and edit durable content with `--instruction` or `--instruction-file`",
+        "okou connector search",
+        "workflow-setup first",
+        "okou wallet guide",
+        "okou generate <type> --help",
+        "okou host screenshot",
+        "okou artifact --help",
+        "Change Memory or Instructions only on explicit request",
         "# Current User Info",
         "Name: Ava Lin",
         `Email: ${actor.email}`,
         "Timezone: America/Los_Angeles",
         "# Current Integration",
         "You are currently running inside: Web",
-        "# Integration Note",
-        "okou web upload-file -h",
+        "Web email is draft-only",
+        "okou mail link --help",
+        "Reuse draft and review URL",
+        "# Restricted Explicit Content",
       ];
       let cursor = -1;
       for (const snippet of orderedSnippets) {
@@ -1099,22 +1100,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       const secondPrompt = secondRun.execution.appendSystemPrompt ?? "";
-      expect(secondPrompt).toContain("okou banking access-request");
-      expect(secondPrompt).toContain("account-scoped, expiring grant");
-      expect(secondPrompt).toContain(
-        "you MUST use `okou banking`, not Data Router market data tools",
-      );
-      expect(secondPrompt).toContain("balances, transactions");
-      expect(secondPrompt).toContain("cash flow");
-      expect(secondPrompt).toContain(
-        "Do not give generic banking-app directions",
-      );
-      expect(secondPrompt).toContain(
-        "Make the callback prompt preserve the original task",
-      );
-      expect(secondPrompt).toContain(
-        "run `okou banking accounts`, then use `okou banking balances`",
-      );
+      expect(secondPrompt).toContain("okou banking --help");
+      expect(secondPrompt).toContain("Require account grant");
+      expect(secondPrompt).toContain("Never request pasted data");
     },
   );
 
@@ -1140,7 +1128,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(prompt).not.toContain("# Built-in image model");
       expect(prompt).not.toContain("--provider built-in");
 
-      expect(prompt).toContain("Managed research data");
+      expect(prompt).toContain("Public: okou data tools");
       expect(prompt).toContain("okou generate <type>");
       expect(prompt).toContain("okou connector search");
       expect(prompt).toContain("okou data describe <tool>");
@@ -1198,12 +1186,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const prompt = launched.execution.appendSystemPrompt ?? "";
 
       for (const expectedSnippet of [
-        "okou remote list --json",
-        "okou remote request-access",
-        "okou remote exec",
-        "`--stdin`",
-        "okou remote upload",
-        "okou remote download",
+        "okou remote --help",
+        "okou remote guide",
+        "Deletion requires an explicit request",
       ]) {
         expect(prompt).toContain(expectedSnippet);
       }
@@ -1267,7 +1252,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(launched.execution.prompt).toContain(requestText);
       const systemPrompt = launched.execution.appendSystemPrompt ?? "";
       const activeInput = steered.body.input;
-      expect(activeInput).not.toBeNull();
       if (!activeInput) {
         throw new Error("Expected active steerable input for Schoolhouse deck");
       }
@@ -1300,7 +1284,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(systemPrompt).not.toContain(
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
+      expect(systemPrompt).toContain("okou generate presentation --help");
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
@@ -1359,7 +1343,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(launched.execution.prompt).toContain(requestText);
       const systemPrompt = launched.execution.appendSystemPrompt ?? "";
       const activeInput = steered.body.input;
-      expect(activeInput).not.toBeNull();
       if (!activeInput) {
         throw new Error("Expected active steerable input for Schoolhouse deck");
       }
@@ -1392,7 +1375,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(systemPrompt).not.toContain(
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
+      expect(systemPrompt).toContain("okou generate presentation --help");
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );

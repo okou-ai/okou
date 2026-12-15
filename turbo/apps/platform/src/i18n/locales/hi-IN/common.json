@@ -3,92 +3,14 @@
     "close": "बंद करें"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex त्रुटि",
-      "commandStatus": "कमांड {{status}}",
-      "contextCompaction": "संदर्भ संकुचित किया गया",
-      "error": "त्रुटि: {{error}}",
-      "fileChangeKind": "परिवर्तन",
-      "fileOperationCompleted": "फ़ाइल कार्रवाई पूरी हुई",
-      "fileOperationStatus": "फ़ाइल संचालन {{status}}",
-      "fileReadCompleted": "फ़ाइल पढ़ना पूरा हुआ",
-      "fileReadStatus": "फ़ाइल पढ़ें {{status}}",
-      "filesChanged": "[फ़ाइलें] फ़ाइलें बदल गईं:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "आईडी: {{id}}",
-      "item": "वस्तु",
-      "moreChanges_one": "- ... +{{count}} अधिक परिवर्तन",
-      "moreChanges_other": "- ... +{{count}} अधिक परिवर्तन",
-      "moreSteps_one": "- ... +{{count}} और चरण",
-      "moreSteps_other": "- ... +{{count}} और चरण",
-      "planPrefix": "[योजना]",
-      "planStatus": {
-        "completed": "पुरा होना",
-        "inProgress": "प्रगति पर है",
-        "pending": "लंबित",
-        "step": "कदम"
-      },
-      "status": "स्थिति: {{status}}",
-      "statusDetail": "स्थिति: {{status}}",
-      "subAgentActivity": {
-        "completed": "उप-एजेंट पूरा हुआ",
-        "interacted": "उप-एजेंट से बातचीत की",
-        "interrupted": "उप-एजेंट बाधित हुआ",
-        "started": "उप-एजेंट शुरू हुआ"
-      },
-      "turnFailed": "टर्न विफल",
-      "turnStatus": "{{status}} चालू करें",
-      "warning": "[चेतावनी] {{message}}",
-      "warningFallback": "Codex चेतावनी"
-    },
     "context": {
-      "access": "ऐक्सेस",
-      "cleanupPaths": "क्लीनअप पथ",
-      "environmentMapping": "पर्यावरण मानचित्रण",
-      "featureFlags": "फ़ीचर झंडे",
-      "filterSkills": "नाम या पथ से स्किल्स फ़िल्टर करें",
-      "firewalls": "फ़ायरवाल",
-      "mountKind": {
-        "instructions": "निर्देश",
-        "memory": "मेमोरी",
-        "skill": "स्किल",
-        "template": "टेम्पलेट"
-      },
-      "mountOutcome": {
-        "applied": "लागू किया गया",
-        "empty": "खाली",
-        "failed": "विफल",
-        "reused": "पुनः उपयोग किया गया",
-        "skipped": "छोड़ा गया"
-      },
-      "mountPath": "पर्वत पथ",
-      "name": "नाम",
-      "networkPolicies": "नेटवर्क नीतियाँ",
-      "noMatchingSkills": "कोई मिलान स्किल नहीं",
-      "none": "कोई नहीं",
-      "prompt": "प्रॉम्प्ट",
-      "readOnly": "केवल पढ़ने के लिए",
-      "readWrite": "पढ़ना/लिखना",
-      "runId": "ID चलाएँ",
-      "secrets": "रहस्य",
-      "session": "सत्र",
-      "skillsCount": "स्किल्स ({{total}})",
-      "status": "स्थिति",
-      "storageMounts": "स्टोरेज माउंट",
-      "storageName": "भंडारण का नाम",
-      "systemPrompt": "सिस्टम प्रॉम्प्ट",
-      "type": "प्रकार",
-      "value": "मान",
-      "variables": "चर",
-      "version": "संस्करण"
+      "access": "ऐक्सेस"
     },
     "detail": {
-      "activity": "गतिविधि",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "नया शुरू करने से पहले अपने वर्तमान रन के पूरा होने की प्रतीक्षा करें।",
-          "title": "समवर्ती रन सीमा पूरी हो गई"
+          "guidance": "क्लाउड कंप्यूटर उपलब्ध होने पर फिर कोशिश करें।",
+          "title": "सभी क्लाउड कंप्यूटर व्यस्त हैं"
         },
         "paidPlanRequired": {
           "title": "सशुल्क योजना आवश्यक है"
@@ -97,229 +19,26 @@
           "guidance": "मॉडल प्रोवाइडर अस्थायी रूप से अनुपलब्ध है।",
           "title": "प्रोवाइडर अस्थायी रूप से अनुपलब्ध है"
         }
-      },
-      "fields": {
-        "duration": "अवधि",
-        "model": "मॉडल",
-        "source": "स्रोत",
-        "status": "स्थिति",
-        "time": "समय"
-      },
-      "modelProvidedBy": "{{model}} {{provider}} द्वारा प्रदान किया गया",
-      "steps": {
-        "matched": "({{matched}}/{{total}} मिलान हुआ)",
-        "noEvents": "कोई ईवेंट उपलब्ध नहीं है",
-        "search": "खोज चरण",
-        "systemPrompt": "सिस्टम प्रॉम्प्ट",
-        "title": "कदम",
-        "total": "{{total}} कुल",
-        "userPrompt": "प्रॉम्प्ट"
-      },
-      "tabs": {
-        "context": "प्रसंग",
-        "network": "नेटवर्क",
-        "steps": "कदम"
       }
     },
     "events": {
-      "agents_one": "एजेंट",
-      "agents_other": "एजेंट",
-      "allTasksCompleted": "सभी कार्य पूर्ण",
-      "argsLabel": "तर्क:",
-      "calls_one": "{{formattedCount}} कॉल",
-      "calls_other": "{{formattedCount}} कॉल",
-      "commands_one": "कमांड",
-      "commands_other": "कमांड्स",
-      "duration": "अवधि: {{duration}}",
-      "emptyOutput": "(खाली आउटपुट)",
-      "files_one": "{{formattedCount}} फ़ाइल",
-      "files_other": "{{formattedCount}} फ़ाइलें",
-      "initialize": "प्रारंभ",
-      "inputTokens": "में: {{formattedCount}}",
-      "models_one": "{{formattedCount}} मॉडल",
-      "models_other": "{{formattedCount}} मॉडल",
-      "moreItems_one": "...{{count}} अधिक आइटम",
-      "moreItems_other": "...{{count}} अधिक आइटम",
-      "nameLabel": "नाम:",
-      "outputTokens": "आउट: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} लाइन",
-      "remainingLines_other": "+{{formattedCount}} लाइनें",
-      "searches_one": "{{formattedCount}} खोज",
-      "searches_other": "{{formattedCount}} खोजें",
       "steps_one": "{{formattedCount}} स्टेप",
-      "steps_other": "{{formattedCount}} स्टेप्स",
-      "summary": "सारांश",
-      "task": "काम",
-      "thinking": "सोच",
-      "todo": "करने के लिए",
-      "toolFailed": "{{toolName}} विफल रहा",
-      "tools_one": "टूल",
-      "tools_other": "टूल्स",
-      "truncated": "छंटनी की गई",
-      "turns_one": "{{formattedCount}} मोड़",
-      "turns_other": "{{formattedCount}} बदल जाता है",
-      "unknownTool": "अज्ञात"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "इस आयातित लॉग में निष्पादन संदर्भ उपलब्ध नहीं है।",
-        "title": "प्रसंग उपलब्ध नहीं है"
-      },
-      "documentTitle": "लॉग का निरीक्षण करें",
-      "errors": {
-        "invalid": "अमान्य JSON फ़ाइल. निर्यातित गतिविधि लॉग JSON फ़ाइल अपलोड करें।",
-        "oversized": "JSON फ़ाइल बहुत बड़ी है. 25 MB के अंतर्गत एक निर्यातित गतिविधि लॉग JSON फ़ाइल अपलोड करें।"
-      },
-      "fallbackName": "आयातित लॉग",
-      "inspect": "निरीक्षण करें",
-      "networkUnavailable": {
-        "description": "इस आयातित लॉग में नेटवर्क लॉग उपलब्ध नहीं हैं.",
-        "title": "नेटवर्क लॉग उपलब्ध नहीं हैं"
-      },
-      "noLog": {
-        "description": "इसका निरीक्षण करने के लिए गतिविधि लॉग JSON फ़ाइल अपलोड करें।",
-        "title": "कोई लॉग लोड नहीं हुआ",
-        "upload": "JSON अपलोड करें"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOCK"
-      },
-      "browser": "ब्राउज़र",
-      "capture": {
-        "binaryData": "[बाइनरी डेटा, {{size}} बेस64-एन्कोडेड]",
-        "complete": "पूरा",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "अनुरोध निकाय",
-        "requestHeaders": "शीर्षलेखों का अनुरोध करें",
-        "responseBody": "प्रतिक्रिया निकाय",
-        "responseHeaders": "प्रतिक्रिया शीर्षलेख",
-        "truncated": "छंटनी की गई"
-      },
-      "details": {
-        "action": "कार्रवाई",
-        "authCacheHit": "कैश हिट",
-        "authRefreshedConnectors": "ताज़ा किए गए कनेक्टर्स",
-        "authRefreshedSecrets": "ताज़ा रहस्य",
-        "authResolvedSecrets": "सुलझे रहस्य",
-        "authUrlRewrite": "URL पुनः लिखें",
-        "baseUrl": "आधार URL",
-        "billable": "बिल योग्य",
-        "browserUserAgent": "ब्राउज़र उपयोगकर्ता-एजेंट",
-        "connectorBaseUrl": "कनेक्टर बेस URL",
-        "connectorDiagnostic": "कनेक्टर डायग्नोस्टिक",
-        "connectorEnvNames": "कनेक्टर Env नाम",
-        "connectorReason": "कनेक्टर कारण",
-        "connectorRouteCandidates": "कनेक्टर रूट उम्मीदवार",
-        "connectorRouteReason": "कनेक्टर रूट कारण",
-        "dnsEvent": "DNS घटना",
-        "dnsQueryType": "DNS क्वेरी प्रकार",
-        "dnsResult": "DNS परिणाम",
-        "dnsSerial": "DNS सीरियल",
-        "error": "त्रुटि",
-        "firewall": "फ़ायरवॉल",
-        "host": "मेज़बान",
-        "latency": "विलंब",
-        "method": "तरीका",
-        "modelCatalogCacheBypassReason": "मॉडल कैटलॉग कैश बायपास कारण",
-        "modelCatalogCacheEntryAge": "मॉडल कैटलॉग कैश प्रविष्टि आयु",
-        "modelCatalogCacheEvictionCount": "मॉडल कैटलॉग कैश निष्कासन गणना",
-        "modelCatalogCacheStatus": "मॉडल कैटलॉग कैश स्थिति",
-        "modelCatalogCacheValidationLatency": "मॉडल कैटलॉग कैश सत्यापन विलंबता",
-        "modelCatalogPrefetchRole": "मॉडल कैटलॉग प्रीफ़ेच भूमिका",
-        "modelCatalogUpstreamEncoding": "मॉडल कैटलॉग अपस्ट्रीम एन्कोडिंग",
-        "openrouterAttempts": "OpenRouter प्रदाता प्रयास",
-        "openrouterAttemptsIncomplete": "OpenRouter अधूरे प्रयास",
-        "openrouterGenerationId": "OpenRouter जनरेशन आईडी",
-        "openrouterModel": "OpenRouter मॉडल",
-        "openrouterProvider": "OpenRouter प्रदाता",
-        "params": "पैरामीटर",
-        "permission": "अनुमति",
-        "permissionError": "अनुमति त्रुटि",
-        "port": "पत्तन",
-        "requestSize": "अनुरोध आकार",
-        "responseSize": "प्रतिक्रिया आकार",
-        "ruleMatch": "नियम मिलान",
-        "status": "स्थिति",
-        "timestamp": "समय-चिह्न",
-        "type": "प्रकार",
-        "upstreamBindingClientBindingCount": "अपस्ट्रीम क्लाइंट बाइंडिंग काउंट",
-        "upstreamBindingClientBindingEndpointMatch": "अपस्ट्रीम क्लाइंट बाइंडिंग एंडपॉइंट मैच",
-        "upstreamBindingClientBindingHosts": "अपस्ट्रीम क्लाइंट बाइंडिंग होस्ट",
-        "upstreamBindingClientBindingMatch": "अपस्ट्रीम क्लाइंट बाइंडिंग मैच",
-        "upstreamBindingClientId": "अपस्ट्रीम बाइंडिंग क्लाइंट ID",
-        "upstreamBindingClientSockname": "अपस्ट्रीम बाइंडिंग क्लाइंट सॉकनाम",
-        "upstreamBindingDirectBindingHost": "अपस्ट्रीम डायरेक्ट बाइंडिंग होस्ट",
-        "upstreamBindingDirectBindingKinds": "अपस्ट्रीम डायरेक्ट बाइंडिंग प्रकार",
-        "upstreamBindingDirectBindingPort": "अपस्ट्रीम डायरेक्ट बाइंडिंग पोर्ट",
-        "upstreamBindingDirectBindingPresent": "अपस्ट्रीम डायरेक्ट बाइंडिंग प्रेजेंट",
-        "upstreamBindingReason": "अपस्ट्रीम बाइंडिंग कारण",
-        "upstreamBindingRequestHost": "अपस्ट्रीम बाइंडिंग रिक्वेस्ट होस्ट",
-        "upstreamBindingRequestPort": "अपस्ट्रीम बाइंडिंग रिक्वेस्ट पोर्ट",
-        "upstreamBindingServerAddress": "अपस्ट्रीम बाइंडिंग सर्वर पता",
-        "upstreamBindingServerConnected": "अपस्ट्रीम बाइंडिंग सर्वर कनेक्टेड",
-        "upstreamBindingServerId": "अपस्ट्रीम बाइंडिंग सर्वर ID",
-        "upstreamBindingServerPeername": "अपस्ट्रीम बाइंडिंग सर्वर पीरनाम",
-        "upstreamBindingServerSockname": "अपस्ट्रीम बाइंडिंग सर्वर सॉकनाम",
-        "upstreamBindingTrustedHost": "अपस्ट्रीम बाइंडिंग विश्वसनीय होस्ट",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "सभी प्रकार के",
-        "selectedTypes_one": "{{formattedCount}} प्रकार",
-        "selectedTypes_other": "{{formattedCount}} प्रकार",
-        "type": "फ़िल्टर टाइप करें"
-      },
-      "headers": {
-        "latency": "विलंब",
-        "method": "तरीका",
-        "permission": "अनुमति",
-        "status": "स्थिति",
-        "time": "समय",
-        "type": "प्रकार",
-        "urlHost": "URL / होस्ट"
-      },
-      "no": "नहीं",
-      "noMatchingLogs": "लोड किए गए परिणामों में कोई मिलान लॉग नहीं",
-      "unknown": "अज्ञात",
-      "yes": "हाँ"
-    },
-    "sources": {
-      "agent": "एजेंट",
-      "agentphone": "iMessage",
-      "automationEvent": "ऑटोमेशन घटना",
-      "automationSchedule": "ऑटोमेशन शेड्यूल",
-      "discord": "Discord",
-      "email": "ईमेल",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "टीमें",
-      "telegram": "Telegram",
-      "test": "टेस्ट",
-      "web": "वेब",
-      "webhook": "वेबहुक",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} स्टेप्स"
     },
     "statuses": {
-      "cancelled": "रद्द कर दिया गया",
       "completed": "पूरा हुआ",
-      "failed": "असफल",
-      "pending": "लंबित",
-      "queued": "कतारबद्ध",
-      "running": "चल रहा है",
-      "timeout": "समयबाह्य"
+      "running": "चल रहा है"
     }
   },
   "agentContext": {
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
+    "instruction": "निर्देश",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "सैंडबॉक्स विलंब",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
     "title": "इस्तेमाल किया गया संदर्भ",
@@ -959,7 +678,13 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "एक्सेस इतिहास"
+    "title": "एक्सेस इतिहास",
+    "upgrade": {
+      "action": "Team पर अपग्रेड करें",
+      "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
+      "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
+      "title": "पूरा एक्सेस इतिहास देखें"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1086,47 +811,47 @@
     },
     "concurrency": {
       "activeUntil": "{{date}} तक सक्रिय",
-      "addSlots": "स्लॉट जोड़ें",
+      "addSlots": "क्लाउड कंप्यूटर जोड़ें",
       "billedMonthly": "मासिक बिल भेजा गया",
       "buyAmount": "{{amount}} खरीदें",
-      "buyButton": "समवर्ती खरीदें",
-      "buyTitle": "समवर्ती खरीदें",
-      "cancelDescription": "इससे वर्तमान बिलिंग अवधि के अंत में नवीनीकरण रुक जाता है। मौजूदा स्लॉट तब तक सक्रिय रहते हैं।",
+      "buyButton": "क्लाउड कंप्यूटर जोड़ें",
+      "buyTitle": "क्लाउड कंप्यूटर जोड़ें",
+      "cancelDescription": "इससे वर्तमान बिलिंग अवधि के अंत में नवीनीकरण रुक जाता है। मौजूदा क्लाउड कंप्यूटर तब तक सक्रिय रहते हैं।",
       "cancelEntireOption": "पूरी सदस्यता रद्द करें",
       "cancellationScheduled": "रद्दीकरण शेड्यूल किया गया",
       "changeButton": "बदलें",
       "changeQuantityOptionDescription": "बढ़ोतरी तुरंत लागू होती है। कटौती अगली बिलिंग तारीख से शुरू होती है।",
-      "changeTitle": "समवर्तीता बदलें",
-      "concurrentRun_one": "{{value}} समवर्ती रन",
-      "concurrentRun_other": "{{value}} समवर्ती चलता है",
-      "decreaseAria": "अतिरिक्त समवर्ती मात्रा कम करें",
+      "changeTitle": "क्लाउड कंप्यूटर प्रबंधित करें",
+      "concurrentRun_one": "{{value}} क्लाउड कंप्यूटर",
+      "concurrentRun_other": "{{value}} क्लाउड कंप्यूटर",
+      "decreaseAria": "क्लाउड कंप्यूटर की संख्या घटाएँ",
       "dueNow": "अभी देय",
       "dueToday": "आज देय",
-      "emptyDescription": "इस वर्कस्पेस के लिए अतिरिक्त समवर्ती रन खरीदें।",
-      "emptyTitle": "कोई समवर्ती सदस्यता नहीं",
+      "emptyDescription": "इस वर्कस्पेस में क्लाउड कंप्यूटर जोड़ें। भुगतान हर महीने होगा।",
+      "emptyTitle": "कोई क्लाउड कंप्यूटर सदस्यता नहीं",
       "includedWithPlan": "आपके प्लान में शामिल",
-      "increaseAria": "अतिरिक्त समवर्ती मात्रा बढ़ाएँ",
+      "increaseAria": "क्लाउड कंप्यूटर की संख्या बढ़ाएँ",
       "monthlyTotal": "मासिक कुल",
       "paidAddOn": "सशुल्क ऐड-ऑन",
-      "payAndAddSlots": "भुगतान करें और स्लॉट जोड़ें",
+      "payAndAddSlots": "भुगतान करें और क्लाउड कंप्यूटर जोड़ें",
       "payAndUpdate": "भुगतान करें और अपडेट करें",
-      "restoreConcurrency": "समवर्ती क्षमता बहाल करें",
-      "restoreQuantityDescription": "इससे आपकी सशुल्क समवर्ती क्षमता ({{quantity}}) का नवीनीकरण बहाल होगा। आपका प्लान नहीं बदलेगा।",
+      "restoreConcurrency": "क्लाउड कंप्यूटर सदस्यता बहाल करें",
+      "restoreQuantityDescription": "इससे आपकी सशुल्क क्लाउड कंप्यूटर सदस्यता ({{quantity}}) का नवीनीकरण बहाल होगा। आपका प्लान नहीं बदलेगा।",
       "restoreTeamPlan": "Team प्लान बहाल करें",
-      "restoreTitle": "समवर्ती सदस्यता पुनर्स्थापित करें?",
+      "restoreTitle": "क्लाउड कंप्यूटर सदस्यता पुनर्स्थापित करें?",
       "reviewChange": "बदलाव की समीक्षा करें",
       "reviewDescription": "अभी देय राशि और अपनी अपडेट की गई मासिक सदस्यता की समीक्षा करें।",
       "reviewPurchase": "खरीदारी की समीक्षा करें",
-      "reviewPurchaseTitle": "समवर्ती क्षमता की खरीदारी की समीक्षा करें",
-      "reviewTitle": "समवर्ती बदलाव की समीक्षा करें",
+      "reviewPurchaseTitle": "क्लाउड कंप्यूटर सदस्यता की खरीदारी की समीक्षा करें",
+      "reviewTitle": "क्लाउड कंप्यूटर की संख्या में बदलाव की समीक्षा करें",
       "scheduleChange": "बदलाव शेड्यूल करें",
       "scheduledChange": "{{date}} को {{quantity}} में बदलाव",
-      "scheduledReviewDescription": "आपके मौजूदा स्लॉट इस बिलिंग अवधि के अंत तक सक्रिय रहेंगे। कम संख्या नवीनीकरण पर लागू होगी, बिना रिफंड या अकाउंट क्रेडिट के।",
-      "slot_one": "{{value}} स्लॉट",
-      "slot_other": "{{value}} स्लॉट",
-      "slots": "स्लॉट्स",
-      "title": "समवर्तीता",
-      "updateSlots": "स्लॉट अपडेट करें"
+      "scheduledReviewDescription": "आपके मौजूदा क्लाउड कंप्यूटर इस बिलिंग अवधि के अंत तक सक्रिय रहेंगे। कम संख्या नवीनीकरण पर लागू होगी, बिना रिफंड या अकाउंट क्रेडिट के।",
+      "slot_one": "{{value}} क्लाउड कंप्यूटर",
+      "slot_other": "{{value}} क्लाउड कंप्यूटर",
+      "slots": "क्लाउड कंप्यूटर",
+      "title": "क्लाउड कंप्यूटर",
+      "updateSlots": "क्लाउड कंप्यूटर अपडेट करें"
     },
     "credits": {
       "amount": "मात्रा",
@@ -1149,8 +874,8 @@
     "downgrade": {
       "cancelSubscription": "सदस्यता रद्द करें",
       "chooseTarget": "चुनें कि किस योजना को डाउनग्रेड करना है.",
-      "concurrencyEndsDate": "आपकी सशुल्क समवर्ती क्षमता ({{quantity}}) {{date}} तक सक्रिय रहेगी और फिर आपके Team प्लान के साथ समाप्त हो जाएगी। इससे पहले जोड़े गए सभी स्लॉट उसी तारीख को समाप्त होंगे।",
-      "concurrencyEndsPeriod": "आपकी सशुल्क समवर्ती क्षमता ({{quantity}}) बिलिंग अवधि के अंत तक सक्रिय रहेगी और फिर आपके Team प्लान के साथ समाप्त हो जाएगी। इससे पहले जोड़े गए सभी स्लॉट उसी समय समाप्त होंगे।",
+      "concurrencyEndsDate": "आपकी सशुल्क क्लाउड कंप्यूटर सदस्यता ({{quantity}}) {{date}} तक सक्रिय रहेगी और फिर आपके Team प्लान के साथ समाप्त हो जाएगी। इससे पहले जोड़े गए सभी क्लाउड कंप्यूटर उसी तारीख को समाप्त होंगे।",
+      "concurrencyEndsPeriod": "आपकी सशुल्क क्लाउड कंप्यूटर सदस्यता ({{quantity}}) बिलिंग अवधि के अंत तक सक्रिय रहेगी और फिर आपके Team प्लान के साथ समाप्त हो जाएगी। इससे पहले जोड़े गए सभी क्लाउड कंप्यूटर उसी समय समाप्त होंगे।",
       "confirmProCancellation": "क्या आप वाकई अपना प्रो प्लान रद्द करना चाहते हैं?",
       "confirmTarget": "{{plan}} पर डाउनग्रेड करें?",
       "inProgress": "डाउनग्रेड किया जा रहा है...",
@@ -1189,7 +914,7 @@
         "name": "फ्री"
       },
       "highlights": {
-        "addOnConcurrency": "अधिक क्षमता जोड़ें",
+        "addOnConcurrency": "क्लाउड कंप्यूटर जोड़ें",
         "advancedTools": "दर्जनों उन्नत टूल, पहले से शामिल",
         "appPermissions": "सीमित दायरे और अवधि वाली ऐप पहुँच",
         "browserAndComputer": "ब्राउज़र और कंप्यूटर का उपयोग",
@@ -1235,7 +960,7 @@
         "bonusCredits": "बोनस क्रेडिट",
         "bonusIncluded": "{{credits}} बोनस शामिल",
         "choosePlan": "प्लान चुनें",
-        "concurrentSlots": "समवर्ती स्लॉट",
+        "concurrentSlots": "क्लाउड कंप्यूटर",
         "configurePackages": "सदस्य पैकेज कॉन्फ़िगर करें",
         "credits": "क्रेडिट",
         "currentMember": "मौजूदा सदस्य",
@@ -1290,6 +1015,26 @@
         "planChangeError": "सदस्यता परिवर्तन तैयार नहीं किया जा सका।",
         "planStep": "प्लान",
         "priceFrom": "से",
+        "promotion": {
+          "add": "प्रोमो कोड जोड़ें",
+          "adjustments": "कर और समायोजन",
+          "apply": "लागू करें",
+          "code": "प्रोमो कोड",
+          "confirm": "{{amount}} की पुष्टि करें",
+          "discount": "छूट",
+          "estimate": "अनुमानित मासिक शुल्क",
+          "expired": "कीमत बदल गई है या समाप्त हो गई है। कोड फिर से लागू करें या हटाएँ।",
+          "failed": "कीमत अपडेट नहीं हो सकी। फिर कोशिश करें।",
+          "forever": "यह छूट हर महीने लागू है।",
+          "invalid": "कोड अमान्य है या इस खरीदारी पर लागू नहीं है।",
+          "listPrice": "छूट से पहले मासिक मूल्य",
+          "once": "यह छूट केवल पहले भुगतान पर लागू है।",
+          "percent": "{{percent}}% की छूट",
+          "permanent": "हमेशा के लिए",
+          "remove": "प्रोमो कोड हटाएँ",
+          "repeating": "यह छूट {{months}} महीनों के लिए लागू है।",
+          "subtotal": "उप-योग"
+        },
         "purchasedCredits": "खरीदे गए क्रेडिट",
         "selectPlan": "{{plan}} के साथ शुरू करें",
         "selectUsage": "{{name}} के लिए उपयोग",
@@ -1302,13 +1047,13 @@
     "restore": {
       "cancellationDescription": "यह आपके {{plan}} योजना के लिए निर्धारित रद्दीकरण पूर्ववत कर देगा।",
       "cancellationDescriptionDate": "यह आपके {{plan}} योजना के लिए निर्धारित रद्दीकरण पूर्ववत कर देगा। यह {{date}} को नवीनीकृत होगा।",
-      "concurrencyContinues": "आपकी सशुल्क समवर्ती क्षमता ({{quantity}}) सक्रिय रहेगी और आपके प्लान के साथ उसका नवीनीकरण जारी रहेगा।",
+      "concurrencyContinues": "आपकी सशुल्क क्लाउड कंप्यूटर सदस्यता ({{quantity}}) सक्रिय रहेगी और आपके प्लान के साथ उसका नवीनीकरण जारी रहेगा।",
       "downgradeDescription": "इससे {{target}} पर निर्धारित डाउनग्रेड रद्द हो जाएगा। आपकी {{plan}} योजना नवीनीकृत होती रहेगी।",
       "inProgress": "पुनर्स्थापित हो रहा है...",
       "title": "{{plan}} योजना पुनर्स्थापित करें?"
     },
     "sidebar": {
-      "description": "अधिक क्रेडिट और समवर्ती रन",
+      "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
       "getPlan": "{{plan}} प्राप्त करें"
     },
     "toasts": {
@@ -1316,12 +1061,12 @@
       "cancellationScheduledDate": "रद्दीकरण शेड्यूल किया गया. आपकी वर्तमान योजना {{date}} तक सक्रिय रहती है।",
       "cancellationScheduledPeriod": "रद्दीकरण शेड्यूल किया गया. आपकी वर्तमान योजना बिलिंग अवधि समाप्त होने तक सक्रिय रहती है।",
       "checkoutCompleted": "{{plan}} चेकआउट पूरा हुआ। चालान का भुगतान करने के बाद क्रेडिट जोड़ दिया जाएगा।",
-      "concurrencyAdded": "समवर्ती जोड़ा गया. स्ट्राइप द्वारा सदस्यता की पुष्टि करने के बाद आपके नए स्लॉट उपलब्ध हो जाएंगे।",
-      "concurrencyCanceled": "समवर्ती सदस्यता रद्द कर दी गई.",
-      "concurrencyCanceledDate": "समवर्ती सदस्यता रद्द कर दी गई. स्लॉट {{date}} तक सक्रिय रहते हैं।",
-      "concurrencyChanged": "समवर्ती बदलाव की पुष्टि हो गई है। Stripe द्वारा बदलाव संसाधित करने के बाद स्लॉट संख्या अपडेट होगी।",
-      "concurrencyReduced": "समवर्ती स्लॉट में कटौती अगली बिलिंग तारीख के लिए निर्धारित है।",
-      "concurrencyRestored": "समवर्ती सदस्यता बहाल हो गई.",
+      "concurrencyAdded": "क्लाउड कंप्यूटर जोड़ा गया. स्ट्राइप द्वारा सदस्यता की पुष्टि करने के बाद आपके नए क्लाउड कंप्यूटर उपलब्ध हो जाएंगे।",
+      "concurrencyCanceled": "क्लाउड कंप्यूटर सदस्यता रद्द कर दी गई.",
+      "concurrencyCanceledDate": "क्लाउड कंप्यूटर सदस्यता रद्द कर दी गई. क्लाउड कंप्यूटर {{date}} तक सक्रिय रहते हैं।",
+      "concurrencyChanged": "क्लाउड कंप्यूटर की संख्या में बदलाव की पुष्टि हो गई है। Stripe द्वारा बदलाव संसाधित करने के बाद क्लाउड कंप्यूटर संख्या अपडेट होगी।",
+      "concurrencyReduced": "क्लाउड कंप्यूटर में कटौती अगली बिलिंग तारीख के लिए निर्धारित है।",
+      "concurrencyRestored": "क्लाउड कंप्यूटर सदस्यता बहाल हो गई.",
       "creditPurchaseConfirmed": "भुगतान की पुष्टि हो गई। Stripe द्वारा इनवॉइस संसाधित करने के बाद क्रेडिट दिखाई देंगे।",
       "creditsAdded": "क्रेडिट जोड़ा गया. आप {{assistantName}} के साथ चैट करना जारी रख सकते हैं।",
       "downgradeScheduledDate": "डाउनग्रेड शेड्यूल किया गया. आपकी वर्तमान योजना {{date}} तक सक्रिय रहती है।",
@@ -1558,6 +1303,7 @@
     "attachments": {
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
+      "foldersUnsupported": "फ़ोल्डर अपलोड नहीं किए जा सकते। इसके बजाय फ़ाइलें अपलोड करें।",
       "googleDrivePicker": {
         "action": "Google Drive से अपलोड करें",
         "authorizationError": "Google Drive नहीं खुल सका। जाँचें कि पॉप-अप की अनुमति है, फिर दोबारा कोशिश करें।",
@@ -2022,8 +1768,10 @@
     },
     "documentTitle": "चैट",
     "elicitation": {
+      "cancelRequest": "अनुरोध रद्द करें",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "अस्वीकार करें",
+      "declineAnswer": "जवाब देने से मना करें",
       "defaultTitle": "कार्रवाई आवश्यक है",
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
       "openConversation": "वार्तालाप खोलें",
@@ -2074,6 +1822,8 @@
         "filesystemFullDescription": "यह रन और फ़ाइलें सेव नहीं कर सका। जारी रखने के लिए फिर कोशिश करें।",
         "filesystemFullTitle": "इस रन में जगह खत्म हो गई है",
         "fiveHourReset": "5 घंटे की सीमा {{time}} पर रीसेट होगी",
+        "googleAccountVerificationDescription": "उसी Google खाते से Antigravity खोलें, पुष्टि पूरी करें और फिर से कोशिश करें।",
+        "googleAccountVerificationTitle": "Google खाते की पुष्टि ज़रूरी है",
         "inputTooLargeDescription": "अपना संदेश छोटा करके फिर भेजें।",
         "inputTooLargeTitle": "आपका संदेश बहुत बड़ा है",
         "invalidApiKeyTitle": "आपके सब्सक्रिप्शन साइन-इन को अपडेट करना होगा",
@@ -2377,6 +2127,7 @@
       "file": "[फ़ाइल: {{filename}}]",
       "pauseVoice": "वॉइस मैसेज रोकें",
       "playVoice": "वॉइस मैसेज चलाएँ",
+      "retrySend": "मैसेज भेजने की फिर से कोशिश करें",
       "retryVoice": "वॉइस मैसेज फिर से चलाएँ",
       "template": "[टेम्पलेट: {{title}}]",
       "voice": "वॉइस मैसेज"
@@ -2514,14 +2265,8 @@
       },
       "estimate": {
         "credits": "{{credits}} क्रेडिट",
-        "details": "कार्य का विवरण",
         "duration": "लगभग {{duration}}",
-        "elapsed": "बीता समय",
-        "minutes": "{{range}} मि॰",
-        "takingLonger": "इस बार काफ़ी सामग्री है, हम इसे ध्यान से निखार रहे हैं। थोड़ा और इंतज़ार करें",
-        "title": "कार्य का अनुमान",
-        "totalCredits": "अनुमानित क्रेडिट",
-        "totalTime": "अनुमानित कुल समय"
+        "minutes": "{{range}} मि॰"
       },
       "expandWorkHistory": "कार्य इतिहास का विस्तार करें",
       "fastModelName": "{{model}} Fast",
@@ -2941,6 +2686,10 @@
       "categoryLabel": "वेबसाइट का उद्देश्य",
       "empty": "कोई मिलता-जुलता उदाहरण नहीं मिला",
       "items": {
+        "beauty-riot": {
+          "prompt": "एक स्वतंत्र फ़ैशन लेबल की वेबसाइट बनाएँ, जहाँ विज़िटर सीज़नल कलेक्शन देख सकें, ब्रांड की कहानी जान सकें और लिमिटेड-एडिशन पीस ख़रीद सकें।",
+          "title": "स्वतंत्र फ़ैशन लेबल"
+        },
         "black-slabs": {
           "prompt": "ऑपरेशंस सॉफ़्टवेयर की वेबसाइट बनाएँ जिसमें ग्राहक अनुभव, कीमतें और डेमो बुक करने का विकल्प हो।",
           "title": "एंटरप्राइज़ सॉफ़्टवेयर का डेमो"
@@ -2953,9 +2702,29 @@
           "prompt": "उत्पाद का पेज बनाएँ जो सुविधाएँ बताए, प्लान की तुलना करे और लोगों को मुफ़्त ट्रायल शुरू करने के लिए आमंत्रित करे।",
           "title": "प्लान की तुलना और मुफ़्त ट्रायल"
         },
+        "consumer-ember": {
+          "prompt": "एक स्पार्कलिंग ड्रिंक ब्रांड की वेबसाइट बनाएँ, जहाँ ग्राहक तीन फ़्लेवर देख सकें, केस का आकार चुन सकें और नियमित डिलीवरी के लिए सब्सक्राइब कर सकें।",
+          "title": "ड्रिंक शॉप"
+        },
+        "creative-orbit": {
+          "prompt": "एक क्रिएटिव स्टूडियो का पोर्टफ़ोलियो बनाएँ, जिसमें प्रोजेक्ट्स का इंटरैक्टिव ग्लोब, विस्तृत केस स्टडी और क्लाइंट के लिए प्रोजेक्ट शुरू करने का आसान रास्ता हो।",
+          "title": "स्टूडियो पोर्टफ़ोलियो"
+        },
+        "creator-signature": {
+          "prompt": "एक लीडरशिप कोच की वेबसाइट बनाएँ, जहाँ विज़िटर कोचिंग का नज़रिया जान सकें, वन-ऑन-वन प्रोग्राम देख सकें और परिचय कॉल बुक कर सकें।",
+          "title": "लीडरशिप कोचिंग"
+        },
+        "culture-stickerbomb": {
+          "prompt": "एक इंटरैक्टिव विज्ञान संग्रहालय की वेबसाइट बनाएँ जहाँ आगंतुक प्रदर्शनियाँ देख सकें और तय समय वाले टिकट बुक कर सकें।",
+          "title": "संग्रहालय टिकट बुकिंग"
+        },
         "dot-matrix": {
           "prompt": "ब्रांड स्टूडियो की वेबसाइट बनाएँ जो सेवाएँ दिखाए और संभावित ग्राहकों को बातचीत के लिए समय बुक करने दे।",
           "title": "ब्रांड स्टूडियो से परामर्श"
+        },
+        "events-cobalt": {
+          "prompt": "एक बिज़नेस कॉन्फ़्रेंस की वेबसाइट बनाएँ, जहाँ प्रतिभागी वक्ताओं को देख सकें, अपना शेड्यूल बना सकें, पास की तुलना कर सकें और ऑनलाइन रजिस्टर कर सकें।",
+          "title": "कॉन्फ़्रेंस रजिस्ट्रेशन"
         },
         "frame-stack": {
           "prompt": "एक वेबसाइट बनाएँ जो उत्पाद की मुख्य सुविधाएँ एक-एक करके समझाए और मुफ़्त ट्रायल का विकल्प दे।",
@@ -2972,6 +2741,34 @@
         "glass-bloom": {
           "prompt": "उत्पाद का पेज बनाएँ जिसमें मुख्य सुविधाएँ, कीमतें और आम सवालों के जवाब हों।",
           "title": "उत्पाद का परिचय और आम सवाल"
+        },
+        "health-monochrome": {
+          "prompt": "एक बुटीक डेंटल क्लिनिक की वेबसाइट बनाएँ, जो अपना नज़रिया बताए, इलाज और डॉक्टरों का परिचय दे और अपॉइंटमेंट अनुरोध ले।",
+          "title": "डेंटल क्लिनिक"
+        },
+        "hotel-cumulus": {
+          "prompt": "झील किनारे परिवार द्वारा चलाए जाने वाले हॉलिडे होम की वेबसाइट बनाएँ, जहाँ मेहमान कमरे देख सकें, मेज़बानों से मिल सकें और सीधे अपना ठहराव बुक कर सकें।",
+          "title": "हॉलिडे होम बुकिंग"
+        },
+        "hotel-daylight": {
+          "prompt": "गेंट में होस्ट द्वारा चलाए जाने वाले छह डिज़ाइन अपार्टमेंट की वेबसाइट बनाएँ, जहाँ मेहमान कमरे देख सकें, होस्ट से परिचित हो सकें और सीधे बुकिंग का अनुरोध कर सकें।",
+          "title": "डिज़ाइन अपार्टमेंट बुकिंग"
+        },
+        "professional-halftone": {
+          "prompt": "एक स्ट्रैटेजी कंसल्टेंसी की वेबसाइट बनाएँ, जहाँ विज़िटर एक इंटरैक्टिव निबंध पढ़ सकें, पार्टनर्स से परिचित हो सकें और शुरुआती परामर्श बुक कर सकें।",
+          "title": "स्ट्रैटेजी कंसल्टिंग"
+        },
+        "realestate-axon": {
+          "prompt": "वॉटरफ़्रंट अपार्टमेंट प्रोजेक्ट की वेबसाइट बनाएँ, जहाँ ख़रीदार इमारत को मंज़िल-दर-मंज़िल देख सकें, उपलब्ध घरों की तुलना कर सकें और विज़िट का अनुरोध कर सकें।",
+          "title": "वॉटरफ़्रंट अपार्टमेंट"
+        },
+        "restaurant-roundel": {
+          "prompt": "मोहल्ले के एक पारिवारिक रेस्टोरेंट की वेबसाइट बनाएँ, जहाँ मेहमान आज के खास व्यंजन देख सकें, टेबल बुक कर सकें और टेकअवे ऑर्डर कर सकें।",
+          "title": "रेस्टोरेंट टेबल बुकिंग"
+        },
+        "saas-glassline": {
+          "prompt": "छोटी टीमों के लिए एक AI मीटिंग असिस्टेंट की वेबसाइट बनाएँ, जो दिखाए कि यह मीटिंग को कैसे रिकॉर्ड, ट्रांसक्राइब और सारांशित करता है, और ट्रायल शुरू करने या डेमो बुक करने के लिए आमंत्रित करे।",
+          "title": "AI मीटिंग नोट्स"
         },
         "serif-stack": {
           "prompt": "उत्पाद का पेज बनाएँ जिसमें चुनिंदा प्रोजेक्ट की केस स्टडी और कीमतों का लिंक हो।",
@@ -3014,6 +2811,33 @@
       "updateDesktopToBrowse": "फ़ोल्डर ब्राउज़ करने के लिए Okou Desktop अपडेट करें।",
       "upOneLevel": "पैरेंट फ़ोल्डर"
     }
+  },
+  "computers": {
+    "active": "मेरे सक्रिय Okou कंप्यूटर",
+    "busy": "सभी Okou कंप्यूटर व्यस्त हैं",
+    "buy": "सक्रिय सीमा बढ़ाएँ · {{price}}/महीना",
+    "connect": "कंप्यूटर कनेक्ट करें",
+    "empty": "कोई सक्रिय Okou कंप्यूटर नहीं",
+    "increase": "सक्रिय सीमा बढ़ाएँ",
+    "limit": "सक्रिय Okou कंप्यूटर की सीमा",
+    "manage": "सक्रिय सीमा प्रबंधित करें",
+    "members": "इस्तेमाल देखें",
+    "mine": "मेरे कंप्यूटर",
+    "noneShared": "आपके साथ कोई कंप्यूटर शेयर नहीं किया गया है",
+    "okou": "Okou कंप्यूटर",
+    "one": "हर काम के लिए एक सक्रिय कंप्यूटर",
+    "others": "अन्य सदस्य",
+    "plan": "अधिकतम {{slots}} सक्रिय Okou कंप्यूटर",
+    "purchase": "इस वर्कस्पेस में एक साथ ज़्यादा काम चलाएँ। हर महीने बिल आएगा।",
+    "quantity_one": "{{count}} Okou कंप्यूटर",
+    "quantity_other": "{{count}} Okou कंप्यूटर",
+    "queued": "आपका काम कतार में है और कंप्यूटर उपलब्ध होते ही अपने आप शुरू हो जाएगा।",
+    "team": "टीम के कंप्यूटर",
+    "title": "कंप्यूटर",
+    "usage": "वर्कस्पेस में {{active}} / {{limit}} सक्रिय",
+    "view": "कंप्यूटर देखें",
+    "waiting": "Okou कंप्यूटर का इंतज़ार है",
+    "you": "आप"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} की पहुँच",
@@ -5151,36 +4975,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} समवर्ती रन",
-    "concurrentRuns_other": "{{count}} समवर्ती रन",
-    "description": "देखें कि कितने समवर्ती रन उपयोग में हैं और प्रतीक्षा छोड़ने के लिए अपग्रेड करें।",
+    "concurrentRuns_one": "{{count}} क्लाउड कंप्यूटर",
+    "concurrentRuns_other": "{{count}} क्लाउड कंप्यूटर",
+    "description": "आपका काम कतार में है और क्लाउड कंप्यूटर उपलब्ध होते ही अपने आप शुरू हो जाएगा।",
     "perMonth": "/महीना",
     "pricePerMonth": "{{price}}/महीना",
     "purchase": {
       "addOn": "ऐड ऑन",
       "addsToLimit": "आपकी वर्तमान सीमा में जुड़ जाता है",
       "appliedAfterCheckout": "चेकआउट पूरा होने के बाद लागू किया गया",
-      "buy": "{{price}}/महीना खरीदें",
-      "decreaseQuantity": "समवर्ती मात्रा कम करें",
-      "description": "इस वर्कस्पेस में समर्पित समवर्ती रन जोड़ें, मासिक बिल भेजा जाएगा।",
-      "increaseQuantity": "समवर्ती मात्रा बढ़ाएँ",
+      "buy": "जोड़ें · {{price}}/माह",
+      "decreaseQuantity": "क्लाउड कंप्यूटर की संख्या घटाएँ",
+      "description": "इस वर्कस्पेस में क्लाउड कंप्यूटर जोड़ें। भुगतान हर महीने होगा।",
+      "increaseQuantity": "क्लाउड कंप्यूटर की संख्या बढ़ाएँ",
       "quantity": "मात्रा",
-      "subscription_one": "{{count}} स्लॉट मासिक सब्सक्रिप्शन",
-      "subscription_other": "{{count}} स्लॉट्स मासिक सब्सक्रिप्शन",
-      "title": "अतिरिक्त समवर्ती रन"
+      "subscription_one": "{{count}} क्लाउड कंप्यूटर, मासिक भुगतान",
+      "subscription_other": "{{count}} क्लाउड कंप्यूटर, मासिक भुगतान",
+      "title": "क्लाउड कंप्यूटर जोड़ें"
     },
     "redirecting": "पुनर्निर्देशन...",
     "status": {
       "availableNow": "अभी उपलब्ध",
-      "inUse_one": "{{limit}} स्लॉट का {{active}} उपयोग में है",
-      "inUse_other": "{{limit}} स्लॉट में से {{active}} उपयोग में है"
+      "inUse_one": "{{limit}} में से {{active}} क्लाउड कंप्यूटर उपयोग में हैं",
+      "inUse_other": "{{limit}} में से {{active}} क्लाउड कंप्यूटर उपयोग में हैं"
     },
     "tiers": {
       "free": "मुक्त",
       "pro": "प्रो",
       "team": "टीम"
     },
-    "title": "आपका अनुरोध कतार में है",
+    "title": "सभी क्लाउड कंप्यूटर व्यस्त हैं",
     "upgrade": {
       "action": "{{plan}} में अपग्रेड करें",
       "features": {
@@ -5192,7 +5016,9 @@
       "proDescription": "{{price}} के सदस्य उपयोग पैक के साथ Pro प्लान।",
       "recommended": "अनुशंसित",
       "teamDescription": "Team के साथ अधिक कार्य एक साथ चलाएँ।"
-    }
+    },
+    "usageDescription": "हर क्लाउड कंप्यूटर एक बार में एक काम कर सकता है।",
+    "usageTitle": "क्लाउड कंप्यूटर का उपयोग"
   },
   "remoteAccessGuide": {
     "bannerTitle": "रिमोट एक्सेस का उपयोग कैसे करें"
@@ -5205,7 +5031,6 @@
     "resourceUnavailable": "यह कॉन्फ़िगरेशन उपलब्ध नहीं है या अब आपके पास इसकी पहुँच नहीं है।"
   },
   "remoteDesktop": {
-    "connect": "कनेक्ट करें",
     "connecting": "डेस्कटॉप से कनेक्ट हो रहा है…",
     "connectionFailed": "डेस्कटॉप से कनेक्ट नहीं हो सका। फिर से कोशिश करें।",
     "control": "नियंत्रण लें",
@@ -5215,29 +5040,23 @@
     "disconnected": "कनेक्शन टूट गया। फिर से कनेक्ट करने से पहले डिवाइस का ऐक्सेस जाँचें।",
     "download": "डाउनलोड",
     "expired": "सत्र खत्म हो गया। ऐक्सेस जाँचकर फिर से कनेक्ट करें।",
-    "failed": "साइन इन नहीं हुआ। उपयोगकर्ता नाम और पासवर्ड जाँचें।",
     "frames": "स्क्रीन अपडेट",
     "fullscreen": "फ़ुल स्क्रीन बदलें",
     "history": "डाउनलोड · 60 सेकंड",
     "idle": "हाल में स्क्रीन में कोई बदलाव नहीं",
     "input": "रिमोट नियंत्रण",
     "latency": "राउंड ट्रिप समय",
+    "nativeUnavailable": "स्क्रीन शेयर नहीं हो सकी। कंप्यूटर पर डेस्कटॉप सत्र और स्क्रीन नियंत्रण की अनुमतियाँ जाँचें।",
     "offline": "जाँचें कि डिवाइस ऑनलाइन है।",
-    "password": "पासवर्ड",
     "popout": "नए टैब में खोलें",
-    "privacy": "अपने कंप्यूटर का लॉगिन इस्तेमाल करें। Okou आपका पासवर्ड सेव नहीं करता।",
     "received": "प्राप्त",
     "release": "नियंत्रण छोड़ें",
     "retry": "फिर कनेक्ट करें",
     "sent": "भेजा गया",
-    "signInTo": "{{name}} में साइन इन करें",
     "stats": "कनेक्शन के आँकड़े",
-    "title": "रिमोट डेस्कटॉप",
-    "unavailable": "जाँचें कि स्क्रीन शेयरिंग चालू है।",
+    "title": "डेस्कटॉप",
     "unsupported": "रिमोट डेस्कटॉप के लिए Okou Desktop अपडेट करें।",
     "upload": "अपलोड",
-    "username": "उपयोगकर्ता नाम",
-    "view": "डेस्कटॉप देखें",
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
@@ -5267,6 +5086,7 @@
     "deleteDescription": "इससे डिवाइस और उसके सभी कनेक्शन हमेशा के लिए हट जाएँगे।",
     "deleteDevice": "डिवाइस हटाएँ",
     "deleteTitle": "{{device}} हटाएँ?",
+    "devicePermissions": "डिवाइस की अनुमतियां",
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
     "fair": "ठीक",
     "fast": "अच्छा",
@@ -5313,24 +5133,30 @@
     "shared": "साझा किया गया",
     "shareDevice": "कंप्यूटर साझा करें",
     "sharedWithMe": "मेरे साथ साझा किया गया",
-    "sharingHelp": "सदस्य VNC के ज़रिए डेस्कटॉप देख और नियंत्रित कर सकते हैं। सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
+    "sharingHelp": "सदस्य डेस्कटॉप देख और नियंत्रित कर सकते हैं। सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
     "slow": "ज़्यादा देरी",
     "specificMembers": "चुनिंदा सदस्य",
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
+      "browser": "ब्राउज़र",
+      "computer": "Computer",
+      "computerEgress": "कंप्यूटर का इंटरनेट निकास",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
+      "direct": "सीधा",
       "diskUsed": "इस्तेमाल की गई डिस्क",
       "download": "↓ डाउनलोड",
       "load": "लोड",
       "memoryUsage": "मेमोरी उपयोग",
       "memoryUsed": "इस्तेमाल की गई मेमोरी",
       "network": "नेटवर्क",
+      "relay": "रिले",
+      "relayNode": "रिले नोड",
       "unavailable": "संसाधन उपलब्ध नहीं हैं",
+      "unknownLocation": "अज्ञात",
       "upload": "↑ अपलोड"
     },
-    "vnc": "VNC",
     "wholeOrganization": "पूरा संगठन"
   },
   "runErrors": {
@@ -5392,6 +5218,7 @@
         "label": "सदस्यता का उपयोग",
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
+        "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
         "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
@@ -5454,7 +5281,7 @@
           "title": "वरीयता"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "सक्रिय सेवाएँ"
         },
         "tools": {
           "title": "टूल"
@@ -5620,9 +5447,12 @@
         "status": {
           "connected": "जुड़े हुए",
           "fiveHour": "5 घंटे",
+          "fiveHourShort": "5h",
           "left": "{{percent}} बायां",
+          "modelWeekly": "{{model}} साप्ताहिक",
           "stale": "ध्यान",
-          "week": "सप्ताह"
+          "week": "सप्ताह",
+          "weekShort": "स"
         },
         "useAccount": "उपयोग करें"
       },
@@ -6819,6 +6649,7 @@
       "openPrivateCopy": "निजी कॉपी खोलें",
       "overridden": "आपका निजी संस्करण उपयोग में है",
       "overrideHelp": "/{{name}} आपकी निजी कॉपी का उपयोग करता है। आप साझा परिभाषा देख रहे हैं।",
+      "recapVisualization": "विज़ुअलाइज़ेशन",
       "sharedWith": "{{workspace}} के साथ साझा",
       "usedFor": "/{{name}} के लिए उपयोग किया जाता है"
     }
@@ -6837,9 +6668,9 @@
     "apps": {
       "description": "{{displayName}} ऐप्स का उपयोग करें या अपने पसंदीदा चैनलों से जुड़ें",
       "desktop": {
-        "description": "ऐप्स चलाएँ, कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
+        "macos": "macOS",
+        "title": "कंप्यूटर के लिए {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

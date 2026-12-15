@@ -1,5 +1,171 @@
 # Changelog
 
+## [11.26.0](https://github.com/okou-ai/okou/compare/cli-v11.25.5...cli-v11.26.0) (2026-12-15)
+
+
+### Features
+
+* bound appended prompts and expose run context on demand ([#56440](https://github.com/okou-ai/okou/issues/56440)) ([a237411](https://github.com/okou-ai/okou/commit/a237411e5e0071ab2ed3fd6aed53cf63d153b10a))
+* probe the live sandbox and control the current run from the usage panel ([#56433](https://github.com/okou-ai/okou/issues/56433)) ([c93d337](https://github.com/okou-ai/okou/commit/c93d337cfa487d532e5887fd03c84e302f1f20b6))
+
+
+### Bug Fixes
+
+* **cli:** require a continuation prompt for web chat permission requests ([#56434](https://github.com/okou-ai/okou/issues/56434)) ([7dddc6d](https://github.com/okou-ai/okou/commit/7dddc6de24eb378accee4d236de1a2cca7867aad))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/pi-agent-runtime bumped to 1.55.30
+
+## [11.25.5](https://github.com/okou-ai/okou/compare/cli-v11.25.4...cli-v11.25.5) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.43.1
+    * @okouai/core bumped to 8.967.0
+    * @okouai/pi-agent-runtime bumped to 1.55.29
+
+## [11.25.4](https://github.com/okou-ai/okou/compare/cli-v11.25.3...cli-v11.25.4) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.966.0
+    * @okouai/pi-agent-runtime bumped to 1.55.28
+
+## [11.25.3](https://github.com/okou-ai/okou/compare/cli-v11.25.2...cli-v11.25.3) (2026-12-15)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/pi-agent-runtime bumped to 1.55.27
+
+## [11.25.2](https://github.com/okou-ai/okou/compare/cli-v11.25.1...cli-v11.25.2) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.42.1
+    * @okouai/core bumped to 8.965.1
+    * @okouai/pi-agent-runtime bumped to 1.55.26
+
+## [11.25.1](https://github.com/okou-ai/okou/compare/cli-v11.25.0...cli-v11.25.1) (2026-12-14)
+
+
+### Refactoring
+
+* move run instructions into decision-specific cli help ([#56356](https://github.com/okou-ai/okou/issues/56356)) ([6eba6ef](https://github.com/okou-ai/okou/commit/6eba6ef9361ade8b8082a936d7da6cc8bb5b5487))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/pi-agent-runtime bumped to 1.55.25
+
+## [11.25.0](https://github.com/okou-ai/okou/compare/cli-v11.24.0...cli-v11.25.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/pi-agent-runtime bumped to 1.55.24
+
+## [11.24.0](https://github.com/okou-ai/okou/compare/cli-v11.23.1...cli-v11.24.0) (2026-12-14)
+
+
+### Features
+
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/pi-agent-runtime bumped to 1.55.23
+
+## [11.23.1](https://github.com/okou-ai/okou/compare/cli-v11.23.0...cli-v11.23.1) (2026-12-14)
+
+
+### Refactoring
+
+* **presentation:** remove worker scheduling from template guidance ([#56278](https://github.com/okou-ai/okou/issues/56278)) ([7eab8fc](https://github.com/okou-ai/okou/commit/7eab8fc4e84e44bad2a6984e2bc4a2992d9134c2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/pi-agent-runtime bumped to 1.55.22
+
+## [11.23.0](https://github.com/okou-ai/okou/compare/cli-v11.22.3...cli-v11.23.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/pi-agent-runtime bumped to 1.55.21
+
+## [11.22.3](https://github.com/okou-ai/okou/compare/cli-v11.22.2...cli-v11.22.3) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/pi-agent-runtime bumped to 1.55.20
+
 ## [11.22.2](https://github.com/okou-ai/okou/compare/cli-v11.22.1...cli-v11.22.2) (2026-12-14)
 
 

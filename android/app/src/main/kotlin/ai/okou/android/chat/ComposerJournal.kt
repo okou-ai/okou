@@ -133,6 +133,7 @@ data class ComposerEntry(
     val pending: PendingText? = null,
     val receipt: TextReceipt? = null,
     val createdThreadId: String? = null,
+    val createdModel: DraftModelSelection? = null,
     val recovery: ComposerRecovery? = null,
     val suggestionOption: String? = null,
     val suggestionDraftThreadId: String? = null,
@@ -333,12 +334,26 @@ internal constructor(
             ?.let { AttachmentSkip(target.key, draftKey(target), it) }
 
     internal fun draftModel(target: ComposerTarget) =
-        if (target.fork != null) entry(target).forkModel else journal?.newChatModel
+        when {
+            target.fork != null -> entry(target).forkModel
+            target.threadId == null &&
+                target.suggestionId == null &&
+                entry(target).createdThreadId != null -> entry(target).createdModel
+            else -> journal?.newChatModel
+        }
 
     internal fun usesDraftModel(target: ComposerTarget) =
         journal != null &&
             target.threadId == null &&
             (if (target.fork != null) target.key in journal.drafts else draftKey(target) == "new:")
+
+    internal fun displaysDraftModel(target: ComposerTarget) =
+        usesDraftModel(target) ||
+            (journal != null &&
+                target.threadId == null &&
+                target.fork == null &&
+                target.suggestionId == null &&
+                entry(target).createdThreadId != null)
 
     internal fun canEditDraftModel(target: ComposerTarget) =
         usesDraftModel(target) &&

@@ -145,7 +145,7 @@ JSON decoding and Room work run off Main; canonical responses and signed archive
 are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
-or credentials. Room exports its schema under `app/schemas` through its Gradle/KSP
+or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
 integration. The private chat cache also stores the last confirmed unread map
 for each workspace and account, with its authorization scope. After authorized
 startup, the unread dots, filter, and collapsed Project counts can use that
@@ -326,8 +326,11 @@ Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and suppo
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
-Use the repository's Node and pnpm versions for palette verification.
-From the repository root:
+Use the repository's Node and pnpm versions for palette verification. On a
+workstation or host where you want local Android builds, install the pinned SDK
+from the repository root (sandboxes without a preinstalled Android SDK do not
+need to install it—see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification)):
 
 ```bash
 # Review/accept the Android SDK terms through sdkmanager interactively:
@@ -366,17 +369,32 @@ bash android/scripts/check.sh
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
 assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. Verification uses two Gradle
-workers, a 1536 MB build heap and in-process Kotlin compilation by default for
-small sandboxes. Android CI also verifies generated palettes using the pinned Node
-and pnpm toolchain.
+and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
+small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
+reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
+(`< 6 GiB` -> `2304m`, `6 GiB .. < 12 GiB` -> `3072m`, `>= 12 GiB` -> `4g`). Set
+`OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
+`-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
+before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
+explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
+Node and pnpm toolchain.
 
-Run the app's local JVM tests through Android Gradle Plugin with the configured
-Android SDK; no emulator is needed:
+If no Android SDK is installed locally, do not install it just to run local checks: skip
+`check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
+`android/scripts/release-signing.test.py`, run any applicable SDK-free script/policy or theme
+checks, and let CI (`ci-gate-android`) run the Android SDK and Gradle checks. When a local
+Android SDK is installed in a memory-constrained sandbox (~4 GiB RAM, no swap), scope iterative
+runs to formatting, relevant script/policy checks, and targeted JVM tests or lint rather than
+repeating the full unsharded `check.sh` suite; see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
+
+Run the app's local JVM tests (plus the `:core:api` contract/transport and
+`:core:auth` authentication suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-./gradlew :app:testDebugUnitTest --no-daemon
+bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -490,10 +508,13 @@ Activity recreation cases run the same Debug budget check; there is no separate
 From `android/`:
 
 ```bash
-./gradlew spotlessApply
-./gradlew :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh spotlessApply
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
+bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh --stop
 pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
 node scripts/theme/generate.mjs --check
+python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
 ```
 
@@ -544,18 +565,28 @@ dialog, test results and exit status intact. Check the emulator log and failure
 captures alongside the original assertions. An incomplete log can omit the
 diagnosis.
 
-CI also runs three `build-test` shards on separate runners with two test JVMs
-each. All three run the same command with different shard indices. The `build`
-job runs format and policy checks, Android lint, and Debug APK assembly.
+Device shard 2 requests
+`:app:assembleDebug` alongside its managed tests to audit the merged authentication
+manifest and reuse the application APK that the tests already package.
+
+The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, and Android lint.
+CI also runs three `build-test` shards on separate runners with two test JVMs each.
+All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
 for case budgets and class boundaries.
 
-After running the full `:app:testDebugUnitTest` suite, check the JVM class size limit from
-`android/` with `python3 scripts/check-jvm-test-counts.py app/build/test-results/testDebugUnitTest`.
+After running the full JVM suites, check the JVM class size limit from
+`android/` with
+`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
+
+CI runs `bash android/scripts/test-release.sh --install-emulator` to install
+the emulator and API 35 Google APIs image in a temporary SDK while Gradle
+assembles the Release APK. The build and signing tools keep their original SDK.
+Both operations must succeed before the signed APK checks and emulator startup.
 
 The smoke test installs the R8-optimized APK signed with a disposable key. The
 shared publishing builder supplies the unsigned APK and R8 mapping. After
@@ -633,9 +664,10 @@ commits skip Android validation after release-context detection succeeds. The
 production release job independently builds, signs and verifies its exact-target
 APK; it does not consume validation artifacts. Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
-assets. Three jobs run the Debug JVM suite. The `build` job uploads the Debug
-APK for one day. Separate Linux/KVM jobs run the three Debug device shards and
-the Release smoke tests. The Release job
+assets. Three jobs run the Debug JVM suite. Separate Linux/KVM jobs run the
+three Debug device shards and the Release smoke tests. Device shard 2 retains
+the Debug application APK as `okou-android-debug-<revision>` for one day,
+including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.
 The final `ci-gate-android` check always reports an aggregate result. For
 non-release changes it requires successful change detection and every selected
@@ -651,6 +683,57 @@ before adding exported components, deep links or external Intent handling.
 
 The validation workflow builds and tests the application; it does not publish
 releases or configure FCM credentials.
+
+### Gradle dependency cache
+
+Android CI, screenshots and signed APK builds use the same private R2 bucket
+as Rust sccache. Cache steps use the existing repository variables
+`R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
+`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+and the bucket expires objects under `android-gradle-dependencies/` after 14
+days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
+online when build scripts change.
+
+Both APK workflows run `resolve-r2-cache-credentials` outside `production`
+to read the repository settings before the environment overrides them.
+The resolver passes the account, bucket and encrypted keys through job
+outputs. Release Please shares this job with Runner image builds. The
+Android restore step decrypts and masks both keys before starting the cache
+client. Signing and update publication keep their own credentials.
+
+Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
+Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
+files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
+validates the archive with the same checks as readers before uploading it under
+its SHA-256 key, so concurrent readers holding an earlier pointer never race
+with an in-place overwrite and a failed pointer save leaves the previous seed
+intact. After a successful upload, the job saves that SHA-256 in GitHub Actions
+cache (`android-gradle-r2-v2-...`). Without a trusted checksum, only the writer
+schedules a refresh without contacting R2.
+
+Readers validate that independent SHA-256 before contacting R2 and verify the
+downloaded bytes before extracting anything from the shared bucket. When a
+verified seed is at least 7 days old (half of the 14-day lifecycle TTL) or its
+`LastModified` timestamp is unavailable, restore still unpacks the warm seed
+and schedules a refresh so active seeds renew before expiration. Restore and
+publish steps log numeric per-phase timing diagnostics (`helper_ms` on
+CI/screenshots, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
+`validate_ms`, `upload_ms`, `total_ms`, `bytes`, and `files`) without exposing
+object URLs, keys or credentials. If the checksum is missing, the archive fails
+validation or storage is unavailable, CI, screenshots and signed builds use
+normal Gradle downloads.
+
+Fork and Dependabot PRs skip credentialed reads. Cache commands require the
+repository account and keys and reject any bucket without the `-dev` suffix
+before contacting R2. A configuration error fails the step.
+
+Compare exact and compatible restores, runner minutes and gate P50/P90
+on comparable runs. Target a median restore within 10 seconds. To roll
+back, revert the cache change without modifying the shared R2 settings.
+Run `python3 android/scripts/gradle-cache.test.py`
+from the repository root with GNU tar and zstd for offline transfer tests.
 
 ## GitHub Releases
 
@@ -728,11 +811,12 @@ of this distribution path.
 
 For ad-hoc device testing of `main` without triggering a full release, run the
 manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). It runs in a single `production`-approved job with read-only
-repository permissions, reuses the same build, durable signing, shared Gradle
-cache, and Sentry ProGuard mapping upload steps (indexed by the build's unique
-mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8 mapping
-as separate unarchived 1-day Actions artifacts. It does not create tags or
+on `main`). After resolving cache credentials, the build runs in a single
+`production`-approved job with read-only repository permissions. It reuses the
+same build, durable signing, shared Gradle cache and Sentry ProGuard mapping
+upload steps (indexed by the build's unique mapping UUID). It uploads only
+the verified signed APK and `.txt.gz` R8 mapping as separate unarchived 1-day
+Actions artifacts. It does not create tags or
 GitHub Releases, update R2, or post release notifications to Slack. Because
 `versionCode` counts commits along `main` and the updater compares
 `versionName`, a manual `main` APK upgrades cleanly over an older official
@@ -1057,7 +1141,7 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-in `app/src/main/kotlin/ai/okou/android/api/generated`. The same route references
+in `core/api/src/main/kotlin/ai/okou/android/api/generated`. The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.
@@ -1102,7 +1186,7 @@ Regenerate from the repository root with the Turbo workspace dependencies instal
 cd turbo
 pnpm -F @okouai/api-contracts generate:kotlin
 cd ../android
-./gradlew spotlessApply
+bash scripts/gradle.sh spotlessApply
 ```
 
 The generated source is committed, so ordinary Android builds need no Node/pnpm.
@@ -1114,8 +1198,10 @@ pnpm -F @okouai/api-contracts lint-android-api-consumption
 ```
 
 Generation/checking also owns test-only chat read fixtures under
-`app/src/test/kotlin/ai/okou/android/api/fixtures` and
-`app/src/test/resources/api-bindings`. They are derived from the real canonical
+`core/api/src/test/kotlin/ai/okou/android/api/fixtures` and
+`core/api/src/test/resources/api-bindings` (with `chat-history-semantics.json`
+retained in `app/src/test/resources/api-bindings` for `:app`'s
+`HistoryProjectionContractTest`). They are derived from the real canonical
 snapshot, lifecycle, indicator, Project and persisted-archive schemas.
 `ChatReadBindingsTest` compiles/decodes those generated types with the existing
 kotlinx.serialization and Retrofit/MockWebServer setup, including branch rejection,
@@ -1156,10 +1242,10 @@ These test-only fixtures prove compilation/decoding and do not register installe
 consumers. The native chat list uses the production bindings and route inventory
 selected in `bindings.ts`. `check:kotlin` and the focused generator tests detect
 fixture drift; consumption lint checks the production generated-client boundary.
-Run the reader proof from `android/`, with the SDK configured as above:
+Run the pure-JVM contract reader proof from `android/`:
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest --no-daemon
+bash scripts/gradle.sh :core:api:test --tests ai.okou.android.api.ChatReadBindingsTest
 ```
 
 Drift comparison ignores comments, whitespace and optional trailing commas;

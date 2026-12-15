@@ -122,6 +122,18 @@ async fn antigravity_reconnect_enriches_bootstrap_credential_and_mid_run_502_fai
         ),
         (
             "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            Some(FailureReason::UnsupportedModel),
+            "Antigravity reported that the selected model is unavailable",
+        ),
+        (
+            "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+            Some(FailureReason::UnsupportedModel),
+            "Antigravity reported that the selected model is unavailable",
+        ),
+        (
+            "POST",
             "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
             Some(FailureReason::ProviderServerError),
             "Antigravity's model provider returned a server error",
@@ -303,4 +315,31 @@ async fn antigravity_reconnect_discards_evidence_superseded_by_later_provider_re
         .await;
         assert_eq!(failure.diagnostic.unwrap().failure_reason, None);
     }
+
+    // When fetchAvailableModels succeeds with HTTP 200 (no reconnect failure),
+    // the Guest's UnsupportedModel classification and detail source are preserved.
+    let ok_models = jsonl(&json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "POST",
+        "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+        "status": 200,
+    }));
+    let failure = run_antigravity_failure(
+        &http,
+        Some(&ok_models),
+        AgentFramework::Antigravity,
+        Some(FailureReason::UnsupportedModel),
+        "Antigravity reported that the selected model is unavailable",
+    )
+    .await;
+    let diagnostic = failure.diagnostic.unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::UnsupportedModel)
+    );
+    assert_eq!(
+        diagnostic.failure_detail_source,
+        Some(FailureDetailSource::AntigravityResult)
+    );
 }

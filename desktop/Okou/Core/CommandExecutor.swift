@@ -38,8 +38,11 @@ public actor CommandExecutor {
 
   /// Device authorization grants every capability; there is no separate shell switch.
   public func supportedCapabilities() async -> [String] {
-    guard node.isAvailable, await node.currentEndpoint() != nil else { return [] }
-    return Self.capabilities
+    guard node.isAvailable, await node.isReady else { return [] }
+    var capabilities = Self.capabilities
+    if await node.nativeScreenEnabled { capabilities.append("node.screen.v1") }
+    if await node.supportsTrickle { capabilities.append("node.webrtc.trickle.v1") }
+    return capabilities
   }
 
   /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.

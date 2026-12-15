@@ -63,13 +63,14 @@ internal fun OkouConfirmationDialog(
     actionStatus: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
+    val resumed = rememberDestinationResumed()
     Dialog(
         onDismissRequest = onDismiss,
         properties =
             DialogProperties(
                 usePlatformDefaultWidth = false,
-                dismissOnBackPress = dismissEnabled,
+                dismissOnBackPress = dismissEnabled && resumed,
                 dismissOnClickOutside = dismissEnabled,
             ),
     ) {

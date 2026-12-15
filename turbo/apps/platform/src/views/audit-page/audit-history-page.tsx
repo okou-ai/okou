@@ -37,7 +37,11 @@ import {
   setAuditRunFilter$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
-import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import {
+  closeSettingsModal$,
+  openSettingsBillingPlansDialog$,
+} from "../../signals/okou-page/settings/settings-dialog.ts";
+import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -46,6 +50,7 @@ import { shouldHandleLinkClick } from "../router/link-click.ts";
 import {
   emptySearchImg,
   noConnectorImg,
+  planTeamImg,
 } from "../okou-page/platform-assets.ts";
 import { runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
@@ -240,9 +245,68 @@ function AuditLoadMore({ hasMore }: { readonly hasMore: boolean }) {
   );
 }
 
+// Plans below Team see only the three newest events; the card says so and,
+// for an admin, opens the plan chooser.
+function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  return (
+    <div className="@container mt-4">
+      <div
+        className={surfaceVariants({
+          className: "flex flex-col gap-3 p-4 @lg:flex-row @lg:items-center",
+        })}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <img
+            src={planTeamImg}
+            alt=""
+            width={56}
+            height={56}
+            className="size-14 shrink-0 object-contain"
+          />
+          <div>
+            <h3 className="text-sm font-medium">
+              {t(($) => {
+                return $.auditHistory.upgrade.title;
+              })}
+            </h3>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {t(($) => {
+                return isAdmin
+                  ? $.auditHistory.upgrade.description
+                  : $.auditHistory.upgrade.memberHint;
+              })}
+            </p>
+          </div>
+        </div>
+        {isAdmin && (
+          <Button
+            type="button"
+            className="bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"
+            onClick={() => {
+              runAuditCommand(openPlans("audit_upgrade", pageSignal));
+            }}
+          >
+            {t(($) => {
+              return $.auditHistory.upgrade.action;
+            })}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface AuditPreview {
+  readonly isAdmin: boolean;
+}
+
 function AuditHistoryBody({
   pageData,
   appended,
+  preview,
   isError,
   filtered,
   formatters,
@@ -252,6 +316,7 @@ function AuditHistoryBody({
 }: {
   readonly pageData: AuditPageData | null;
   readonly appended: AuditPageData | null;
+  readonly preview: AuditPreview | null;
   readonly isError: boolean;
   readonly filtered: boolean;
   readonly formatters: AuditFormatters;
@@ -286,11 +351,13 @@ function AuditHistoryBody({
   return (
     <>
       <AuditResourceView
+        fadeBelow={preview !== null && events.length === 3}
         events={events}
         formatters={formatters}
         onFilterByRun={onFilterByRun}
       />
       <AuditLoadMore hasMore={(appended ?? pageData).nextCursor !== null} />
+      {preview && <AuditUpgradeCard isAdmin={preview.isAdmin} />}
     </>
   );
 }
@@ -311,6 +378,11 @@ export function AuditHistorySection() {
   const currentLoadable = useLoadable(auditPage$);
   const settledLoadable = useLastLoadable(auditPage$);
   const appended = useGet(auditAppendedPage$);
+  const org = useLastResolved(org$);
+  const preview: AuditPreview | null =
+    org?.tier === "limited-free-1" || org?.tier === "pro"
+      ? { isAdmin: org.role === "admin" }
+      : null;
 
   const retry = useSet(retryAuditPage$);
   const clearFilters = useSet(clearAllAuditFilters$);
@@ -342,6 +414,7 @@ export function AuditHistorySection() {
         <AuditHistoryBody
           pageData={pageData}
           appended={appended}
+          preview={preview}
           isError={isError}
           filtered={hasActiveAuditFilters(filters)}
           formatters={formatters}

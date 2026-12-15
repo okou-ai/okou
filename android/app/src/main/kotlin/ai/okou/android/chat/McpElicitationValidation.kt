@@ -360,10 +360,18 @@ internal fun formatElicitationNumber(value: Double): String {
     return "${mantissa}e$sign$exponent"
 }
 
+internal sealed class ElicitationResponse(val action: String) {
+    class Accept(val content: JsonObject) : ElicitationResponse("accept")
+
+    data object Decline : ElicitationResponse("decline")
+
+    data object Cancel : ElicitationResponse("cancel")
+}
+
 /** The chat event carries the same human-readable summary and JSON as the Web response. */
 internal fun formatElicitationIntentMessage(
     request: ElicitationActionRequest,
-    content: JsonObject?,
+    response: ElicitationResponse,
 ): String {
     val payload = request.payload
     val subject =
@@ -373,22 +381,25 @@ internal fun formatElicitationIntentMessage(
     val wire =
         mutableMapOf<String, JsonElement>(
             "elicitationId" to JsonPrimitive(request.requestId),
-            "action" to JsonPrimitive(if (content == null) "decline" else "accept"),
+            "action" to JsonPrimitive(response.action),
         )
     val summary =
-        if (content == null) {
-            "Declined \"$subject\"."
-        } else {
-            wire["content"] = content
-            val details =
-                content.entries.joinToString("; ") { (key, value) ->
-                    val field = payload.schema.fields.getValue(key)
-                    val display = collapseElicitationText(summarizeField(field.kind, value))
-                    if (content.size == 1) display
-                    else "${collapseElicitationText(field.title ?: key)}: $display"
-                }
-            val suffix = if (content.isEmpty()) "" else ": $details"
-            "Submitted response for \"$subject\"$suffix."
+        when (response) {
+            ElicitationResponse.Decline -> "Declined \"$subject\"."
+            ElicitationResponse.Cancel -> "Canceled \"$subject\"."
+            is ElicitationResponse.Accept -> {
+                val content = response.content
+                wire["content"] = content
+                val details =
+                    content.entries.joinToString("; ") { (key, value) ->
+                        val field = payload.schema.fields.getValue(key)
+                        val display = collapseElicitationText(summarizeField(field.kind, value))
+                        if (content.size == 1) display
+                        else "${collapseElicitationText(field.title ?: key)}: $display"
+                    }
+                val suffix = if (content.isEmpty()) "" else ": $details"
+                "Submitted response for \"$subject\"$suffix."
+            }
         }
     val fence = "\u0060\u0060\u0060"
     return "$summary\n\n${fence}json\n${JsonObject(wire)}\n$fence"

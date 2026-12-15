@@ -14,6 +14,252 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1294.0](https://github.com/okou-ai/okou/compare/app-v0.1293.0...app-v0.1294.0) (2026-12-15)
+
+
+### Features
+
+* **app:** offer macos and linux setup on the channels computer card ([#56547](https://github.com/okou-ai/okou/issues/56547)) ([05d6bda](https://github.com/okou-ai/okou/commit/05d6bda70a8808d9a61aed8c5083947923c5ce3d))
+* **app:** show direct and relay connections in computer network details ([#56552](https://github.com/okou-ai/okou/issues/56552)) ([1d67337](https://github.com/okou-ai/okou/commit/1d67337ff0a4accc9399ead1941251cc687380ab))
+* probe the live sandbox and control the current run from the usage panel ([#56433](https://github.com/okou-ai/okou/issues/56433)) ([c93d337](https://github.com/okou-ai/okou/commit/c93d337cfa487d532e5887fd03c84e302f1f20b6))
+
+
+### Bug Fixes
+
+* **app:** show only the latest recap for each workflow in a chat run ([#56446](https://github.com/okou-ai/okou/issues/56446)) ([0cb429d](https://github.com/okou-ai/okou/commit/0cb429d02e25e9922232b49bd89be8a25e7e8b81))
+* **mail:** stream draft reviews by batch id ([#56442](https://github.com/okou-ai/okou/issues/56442)) ([4b2b29e](https://github.com/okou-ai/okou/commit/4b2b29ec44d4d5d6a10f97b8142f506b4ed5f230))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/ui bumped to 1.29.30
+
+## [0.1293.0](https://github.com/okou-ai/okou/compare/app-v0.1292.0...app-v0.1293.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.1
+    * @okouai/core bumped to 8.967.0
+    * @okouai/ui bumped to 1.29.29
+
+## [0.1292.0](https://github.com/okou-ai/okou/compare/app-v0.1291.2...app-v0.1292.0) (2026-12-15)
+
+
+### Features
+
+* **website:** add twelve wave-1 industry website templates to the picker ([#56357](https://github.com/okou-ai/okou/issues/56357)) ([45a78fd](https://github.com/okou-ai/okou/commit/45a78fdc6d2b2c0227879d5316c016acd957a77b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.966.0
+    * @okouai/ui bumped to 1.29.28
+
+## [0.1291.2](https://github.com/okou-ai/okou/compare/app-v0.1291.1...app-v0.1291.2) (2026-12-15)
+
+
+### Refactoring
+
+* **platform:** consolidate workflow automation forms and shared helpers ([#56404](https://github.com/okou-ai/okou/issues/56404)) ([d86b69f](https://github.com/okou-ai/okou/commit/d86b69f0e3b21f9942993293d674482074f94452))
+* **platform:** eliminate redundant billing, workspace, settings, and permissions logic ([#56385](https://github.com/okou-ai/okou/issues/56385)) ([d91ed7a](https://github.com/okou-ai/okou/commit/d91ed7a3fc5ec9059c690b54639d73dc1180565d))
+* **platform:** unify connector connect, account dialog, and custom connector flows ([#56396](https://github.com/okou-ai/okou/issues/56396)) ([baefe31](https://github.com/okou-ai/okou/commit/baefe319a5985e722471f31600d540dd8d44c096))
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/ui bumped to 1.29.27
+
+## [0.1291.1](https://github.com/okou-ai/okou/compare/app-v0.1291.0...app-v0.1291.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.1
+    * @okouai/core bumped to 8.965.1
+    * @okouai/ui bumped to 1.29.26
+
+## [0.1291.0](https://github.com/okou-ai/okou/compare/app-v0.1290.0...app-v0.1291.0) (2026-12-14)
+
+
+### Features
+
+* bring active tasks and shared devices together behind the computers beta ([#56349](https://github.com/okou-ai/okou/issues/56349)) ([9fda1d3](https://github.com/okou-ai/okou/commit/9fda1d33c5f3765d739eb0f35998324187cd3c2f))
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/ui bumped to 1.29.25
+
+## [0.1290.0](https://github.com/okou-ai/okou/compare/app-v0.1289.0...app-v0.1290.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **app:** let users select project folders without granting agent access ([#56348](https://github.com/okou-ai/okou/issues/56348)) ([00fce51](https://github.com/okou-ai/okou/commit/00fce5109e27f0b9bae8c5e793cd09a613c42695))
+* **app:** refine workflow recap hover and make connectors read-only ([#56323](https://github.com/okou-ai/okou/issues/56323)) ([fe7b9df](https://github.com/okou-ai/okou/commit/fe7b9dfd0c48298e70ec8754f690aaf206df96e5))
+* **app:** show a skeleton while live output speed loads ([#56326](https://github.com/okou-ai/okou/issues/56326)) ([e4a4144](https://github.com/okou-ai/okou/commit/e4a4144a8ab7107433c2c0939b03c221de3d914a))
+* **platform:** skip folders pasted or dropped into the chat composer ([#56342](https://github.com/okou-ai/okou/issues/56342)) ([2088f34](https://github.com/okou-ai/okou/commit/2088f342cde0a562c91590a7dd2babe025f631f2))
+
+
+### Performance Improvements
+
+* **platform:** load ghostty on the first terminal snapshot ([#56343](https://github.com/okou-ai/okou/issues/56343)) ([0482f2b](https://github.com/okou-ai/okou/commit/0482f2b1aca42b361eef8b54a55557e9b5d1a5a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/ui bumped to 1.29.24
+
+## [0.1289.0](https://github.com/okou-ai/okou/compare/app-v0.1288.0...app-v0.1289.0) (2026-12-14)
+
+
+### Features
+
+* **billing:** price team from stripe and preserve existing subscription fees ([#56314](https://github.com/okou-ai/okou/issues/56314)) ([1e59f6d](https://github.com/okou-ai/okou/commit/1e59f6d989d50d45f4950d847efcb4f6d138700e))
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+
+### Bug Fixes
+
+* **app:** let users retry failed chat messages with the original event id ([#56293](https://github.com/okou-ai/okou/issues/56293)) ([5be45d7](https://github.com/okou-ai/okou/commit/5be45d7824c52e1574160ae2543c3318b36d3ee7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/ui bumped to 1.29.23
+
+## [0.1288.0](https://github.com/okou-ai/okou/compare/app-v0.1287.0...app-v0.1288.0) (2026-12-14)
+
+
+### Features
+
+* clarify mcp form responses and streamline choice cards ([#56240](https://github.com/okou-ai/okou/issues/56240)) ([4bc0475](https://github.com/okou-ai/okou/commit/4bc04758bf6a5a61a66140a5ef98aaca6d5ac3ed))
+
+
+### Bug Fixes
+
+* **app:** load live run diagnostics only when the thinking popover opens ([#56277](https://github.com/okou-ai/okou/issues/56277)) ([5e64d40](https://github.com/okou-ai/okou/commit/5e64d40547c7f9398ce9401fb2ed888ebcbb37b0))
+
+
+### Refactoring
+
+* **app,api-contracts:** remove offline /activities/inspect log inspector ([#56292](https://github.com/okou-ai/okou/issues/56292)) ([6c0ad4d](https://github.com/okou-ai/okou/commit/6c0ad4d69d3ebc6a9d043d5241e440929ac1b4b5))
+* **app:** name onboarding and checkout events by acquisition purpose ([#56274](https://github.com/okou-ai/okou/issues/56274)) ([a7f0144](https://github.com/okou-ai/okou/commit/a7f014462d1485faff3dd66dd852525296a2d0f1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/ui bumped to 1.29.22
+
+## [0.1287.0](https://github.com/okou-ai/okou/compare/app-v0.1286.0...app-v0.1287.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Bug Fixes
+
+* **app:** align the project row with the open capability tray ([#56244](https://github.com/okou-ai/okou/issues/56244)) ([1ea6894](https://github.com/okou-ai/okou/commit/1ea689403094a41977b9848a3895daf5fc290979))
+* **app:** keep emoji inline in project titles ([#56257](https://github.com/okou-ai/okou/issues/56257)) ([9cf2168](https://github.com/okou-ai/okou/commit/9cf21687010b78abe617387af3dde1959a5f9d43))
+* **app:** keep node network charts compact on wide dashboards ([#56261](https://github.com/okou-ai/okou/issues/56261)) ([2aec82f](https://github.com/okou-ai/okou/commit/2aec82f98684772b515157feed4d57c30670b9eb))
+* **app:** link to vnc setup when the remote desktop is unreachable ([#56262](https://github.com/okou-ai/okou/issues/56262)) ([847721a](https://github.com/okou-ai/okou/commit/847721a15ae3fdab95ba8975b227750bc1437ee5))
+* **app:** preserve the work header and remove the run estimate popover ([#56260](https://github.com/okou-ai/okou/issues/56260)) ([e1f15b6](https://github.com/okou-ai/okou/commit/e1f15b65229a108f92dccdd6390f67726931f91d))
+* **app:** show estimated credits on every plan for okou auto runs ([#56266](https://github.com/okou-ai/okou/issues/56266)) ([1a69897](https://github.com/okou-ai/okou/commit/1a69897ad0ba9cdb48c34b5e399eb57978b80cda))
+
+
+### Refactoring
+
+* **app:** simplify the security audit log and remove filter controls ([#56258](https://github.com/okou-ai/okou/issues/56258)) ([3e94f18](https://github.com/okou-ai/okou/commit/3e94f183eda964e63e1e6d9752719722b211b04b))
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/ui bumped to 1.29.21
+
+## [0.1286.0](https://github.com/okou-ai/okou/compare/app-v0.1285.0...app-v0.1286.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+* **app:** open remote nodes in a shared sidebar and stop directory polling ([#56203](https://github.com/okou-ai/okou/issues/56203)) ([18001c5](https://github.com/okou-ai/okou/commit/18001c56af535c80fe8103a1c12e344613caca43))
+
+
+### Bug Fixes
+
+* **app:** show a fallback cursor when VNC provides no visible pointer ([#56232](https://github.com/okou-ai/okou/issues/56232)) ([9892c7b](https://github.com/okou-ai/okou/commit/9892c7b139624208b6560b33c5cb6e0c257596ea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/ui bumped to 1.29.20
+
 ## [0.1285.0](https://github.com/okou-ai/okou/compare/app-v0.1284.0...app-v0.1285.0) (2026-12-14)
 
 

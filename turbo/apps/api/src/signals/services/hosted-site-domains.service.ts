@@ -68,6 +68,21 @@ export class HostedDomainError extends Error {
     super(message);
   }
 }
+const domainInUseError = () => {
+  return new HostedDomainError(
+    409,
+    "DOMAIN_IN_USE",
+    "This domain is already connected to another website",
+  );
+};
+const revisionConflictError = (
+  message = "The domain changed. Reload and try again.",
+) => {
+  return new HostedDomainError(409, "REVISION_CONFLICT", message);
+};
+const siteNotFoundError = () => {
+  return new HostedDomainError(404, "NOT_FOUND", "Published website not found");
+};
 function hostedDomainReady(
   domain: Pick<
     Domain,
@@ -120,44 +135,9 @@ const ownedSite$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!site) {
-      throw new HostedDomainError(
-        404,
-        "NOT_FOUND",
-        "Published website not found",
-      );
+      throw siteNotFoundError();
     }
     return site;
-  },
-);
-const requirePublished$ = command(
-  async (
-    { get },
-    site: typeof hostedSites.$inferSelect,
-    signal: AbortSignal,
-  ) => {
-    const [deployment] = await get(db$)
-      .select({ id: hostedDeployments.id })
-      .from(hostedDeployments)
-      .where(
-        and(
-          eq(hostedDeployments.siteId, site.id),
-          eq(
-            hostedDeployments.id,
-            site.activeDeploymentId ?? "00000000-0000-0000-0000-000000000000",
-          ),
-          eq(hostedDeployments.status, "ready"),
-          isNull(sql`${hostedDeployments.manifest}->>'access'`),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (site.deletedAt || !deployment) {
-      throw new HostedDomainError(
-        404,
-        "NOT_FOUND",
-        "Published website not found",
-      );
-    }
   },
 );
 const ownedDomain$ = command(
@@ -175,11 +155,7 @@ const ownedDomain$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!domain) {
-      throw new HostedDomainError(
-        409,
-        "REVISION_CONFLICT",
-        "The domain changed. Reload and try again.",
-      );
+      throw revisionConflictError();
     }
     return domain;
   },
@@ -204,28 +180,83 @@ const ensureSettings$ = command(
     signal.throwIfAborted();
   },
 );
+function apexAddresses(): readonly string[] {
+  return (
+    env("HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES")
+      ?.split(",")
+      .map((value) => {
+        return value.trim();
+      })
+      .filter(Boolean) ?? []
+  );
+}
+
+function isProviderNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof HostedDomainDependencyError &&
+    error.dependency === "provider" &&
+    error.status === 404
+  );
+}
+
+function freshDomainChallenge() {
+  return {
+    challenge: randomBytes(32).toString("hex"),
+    challengeExpiresAt: new Date(nowDate().getTime() + 7 * 24 * 60 * 60 * 1000),
+  };
+}
+
+const requireManageableSite$ = command(
+  async (
+    { get, set },
+    args: SiteArgs & { readonly requireCapability?: boolean },
+    signal: AbortSignal,
+  ) => {
+    const site = await set(ownedSite$, args, signal);
+    signal.throwIfAborted();
+    const [deployment] = await get(db$)
+      .select({ id: hostedDeployments.id })
+      .from(hostedDeployments)
+      .where(
+        and(
+          eq(hostedDeployments.siteId, site.id),
+          eq(
+            hostedDeployments.id,
+            site.activeDeploymentId ?? "00000000-0000-0000-0000-000000000000",
+          ),
+          eq(hostedDeployments.status, "ready"),
+          isNull(sql`${hostedDeployments.manifest}->>'access'`),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (site.deletedAt || !deployment) {
+      throw siteNotFoundError();
+    }
+    if (args.requireCapability !== false) {
+      await set(requireCapability$, args, signal);
+      signal.throwIfAborted();
+    }
+    return site;
+  },
+);
+
 function domainRecords(domain: Domain) {
+  const apex = hostedSiteApexHostname(domain.hostname) ? apexAddresses() : [];
   return [
     {
       type: "TXT" as const,
       name: `_okou-challenge.${domain.hostname}`,
       value: `okou-verification=${domain.challenge}`,
     },
-    ...(hostedSiteApexHostname(domain.hostname) &&
-    env("HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES")
-      ? env("HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES")!
-          .split(",")
-          .map((value) => {
-            return value.trim();
-          })
-          .filter(Boolean)
-          .map((value) => {
-            return {
-              type: value.includes(":") ? ("AAAA" as const) : ("A" as const),
-              name: domain.hostname,
-              value,
-            };
-          })
+    ...(apex.length
+      ? apex.map((value) => {
+          return {
+            type: value.includes(":") ? ("AAAA" as const) : ("A" as const),
+            name: domain.hostname,
+            value,
+          };
+        })
       : [
           {
             type: "CNAME" as const,
@@ -242,12 +273,7 @@ export const readHostedSiteDomainSetup$ = command(
     args: SiteArgs & { readonly domainId: string },
     signal: AbortSignal,
   ) => {
-    const site = await set(ownedSite$, args, signal);
-    signal.throwIfAborted();
-    await set(requirePublished$, site, signal);
-    signal.throwIfAborted();
-    await set(requireCapability$, args, signal);
-    signal.throwIfAborted();
+    await set(requireManageableSite$, args, signal);
     const [domain] = await get(db$)
       .select()
       .from(hostedSiteDomains)
@@ -350,12 +376,7 @@ export const addHostedSiteDomain$ = command(
     args: SiteArgs & { readonly hostname: string },
     signal: AbortSignal,
   ) => {
-    const site = await set(ownedSite$, args, signal);
-    signal.throwIfAborted();
-    await set(requirePublished$, site, signal);
-    signal.throwIfAborted();
-    await set(requireCapability$, args, signal);
-    signal.throwIfAborted();
+    const site = await set(requireManageableSite$, args, signal);
     target();
     const hostname = normalizeHostedSiteHostname(args.hostname);
     if (!hostname) {
@@ -372,10 +393,7 @@ export const addHostedSiteDomain$ = command(
       .values({
         siteId: site.id,
         hostname,
-        challenge: randomBytes(32).toString("hex"),
-        challengeExpiresAt: new Date(
-          nowDate().getTime() + 7 * 24 * 60 * 60 * 1000,
-        ),
+        ...freshDomainChallenge(),
       })
       .onConflictDoNothing();
     signal.throwIfAborted();
@@ -392,11 +410,7 @@ export const addHostedSiteDomain$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!domain) {
-      throw new HostedDomainError(
-        409,
-        "DOMAIN_IN_USE",
-        "This domain is already connected to another website",
-      );
+      throw domainInUseError();
     }
     if (
       !domain.verifiedAt &&
@@ -406,10 +420,7 @@ export const addHostedSiteDomain$ = command(
       await set(writeDb$)
         .update(hostedSiteDomains)
         .set({
-          challenge: randomBytes(32).toString("hex"),
-          challengeExpiresAt: new Date(
-            nowDate().getTime() + 7 * 24 * 60 * 60 * 1000,
-          ),
+          ...freshDomainChallenge(),
           revision: randomUUID(),
         })
         .where(
@@ -431,12 +442,7 @@ const notChecked = () => {
 };
 const prepareHostedDomainVerification$ = command(
   async ({ set }, args: DomainArgs, signal: AbortSignal) => {
-    const site = await set(ownedSite$, args, signal);
-    signal.throwIfAborted();
-    await set(requirePublished$, site, signal);
-    signal.throwIfAborted();
-    await set(requireCapability$, args, signal);
-    signal.throwIfAborted();
+    await set(requireManageableSite$, args, signal);
     const domain = await set(ownedDomain$, args, signal);
     signal.throwIfAborted();
     if (domain.revokedAt || domain.releasedAt) {
@@ -503,11 +509,7 @@ const provisionHostedDomain$ = command(
     signal.throwIfAborted();
     // A matching name is not proof that this website created the resource.
     if (existing.length) {
-      throw new HostedDomainError(
-        409,
-        "DOMAIN_IN_USE",
-        "This domain is already connected to another website",
-      );
+      throw domainInUseError();
     }
     const [started] = await set(writeDb$)
       .update(hostedSiteDomains)
@@ -590,11 +592,7 @@ async function removeHostedDomainProvider(
     readHostedDomain(domain.providerId, signal),
   );
   if (!remote.ok) {
-    if (
-      remote.error instanceof HostedDomainDependencyError &&
-      remote.error.dependency === "provider" &&
-      remote.error.status === 404
-    ) {
+    if (isProviderNotFoundError(remote.error)) {
       return;
     }
     throw remote.error;
@@ -612,14 +610,7 @@ async function removeHostedDomainProvider(
   const removed = await settleIncludingAbort(
     deleteHostedDomain(domain.providerId, signal),
   );
-  if (
-    !removed.ok &&
-    !(
-      removed.error instanceof HostedDomainDependencyError &&
-      removed.error.dependency === "provider" &&
-      removed.error.status === 404
-    )
-  ) {
+  if (!removed.ok && !isProviderNotFoundError(removed.error)) {
     throw removed.error;
   }
 }
@@ -708,12 +699,9 @@ const checkHostedDomain$ = command(
       verification.checks.dns = await verifyDomainRouting(
         domain.hostname,
         target(),
-        env("HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES")
-          ?.split(",")
-          .map((value) => {
-            return value.trim().toLowerCase();
-          })
-          .filter(Boolean) ?? [],
+        apexAddresses().map((value) => {
+          return value.toLowerCase();
+        }),
         bounded,
       );
       let provider = await set(provisionHostedDomain$, domain, bounded, signal);
@@ -767,11 +755,7 @@ function applyHostedDomainVerificationFailure(
     throw error;
   }
   verification.status = "unavailable";
-  if (
-    error instanceof HostedDomainDependencyError &&
-    error.dependency === "provider" &&
-    error.status === 404
-  ) {
+  if (isProviderNotFoundError(error)) {
     verification.status = "incomplete";
     verification.checks.provider = {
       status: "failed",
@@ -871,18 +855,12 @@ const persistHostedDomainVerification$ = command(
     if (!persisted.ok) {
       const error = persisted.error;
       if (isUniqueViolation(error, "hosted_site_domains_verified_hostname")) {
-        throw new HostedDomainError(
-          409,
-          "DOMAIN_IN_USE",
-          "This domain is already connected to another website",
-        );
+        throw domainInUseError();
       }
       throw error;
     }
     if (!persisted.value[0]) {
-      throw new HostedDomainError(
-        409,
-        "REVISION_CONFLICT",
+      throw revisionConflictError(
         "The domain changed while verification was running",
       );
     }
@@ -1166,15 +1144,12 @@ export const selectHostedSiteDomain$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const site = await set(ownedSite$, args, signal);
-    signal.throwIfAborted();
+    const site = await set(
+      requireManageableSite$,
+      { ...args, requireCapability: Boolean(args.domainId) },
+      signal,
+    );
     await set(ensureSettings$, args.siteId, signal);
-    signal.throwIfAborted();
-    await set(requirePublished$, site, signal);
-    signal.throwIfAborted();
-    if (args.domainId) {
-      await set(requireCapability$, args, signal);
-    }
     signal.throwIfAborted();
     const db = set(writeDb$);
     const eligible = db
@@ -1343,11 +1318,7 @@ export const removeHostedSiteDomain$ = command(
     signal.throwIfAborted();
     const current = rows[0];
     if (!current) {
-      throw new HostedDomainError(
-        409,
-        "REVISION_CONFLICT",
-        "The domain changed. Reload and try again.",
-      );
+      throw revisionConflictError();
     }
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
     const cleanup = await settleIncludingAbort(
@@ -1459,7 +1430,7 @@ export const hostedDomainProbe$ = command(
 export const selectedHostedCustomUrl$ = command(
   async ({ get, set }, siteId: string, signal: AbortSignal) => {
     const [row] = await get(db$)
-      .select({ domain: hostedSiteDomains })
+      .select({ domain: hostedSiteDomains, orgId: hostedSites.orgId })
       .from(hostedSiteDomainSettings)
       .innerJoin(
         hostedSiteDomains,
@@ -1468,13 +1439,21 @@ export const selectedHostedCustomUrl$ = command(
           eq(hostedSiteDomainSettings.siteId, hostedSiteDomains.siteId),
         ),
       )
-      .where(eq(hostedSiteDomainSettings.siteId, siteId))
+      .innerJoin(hostedSites, eq(hostedSites.id, hostedSiteDomains.siteId))
+      .where(
+        and(
+          eq(hostedSiteDomainSettings.siteId, siteId),
+          isNull(hostedSites.deletedAt),
+          isNull(hostedSiteDomains.revokedAt),
+          isNull(hostedSiteDomains.releasedAt),
+          isNotNull(hostedSiteDomains.verifiedAt),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
-    if (!row || !hostedDomainReady(row.domain)) {
-      return null;
-    }
-    return (await set(resolveHostedCustomDomain$, row.domain.hostname, signal))
+    return row &&
+      hostedDomainReady(row.domain) &&
+      (await set(customDomainsAllowed$, row.orgId, signal))
       ? `https://${row.domain.hostname}`
       : null;
   },

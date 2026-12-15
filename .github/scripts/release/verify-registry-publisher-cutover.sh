@@ -20,7 +20,7 @@ if [[ "$format" == pptx ]]; then
     echo "::error::The native presentation reader requirement must be a full SHA on main." >&2
     exit 1
   fi
-elif [[ "$format" != html ]]; then
+elif [[ "$format" != html && "$format" != website ]]; then
   echo "::error::Unsupported presentation output format: ${format}." >&2
   exit 1
 fi

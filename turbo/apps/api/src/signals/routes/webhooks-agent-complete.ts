@@ -1,5 +1,5 @@
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import { workflowRewardSourceEventId } from "../services/workflow-reward-source-publication";
+import { workflowTaskSourceEventId } from "../services/workflow-task-events";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
 import { logger } from "../../lib/log";
@@ -39,7 +39,7 @@ const scheduleWorkflowProgress$ = command(
       waitUntil(
         set(
           refreshGetStartedTask$,
-          workflowRewardSourceEventId("run", transition.runId),
+          workflowTaskSourceEventId("run", transition.runId),
           signal,
         ),
       );

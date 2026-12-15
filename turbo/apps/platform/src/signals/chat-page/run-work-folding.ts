@@ -5,6 +5,7 @@ import {
   isChatInputEventType,
   isChatRunTerminalEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
+import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import {
   chatEventDisplayError,
   isRenderableAssistantEvent,
@@ -34,6 +35,8 @@ export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
 export interface RunWorkSection {
   readonly key: string;
   readonly stepCount: number;
+  /** Messages at the start of the group, before any status tail. */
+  readonly resultCount: number;
   readonly hiddenEvents: readonly EnrichedChatEvent[];
   readonly remainingArtifactCards: readonly RunWorkArtifactCard[];
   readonly startTime: number;
@@ -219,14 +222,53 @@ function eventTime(phase: RunPhase, event: EnrichedChatEvent): number | null {
   return Number.isNaN(timestamp) ? null : Math.max(timestamp, phase.unitStart);
 }
 
+// Steering can split a run into several phases. Resolve saves across the run
+// before choosing anchors, so older cards also stay out of history and shares.
+function indexRunMessages(groups: readonly ChatEventGroup[]) {
+  const feedback = new Set<string>();
+  const latestRecaps = new Map<string, string>();
+  const recaps = new Map<string, "visible" | "superseded">();
+  for (const group of groups) {
+    for (const event of group.events) {
+      if (
+        event.eventType !== "output.message" ||
+        event.runId === undefined ||
+        !event.content
+      ) {
+        continue;
+      }
+      if (event.seqId !== undefined) {
+        feedback.add(event.runId);
+      }
+      const recap = readWorkflowRecap(event.content);
+      if (!recap) {
+        continue;
+      }
+      recaps.set(event.id, "visible");
+      if (recap.workflowId !== undefined) {
+        const key = `${event.runId}:${recap.workflowId}`;
+        const previous = latestRecaps.get(key);
+        if (previous !== undefined) {
+          recaps.set(previous, "superseded");
+        }
+        latestRecaps.set(key, event.id);
+      }
+    }
+  }
+  return { feedback, recaps };
+}
+
 /** Each input starts a phase. Steering keeps the contiguous run's original clock. */
 function runPhases(
   groups: readonly ChatEventGroup[],
-  feedback: Set<string>,
+  recaps: ReadonlyMap<string, "visible" | "superseded">,
 ): RunPhase[] {
   const phases: RunPhase[] = [];
   for (const group of groups) {
     for (const event of group.events) {
+      if (recaps.get(event.id) === "superseded") {
+        continue;
+      }
       const runId =
         event.runId ??
         (event.eventType === "control.interrupt"
@@ -253,14 +295,6 @@ function runPhases(
         isChatRunTerminalEventType(event.eventType)
       ) {
         phase.endTime = eventTime(phase, event) ?? undefined;
-      }
-      if (
-        event.eventType === "output.message" &&
-        event.runId !== undefined &&
-        event.seqId !== undefined &&
-        event.content
-      ) {
-        feedback.add(event.runId);
       }
     }
   }
@@ -318,14 +352,14 @@ export function buildRunWorkFolding(
   groups: readonly ChatEventGroup[],
   includesTail = true,
 ): RunWorkFolding {
-  const feedback = new Set<string>();
+  const { feedback, recaps } = indexRunMessages(groups);
   const visibleEvents: EnrichedChatEvent[] = [];
   const sectionsByAnchorEventId = new Map<string, RunWorkSection>();
   let tail: readonly EnrichedChatEvent[] = [];
   let statusAnchor: string | undefined;
   for (const { runId, events, startTime, endTime } of runPhases(
     groups,
-    feedback,
+    recaps,
   )) {
     const first = events[0]!;
     const input = isChatInputEventType(first.eventType);
@@ -348,13 +382,19 @@ export function buildRunWorkFolding(
     if (input) {
       visibleEvents.push(first);
     }
-    visibleEvents.push(anchor);
-    sectionsByAnchorEventId.set(anchor.id, {
+    // Keep saved cards and the final reply in one answer. Work history
+    // belongs above the first result, even when the confirmation arrives later.
+    const results = messages.filter((message) => {
+      return message === anchor || recaps.has(message.id);
+    });
+    visibleEvents.push(...results);
+    sectionsByAnchorEventId.set(results[0]!.id, {
       key: `${runId}:${first.id}`,
-      stepCount: messages.length - 1,
-      hiddenEvents: events
-        .slice(0, anchorIndex)
-        .filter(isRunWorkAssistantOutput),
+      stepCount: messages.length - results.length,
+      resultCount: results.length,
+      hiddenEvents: events.slice(0, anchorIndex).filter((event) => {
+        return !results.includes(event) && isRunWorkAssistantOutput(event);
+      }),
       remainingArtifactCards: remainingArtifactCards(messages),
       startTime,
       ...(endTime === undefined ? {} : { endTime }),

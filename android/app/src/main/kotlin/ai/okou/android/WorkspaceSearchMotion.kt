@@ -39,7 +39,7 @@ internal fun rememberWorkspaceSearchTransition(
     val transition = rememberTransition(state, label = "Workspace search")
     val navigation = rememberNavigationEventState(NavigationEventInfo.None)
     val animate = animateNavigation && !rememberReducedMotion()
-    val backEnabled = ownsBack && LocalDestinationInteractive.current
+    val backEnabled = ownsBack && rememberDestinationResumed()
     val seek = animate && backEnabled && !WindowInsets.isImeVisible
     val hasBackOwner by rememberUpdatedState(backEnabled)
     val seekEnabled by rememberUpdatedState(seek)

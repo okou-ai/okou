@@ -1,6 +1,7 @@
 import { createLiveDiagnostics } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
+import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import { readSuggestionContext } from "@okouai/api-contracts/contracts/suggestion-context";
 import {
@@ -68,6 +69,10 @@ import {
   markdownCardKey,
   parseMarkdownTree,
 } from "../../lib/markdown/pipeline.ts";
+import {
+  embedMarkdownHtmlPreviews,
+  type MarkdownHtmlPreviewSignals,
+} from "../markdown-html-preview.ts";
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -976,14 +981,18 @@ function createCardRefRegistrar(
 
 interface EventBodyIdentity {
   readonly content: string;
+  readonly workflowRecap?: "chat" | "mermaid";
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
+  readonly htmlPreview: "streaming" | "chat" | false;
 }
 
 interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
+  readonly previews?: readonly MarkdownHtmlPreviewSignals[];
+  readonly previousTree?: Root;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
 }
@@ -998,9 +1007,11 @@ interface RichEventTreePlan {
 function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
   return (
     entry?.content === body.content &&
+    entry.workflowRecap === body.workflowRecap &&
     entry.requireUrlTerminator === body.requireUrlTerminator &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled
+    entry.footnotesEnabled === body.footnotesEnabled &&
+    entry.htmlPreview === body.htmlPreview
   );
 }
 
@@ -1016,9 +1027,10 @@ function createEventTreeParser(registries: EventTreeRegistries) {
   const registerCardRef$ = createCardRefRegistrar(registries);
   return command(
     (
-      { set },
+      { get, set },
       plan: RichEventTreePlan,
-    ): { tree: Root; diagramCodes: string[] } => {
+      previous: readonly MarkdownHtmlPreviewSignals[] | undefined,
+    ) => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
         cards.set(
@@ -1027,12 +1039,31 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         );
       }
       const tree = parseMarkdownTree(plan.treeSource, {
+        workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
         footnotes: plan.body.footnotesEnabled,
+        htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
+      const previews = plan.body.htmlPreview
+        ? embedMarkdownHtmlPreviews(tree, location.href, (block, index) => {
+            const prior = previous?.[index];
+            if (!prior) {
+              return;
+            }
+            const current = get(prior.block$);
+            if (current.streaming) {
+              set(prior.update$, block);
+              return prior;
+            }
+            // A corrected, already committed fence needs a fresh document.
+            return !block.streaming && block.html === current.html
+              ? prior
+              : undefined;
+          })
+        : undefined;
       const diagramCodes: string[] = [];
       embedMermaidSignals(tree, (code) => {
         diagramCodes.push(code);
@@ -1058,7 +1089,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
-      return { tree, diagramCodes };
+      return { tree, diagramCodes, previews };
     },
   );
 }
@@ -1067,20 +1098,44 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   const content = event.content;
   if (
     !content ||
-    !(content.includes("/mail/drafts/batch") || content.includes("[^"))
+    !(
+      content.includes("/mail/drafts/batch") ||
+      content.includes("[^") ||
+      (event.eventType === "output.message" &&
+        (content.includes("html-preview") || startsWithWorkflowRecap(content)))
+    )
   ) {
     return false;
   }
   return chatEventTreeContent(event) !== null;
 }
 
+function pendingEventTree(
+  body: EventBodyIdentity,
+  plainTree: Root | null,
+  prior: EventTree | undefined,
+): EventTree {
+  // Keep a live frame mounted across the asynchronous parse of the next delta.
+  if (body.htmlPreview && prior?.htmlPreview === "streaming") {
+    return {
+      ...body,
+      tree: plainTree ?? undefined,
+      previousTree: prior.tree ?? prior.previousTree,
+      previews: prior.previews,
+    };
+  }
+  return { ...body, tree: plainTree ?? undefined };
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
-  mailDraftBatchEnabled: boolean,
-  footnotesEnabled: boolean,
+  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
 ) {
+  const recapView = features?.[FeatureSwitchKey.WorkflowRecap]
+    ? "chat"
+    : "mermaid";
   let next: Map<string, EventTree> | undefined;
   const richPlans: RichEventTreePlan[] = [];
   for (const event of events) {
@@ -1089,12 +1144,25 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
-    const body = {
+    const streaming = isTransientOutputMessage(event);
+    const body: EventBodyIdentity = {
       content,
-      requireUrlTerminator: isTransientOutputMessage(event),
+      workflowRecap:
+        event.eventType === "output.message" && startsWithWorkflowRecap(content)
+          ? recapView
+          : undefined,
+      requireUrlTerminator: streaming,
       mailDraftBatchEnabled:
-        mailDraftBatchEnabled && content.includes("/mail/drafts/batch"),
-      footnotesEnabled: footnotesEnabled && content.includes("[^"),
+        features?.[FeatureSwitchKey.MailBatchSend] === true &&
+        content.includes("/mail/drafts/batch"),
+      htmlPreview:
+        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        event.eventType === "output.message" &&
+        content.includes("html-preview") &&
+        (streaming ? "streaming" : "chat"),
+      footnotesEnabled:
+        features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
+        content.includes("[^"),
     };
     if (sameEventBody(current.get(eventId), body)) {
       continue;
@@ -1104,11 +1172,13 @@ function planEventTreeUpdates(
       mathEnabled: true,
     });
     next ??= new Map(current);
-    // Hide the prior tree during a rich parse. The pending entry also
-    // deduplicates concurrent ensures for the same body.
-    next.set(eventId, { ...body, tree: plainTree ?? undefined });
+    next.set(eventId, pendingEventTree(body, plainTree, current.get(eventId)));
     if (plainTree === null) {
-      richPlans.push({ eventId, body, ...plan });
+      richPlans.push({
+        eventId,
+        body,
+        ...plan,
+      });
     }
   }
   return { next, richPlans };
@@ -1141,8 +1211,9 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
     const trees = new Map<string, Root>();
     for (const [eventId, entry] of get(internalEventTrees$)) {
-      if (entry.tree !== undefined) {
-        trees.set(eventId, entry.tree);
+      const tree = entry.tree ?? entry.previousTree;
+      if (tree !== undefined) {
+        trees.set(eventId, tree);
       }
     }
     return trees;
@@ -1161,17 +1232,17 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
+          !pendingEntry ||
           !sameEventBody(pendingEntry, plan.body) ||
-          pendingEntry?.tree !== undefined
+          pendingEntry.tree !== undefined
         ) {
           continue;
         }
-        const { tree, diagramCodes } = set(parseEventTree$, plan);
+        const parsedBody = set(parseEventTree$, plan, pendingEntry.previews);
         parsed ??= new Map(pending);
         parsed.set(plan.eventId, {
           ...plan.body,
-          tree,
-          diagramCodes,
+          ...parsedBody,
         });
       }
       signal.throwIfAborted();
@@ -1198,18 +1269,13 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       const features = events.some(needsTreeFeatures)
         ? await get(featureSwitches$)
         : undefined;
-      const mailDraftBatchEnabled =
-        features?.[FeatureSwitchKey.MailBatchSend] === true;
-      const footnotesEnabled =
-        features?.[FeatureSwitchKey.MarkdownFootnotes] === true;
       signal.throwIfAborted();
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
         events,
         current,
         chatActionContext,
-        mailDraftBatchEnabled,
-        footnotesEnabled,
+        features,
       );
       if (next) {
         set(internalEventTrees$, next);
@@ -1782,9 +1848,12 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const diagnostics = createLiveDiagnostics(projections.liveRunId$);
+  const diagnostics = createLiveDiagnostics(
+    projections.liveRunId$,
+    chatEvents.sendEvent$,
+  );
   const renderWindow = createChatRenderWindow({
-    syncDiagnostics$: diagnostics.sync$,
+    closeStaleDiagnostics$: diagnostics.closeIfStale$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -1859,11 +1928,7 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
-    setup$: command(async ({ set }, signal: AbortSignal) => {
-      set(diagnostics.setup$, signal);
-      await set(lifecycle.setup$, signal);
-    }),
-    liveDiagnostics$: diagnostics.live$,
+    diagnostics,
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -1949,6 +2014,7 @@ interface RunTrackingDeps {
     MessageListSignals,
     | "setup$"
     | "catchUp$"
+    | "diagnostics"
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
@@ -2082,7 +2148,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
-  readonly syncDiagnostics$: Command<void, []>;
+  readonly closeStaleDiagnostics$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly eventRenderResources$: Computed<ChatEventRenderResources>;
@@ -2215,7 +2281,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
-  syncDiagnostics$,
+  closeStaleDiagnostics$,
   allSemanticChatGroups$,
   threadScrollPosition$,
   eventRenderResources$,
@@ -2281,9 +2347,9 @@ function createChatRenderWindow({
   const transcriptPages = createTranscriptPages(
     transcriptWindow,
     visibleRows$,
-    command(({ set }) => {
+    command(({ get, set }) => {
       set(syncVisibleRows$);
-      set(syncDiagnostics$);
+      set(closeStaleDiagnostics$, get(includesTail$));
     }),
     threadScrollPosition$,
   );
@@ -2406,6 +2472,13 @@ function createRunTracking({
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(messages.diagnostics.close$);
+      },
+      { once: true },
+    );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
@@ -2658,7 +2731,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
-    liveDiagnostics$: events.liveDiagnostics$,
+    diagnostics: events.diagnostics,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
     transcriptPages: events.transcriptPages,

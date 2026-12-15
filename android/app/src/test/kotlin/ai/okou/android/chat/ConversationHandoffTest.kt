@@ -341,6 +341,8 @@ class ConversationHandoffTest {
         val accepted = mutableListOf<String>()
         var failReceipt = false
         var recorded = false
+        var result = HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+        var expiredReads = 0
         val sessionFailure = ApiFailure.Http(401, null, null, null)
         val failures = mutableListOf<ApiFailure>()
         val composer =
@@ -363,9 +365,11 @@ class ConversationHandoffTest {
                     throw ApiFailure.Http(503, null, null, null)
                 }
             }
-        lateinit var recovered: Map<ConversationHandoff, ConversationHandoffModel.Entry>
         withModel(
-            read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+            read = {
+                if (result.status == HandoffStatus.Expired) expiredReads++
+                result
+            },
             composer = composer,
             onAccepted = { accepted += it },
             onFailure = { failures += it },
@@ -378,32 +382,23 @@ class ConversationHandoffTest {
             assertEquals(listOf(sessionFailure), failures)
             assertEquals(true, model.state.value[request]?.followupUnconfirmed)
             assertEquals(false, model.state.value[request]?.busy)
-            recovered = model.recoveryEntries()
-        }
-        failReceipt = false
-        var restoredReads = 0
-        withModel(
-            read = {
-                restoredReads++
-                HandoffResult(HandoffStatus.Expired)
-            },
-            composer = composer,
-            onAccepted = { accepted += it },
-            recovered = recovered,
-        ) { restored, _ ->
-            restored.activate(request)
+
+            failReceipt = false
+            result = HandoffResult(HandoffStatus.Expired)
+            model.refreshWallet()
             runCurrent()
-            assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
+            assertEquals(HandoffStatus.Expired, model.state.value[request]?.result?.status)
+            assertEquals(true, model.state.value[request]?.followupUnconfirmed)
             assertEquals(listOf(authorization), sent)
 
             recorded = true
-            restored.refreshWallet()
+            model.refreshWallet()
             runCurrent()
-            assertEquals(FollowupState.Sent, restored.state.value[request]?.followup)
-            assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
+            assertEquals(FollowupState.Sent, model.state.value[request]?.followup)
+            assertEquals(HandoffStatus.Expired, model.state.value[request]?.result?.status)
             assertEquals(listOf(thread), accepted)
             assertEquals(listOf(authorization), sent)
-            assertEquals(1, restoredReads)
+            assertEquals(1, expiredReads)
         }
     }
 
@@ -436,14 +431,13 @@ class ConversationHandoffTest {
             assertEquals(listOf(authorization), sent)
 
             model.refreshWallet()
-            val recovered = model.recoveryEntries().getValue(request)
             store.clear()
             runCurrent()
 
-            assertEquals(false, recovered.busy)
-            assertEquals(true, recovered.followupUnconfirmed)
-            assertEquals(authorization, recovered.result?.authorizationId)
-            assertEquals(false, model.state.value[request]?.busy)
+            val retired = model.state.value.getValue(request)
+            assertEquals(false, retired.busy)
+            assertEquals(true, retired.followupUnconfirmed)
+            assertEquals(authorization, retired.result?.authorizationId)
             assertEquals(2, reads)
         }
     }
@@ -481,18 +475,28 @@ class ConversationHandoffTest {
         runTest {
             val request = ConversationHandoff.Consent(consent, thread, state)
             val history = MutableStateFlow(ConversationUiState())
-            val expiredWithConsentId =
-                ConversationHandoffModel.Entry(
-                    result = HandoffResult(HandoffStatus.Expired),
-                    followup = FollowupState.Unconfirmed,
-                    pendingPrompt = "Please continue",
-                    consentId = authorization,
-                )
+            var result = HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            val unconfirmedComposer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                        throw ApiFailure.Http(503, null, null, null)
+                }
             withModel(
-                read = { HandoffResult(HandoffStatus.Expired) },
-                recovered = mapOf(request to expiredWithConsentId),
+                read = { result },
+                composer = unconfirmedComposer,
                 history = history,
             ) { model, _ ->
+                model.activate(request)
+                runCurrent()
+                model.continueConsent(request, "Please continue")
+                runCurrent()
+                result = HandoffResult(HandoffStatus.Expired)
+                model.refreshWallet()
+                runCurrent()
+                assertEquals(HandoffStatus.Expired, model.state.value[request]?.result?.status)
                 assertEquals(FollowupState.Unconfirmed, model.observe(request).first().followup)
 
                 history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
@@ -504,20 +508,22 @@ class ConversationHandoffTest {
                 assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
             }
 
-            val rejectedEntry =
-                ConversationHandoffModel.Entry(
-                    result =
-                        HandoffResult(HandoffStatus.Authorized, authorizationId = authorization),
-                    followup = FollowupState.Rejected,
-                    consentId = authorization,
-                )
-            history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
+            history.value = ConversationUiState()
+            val rejectedComposer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, TextDisposition.Rejected)
+                }
             withModel(
                 read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
-                recovered = mapOf(request to rejectedEntry),
+                composer = rejectedComposer,
                 history = history,
             ) { model, _ ->
+                model.activate(request)
+                runCurrent()
+                assertEquals(FollowupState.Rejected, model.observe(request).first().followup)
                 // Final rejected disposition survives older Sent history evidence.
+                history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
                 assertEquals(FollowupState.Rejected, model.observe(request).first().followup)
             }
         }
@@ -562,29 +568,33 @@ class ConversationHandoffTest {
         onAccepted: (String) -> Unit = {},
         onFailure: (ApiFailure) -> Unit = { throw it },
         onPlanChanged: () -> Unit = {},
-        recovered: Map<ConversationHandoff, ConversationHandoffModel.Entry> = emptyMap(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         block: suspend (ConversationHandoffModel, ViewModelStore) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
-        val model =
-            ConversationHandoffModel(
-                read = read,
-                composer = composer,
-                onAccepted = onAccepted,
-                onFailure = onFailure,
-                onPlanChanged = onPlanChanged,
-                recovered = recovered,
-                invalidations = invalidations,
-                history = history,
-            )
-        store.put("handoffs", model)
+        val cards =
+            ConversationActionCards.forTesting(invalidations) { scope ->
+                ConversationActionCardStores(
+                    conversationHandoffs =
+                        ConversationHandoffModel(
+                            read = read,
+                            composer = composer,
+                            onAccepted = onAccepted,
+                            onFailure = onFailure,
+                            onPlanChanged = onPlanChanged,
+                            scope = scope,
+                            history = history,
+                        ),
+                )
+            }
+        store.put("handoffs", cards)
+        val model = checkNotNull(cards.conversationHandoffs)
         try {
             block(model, store)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

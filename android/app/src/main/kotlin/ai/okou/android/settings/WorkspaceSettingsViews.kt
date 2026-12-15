@@ -28,6 +28,7 @@ import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
@@ -193,8 +194,7 @@ internal fun WorkspaceSettingsFeedback(
     snackbar: SnackbarHostState,
     destination: SettingsDestination,
 ) {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
+    if (!rememberDestinationResumed()) return
 
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()
@@ -560,7 +560,10 @@ internal fun ModelAccounts(
                     preparing = waitingForWorkspace,
                 )
             defaultModelAccountProviders.forEach { provider ->
-                SettingsSection(stringResource(provider.title)) {
+                SettingsSection(
+                    stringResource(provider.title),
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
                     SettingsPlaceholder(visible = showSkeleton)
                 }
             }
@@ -574,7 +577,10 @@ internal fun ModelAccounts(
             for (provider in providers) {
                 val group = groups[provider].orEmpty()
                 val providerName = stringResource(provider.title)
-                SettingsSection(providerName) {
+                SettingsSection(
+                    providerName,
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
                     SettingsGroup {
                         if (group.isEmpty()) {
                             Text(
@@ -774,25 +780,30 @@ private fun ModelAccountRow(
                 showStacked ->
                     quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
                 else ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f), currentTime)
+                    quotas.chunked(2).forEach { rowQuotas ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            for (quota in rowQuotas) {
+                                QuotaView(quota, Modifier.weight(1f), currentTime)
+                            }
+                        }
                     }
             }
             val providerCredits = account.subscriptionCredits
             if (providerCredits is CanonicalOptional.Present) {
                 val credits = providerCredits.value
+                val balance = credits?.balance
                 val value =
                     when {
                         credits?.unlimited == true ->
                             stringResource(R.string.settings_credits_unlimited)
-                        credits?.balance == null ->
+                        balance == null ->
                             stringResource(R.string.settings_credits_unavailable_value)
-                        credits.balance > 0 && credits.balance < 0.01 ->
+                        balance > 0 && balance < 0.01 ->
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
-                        else -> formatBalance(credits.balance)
+                        else -> formatBalance(balance)
                     }
                 SettingsDetailRow(
                     stringResource(R.string.settings_provider_credit_balance, providerName),
@@ -882,9 +893,14 @@ private fun ModelAccountResetSection(
 
 @Composable
 internal fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val modelLabel = quota.modelLabel?.trim()?.takeIf(String::isNotEmpty)
+    if (quota.period == QuotaPeriod.ModelWeek && modelLabel != null) {
+        return stringResource(R.string.settings_model_weekly_quota, modelLabel)
+    }
     val seconds = quota.windowSeconds
+    val isWeekly = quota.period == QuotaPeriod.Week || quota.period == QuotaPeriod.ModelWeek
     return when {
-        seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
+        seconds == 604_800.0 || seconds == null && isWeekly ->
             stringResource(R.string.settings_weekly_quota)
         seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
             stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())

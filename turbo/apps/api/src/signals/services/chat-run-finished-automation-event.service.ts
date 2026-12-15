@@ -1,8 +1,5 @@
 import { automationWorkflowJoinCondition } from "./workflow-visibility";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { chatRunFinishedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
@@ -24,7 +21,6 @@ import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import { chatEventInsertSql } from "./chat-event.service";
 import type { ChatRunFinishedEvent } from "./chat-run-finished-event";
-import { waitUntil } from "../context/wait-until";
 import { chatRunSourceTitleSnapshot } from "./chat-user-message.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
@@ -412,19 +408,8 @@ export const dispatchChatRunFinishedAutomationEvents$ = command(
         );
         signal.throwIfAborted();
         if (inserted) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: row.automation.ownerUserId,
-                orgId: row.automation.orgId,
-                threadId: chatThreadId,
-              },
-              signal,
-            ),
-          );
           await set(
-            publishChatThreadMessageCreated$,
+            publishCommittedChatThreadEvents$,
             {
               userId: row.automation.ownerUserId,
               orgId: row.automation.orgId,

@@ -9,42 +9,27 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.finiteReadRetryDelays
-import ai.okou.android.api.retryAfter
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
-import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberLocalActivityDates
-import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberArtifactWebScroll
+import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.workspaceSearchFocusOutline
-import android.annotation.SuppressLint
-import android.content.Context
-import android.view.View
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,22 +42,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -100,20 +86,104 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 
-private const val PreviewAspectRatio = 16f / 9f
+internal const val PreviewAspectRatio = 16f / 9f
 internal val AudioPreviewHeight = 96.dp
+
+internal sealed interface LocalFileState {
+    data object Loading : LocalFileState
+
+    data class Ready(val file: File) : LocalFileState
+
+    data object Unavailable : LocalFileState
+}
+
+internal data class ArtifactReadingPreviewHeader(
+    @DrawableRes val icon: Int,
+    val title: String,
+    val metadata: String,
+    val titleModifier: Modifier = Modifier,
+)
+
+@Composable
+internal fun ArtifactReadingPreviewFrame(
+    header: ArtifactReadingPreviewHeader?,
+    wide: Boolean,
+    saveResult: ArtifactSaveResult?,
+    sharing: Boolean,
+    shareSnackbar: SnackbarHostState?,
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    scrollEnabled: Boolean = true,
+    headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
+    afterHeader: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val horizontalInset = if (wide) 32.dp else 20.dp
+    val feedback =
+        when (saveResult) {
+            ArtifactSaveResult.Saving -> R.string.artifact_saving
+            ArtifactSaveResult.Denied -> R.string.artifact_save_denied
+            ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+            ArtifactSaveResult.Saved,
+            null -> null
+        }
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 768.dp)
+                    .fillMaxWidth()
+                    .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
+                    .padding(
+                        start = horizontalInset,
+                        end = horizontalInset,
+                        top = 16.dp,
+                        bottom = 24.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (header != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(header.icon), null, Modifier.size(20.dp))
+                            Text(
+                                header.title,
+                                Modifier.semantics { heading() }
+                                    .testTag("artifact_preview_title")
+                                    .then(header.titleModifier),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            header.metadata,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        headerExtra?.invoke(this)
+                    }
+                }
+                afterHeader?.invoke(this)
+                if (sharing) PreviewFeedback(R.string.artifact_share_preparing)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    content()
+                    if (feedback != null) PreviewFeedback(feedback)
+                }
+            }
+            if (shareSnackbar != null) {
+                ArtifactActionFeedback(shareSnackbar, Modifier.align(Alignment.BottomCenter))
+            }
+        }
+    }
+}
 
 /** Preview body shared by sequence pages and one-off artifact links. */
 @Composable
@@ -133,179 +203,153 @@ internal fun ArtifactPreview(
     active: Boolean = true,
     paging: Boolean = false,
     localFile: File? = null,
-    documentActions: ChatArtifactActions? = null,
+    documentActions: ArtifactDocumentActions? = null,
     startupLoading: Boolean? = null,
     mediaState: ArtifactPreviewMediaState? = null,
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }
-    val browserFocus = remember { FocusRequester() }
-    var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
-    var browserReturned by remember { mutableStateOf(false) }
-    var browserFocused by remember { mutableStateOf(false) }
+    val browserFocusRequester = remember { FocusRequester() }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
     val focusActive = active && LocalDestinationInteractive.current
+    val browserFocus =
+        rememberArtifactBrowserFocusController(
+            enabled = true,
+            hasBrowserUrl = browserUrl != null,
+            observeLifecycle = focusActive,
+        )
     LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
         if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
-    }
     val returnToTitle =
-        website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
-    LaunchedWhenInteractive(active, browserUrl, browserReturned, returnToTitle) {
+        browserFocus.shouldFallbackFocus(
+            eligible = website,
+            hasAction = browserUrl != null,
+            readSettled = preview?.problem.isImageUnavailable == true,
+            unavailable = preview?.problem.isImageUnavailable == true,
+        )
+    val returnToBrowserAction = browserFocus.shouldRestoreActionFocus(browserUrl != null)
+    LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction, returnToTitle) {
         if (!active) return@LaunchedWhenInteractive
-        val restored =
-            when {
-                returnToTitle -> titleFocus.requestFocus()
-                browserReturned && browserUrl != null -> browserFocus.requestFocus()
-                else -> false
-            }
-        if (restored) {
-            browserReturned = false
-            restoreBrowserFocus = false
-            if (returnToTitle) browserFocused = false
+        when {
+            returnToTitle -> if (titleFocus.requestFocus()) browserFocus.onFallbackFocusRestored()
+            returnToBrowserAction ->
+                if (browserFocusRequester.requestFocus()) browserFocus.onActionFocusRestored()
         }
     }
     // Keep a saved offset until the page has a reading range again.
     val atTop by remember(position) { derivedStateOf { position.value == 0 } }
-    val readingScroll =
-        if (preview?.content != null || preview?.problem != null || atTop)
-            Modifier.verticalScroll(position)
-        else Modifier
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 768.dp)
-                .fillMaxWidth()
-                .then(readingScroll)
-                .padding(
-                    start = if (wide) 32.dp else 20.dp,
-                    end = if (wide) 32.dp else 20.dp,
-                    top = 16.dp,
-                    bottom = 24.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val item = preview?.item
-            if (item != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(item.kind.icon()), null, Modifier.size(20.dp))
-                        Text(
-                            item.title,
-                            Modifier.semantics { heading() }
-                                .testTag("artifact_preview_title")
-                                .then(
-                                    if (website)
-                                        Modifier.focusRequester(titleFocus)
-                                            .workspaceSearchFocusOutline(
-                                                MaterialTheme.shapes.extraSmall,
-                                            )
-                                            .focusProperties { canFocus = active }
-                                            .focusable()
-                                    else if (documentActions != null)
-                                        Modifier.focusRequester(titleFocus).focusable()
-                                    else Modifier,
-                                ),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val kind = stringResource(item.kind.label())
-                    val metadata =
-                        item.createdAt?.let {
-                            stringResource(
-                                R.string.artifact_metadata,
-                                kind,
-                                dates.timestamp(it),
-                            )
-                        } ?: kind
-                    Text(
-                        if (preview.access?.previewOnly == true)
-                            stringResource(
-                                R.string.artifact_metadata,
-                                metadata,
-                                stringResource(R.string.artifact_preview_only),
-                            )
-                        else metadata,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+    val scrollEnabled = preview?.content != null || preview?.problem != null || atTop
+    val header =
+        preview?.item?.let { item ->
+            val kind = stringResource(item.kind.label())
+            val baseMetadata =
+                item.createdAt?.let {
+                    stringResource(R.string.artifact_metadata, kind, dates.timestamp(it))
+                } ?: kind
+            val metadata =
+                if (preview.access?.previewOnly == true) {
+                    stringResource(
+                        R.string.artifact_metadata,
+                        baseMetadata,
+                        stringResource(R.string.artifact_preview_only),
                     )
-                    if (source != null) {
-                        ArtifactSourceAction(source, Modifier.focusRequester(sourceFocus), active) {
-                            onSource(source)
-                        }
+                } else baseMetadata
+            val titleModifier =
+                if (website) {
+                    Modifier.focusRequester(titleFocus)
+                        .workspaceSearchFocusOutline(MaterialTheme.shapes.extraSmall)
+                        .focusProperties { canFocus = focusActive }
+                        .focusable()
+                } else if (documentActions != null) {
+                    Modifier.focusRequester(titleFocus)
+                        .focusProperties { canFocus = focusActive }
+                        .focusable()
+                } else Modifier
+            ArtifactReadingPreviewHeader(
+                icon = item.kind.icon(),
+                title = item.title,
+                metadata = metadata,
+                titleModifier = titleModifier,
+            )
+        }
+    ArtifactReadingPreviewFrame(
+        header = header,
+        wide = wide,
+        saveResult = saveResult,
+        sharing = sharing,
+        shareSnackbar = shareSnackbar,
+        modifier =
+            modifier
+                .focusProperties {
+                    canFocus = false
+                    if (!focusActive) onEnter = { cancelFocusChange() }
+                }
+                .focusGroup(),
+        scrollState = position,
+        scrollEnabled = scrollEnabled,
+        headerExtra =
+            source?.let { chat ->
+                {
+                    ArtifactSourceAction(chat, Modifier.focusRequester(sourceFocus), active) {
+                        onSource(chat)
                     }
                 }
-            }
-            if (browserUrl != null) {
-                ArtifactAction(
-                    R.string.artifact_open_website,
-                    R.drawable.ic_open_in_new,
-                    modifier =
-                        Modifier.focusRequester(browserFocus)
-                            .onFocusChanged {
-                                // Losing the node on access loss still requires a focus handoff.
-                                if (it.hasFocus || browserActionAvailable)
-                                    browserFocused = it.hasFocus
-                            }
-                            .focusProperties { canFocus = active },
-                ) {
-                    if (!active) return@ArtifactAction
-                    browserReturned = false
-                    restoreBrowserFocus = true
-                    if (!openInSystemBrowser(context, browserUrl)) {
-                        restoreBrowserFocus = false
-                        onBrowserLaunchFailure?.invoke()
+            },
+        afterHeader =
+            browserUrl?.let { url ->
+                {
+                    ArtifactAction(
+                        R.string.artifact_open_website,
+                        R.drawable.ic_open_in_new,
+                        modifier =
+                            Modifier.focusRequester(browserFocusRequester)
+                                .onFocusChanged {
+                                    browserFocus.onActionFocusChanged(
+                                        it.hasFocus,
+                                        browserActionAvailable,
+                                    )
+                                }
+                                .focusProperties { canFocus = active },
+                    ) {
+                        if (!active) return@ArtifactAction
+                        browserFocus.launch(context, url, onBrowserLaunchFailure)
                     }
                 }
-            }
-            if (sharing) PreviewFeedback(R.string.artifact_share_preparing)
-            val feedback =
-                when (saveResult) {
-                    ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                    ArtifactSaveResult.Saved,
-                    null -> null
-                }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PreviewContent(
-                    preview,
-                    active,
-                    paging,
-                    localFile,
-                    documentActions?.copy(
+            },
+    ) {
+        PreviewContent(
+            preview,
+            active,
+            paging,
+            localFile,
+            documentActions?.copy(
+                media =
+                    documentActions.media.copy(
                         restoreReply = {
-                            if (titleFocus.requestFocus()) documentActions.restored()
+                            if (titleFocus.requestFocus()) {
+                                documentActions.media.restored()
+                                documentActions.code.returning?.let(
+                                    documentActions.code.restored,
+                                )
+                            }
                         },
                     ),
-                    startupLoading,
-                    mediaState,
-                    onRenewMediaAccess,
-                )
-                if (preview?.hasReadableContent == true) {
-                    preview.problem?.let { PreviewFeedback(it.previewLabel()) }
-                }
-                if (feedback != null) PreviewFeedback(feedback)
-            }
+            ),
+            startupLoading,
+            mediaState,
+            onRenewMediaAccess,
+        )
+        if (preview?.hasReadableContent == true) {
+            preview.problem?.let { PreviewFeedback(it.previewLabel()) }
         }
-        if (shareSnackbar != null)
-            ArtifactActionFeedback(shareSnackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -316,7 +360,7 @@ private fun ArtifactSourceAction(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+    val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val label = stringResource(R.string.artifact_view_source)
     val description = stringResource(R.string.artifact_metadata, label, name)
     val accessibility =
@@ -407,7 +451,7 @@ internal fun ArtifactActionFeedback(state: SnackbarHostState, modifier: Modifier
 }
 
 @Composable
-private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
+internal fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(label),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -449,18 +493,14 @@ private fun PreviewContent(
     active: Boolean,
     paging: Boolean,
     localFile: File?,
-    documentActions: ChatArtifactActions?,
+    documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
     onRenewMediaAccess: (suspend () -> HttpUrl?)?,
 ) {
     val content = preview?.content
     val problem = preview?.problem
-    val hosted = preview?.isHosted == true
-    val documentUrl = (content as? ArtifactContent.HostedPresentation)?.url
-    var documentVisible by remember(documentUrl) { mutableStateOf(false) }
-    val waitingForDocument = documentUrl != null && !documentVisible
-    val waiting = problem == null && (content == null || waitingForDocument)
+    val waiting = problem == null && content == null
     val waited =
         startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
     var preparedNeighbor by remember { mutableStateOf(!active) }
@@ -468,7 +508,9 @@ private fun PreviewContent(
     val showLoading = waiting && (!active || preparedNeighbor || waited)
     val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
-    val colors = MaterialTheme.colorScheme
+    // A page can briefly show a placeholder while leaving or reentering the pager's
+    // prepared range. Keep block state until the document itself is composed again.
+    val documentState = rememberArtifactPageHolder()
     when {
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
@@ -486,27 +528,16 @@ private fun PreviewContent(
             SelectionContainer(surface) {
                 val style = MaterialTheme.typography.bodyLarge
                 val markup = content.markdown
-                if (markup != null && documentActions != null)
-                    markup.Content(style, documentActions)
-                else Text(content.rendered, Modifier.fillMaxWidth(), style = style)
+                if (markup != null) {
+                    documentState.SaveableStateProvider("markdown") {
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactiveActive,
+                        ) {
+                            markup.Content(style, documentActions)
+                        }
+                    }
+                } else Text(content.text, Modifier.fillMaxWidth(), style = style)
             }
-        hosted -> {
-            Surface(
-                surface.aspectRatio(PreviewAspectRatio),
-                color =
-                    if (waiting && !showLoading) colors.surface else colors.surfaceContainerHigh,
-            ) {
-                HostedPreviewContent(
-                    content,
-                    problem.takeUnless { documentVisible },
-                    showLoading,
-                    interactiveActive,
-                ) {
-                    documentVisible = it
-                }
-            }
-            if (documentVisible) problem?.let { PreviewFeedback(it.previewLabel()) }
-        }
         content is ArtifactContent.Image ->
             Image(
                 remember(content) { content.bitmap.asImageBitmap() },
@@ -553,45 +584,6 @@ private fun PreviewContent(
 }
 
 @Composable
-private fun HostedPreviewContent(
-    content: ArtifactContent?,
-    problem: ArtifactProblem?,
-    showLoading: Boolean,
-    active: Boolean,
-    onDocumentVisibilityChanged: (Boolean) -> Unit,
-) {
-    var siteScroll by rememberArtifactWebScroll()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val inset = if (maxWidth >= 600.dp) 32.dp else 16.dp
-        Box(Modifier.fillMaxSize().padding(inset), contentAlignment = Alignment.Center) {
-            when {
-                content is ArtifactContent.HostedPresentation ->
-                    key(content.url) {
-                        HostedArtifactPreview(
-                            content,
-                            siteScroll,
-                            pendingProblem = problem,
-                            showLoading = showLoading,
-                            active =
-                                active &&
-                                    LocalLifecycleOwner.current.lifecycle
-                                        .currentStateAsState()
-                                        .value
-                                        .isAtLeast(Lifecycle.State.RESUMED),
-                            onScroll = { siteScroll = it },
-                            onVisibilityChanged = onDocumentVisibilityChanged,
-                        )
-                    }
-                problem != null -> PreviewStatusText(problem.previewLabel())
-                content == ArtifactContent.Unsupported ->
-                    PreviewStatusText(R.string.artifact_preview_unsupported)
-                showLoading -> PreviewLoading(Modifier.fillMaxSize(), announce = active)
-            }
-        }
-    }
-}
-
-@Composable
 internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
     val accessibility =
         if (announce) {
@@ -610,7 +602,7 @@ internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
 }
 
 @Composable
-private fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
+internal fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
     PreviewStatusFrame(ratio) { PreviewStatusText(label) }
 }
 
@@ -639,7 +631,7 @@ private fun PreviewStatusText(@StringRes label: Int, modifier: Modifier = Modifi
 }
 
 @StringRes
-private fun ArtifactProblem.previewLabel(): Int =
+internal fun ArtifactProblem.previewLabel(): Int =
     when (this) {
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
@@ -647,246 +639,6 @@ private fun ArtifactProblem.previewLabel(): Int =
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
         ArtifactProblem.Temporary,
         ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
-    }
-
-@Composable
-private fun HostedArtifactPreview(
-    content: ArtifactContent.HostedPresentation,
-    scrollY: Int,
-    pendingProblem: ArtifactProblem?,
-    showLoading: Boolean,
-    active: Boolean,
-    onScroll: (Int) -> Unit,
-    onVisibilityChanged: (Boolean) -> Unit,
-) {
-    var currentRead by remember { mutableStateOf(content) }
-    var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
-    val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(active, content) {
-        // A fresh grant can recover a failed view without reloading a healthy document.
-        if (active && content !== currentRead && attempt.failure != null) {
-            onVisibilityChanged(false)
-            currentRead = content
-        }
-    }
-    key(attempt) {
-        val canMountDocument = rememberDestinationActivated(enabled = active)
-        val failure = attempt.failure
-        val retryDelay =
-            if (failure?.problem == ArtifactProblem.Temporary) {
-                val retriesBeforeDocument =
-                    finiteReadRetryDelays.size - currentRead.remainingRetries
-                boundedRetryDelayMillis(
-                    retriesBeforeDocument + usedRetries,
-                    retryAfterSeconds = failure.retryAfterSeconds,
-                )
-            } else null
-        when {
-            failure == null && canMountDocument -> {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = {
-                        val initialScroll = scrollY
-                        var scrolled = false
-                        isolatedPreview(
-                                it,
-                                currentRead.url,
-                                onFailure = {
-                                    if (attempt.recordFailure(it)) onVisibilityChanged(false)
-                                },
-                                onVisible = { view ->
-                                    if (attempt.active) {
-                                        view.alpha = 1f
-                                        onVisibilityChanged(true)
-                                    }
-                                },
-                                onLoaded = { view ->
-                                    if (attempt.active && !scrolled) {
-                                        view.scrollTo(0, initialScroll)
-                                    }
-                                },
-                            )
-                            .apply {
-                                setOnScrollChangeListener { _, _, y, _, previousY ->
-                                    if (attempt.active && y != previousY) {
-                                        scrolled = true
-                                        onScroll(y)
-                                    }
-                                }
-                            }
-                    },
-                    onRelease = {
-                        attempt.release()
-                        it.destroy()
-                    },
-                    update = { view ->
-                        if (active) view.onResume() else view.onPause()
-                        view.importantForAccessibility =
-                            if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                    },
-                )
-            }
-            retryDelay != null -> {
-                if (active) {
-                    val lifecycle = LocalLifecycleOwner.current.lifecycle
-                    LaunchedEffect(lifecycle) {
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            delay(retryDelay)
-                            currentCoroutineContext().ensureActive()
-                            usedRetries++
-                        }
-                    }
-                }
-            }
-            failure != null -> PreviewStatusText(failure.problem.previewLabel())
-        }
-        if (failure == null || retryDelay != null) {
-            when {
-                showLoading -> PreviewLoading(Modifier.fillMaxSize(), announce = active)
-                pendingProblem != null -> PreviewStatusText(pendingProblem.previewLabel())
-            }
-        }
-    }
-}
-
-private data class HostedDocumentFailure(
-    val problem: ArtifactProblem,
-    val retryAfterSeconds: Long? = null,
-)
-
-private class HostedDocumentAttempt {
-    var failure by mutableStateOf<HostedDocumentFailure?>(null)
-        private set
-
-    private var released = false
-
-    val active: Boolean
-        get() = !released && failure == null
-
-    fun recordFailure(failure: HostedDocumentFailure): Boolean {
-        if (!active) return false
-        this.failure = failure
-        return true
-    }
-
-    fun release() {
-        released = true
-    }
-}
-
-// Hosted content runs on its server-authorized HTTPS origin. It receives no app token,
-// local file access, native bridge, or cross-origin top-level navigation.
-@SuppressLint("SetJavaScriptEnabled")
-private fun isolatedPreview(
-    context: Context,
-    url: HttpUrl,
-    onFailure: (HostedDocumentFailure) -> Unit,
-    onVisible: (WebView) -> Unit,
-    onLoaded: (WebView) -> Unit,
-): WebView =
-    WebView(context).apply {
-        // Leave the themed frame visible until WebView can draw its first document.
-        alpha = 0f
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.javaScriptEnabled = true
-        webViewClient =
-            object : WebViewClient() {
-                private val initialAddress = url.toString().substringBefore('#')
-                private var openingDocument = true
-                private var needsScrollRestore = true
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest,
-                ): Boolean {
-                    if (request.isForMainFrame && !request.isRedirect) openingDocument = false
-                    val next = request.url
-                    val port = if (next.port == -1) 443 else next.port
-                    return request.isForMainFrame &&
-                        (next.scheme != "https" || next.host != url.host || port != url.port)
-                }
-
-                override fun onReceivedError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    error: WebResourceError,
-                ) {
-                    val temporary =
-                        when (error.errorCode) {
-                            ERROR_HOST_LOOKUP,
-                            ERROR_CONNECT,
-                            ERROR_IO,
-                            ERROR_TIMEOUT -> true
-                            else -> false
-                        }
-                    reportFailure(
-                        request,
-                        if (temporary) ArtifactProblem.Temporary else ArtifactProblem.Unavailable,
-                    )
-                }
-
-                override fun onReceivedHttpError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    response: WebResourceResponse,
-                ) {
-                    val retryAfterHeader =
-                        response.responseHeaders
-                            ?.entries
-                            ?.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
-                            ?.value
-                    reportFailure(
-                        request,
-                        artifactHttpProblem(response.statusCode),
-                        retryAfterHeader,
-                    )
-                }
-
-                override fun onRenderProcessGone(
-                    view: WebView,
-                    detail: RenderProcessGoneDetail,
-                ): Boolean {
-                    onFailure(HostedDocumentFailure(ArtifactProblem.Unavailable))
-                    return true
-                }
-
-                override fun onPageCommitVisible(view: WebView, address: String) {
-                    openingDocument = false
-                    onVisible(view)
-                }
-
-                override fun onPageFinished(view: WebView, address: String) {
-                    openingDocument = false
-                    if (needsScrollRestore) {
-                        needsScrollRestore = false
-                        onLoaded(view)
-                    }
-                }
-
-                private fun reportFailure(
-                    request: WebResourceRequest,
-                    problem: ArtifactProblem,
-                    retryAfterHeader: String? = null,
-                ) {
-                    if (!request.isForMainFrame) return
-                    // Only the app's original GET is safe to replay, before the hosted page is
-                    // shown.
-                    val retry =
-                        openingDocument &&
-                            request.method == "GET" &&
-                            request.url.toString().substringBefore('#') == initialAddress
-                    openingDocument = false
-                    onFailure(
-                        if (!retry && problem == ArtifactProblem.Temporary)
-                            HostedDocumentFailure(ArtifactProblem.Unavailable)
-                        else HostedDocumentFailure(problem, retryAfter(retryAfterHeader)),
-                    )
-                }
-            }
-        loadUrl(url.toString())
     }
 
 @Composable

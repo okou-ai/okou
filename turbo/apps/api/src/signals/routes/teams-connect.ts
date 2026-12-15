@@ -95,44 +95,19 @@ const connectInner$ = command(async ({ get }, signal: AbortSignal) => {
 const disconnectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(teamsConnectContract.disconnect));
+  const isUninstall = query.action === "uninstall";
 
-  if (query.action === "uninstall") {
-    if (!("orgRole" in auth) || auth.orgRole !== "admin") {
-      return errorResponse(403, "Admin access required", "FORBIDDEN");
-    }
-
-    const uninstallResult = await set(
-      uninstallTeamsInstallation$,
-      { orgId: auth.orgId },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    if (uninstallResult.kind === "not_found") {
-      return errorResponse(404, uninstallResult.message, "NOT_FOUND");
-    }
-
-    await set(
-      publishTeamsChanged$,
-      {
-        orgId: uninstallResult.orgId,
-        userIds: [auth.userId, ...uninstallResult.userIds],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    return {
-      status: 200 as const,
-      body: { success: true as const },
-    };
+  if (isUninstall && (!("orgRole" in auth) || auth.orgRole !== "admin")) {
+    return errorResponse(403, "Admin access required", "FORBIDDEN");
   }
 
-  const result = await set(
-    disconnectTeamsConnection$,
-    { orgId: auth.orgId, userId: auth.userId },
-    signal,
-  );
+  const result = isUninstall
+    ? await set(uninstallTeamsInstallation$, { orgId: auth.orgId }, signal)
+    : await set(
+        disconnectTeamsConnection$,
+        { orgId: auth.orgId, userId: auth.userId },
+        signal,
+      );
   signal.throwIfAborted();
 
   if (result.kind === "not_found") {
@@ -141,7 +116,13 @@ const disconnectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   await set(
     publishTeamsChanged$,
-    { orgId: result.orgId, userIds: [result.userId] },
+    {
+      orgId: result.orgId,
+      userIds:
+        "userIds" in result
+          ? [auth.userId, ...result.userIds]
+          : [result.userId],
+    },
     signal,
   );
   signal.throwIfAborted();

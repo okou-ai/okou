@@ -12,6 +12,7 @@ import {
   resolveImageModel,
   type ImageModel as SelectableImageModel,
 } from "@okouai/core/image-model-catalog";
+import type { RunEstimateWorkload } from "@okouai/core/run-estimate";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -96,6 +97,8 @@ const IMAGE_PRICING_CATEGORIES = [
   FAL_IMAGE_COST_CATEGORY,
 ] as const;
 
+const DEFAULT_IMAGE_SIZE = "1024x1024";
+const DEFAULT_IMAGE_QUALITY = "medium";
 const IMAGE_QUALITIES = ["low", "medium", "high", "auto"] as const;
 const OPENAI_IMAGE_QUALITIES = [...IMAGE_QUALITIES, "xhigh", "max"] as const;
 const IMAGE_BACKGROUNDS = ["auto", "opaque", "transparent"] as const;
@@ -158,6 +161,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "fal-ai/recraft/v4.1/text-to-vector",
     imageToImageEndpointId: "fal-ai/recraft/v4.1/text-to-vector",
     microUsdPerUnit: 80_000,
+    estimatedBillableUnits: 1,
     sendsNumImages: false,
     sendsOutputFormat: false,
     sourceImageInput: "image_url",
@@ -169,6 +173,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "bytedance/seedream/v5.5/text-to-image",
     imageToImageEndpointId: "bytedance/seedream/v5.5/edit",
     microUsdPerUnit: 30_000,
+    estimatedBillableUnits: 1,
     outputFormats: ["png", "jpeg"],
     supportsBackground: true,
     supportsTransparentBackground: true,
@@ -179,6 +184,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "krea/v2/large/text-to-image",
     imageToImageEndpointId: "krea/v2/large/text-to-image",
     microUsdPerUnit: 1000,
+    estimatedBillableUnits: 60,
     sizeParameter: "aspect_ratio",
     aspectRatios: ["1:1", "4:3", "3:2", "16:9", "2.35:1", "4:5", "2:3", "9:16"],
     sendsNumImages: false,
@@ -192,6 +198,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "google/nano-banana-2.1",
     imageToImageEndpointId: "google/nano-banana-2.1/edit",
     microUsdPerUnit: 1_000_000,
+    estimatedBillableUnits: 0.043,
     sizeParameter: "aspect_ratio",
     aspectRatios: [
       "auto",
@@ -217,6 +224,8 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "google/nano-banana-3",
     imageToImageEndpointId: "google/nano-banana-3/edit",
     microUsdPerUnit: 1_000_000,
+    // Median Fal usage per output, split by the role of the image in the task.
+    estimatedBillableUnits: { standalone: 0.077603, illustration: 0.074385 },
     sizeParameter: "aspect_ratio",
     aspectRatios: [
       "auto",
@@ -245,6 +254,7 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "blackforestlabs/flux-3.1/text-to-image",
     imageToImageEndpointId: "blackforestlabs/flux-3.1/edit-image",
     microUsdPerUnit: 30_000,
+    estimatedBillableUnits: 1,
     sizeParameter: "aspect_ratio",
     aspectRatios: [
       "auto",
@@ -273,18 +283,24 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "openai/gpt-image-2.6/sunburst/text-to-image",
     imageToImageEndpointId: "openai/gpt-image-2.6/sunburst/edit",
     microUsdPerUnit: 1_000_000,
+    estimatedBillableUnits: 0.044,
     supportsQuality: true,
     supportsBackground: true,
     supportsTransparentBackground: true,
   },
   "gpt-image-2.5-flare": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
+    estimatedTextTokens: 59,
+    estimatedImageTokens: 196,
     alias: "gpt-image-2.5-flare",
     endpointId: "gpt-image-2.5-flare",
     imageToImageEndpointId: "gpt-image-2.5-flare",
   },
   "gpt-image-2.5-sunburst": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
+    // Median text input and image output for text-to-image jobs.
+    estimatedTextTokens: 217,
+    estimatedImageTokens: 180,
     alias: "gpt-image-2.5-sunburst",
     endpointId: "gpt-image-2.5-sunburst",
     imageToImageEndpointId: "gpt-image-2.5-sunburst",
@@ -890,7 +906,7 @@ function parseImageQuality(
   body: Record<string, unknown>,
   modelConfig: ImageModelConfig,
 ): ImageQuality | ErrorResponse {
-  const quality = readString(body, "quality", "medium");
+  const quality = readString(body, "quality", DEFAULT_IMAGE_QUALITY);
   const qualities =
     modelConfig.provider === "openai" ||
     modelConfig.alias === "gpt-image-2.6-sunburst"
@@ -1203,7 +1219,7 @@ function requestedImageSize(
   body: Record<string, unknown>,
   hasSourceImages: boolean,
 ): string {
-  const defaultSize = hasSourceImages ? "auto" : "1024x1024";
+  const defaultSize = hasSourceImages ? "auto" : DEFAULT_IMAGE_SIZE;
   return readString(body, "size", defaultSize);
 }
 
@@ -1866,9 +1882,12 @@ export function parseFalImageResult(
   };
 }
 
+type ImageDimensions = Pick<FalImageFile, "width" | "height">;
+type ImageBillingOptions = Pick<ImageOptions, "model" | "size" | "quality">;
+
 function megapixelsForImage(
-  image: FalImageFile,
-  options: ImageOptions,
+  image: ImageDimensions,
+  options: ImageBillingOptions,
 ): number {
   if (image.width && image.height) {
     return Math.max(1, Math.ceil((image.width * image.height) / 1_000_000));
@@ -1881,7 +1900,7 @@ function megapixelsForImage(
 }
 
 function providerMegapixelsForImage(
-  image: FalImageFile,
+  image: ImageDimensions,
 ): number | ErrorResponse {
   if (!image.width || !image.height) {
     return badGateway("Fal returned no billing details", "NO_BILLING_UNITS");
@@ -1896,7 +1915,10 @@ function providerMegapixelsForImage(
  * therefore sent a fal size preset; every preset fal accepts tops out at
  * 1024x1024, which stays under the tier split.
  */
-function pixelsForImage(image: FalImageFile, options: ImageOptions): number {
+function pixelsForImage(
+  image: ImageDimensions,
+  options: ImageBillingOptions,
+): number {
   if (image.width && image.height) {
     return image.width * image.height;
   }
@@ -1905,8 +1927,8 @@ function pixelsForImage(image: FalImageFile, options: ImageOptions): number {
 }
 
 function falPixelTierImageCategory(
-  image: FalImageFile,
-  options: ImageOptions,
+  image: ImageDimensions,
+  options: ImageBillingOptions,
 ): ImagePricingCategory {
   return pixelsForImage(image, options) > QWEN_IMAGE_3_STANDARD_TIER_MAX_PIXELS
     ? "output_image.2k"
@@ -1914,7 +1936,7 @@ function falPixelTierImageCategory(
 }
 
 function ideogramMegapixelCategory(
-  options: ImageOptions,
+  options: ImageBillingOptions,
 ): ImagePricingCategory {
   return `output_megapixel.${ideogramRenderingSpeed(options.quality).toLowerCase()}` as ImagePricingCategory;
 }
@@ -1926,8 +1948,8 @@ function flux2AdditionalProcessedMegapixels(falBillableUnits: number): number {
 }
 
 function falBillingEntries(
-  image: FalImageFile,
-  options: ImageOptions,
+  image: ImageDimensions,
+  options: ImageBillingOptions,
   falBillableUnits: number | undefined,
 ): readonly ImageBillingEntry[] | ErrorResponse {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
@@ -1992,8 +2014,8 @@ function falBillingEntries(
 }
 
 function falQualitySizeImageCategory(
-  image: FalImageFile,
-  options: ImageOptions,
+  image: ImageDimensions,
+  options: ImageBillingOptions,
 ): ImagePricingCategory {
   const quality =
     options.quality === "high" || options.quality === "low"
@@ -2006,6 +2028,94 @@ function falQualitySizeImageCategory(
   const sizeTier =
     imageSize === "auto" || imageSize === "1024x1024" ? "standard" : "large";
   return `output_image.${quality}.${sizeTier}` as ImagePricingCategory;
+}
+
+interface ImageEstimateSpec {
+  readonly kind: RunEstimateWorkload["kind"];
+  readonly imageSize?: string;
+  readonly imageQuality?: ImageQuality;
+  readonly imageShape?: "square" | "non-square";
+}
+
+// GPT Image 2 typically generates high-quality standalone images and low-quality
+// landscape illustrations for slides and websites. Never change generation defaults.
+function estimatedImageOptions(
+  model: ImageModel,
+  spec: ImageEstimateSpec,
+): ImageBillingOptions {
+  let quality: ImageQuality = DEFAULT_IMAGE_QUALITY;
+  let size = DEFAULT_IMAGE_SIZE;
+  if (model === "gpt-image-2") {
+    const illustration =
+      spec.kind === "presentation" || spec.kind === "website";
+    if (spec.kind === "image") {
+      quality = "high";
+    } else if (illustration) {
+      quality = "low";
+    }
+    // All non-square outputs share the large tier.
+    if (
+      spec.imageShape === "non-square" ||
+      (!spec.imageShape && illustration)
+    ) {
+      size = "1536x1024";
+    }
+  }
+  return {
+    model,
+    size:
+      spec.imageSize && !validateImageSize(model, spec.imageSize)
+        ? spec.imageSize
+        : size,
+    quality: spec.imageQuality ?? quality,
+  };
+}
+
+/** Apply the live rate card to estimated usage. Settlement uses provider usage. */
+export function estimateImageUnitCredits(
+  pricing: ImagePricing,
+  model: ImageModel,
+  spec: ImageEstimateSpec,
+): number {
+  if (getMissingImagePricing(pricing, model).length > 0) {
+    throw new Error(`Missing image pricing for ${model}`);
+  }
+  const config = IMAGE_MODEL_CONFIGS[model];
+  if (config.billingMode === "tokens") {
+    return estimateImageCredits(
+      model,
+      [
+        { category: "tokens.input.text", quantity: config.estimatedTextTokens },
+        {
+          category: "tokens.output.image",
+          quantity: config.estimatedImageTokens,
+        },
+      ],
+      pricing,
+    );
+  }
+  const options = estimatedImageOptions(model, spec);
+  const dimensions = parseSize(options.size) ?? { width: 1024, height: 1024 };
+  let units: number | undefined;
+  if (config.billingMode === "fal_cost") {
+    const estimate = config.estimatedBillableUnits;
+    units =
+      typeof estimate === "number"
+        ? estimate
+        : estimate[spec.kind === "image" ? "standalone" : "illustration"];
+  } else if (config.billingMode === "flux_2_processed_megapixel") {
+    // Only output dimensions are known before the agent selects any inputs.
+    const megapixels = providerMegapixelsForImage(dimensions);
+    if (typeof megapixels !== "number") {
+      throw new Error(megapixels.body.error.message);
+    }
+    units = 1 + (megapixels - 1) / 2;
+  }
+  const billing = falBillingEntries(dimensions, options, units);
+  if ("status" in billing) {
+    throw new Error(billing.body.error.message);
+  }
+  return estimateImageCredits(model, billing, pricing);
 }
 
 export async function downloadFalImage(

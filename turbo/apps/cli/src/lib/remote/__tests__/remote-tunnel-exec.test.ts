@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createConnection, type AddressInfo } from "node:net";
 import {
   EXEC_MESSAGE,
@@ -12,7 +12,11 @@ import {
 import { http, HttpResponse, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
-import { desktop, tickets } from "../../../commands/__tests__/forwarding";
+import {
+  desktop,
+  tickets,
+  relayGrant,
+} from "../../../commands/__tests__/forwarding";
 import { testContext } from "../../../test/cli-context";
 import {
   pingDaemon,
@@ -35,10 +39,10 @@ interface ExecCall {
 const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
 
 /** What the node does with the exec request. */
-type NodeAnswer = "result" | "rejected" | "reset" | "echo";
+type NodeAnswer = "result" | "rejected" | "reset" | "interrupted" | "echo";
 
 /**
- * Loopback node that answers svc:exec with a fixed script result, refuses the
+ * Relay peer that answers svc:exec with a fixed script result, refuses the
  * request, resets the stream after the command started, or echoes the
  * command's stdin back on stdout. It accepts every `reauth` and records its
  * ticket.
@@ -51,9 +55,9 @@ function startExecNode(
   const wss = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
-    path: "/v2/tunnel",
   });
   wss.on("connection", (socket) => {
+    socket.send(JSON.stringify({ type: "paired" }));
     const node = new TestNode(
       (bytes) => {
         socket.send(bytes);
@@ -188,12 +192,17 @@ function startExecNode(
               }),
             ),
           ];
+          if (answer() === "interrupted") messages.pop(); // Lost EXIT after STARTED.
           for (const message of messages) stream.send(message);
           stream.end();
         },
       },
     );
-    socket.on("message", (data: Buffer) => {
+    socket.on("message", (data: Buffer, binary) => {
+      if (!binary) {
+        if (data.toString() === "ping") socket.send("pong");
+        return;
+      }
       node.onData(new Uint8Array(data));
     });
   });
@@ -230,12 +239,13 @@ describe("okou remote exec over the node tunnel", () => {
         .addEventListener("connection", ({ server: target }) => {
           target.connect();
         }),
+      relayGrant(`ws://127.0.0.1:${nodePort}`),
       http.post(tickets, () => {
         return HttpResponse.json({
           ticket: "ticket",
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           nodeId: NODE_ID,
-          localPort: nodePort,
+          localPort: null,
           threadId: "thread-1",
           threadTitle: "检查日志",
         });
@@ -294,10 +304,12 @@ describe("okou remote exec over the node tunnel", () => {
     });
     expect(stdout.join("")).toBe("alpha\n");
     expect(stderr.join("")).toBe("err-a\n");
-    // Output past the transfer limit stays on the computer, like legacy.
-    expect(notices).toStrictEqual([
-      `[okou remote exec: remote output exceeded transfer limit (2097152B); full remote output at ${REMOTE_STDOUT} — inspect via \`okou remote exec\` (rg/sed/tail) or fetch with \`okou remote download\`]`,
-    ]);
+    expect(notices.join("\n")).toContain(
+      "exited (code=3, stdout=9000B, stderr=6B)",
+    );
+    expect(notices.join("\n")).toContain(
+      `Full output on device: ${REMOTE_STDOUT}`,
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0]?.head).toContain("POST /v1/exec HTTP/1.1");
     expect(calls[0]?.head).toContain("Upgrade: okou-exec/1");
@@ -309,7 +321,8 @@ describe("okou remote exec over the node tunnel", () => {
     expect(calls[0]?.body).toStrictEqual({
       script: "printf 'alpha\\n'; exit 3",
       cwd: "/tmp",
-      maxTransferBytes: 2_097_152,
+      maxTransferBytes: 16_384,
+      previewBytes: 16_384,
     });
   });
 
@@ -319,7 +332,6 @@ describe("okou remote exec over the node tunnel", () => {
       { ticket: "first-ticket", ttlSeconds: 61 },
       { ticket: "renewed-ticket", ttlSeconds: 300 },
     ];
-    const nodePort = (node.address() as AddressInfo).port;
     cli.use(
       http.post(tickets, () => {
         const next = issued.shift() ?? { ticket: "later", ttlSeconds: 300 };
@@ -327,7 +339,7 @@ describe("okou remote exec over the node tunnel", () => {
           ticket: next.ticket,
           ticketExp: Math.floor(Date.now() / 1000) + next.ttlSeconds,
           nodeId: NODE_ID,
-          localPort: nodePort,
+          localPort: null,
         });
       }),
     );
@@ -412,7 +424,7 @@ describe("okou remote exec over the node tunnel", () => {
    * Runs `okou remote exec` in this process against a daemon that already
    * serves the connection, and returns what the failing command printed.
    */
-  async function runFailingExecCommand() {
+  async function runFailingExecCommand(...options: string[]) {
     const connectionId = desktop(cli);
     tunnel = await openCliTunnel({
       connectionId,
@@ -428,9 +440,47 @@ describe("okou remote exec over the node tunnel", () => {
       connectionId,
       "--reason",
       "Check exit codes",
+      ...options,
       "printf '检查'",
     ]);
   }
+
+  it("waits for exit after exceeding the display budget with an explicit raw transfer limit", async () => {
+    const stdout: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      stdout.push(String(chunk));
+      return true;
+    });
+    const { stderr, code } = await runFailingExecCommand(
+      "--max-output",
+      "3",
+      "--max-transfer",
+      "256",
+    );
+
+    expect(code).toBe(3);
+    expect(stdout.join("")).toBe("alp");
+    expect(stderr).toContain(REMOTE_STDOUT);
+    expect(
+      calls.map((call) => {
+        return call.body;
+      }),
+    ).toStrictEqual([{ script: "printf '检查'", maxTransferBytes: 256 }]);
+  });
+
+  it("keeps --out byte-oriented when no transfer limit was specified", async () => {
+    const file = `${await cli.directory()}/captured`;
+    vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { code } = await runFailingExecCommand("--out", file);
+    expect(code).toBe(3);
+    expect(readFileSync(file, "utf8")).toBe("alpha\n");
+    expect(
+      calls.map((call) => {
+        return call.body;
+      }),
+    ).toStrictEqual([{ script: "printf '检查'", maxTransferBytes: 2_097_152 }]);
+  });
 
   it("prints the node's refusal and exits 1 when the node rejects the exec request", async () => {
     answer = "rejected";
@@ -450,6 +500,14 @@ describe("okou remote exec over the node tunnel", () => {
     expect(stderr).toMatch(/reset/i);
     expect(code).toBe(1);
     expect(calls).toMatchObject([{ body: { script: "printf '检查'" } }]);
+  });
+
+  it("reports an unknown outcome without replaying a started command on disconnect", async () => {
+    answer = "interrupted";
+    const { stderr, code } = await runFailingExecCommand();
+    expect(code).toBe(1);
+    expect(stderr).toContain("Command outcome unknown (pid=4242)");
+    expect(calls).toHaveLength(1);
   });
 
   /**

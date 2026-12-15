@@ -1,6 +1,6 @@
 import { Meter } from "@base-ui/react/meter";
 import { Popover, PopoverContent, PopoverTrigger, Skeleton } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   Cpu,
   HardDrive,
@@ -9,6 +9,7 @@ import {
   Network,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { regionNames$ } from "../../signals/locale-formatters.ts";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,6 +17,7 @@ import {
   mountResources$,
   usedPercent,
   nodeResources$,
+  relayCity$,
 } from "../../signals/node-resources.ts";
 import { RateChart } from "./rate-chart.tsx";
 
@@ -69,12 +71,79 @@ function UsageMeter({
   );
 }
 
+function RelayLocation({
+  link,
+  city$,
+}: {
+  readonly link: ResourceSample["link"];
+  readonly city$: typeof relayCity$;
+}) {
+  const { t } = useTranslation();
+  const regions = useGet(regionNames$);
+  const city = useLoadable(city$);
+  const relay = t(($) => {
+    return $.remoteDevices.usage.relay;
+  });
+  const unknown = t(($) => {
+    return $.remoteDevices.usage.unknownLocation;
+  });
+  const country =
+    link.country && /^[A-Z]{2}$/.test(link.country)
+      ? regions.of(link.country)
+      : undefined;
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={240}
+        closeDelay={180}
+        className="-m-1 rounded-md p-1 underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:bg-state-hover focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:no-underline"
+      >
+        {relay}
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={relay}
+        side="top"
+        sideOffset={8}
+        className="w-fit max-w-[var(--available-width)] p-3 text-xs"
+      >
+        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-5 gap-y-2 wrap-anywhere">
+          <dt className="text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.usage.computerEgress;
+            })}
+          </dt>
+          <dd className="text-right">
+            {country && <span>{country} </span>}
+            <span className="text-muted-foreground">
+              {link.country || unknown}
+            </span>
+          </dd>
+          <dt className="text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.usage.relayNode;
+            })}
+          </dt>
+          <dd className="text-right">
+            {city.state === "hasData" && city.data && <span>{city.data} </span>}
+            <span className="text-muted-foreground">
+              {link.colo || unknown}
+            </span>
+          </dd>
+        </dl>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function ResourceDetails({
+  city$,
   sidebar = false,
   data,
   name,
 }: {
   readonly sidebar?: boolean;
+  readonly city$: typeof relayCity$;
   readonly data: ResourceSample;
   readonly name: string;
 }) {
@@ -82,9 +151,6 @@ export function ResourceDetails({
   const system = [data.os, data.host === name ? null : data.host]
     .filter(Boolean)
     .join(" · ");
-  const { transport, country, colo } = data.link;
-  const route =
-    transport === "Relay" ? [country, colo].filter(Boolean) : [transport];
   return (
     <>
       <p className="truncate text-muted-foreground" title={system}>
@@ -125,24 +191,37 @@ export function ResourceDetails({
             />
           )}
       </div>
-      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5">
-        <h4 className="flex items-center gap-1.5 text-[13px] font-medium">
+      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5 @2xl:grid-cols-2">
+        <h4 className="col-span-full flex items-center gap-1.5 text-[13px] font-medium">
           <Network size={16} aria-hidden className="text-muted-foreground" />
           {t(($) => {
             return $.remoteDevices.usage.network;
           })}
         </h4>
-        <div className="flex items-center gap-2">
-          {["Node", ...route, "Okou"].map((hop) => {
-            return (
-              <span
-                key={hop}
-                className="flex flex-1 items-center gap-2 after:flex-1 after:border-t-2 after:border-dotted after:border-muted-foreground/50 last:flex-none last:after:hidden"
-              >
-                {hop}
-              </span>
-            );
-          })}
+        <div className="col-span-full flex items-center gap-2">
+          <span>
+            {t(($) => {
+              return $.remoteDevices.usage.browser;
+            })}
+          </span>
+          <span className="flex-1 border-t-2 border-dotted border-muted-foreground/50" />
+          {data.link.transport === "Relay" ? (
+            <RelayLocation link={data.link} city$={city$} />
+          ) : data.link.transport === "WebRTC" ? (
+            <span>
+              {t(($) => {
+                return $.remoteDevices.usage.direct;
+              })}
+            </span>
+          ) : (
+            <span>{data.link.transport}</span>
+          )}
+          <span className="flex-1 border-t-2 border-dotted border-muted-foreground/50" />
+          <span>
+            {t(($) => {
+              return $.remoteDevices.usage.computer;
+            })}
+          </span>
         </div>
         <RateChart
           showScale={!sidebar}
@@ -235,7 +314,7 @@ function NodeResources({
           })}
         </p>
       ) : (
-        <ResourceDetails data={data} name={name} />
+        <ResourceDetails city$={relayCity$} data={data} name={name} />
       )}
     </section>
   );

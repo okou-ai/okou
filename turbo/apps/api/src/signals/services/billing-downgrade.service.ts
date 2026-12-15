@@ -1,3 +1,10 @@
+import {
+  phaseWithDiscounts,
+  recurringPriceDuration,
+  stripeSubscriptionCancelAt,
+  subscriptionPhaseDiscounts,
+  subscriptionPhaseItems,
+} from "./stripe-billing-helpers";
 import { command } from "ccstate";
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
@@ -19,11 +26,6 @@ import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
 import {
   getStripeClient,
-  type StripePrice,
-  type StripePriceRecurring,
-  type StripeSchedulePhaseDiscountParam,
-  type StripeSchedulePhaseItemParam,
-  type StripeSchedulePhaseParam,
   type StripeSubscription,
   type StripeSubscriptionItem,
   type StripeSubscriptionSchedule,
@@ -138,61 +140,6 @@ function subscriptionPhaseRange(
   return { startDate, endDate };
 }
 
-function phaseDuration(price: StripePrice): StripePriceRecurring {
-  const recurring = price.recurring;
-  if (!recurring) {
-    throw new Error("Subscription price is not recurring");
-  }
-
-  return {
-    interval: recurring.interval,
-    interval_count: recurring.interval_count,
-  };
-}
-
-function schedulePhaseItem(
-  priceId: string,
-  quantity: number | undefined,
-): StripeSchedulePhaseItemParam {
-  return {
-    price: priceId,
-    quantity: quantity ?? 1,
-  };
-}
-
-function stripeObjectId(
-  value: string | { readonly id: string } | null,
-): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-  return value?.id ?? null;
-}
-
-function subscriptionSchedulePhaseDiscounts(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseDiscountParam[] {
-  const discounts = subscription.discounts ?? [];
-  return discounts.flatMap((discount) => {
-    const discountId = stripeObjectId(discount);
-    return discountId ? [{ discount: discountId }] : [];
-  });
-}
-
-function phaseWithDiscounts(
-  phase: StripeSchedulePhaseParam,
-  discounts: StripeSchedulePhaseDiscountParam[],
-): StripeSchedulePhaseParam {
-  if (discounts.length === 0) {
-    return phase;
-  }
-
-  return {
-    ...phase,
-    discounts,
-  };
-}
-
 function subscriptionCurrentItem(
   subscription: StripeSubscription,
 ): StripeSubscriptionItem {
@@ -201,14 +148,6 @@ function subscriptionCurrentItem(
     throw new Error("Subscription has no known plan item");
   }
   return currentItem;
-}
-
-function subscriptionPhaseItems(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return schedulePhaseItem(item.price.id, item.quantity);
-  });
 }
 
 function subscriptionItemPhaseRange(subscriptionItem: StripeSubscriptionItem): {
@@ -223,12 +162,6 @@ function subscriptionItemPhaseRange(subscriptionItem: StripeSubscriptionItem): {
   }
 
   return { startDate, endDate };
-}
-
-function subscriptionCancelAt(subscription: StripeSubscription): Date | null {
-  return typeof subscription.cancel_at === "number"
-    ? new Date(subscription.cancel_at * 1000)
-    : null;
 }
 
 function dateUnixSeconds(date: Date): number {
@@ -287,7 +220,7 @@ async function scheduleCancellationOnExistingSchedule(
   concurrency: ConcurrencyChangeState | null,
 ): Promise<Date> {
   if (shouldReplacePendingDowngradeSchedule(context, scheduleId)) {
-    const discounts = subscriptionSchedulePhaseDiscounts(subscription);
+    const discounts = subscriptionPhaseDiscounts(subscription);
     const currentPhaseRange = subscriptionItemPhaseRange(
       subscriptionCurrentItem(subscription),
     );
@@ -341,7 +274,7 @@ async function scheduleCancellationWithoutSchedule(
   effectiveDate: Date,
   currentPhaseEnd: number,
 ): Promise<Date> {
-  const cancelAt = subscriptionCancelAt(subscription);
+  const cancelAt = stripeSubscriptionCancelAt(subscription);
   if (cancelAt) {
     return cancelAt;
   }
@@ -437,7 +370,7 @@ async function scheduleDowngradeToPro(
     : subscriptionItemPhaseRange(currentItem);
   const currentPriceId = currentItem.price.id;
   const quantity = currentItem.quantity;
-  const discounts = subscriptionSchedulePhaseDiscounts(subscription);
+  const discounts = subscriptionPhaseDiscounts(subscription);
   const concurrency = context.concurrency;
   const existingAddOnSchedule =
     existingScheduleId &&
@@ -476,16 +409,25 @@ async function scheduleDowngradeToPro(
         phaseWithDiscounts(
           {
             start_date: endDate,
-            duration: phaseDuration(currentItem.price),
+            duration: recurringPriceDuration(
+              currentItem.price.recurring,
+              "Subscription price is not recurring",
+            ),
             items: subscription.items.data.flatMap((item) => {
               if (isConcurrencyPriceId(item.price.id)) {
                 return [];
               }
               return [
-                schedulePhaseItem(
-                  item.price.id === currentPriceId ? proPriceId : item.price.id,
-                  item.price.id === currentPriceId ? quantity : item.quantity,
-                ),
+                {
+                  price:
+                    item.price.id === currentPriceId
+                      ? proPriceId
+                      : item.price.id,
+                  quantity:
+                    (item.price.id === currentPriceId
+                      ? quantity
+                      : item.quantity) ?? 1,
+                },
               ];
             }),
             proration_behavior: "none",

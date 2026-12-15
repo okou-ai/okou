@@ -155,6 +155,9 @@ pub struct CliFailureDiagnostic {
     pub failure_reason: Option<FailureReason>,
     /// Content-free native evidence belonging to the selected Codex error.
     pub codex_failure: Option<guest_contracts::codex_failure::CodexFailureEvidence>,
+    /// Content-free evidence belonging to the selected Antigravity failure.
+    pub antigravity_failure:
+        Option<guest_contracts::antigravity_failure::AntigravityFailureEvidence>,
 }
 
 /// Result returned after the configured CLI process exits.
@@ -718,6 +721,7 @@ impl<'a> CliEventIngestor<'a> {
                 source: FailureDetailSource::CodexJsonl,
                 failure_reason: diagnostic.failure_reason,
                 codex_failure: diagnostic.evidence,
+                antigravity_failure: None,
             };
             log_warn!(
                 LOG_TAG,
@@ -1651,6 +1655,7 @@ async fn execute_cli_inner(
                                             .flatten()
                                             .and_then(|reason| serde_json::from_value(reason.clone()).ok()),
                                         codex_failure: None,
+                                        antigravity_failure: None,
                                     };
                                     log_warn!(
                                         LOG_TAG,

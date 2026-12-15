@@ -14,9 +14,9 @@ export const ROUTES = {
   workflows: "/workflows",
   workflowDetail: "/workflows/:workflowId",
   workflowDetailAutomations: "/workflows/:workflowId/automations",
+  workflowDetailVisualization: "/workflows/:workflowId/visualization",
   workflowDetailInstructions: "/workflows/:workflowId/instructions",
   workflowDetailInfo: "/workflows/:workflowId/info",
-  activityInspect: "/activities/inspect",
   chat: "/chats/:threadId",
   project: "/projects/:projectId",
   prompt: "/prompt",
@@ -33,6 +33,7 @@ export const ROUTES = {
   browserAuthorize: "/browser/authorize/:requestToken",
   ideas: "/ideas",
   connectors: "/connectors",
+  computers: "/computers",
   connectorPermissions: CONNECTOR_PERMISSION_PATHS.single,
   connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,
   me: "/me",
@@ -100,6 +101,7 @@ export type RoutePath = (typeof ROUTES)[RouteKey];
 type WorkflowDetailRouteKey =
   | "workflowDetail"
   | "workflowDetailAutomations"
+  | "workflowDetailVisualization"
   | "workflowDetailInstructions"
   | "workflowDetailInfo";
 
@@ -109,6 +111,7 @@ export function isWorkflowDetailRouteKey(
   return (
     route === "workflowDetail" ||
     route === "workflowDetailAutomations" ||
+    route === "workflowDetailVisualization" ||
     route === "workflowDetailInstructions" ||
     route === "workflowDetailInfo"
   );

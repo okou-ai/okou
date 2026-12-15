@@ -10,6 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
+  NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -25,7 +26,6 @@ import {
 } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
-import { supportsScreenSharing } from "./computer-use.service";
 import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
@@ -189,7 +189,6 @@ export const changeRemoteService$ = command(
         userId: hosts.userId,
         capabilities: hosts.supportedCapabilities,
         sessionId: hosts.sessionId,
-        appVersion: hosts.appVersion,
         generation: hosts.connectionGeneration,
       })
       .from(hosts)
@@ -209,7 +208,7 @@ export const changeRemoteService$ = command(
       requested.service === "ios-connection" && !node
         ? { ...requested, service: "mac" as const }
         : requested;
-    const desktop = supportsScreenSharing(host.sessionId, host.appVersion);
+    const desktop = host.capabilities.includes(NODE_SCREEN_CAPABILITY);
     const policy = servicePolicyChange(
       owner,
       deviceId,

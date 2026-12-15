@@ -1,3 +1,4 @@
+import { commandHelp } from "../../__tests__/helpers/command-help";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
@@ -61,6 +62,13 @@ describe("run phase markers", () => {
       expect(requests).not.toHaveBeenCalled();
     },
   );
+
+  it("explains phase boundaries before research and creation", () => {
+    const help = commandHelp(createRunMarkCommand());
+    expect(help).toContain("First source lookup");
+    expect(help).toContain("First creation");
+    expect(help).toContain("only if no research occurred");
+  });
 
   it("sends an explicit kind and skip declaration once and stays quiet", async () => {
     const requests = vi.fn(async ({ request }: { request: Request }) => {

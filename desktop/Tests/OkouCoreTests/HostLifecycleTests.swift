@@ -1430,15 +1430,15 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.stop()
   }
 
-  func testHostAdvertisesTheReadyNodeAndItsNewPortAfterARestart() async throws {
+  func testHostReadvertisesTheTunnelAfterANodeRestart() async throws {
     let withdrawn = expectation(description: "The exited node's tunnel is withdrawn")
-    let readvertised = expectation(description: "The restarted node's port is advertised")
+    let readvertised = expectation(description: "The restarted node's tunnel is advertised")
     let transitions = StateTransitions()
     let registration = RecordedBody()
     let restartedState = RecordedBody()
     let tunnel = JSONValue.string(NodeProcessManager.nodeTunnelCapability)
     // The node reports readiness only when the test emits its `ready` line.
-    let recorder = NodeLaunchRecorder(readyPort: nil)
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
     let session = notificationTestSession()
     // Registered first so it runs after the runtime stop below, even when an
     // assertion throws before the test reaches its own stop.
@@ -1452,9 +1452,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         registration.record(body)
         connection.reply(registeredHostResponse(presence: true))
       } else if path.hasSuffix("/state") {
-        if body["localPort"] == .null && !advertisesTunnel {
+        if !advertisesTunnel {
           transitions.notify("withdrawn", expectation: withdrawn)
-        } else if body["localPort"].number == 50_123 && advertisesTunnel {
+        } else if transitions.hasSeen("withdrawn") {
           restartedState.record(body)
           transitions.notify("readvertised", expectation: readvertised)
         }
@@ -1473,12 +1473,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let starting = Task { await runtime.start() }
     await waitForNode("the node launch") { recorder.processes.count == 1 }
     let first = recorder.processes[0]
-    first.ready(port: 43_127)
+    first.ready()
     await starting.value
 
-    // Registration carries the ready node's loopback endpoint and tunnel capability.
     let registered = try XCTUnwrap(registration.value)
-    XCTAssertEqual(registered["localPort"].number, 43_127)
     XCTAssertEqual(
       registered["supportedCapabilities"],
       .strings([
@@ -1496,10 +1494,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     first.crash()
     await fulfillment(of: [withdrawn], timeout: 3)
     await waitForNode("the node restart") { recorder.processes.count == 2 }
-    // The preferred port was taken, so the restarted node bound another one.
-    recorder.processes[1].ready(port: 50_123)
+    recorder.processes[1].ready()
     await fulfillment(of: [readvertised], timeout: 3)
     let restarted = try XCTUnwrap(restartedState.value)
+    XCTAssertEqual(restarted["supportedCapabilities"], registered["supportedCapabilities"])
 
     await runtime.stop()
   }

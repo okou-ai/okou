@@ -1,0 +1,236 @@
+import {
+  customConnectorListResponseSchema,
+  setCustomConnectorValuesResponseSchema,
+  startCustomConnectorOAuth2ResponseSchema,
+} from "../../validators/custom-connectors";
+import { androidRouteBindings } from "../../runtime-api-schema/android-routes";
+import { kotlinTypeBindings } from "../bindings";
+import { renderKotlinFiles } from "../generate";
+
+const VALID_ICON_PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACYklEQVR42u3UMQEAAAQAQems+geQgwIauOEK/PBR2QP8FCKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAEKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYADAZQFSnyUYBkQwewAAAABJRU5ErkJggg==";
+
+const BASE_CONNECTOR = {
+  id: "10000000-0000-4000-8000-000000000010",
+  slug: "_custom-demo",
+  displayName: "Custom Demo",
+  iconDataUrl: VALID_ICON_PNG_DATA_URL,
+  fields: [
+    {
+      key: "api_key",
+      label: "API Key",
+      kind: "secret",
+      required: true,
+      description: "Service key",
+    },
+    {
+      key: "region",
+      label: "Region",
+      kind: "variable",
+      required: false,
+    },
+  ],
+  headerInjections: [
+    { name: "Authorization", valueTemplate: "Bearer {{api_key}}" },
+  ],
+  queryInjections: [],
+  permissionBundleRef: null,
+  skillMarkdown: null,
+  storageVersion: 1,
+  createdAt: "2026-12-14T00:00:00.000Z",
+  updatedAt: "2026-12-14T00:00:00.000Z",
+};
+
+const OAUTH_CONFIG_BASE = {
+  clientId: "client-id",
+  authorizationUrl: "https://provider.example/oauth/authorize",
+  tokenUrl: "https://provider.example/oauth/token",
+  tokenEndpointAuthMethod: "client_secret_post",
+  pkceMethod: "S256",
+  scopes: ["read"],
+  authorizationParams: {},
+};
+
+const ALL_CANONICAL_CONNECTOR_VARIANTS = [
+  {
+    ...BASE_CONNECTOR,
+    kind: "http",
+    prefixTemplates: ["https://api.example.com"],
+    headerInjections: [],
+    fields: [
+      { key: "region", label: "Region", kind: "variable", required: false },
+    ],
+    authMode: "none",
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "http",
+    prefixTemplates: ["https://api.example.com"],
+    authMode: "manual",
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "http",
+    prefixTemplates: ["https://api.example.com"],
+    authMode: "oauth",
+    oauthConfig: { ...OAUTH_CONFIG_BASE, providerAdapter: "standard" },
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "http",
+    prefixTemplates: ["https://open.feishu.cn"],
+    authMode: "oauth",
+    oauthConfig: { ...OAUTH_CONFIG_BASE, providerAdapter: "feishu" },
+    connected: true,
+    connectedAccountId: "20000000-0000-4000-8000-000000000010",
+    connectedAccountUpdatedAt: "2026-12-14T00:00:00.000Z",
+    missingRequiredFields: [],
+    configuredFieldKeys: ["api_key"],
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "mcp",
+    endpoint: "https://mcp.example.com/sse",
+    transport: "streamable-http",
+    prefixTemplates: [],
+    headerInjections: [],
+    fields: [],
+    authMode: "none",
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "mcp",
+    endpoint: "https://mcp.example.com/sse",
+    transport: "streamable-http",
+    prefixTemplates: [],
+    authMode: "manual",
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "mcp",
+    endpoint: "https://mcp.example.com/sse",
+    transport: "streamable-http",
+    prefixTemplates: [],
+    authMode: "oauth",
+    oauthConfig: { ...OAUTH_CONFIG_BASE, providerAdapter: "standard" },
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "mcp",
+    endpoint: "https://mcp.example.com/sse",
+    transport: "streamable-http",
+    prefixTemplates: [],
+    authMode: "oauth",
+    oauthConfig: { ...OAUTH_CONFIG_BASE, providerAdapter: "feishu" },
+    connected: false,
+    missingRequiredFields: ["api_key"],
+    configuredFieldKeys: [],
+  },
+  {
+    ...BASE_CONNECTOR,
+    kind: "mcp",
+    endpoint: "https://mcp.example.com/sse",
+    transport: "streamable-http",
+    prefixTemplates: [],
+    headerInjections: [],
+    fields: [],
+    iconDataUrl: null,
+    authMode: "automatic",
+  },
+];
+
+function readSchemaFor(name: string) {
+  const binding = kotlinTypeBindings.find((entry) => {
+    return entry.name === name;
+  });
+  expect(binding?.readSchema).toBeDefined();
+  return binding!.readSchema!;
+}
+
+describe("custom connector Kotlin bindings", () => {
+  it("parses all canonical HTTP/MCP, authMode, and managed variants through readSchema", () => {
+    const payload = { connectors: ALL_CANONICAL_CONNECTOR_VARIANTS };
+    const canonical = customConnectorListResponseSchema.parse(payload);
+    const projected = readSchemaFor("CustomConnectors").parse(canonical) as {
+      connectors: Array<{
+        authMode: string;
+        oauthConfig?: { providerAdapter: string };
+        connected?: boolean;
+      }>;
+    };
+    expect(projected.connectors).toHaveLength(
+      ALL_CANONICAL_CONNECTOR_VARIANTS.length,
+    );
+    expect(
+      projected.connectors.filter((c) => {
+        return c.oauthConfig?.providerAdapter === "feishu";
+      }),
+    ).toHaveLength(2);
+    expect(projected.connectors[3]?.connected).toBe(true);
+    expect(projected.connectors[7]?.connected).toBe(false);
+  });
+
+  it("projects both authorization and connected OAuth start variants and values responses", () => {
+    const oauthStartRead = readSchemaFor("CustomConnectorOauthStart");
+    const authPayload = startCustomConnectorOAuth2ResponseSchema.parse({
+      result: "authorization",
+      authorizationUrl: "https://provider.example/authorize?state=abc",
+      oauthAttemptId: "30000000-0000-4000-8000-000000000001",
+      nativeCallbackUrl: "https://app.okou.ai/native/callback",
+    });
+    expect(oauthStartRead.parse(authPayload)).toEqual({
+      result: "authorization",
+      authorizationUrl: "https://provider.example/authorize?state=abc",
+      oauthAttemptId: "30000000-0000-4000-8000-000000000001",
+    });
+
+    const connectedPayload = startCustomConnectorOAuth2ResponseSchema.parse({
+      result: "connected",
+      connector: ALL_CANONICAL_CONNECTOR_VARIANTS[8],
+      connectionId: "40000000-0000-4000-8000-000000000001",
+    });
+    const projectedConnected = oauthStartRead.parse(connectedPayload) as {
+      result: string;
+      connectionId: string;
+      connector: { authMode: string };
+    };
+    expect(projectedConnected.result).toBe("connected");
+    expect(projectedConnected.connectionId).toBe(
+      "40000000-0000-4000-8000-000000000001",
+    );
+    expect(projectedConnected.connector.authMode).toBe("automatic");
+
+    const valuesPayload = setCustomConnectorValuesResponseSchema.parse({
+      ...ALL_CANONICAL_CONNECTOR_VARIANTS[1],
+      connectionId: "40000000-0000-4000-8000-000000000002",
+    });
+    const projectedValues = readSchemaFor("CustomConnectorValues").parse(
+      valuesPayload,
+    ) as { connectionId: string; authMode: string };
+    expect(projectedValues.connectionId).toBe(
+      "40000000-0000-4000-8000-000000000002",
+    );
+    expect(projectedValues.authMode).toBe("manual");
+  });
+
+  it("omits the iOS-only callback header and registers all three routes in androidRoutes", () => {
+    const apiSource = renderKotlinFiles().get("CanonicalApi.kt")!;
+    expect(apiSource).toContain('@GET("/api/custom-connectors")');
+    expect(apiSource).toContain(
+      '@POST("/api/custom-connectors/{id}/oauth2/start")',
+    );
+    expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/values")');
+    expect(apiSource).not.toContain("x-okou-native-connector-callback");
+
+    const routeKeys = new Set(
+      androidRouteBindings.map((entry) => {
+        return `${entry.route.method} ${entry.route.path}`;
+      }),
+    );
+    expect(routeKeys.has("GET /api/custom-connectors")).toBe(true);
+    expect(routeKeys.has("POST /api/custom-connectors/:id/oauth2/start")).toBe(
+      true,
+    );
+    expect(routeKeys.has("PUT /api/custom-connectors/:id/values")).toBe(true);
+  });
+});

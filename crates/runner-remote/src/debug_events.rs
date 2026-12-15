@@ -5,6 +5,7 @@ mod reduce;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use runner_network::axiom_ingest::{AxiomIngest, IngestFailure, IngestItem};
 use runner_rpc_proto::debug_events::{MAX_BATCH_BYTES, MAX_BATCH_EVENTS, RPC_TIMEOUT, read_batch};
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
@@ -29,6 +30,7 @@ const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 struct Batch {
     run_id: RunId,
     user_id: Arc<str>,
+    received_at: DateTime<Utc>,
     data: Vec<u8>,
     _budget: OwnedSemaphorePermit,
 }
@@ -37,16 +39,22 @@ impl IngestItem for Batch {
     fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
         let run_id = self.run_id;
         let user_id = self.user_id.as_ref();
+        let received_at = self.received_at.to_rfc3339_opts(SecondsFormat::Nanos, true);
         self.data
             .split(|&byte| byte == b'\n')
-            .filter_map(move |event| axiom_event(run_id, user_id, event))
+            .filter_map(move |event| axiom_event(run_id, user_id, &received_at, event))
     }
 }
+
+#[cfg(test)]
+type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Sink {
     queue: mpsc::Sender<Batch>,
     budget: Arc<Semaphore>,
+    #[cfg(test)]
+    clock: Clock,
 }
 
 #[derive(Clone)]
@@ -73,7 +81,10 @@ impl Sink {
         }
     }
 
-    pub(crate) fn start(url: String, token: String) -> Result<(Self, Guard), reqwest::Error> {
+    fn spawn_ingest(
+        url: String,
+        token: String,
+    ) -> Result<(mpsc::Sender<Batch>, Guard), reqwest::Error> {
         let ingest = AxiomIngest::new(
             url,
             token,
@@ -81,14 +92,48 @@ impl Sink {
             INGEST_EVENTS,
             report_ingest_failure,
         )?;
-        let (queue, guard) = ingest.spawn(QUEUE_BATCHES, FLUSH_INTERVAL);
+        Ok(ingest.spawn(QUEUE_BATCHES, FLUSH_INTERVAL))
+    }
+
+    pub(crate) fn start(url: String, token: String) -> Result<(Self, Guard), reqwest::Error> {
+        let (queue, guard) = Self::spawn_ingest(url, token)?;
         Ok((
             Self {
                 queue,
                 budget: Arc::new(Semaphore::new(QUEUE_BYTES)),
+                #[cfg(test)]
+                clock: Arc::new(Utc::now),
             },
             guard,
         ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_with_clock(
+        url: String,
+        token: String,
+        clock: Clock,
+    ) -> Result<(Self, Guard), reqwest::Error> {
+        let (queue, guard) = Self::spawn_ingest(url, token)?;
+        Ok((
+            Self {
+                queue,
+                budget: Arc::new(Semaphore::new(QUEUE_BYTES)),
+                clock,
+            },
+            guard,
+        ))
+    }
+
+    #[cfg(test)]
+    fn now(&self) -> DateTime<Utc> {
+        (self.clock)()
+    }
+
+    #[cfg(not(test))]
+    fn now(&self) -> DateTime<Utc> {
+        let _ = self;
+        Utc::now()
     }
 
     pub(crate) fn for_run(&self, run_id: RunId, sandbox_token: &str) -> Option<RunSink> {
@@ -131,11 +176,13 @@ impl RunSink {
         let budget = reservation
             .split(data.len())
             .ok_or(ErrorCode::ResourceExhausted)?;
+        let received_at = self.sink.now();
         self.sink
             .queue
             .try_send(Batch {
                 run_id: self.run_id,
                 user_id: self.user_id.clone(),
+                received_at,
                 data,
                 _budget: budget,
             })
@@ -197,6 +244,8 @@ struct EventMetadata {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AxiomEvent<'a> {
+    #[serde(rename = "_time")]
+    time: &'a str,
     run_id: RunId,
     user_id: &'a str,
     sequence_number: u32,
@@ -204,7 +253,7 @@ struct AxiomEvent<'a> {
     event_data: &'a RawValue,
 }
 
-fn axiom_event(run_id: RunId, user_id: &str, event: &[u8]) -> Option<Vec<u8>> {
+fn axiom_event(run_id: RunId, user_id: &str, time: &str, event: &[u8]) -> Option<Vec<u8>> {
     let raw: &RawValue = serde_json::from_slice(event).ok()?;
     let metadata: EventMetadata = serde_json::from_str(raw.get()).ok()?;
     // Run detail and its pagination cursors use the webhook's signed integer range.
@@ -216,6 +265,7 @@ fn axiom_event(run_id: RunId, user_id: &str, event: &[u8]) -> Option<Vec<u8>> {
     }
     let reduced = reduce::event_data(raw, &metadata).ok()?;
     serde_json::to_vec(&AxiomEvent {
+        time,
         run_id,
         user_id,
         sequence_number: metadata.sequence_number,

@@ -45,6 +45,7 @@ import {
   enum as zEnum,
   unknown as zUnknown,
   url as zUrl,
+  type ZodType,
   type infer as zInfer,
 } from "zod";
 
@@ -53,7 +54,7 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import {
-  awaitWithSignal,
+  createDeferredPromise,
   bestEffort,
   readBoundedResponseText,
   safeJsonParse,
@@ -148,12 +149,88 @@ const browserUseCdpLayoutMetricsSchema = object({
 const browserUseCdpScreenshotSchema = object({
   data: string().min(1),
 });
-interface BrowserUseCdpSocket {
+interface BrowserUseCdpCallOptions {
+  readonly sessionId?: string;
+  readonly maxResponseBytes?: number;
+}
+
+interface RawCdpSocket {
   readonly socket: WebSocket;
   readonly failure: CdpConnectionError | undefined;
   readonly onFailure: (
     listener: (error: CdpConnectionError) => void,
   ) => () => void;
+}
+
+interface BrowserUseCdpSocket extends RawCdpSocket {
+  readonly send: (
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+    options?: BrowserUseCdpCallOptions,
+  ) => Promise<unknown>;
+  readonly call: <T>(
+    schema: {
+      parse: (input: unknown, params?: { reportInput?: boolean }) => T;
+    },
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+    options?: BrowserUseCdpCallOptions,
+  ) => Promise<T>;
+  readonly callValue: (
+    args: {
+      readonly objectId: string;
+      readonly functionDeclaration: string;
+      readonly arguments: readonly Readonly<Record<string, unknown>>[];
+      readonly sessionId: string;
+    },
+    signal: AbortSignal,
+  ) => Promise<unknown>;
+  readonly resolveNode: (
+    args: {
+      readonly backendNodeId: number;
+      readonly sessionId: string;
+      readonly executionContextId?: number;
+    },
+    signal: AbortSignal,
+  ) => Promise<string | null>;
+  readonly describeNode: (
+    args: {
+      readonly objectId: string;
+      readonly sessionId: string;
+      readonly nodeName: "INPUT" | "FORM";
+    },
+    signal: AbortSignal,
+  ) => Promise<number | null>;
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+type SettledOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+function createSettledDeferred<T>(signal: AbortSignal) {
+  const controller = new AbortController();
+  const deferred = createDeferredPromise<SettledOutcome<T>>(controller.signal);
+  const finish = (outcome: SettledOutcome<T>) => {
+    if (!deferred.settled()) {
+      signal.removeEventListener("abort", onAbort);
+      deferred.resolve(outcome);
+    }
+  };
+  const onAbort = () => {
+    finish({ ok: false, error: signal.reason });
+  };
+  if (signal.aborted) {
+    onAbort();
+  } else {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  return { promise: deferred.promise, finish, settled: deferred.settled };
 }
 
 interface BrowserUseCdpCommand {
@@ -192,23 +269,20 @@ const browserUseProfileSchema = object({
   updatedAt: iso.datetime(),
 });
 
+function nullishToNull<T extends ZodType>(schema: T) {
+  return schema.nullish().transform((value) => {
+    return value ?? null;
+  });
+}
+
 const browserUseSessionBaseSchema = object({
   id: uuid(),
   status: zEnum(["active", "stopped"]),
   timeoutAt: iso.datetime(),
   startedAt: iso.datetime(),
-  liveUrl: browserUseLiveUrlSchema.nullish().transform((value) => {
-    return value ?? null;
-  }),
-  cdpUrl: browserUseCdpUrlSchema.nullish().transform((value) => {
-    return value ?? null;
-  }),
-  finishedAt: iso
-    .datetime()
-    .nullish()
-    .transform((value) => {
-      return value ?? null;
-    }),
+  liveUrl: nullishToNull(browserUseLiveUrlSchema),
+  cdpUrl: nullishToNull(browserUseCdpUrlSchema),
+  finishedAt: nullishToNull(iso.datetime()),
 });
 
 const browserUseSessionSchema = discriminatedUnion("status", [
@@ -366,57 +440,45 @@ export async function resolveBrowserUseViewerConnection(
   const liveEndpoint = liveUrl
     ? new URL(liveUrl).searchParams.get("wss")
     : null;
-  const directWebSocket =
-    browserUseCdpWebSocketUrlSchema.safeParse(liveEndpoint);
-  if (directWebSocket.success) {
-    return directWebSocket.data;
-  }
   const decoded = liveEndpoint
     ? safeSync(() => {
         return decodeURIComponent(liveEndpoint);
       })
     : null;
-  const webSocket = browserUseCdpWebSocketUrlSchema.safeParse(
-    decoded && "ok" in decoded ? decoded.ok : liveEndpoint,
-  );
-  if (webSocket.success) {
-    return webSocket.data;
+  for (const candidate of [
+    liveEndpoint,
+    decoded && "ok" in decoded ? decoded.ok : null,
+  ]) {
+    const parsed = browserUseCdpWebSocketUrlSchema.safeParse(candidate);
+    if (parsed.success) {
+      return parsed.data;
+    }
   }
-  const result = await settle(
-    browserUseCdpWebSocketUrl(cdpUrl, browserUseCdpSignal(signal)),
+  return await withProviderError(
+    signal,
+    {
+      code: "BROWSER_USE_DISCOVERY_ERROR",
+      message: "Managed browser provider could not connect the viewer",
+    },
+    () => {
+      return browserUseCdpWebSocketUrl(cdpUrl, browserUseCdpSignal(signal));
+    },
   );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    throw new BrowserUseProviderError(
-      502,
-      "BROWSER_USE_DISCOVERY_ERROR",
-      "Managed browser provider could not connect the viewer",
-    );
-  }
-  return result.value;
 }
 
 async function waitForBrowserUseCdpSocket(
-  socket: BrowserUseCdpSocket,
+  socket: RawCdpSocket,
   signal: AbortSignal,
 ): Promise<void> {
-  const { promise, resolve, reject } = (
-    Promise as PromiseConstructor & {
-      withResolvers<T>(): {
-        promise: Promise<T>;
-        resolve: (value: T) => void;
-        reject: (reason?: unknown) => void;
-      };
-    }
-  ).withResolvers<void>();
+  const open = createSettledDeferred<void>(signal);
   const onOpen = () => {
-    resolve();
+    open.finish({ ok: true, value: undefined });
   };
   socket.socket.addEventListener("open", onOpen, { once: true });
   const offFailure = socket.onFailure((error) => {
-    reject(error);
+    open.finish({ ok: false, error });
   });
-  const result = await settleIncludingAbort(awaitWithSignal(promise, signal));
+  const result = await open.promise;
   socket.socket.removeEventListener("open", onOpen);
   offFailure();
   signal.throwIfAborted();
@@ -429,7 +491,7 @@ async function waitForBrowserUseCdpSocket(
 }
 
 async function sendBrowserUseCdpCommand(
-  socket: BrowserUseCdpSocket,
+  socket: RawCdpSocket,
   command: BrowserUseCdpCommand,
   signal: AbortSignal,
 ): Promise<unknown> {
@@ -439,40 +501,10 @@ async function sendBrowserUseCdpCommand(
     throw socket.failure;
   }
   // Keep one listener for the entire command, including unrelated CDP events.
-  const { promise, resolve, reject } = (
-    Promise as PromiseConstructor & {
-      withResolvers<T>(): {
-        promise: Promise<T>;
-        resolve: (value: T) => void;
-        reject: (reason?: unknown) => void;
-      };
-    }
-  ).withResolvers<unknown>();
-  let settled = false;
-  let offFailure = () => {};
-  function finish(complete: () => void): void {
-    if (settled) {
-      return;
-    }
-    settled = true;
-    socket.socket.removeEventListener("message", onMessage);
-    offFailure();
-    signal.removeEventListener("abort", onAbort);
-    complete();
-  }
-  function onDisconnect(error: CdpConnectionError): void {
-    finish(() => {
-      reject(error);
-    });
-  }
-  function onAbort(): void {
-    finish(() => {
-      reject(signal.reason);
-    });
-  }
+  const pending = createSettledDeferred<unknown>(signal);
   function onMessage(event: MessageEvent): void {
     if (
-      settled ||
+      pending.settled() ||
       typeof event.data !== "string" ||
       event.data.length >
         (maxResponseBytes ?? MAX_BROWSER_USE_CDP_RESPONSE_BYTES)
@@ -486,22 +518,20 @@ async function sendBrowserUseCdpCommand(
       return;
     }
     const error = response.data.error;
-    if (error) {
-      finish(() => {
-        reject(new BrowserUseCdpCommandError(error.message, error.code));
-      });
-      return;
-    }
-    finish(() => {
-      resolve(response.data.result);
-    });
+    pending.finish(
+      error
+        ? {
+            ok: false,
+            error: new BrowserUseCdpCommandError(error.message, error.code),
+          }
+        : { ok: true, value: response.data.result },
+    );
   }
   socket.socket.addEventListener("message", onMessage);
-  signal.addEventListener("abort", onAbort, { once: true });
-  offFailure = socket.onFailure(onDisconnect);
-  if (signal.aborted) {
-    onAbort();
-  } else if (!settled) {
+  const offFailure = socket.onFailure((error) => {
+    pending.finish({ ok: false, error });
+  });
+  if (!pending.settled()) {
     const sent = safeSync(() => {
       socket.socket.send(
         JSON.stringify({
@@ -513,19 +543,111 @@ async function sendBrowserUseCdpCommand(
       );
     });
     if ("error" in sent) {
-      finish(() => {
-        reject(sent.error);
-      });
+      pending.finish({ ok: false, error: sent.error });
     }
   }
   // Caller cancellation still wins. A later close belongs to the connection
   // owner and cannot erase this command's already accepted native reply.
-  const result = await settleIncludingAbort(promise);
+  const result = await pending.promise;
+  socket.socket.removeEventListener("message", onMessage);
+  offFailure();
   signal.throwIfAborted();
   if (!result.ok) {
     throw result.error;
   }
   return result.value;
+}
+
+function createBrowserUseCdpSocket(
+  baseSocket: RawCdpSocket,
+): BrowserUseCdpSocket {
+  let nextId = 1;
+  const send: BrowserUseCdpSocket["send"] = async (
+    method,
+    params,
+    commandSignal,
+    options,
+  ) => {
+    return await sendBrowserUseCdpCommand(
+      baseSocket,
+      { id: nextId++, method, params, ...options },
+      commandSignal,
+    );
+  };
+  const call: BrowserUseCdpSocket["call"] = async (
+    schema,
+    method,
+    params,
+    commandSignal,
+    options,
+  ) => {
+    return schema.parse(await send(method, params, commandSignal, options), {
+      reportInput: true,
+    });
+  };
+  return {
+    ...baseSocket,
+    send,
+    call,
+    callValue: async (args, commandSignal) => {
+      const response = await call(
+        browserUseCdpValueSchema,
+        "Runtime.callFunctionOn",
+        {
+          objectId: args.objectId,
+          functionDeclaration: args.functionDeclaration,
+          arguments: args.arguments,
+          returnByValue: true,
+        },
+        commandSignal,
+        { sessionId: args.sessionId },
+      );
+      return response.result.value;
+    },
+    resolveNode: async (args, commandSignal) => {
+      const resolved = await settle(
+        send(
+          "DOM.resolveNode",
+          {
+            backendNodeId: args.backendNodeId,
+            ...(args.executionContextId === undefined
+              ? {}
+              : { executionContextId: args.executionContextId }),
+          },
+          commandSignal,
+          { sessionId: args.sessionId },
+        ),
+      );
+      commandSignal.throwIfAborted();
+      if (!resolved.ok) {
+        if (isMissingBrowserUseNode(resolved.error)) {
+          return null;
+        }
+        throw resolved.error;
+      }
+      const remote = browserUseCdpRemoteObjectSchema.safeParse(resolved.value);
+      if (!remote.success) {
+        throw new Error("Browser Use CDP node resolution failed");
+      }
+      return remote.data.object.objectId;
+    },
+    describeNode: async (args, commandSignal) => {
+      const description = object({
+        node: object({
+          backendNodeId: number().int().positive().safe(),
+          nodeName: literal(args.nodeName),
+        }),
+      }).safeParse(
+        await send(
+          "DOM.describeNode",
+          { objectId: args.objectId, depth: 0 },
+          commandSignal,
+          { sessionId: args.sessionId },
+        ),
+      );
+      return description.success ? description.data.node.backendNodeId : null;
+    },
+  };
 }
 
 async function withBrowserUseCdpSocket<T>(
@@ -583,7 +705,7 @@ async function withBrowserUseCdpSocket<T>(
   socket.addEventListener("open", onOpen);
   socket.addEventListener("close", onClose);
   socket.addEventListener("error", onError);
-  const context: BrowserUseCdpSocket = {
+  const context = createBrowserUseCdpSocket({
     socket,
     get failure() {
       return failure;
@@ -598,7 +720,7 @@ async function withBrowserUseCdpSocket<T>(
         listeners.delete(listener);
       };
     },
-  };
+  });
   const result = await settleIncludingAbort(
     (async () => {
       await observeBrowserUseCdpPhase(
@@ -648,17 +770,50 @@ const browserUseCdpEventSchema = object({
   sessionId: string().optional(),
 });
 
+async function withProviderError<T>(
+  signal: AbortSignal,
+  error: {
+    readonly code: string;
+    readonly message: string;
+    readonly preserveProviderError?: boolean;
+    readonly abortOnSuccess?: boolean;
+  },
+  operation: () => Promise<T>,
+): Promise<T> {
+  const result = await settleIncludingAbort(operation);
+  if (!result.ok) {
+    signal.throwIfAborted();
+    if (
+      error.preserveProviderError &&
+      result.error instanceof BrowserUseProviderError
+    ) {
+      throw result.error;
+    }
+    throw new BrowserUseProviderError(502, error.code, error.message);
+  }
+  if (error.abortOnSuccess !== false) {
+    signal.throwIfAborted();
+  }
+  return result.value;
+}
+
 async function nativeBrowserWindow(
   client: OkouBrowserClient,
   windowId: number,
+  options?: { readonly populate?: boolean; readonly mismatchMessage?: string },
 ) {
-  const observed = await client.call("getWindow", { windowId });
+  const observed = await client.call("getWindow", {
+    windowId,
+    ...(options?.populate ? { populate: true } : {}),
+  });
   if (observed.value === null) {
     return null;
   }
   const window = browserUseNativeWindowSchema.parse(observed.value);
   if (window.id !== windowId) {
-    throw new Error("Native Browser returned a different window");
+    throw new Error(
+      options?.mismatchMessage ?? "Native Browser returned a different window",
+    );
   }
   return window;
 }
@@ -669,96 +824,64 @@ async function withBrowserUseBridge<T>(
   signal: AbortSignal,
   operation: (client: OkouBrowserClient) => Promise<T>,
 ): Promise<T> {
-  return await withBrowserUseCdpDeadline(signal, async (deadline) => {
-    return await withBrowserUseCdpSocket(
-      connection.cdpUrl,
-      deadline,
-      async (socket, connectionSignal) => {
-        let nextId = 1;
-        let client: OkouBrowserClient | undefined;
-        const result = await settleIncludingAbort(async () => {
-          client = await OkouBrowserClient.connect({
-            runtimeId: connection.extension.runtimeId,
-            signal: connectionSignal,
-            transport: {
-              request: async (method, params, sessionId) => {
-                return await sendBrowserUseCdpCommand(
-                  socket,
-                  {
-                    id: nextId++,
-                    method,
-                    params,
-                    sessionId,
-                    maxResponseBytes: MAX_BROWSER_USE_RESPONSE_BYTES,
-                  },
-                  deadline,
-                );
-              },
-              onEvent: (listener: (event: CdpEvent) => void) => {
-                const received = (event: MessageEvent) => {
-                  if (
-                    typeof event.data !== "string" ||
-                    event.data.length > MAX_BROWSER_USE_RESPONSE_BYTES
-                  ) {
-                    return;
-                  }
-                  const parsed = browserUseCdpEventSchema.safeParse(
-                    safeJsonParse(event.data),
-                  );
-                  if (parsed.success) {
-                    listener(parsed.data);
-                  }
-                };
-                socket.socket.addEventListener("message", received);
-                return () => {
-                  socket.socket.removeEventListener("message", received);
-                };
-              },
+  return await withBrowserUseDeadlineSocket(
+    connection.cdpUrl,
+    signal,
+    async (socket, deadline, connectionSignal) => {
+      let client: OkouBrowserClient | undefined;
+      const result = await settleIncludingAbort(async () => {
+        client = await OkouBrowserClient.connect({
+          runtimeId: connection.extension.runtimeId,
+          signal: connectionSignal,
+          transport: {
+            request: async (method, params, sessionId) => {
+              return await socket.send(method, params, deadline, {
+                sessionId,
+                maxResponseBytes: MAX_BROWSER_USE_RESPONSE_BYTES,
+              });
             },
-          });
-          return await operation(client);
+            onEvent: (listener: (event: CdpEvent) => void) => {
+              const received = (event: MessageEvent) => {
+                if (
+                  typeof event.data !== "string" ||
+                  event.data.length > MAX_BROWSER_USE_RESPONSE_BYTES
+                ) {
+                  return;
+                }
+                const parsed = browserUseCdpEventSchema.safeParse(
+                  safeJsonParse(event.data),
+                );
+                if (parsed.success) {
+                  listener(parsed.data);
+                }
+              };
+              socket.socket.addEventListener("message", received);
+              return () => {
+                socket.socket.removeEventListener("message", received);
+              };
+            },
+          },
         });
-        const released = await settleIncludingAbort(async () => {
-          await client?.close();
-        });
-        if (!result.ok) {
-          throw result.error;
-        }
-        if (!released.ok) {
-          throw released.error;
-        }
-        return result.value;
-      },
-    );
-  });
-}
-
-async function resizeBrowserUseCdp(
-  cdpUrl: string,
-  width: number,
-  height: number,
-  primaryWindowId: number,
-  signal: AbortSignal,
-): Promise<void> {
-  await withBrowserUseCdpSocket(cdpUrl, signal, async (socket) => {
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 1,
-        method: "Browser.setContentsSize",
-        params: { windowId: primaryWindowId, width, height },
-      },
-      signal,
-    );
-  });
+        return await operation(client);
+      });
+      const released = await settleIncludingAbort(async () => {
+        await client?.close();
+      });
+      if (!result.ok) {
+        throw result.error;
+      }
+      if (!released.ok) {
+        throw released.error;
+      }
+      return result.value;
+    },
+  );
 }
 
 function restorableBrowserUseTabUrl(url: string): boolean {
-  if (url.length > MAX_BROWSER_USE_TAB_URL_CHARS || !URL.canParse(url)) {
-    return false;
-  }
-  const protocol = new URL(url).protocol;
-  return protocol === "http:" || protocol === "https:";
+  return (
+    url.length <= MAX_BROWSER_USE_TAB_URL_CHARS && httpPageUrl(url) !== null
+  );
 }
 
 export interface BrowserUseWindowCandidate {
@@ -769,26 +892,17 @@ export interface BrowserUseWindowCandidate {
 async function nativeWindowForTarget(
   socket: BrowserUseCdpSocket,
   targetId: string,
-  sequence: { next: number },
   signal: AbortSignal,
 ): Promise<number | null> {
   const result = await settle(
-    sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: sequence.next++,
-        method: "Browser.getWindowForTarget",
-        params: { targetId },
-      },
-      signal,
-    ),
+    socket.send("Browser.getWindowForTarget", { targetId }, signal),
   );
   signal.throwIfAborted();
   if (result.ok) {
     return browserUseCdpWindowSchema.parse(result.value).windowId;
   }
   if (result.error instanceof BrowserUseCdpCommandError) {
-    const targets = await browserWindowTargets(socket, sequence, signal);
+    const targets = await browserWindowTargets(socket, signal);
     signal.throwIfAborted();
     if (
       !targets.some((target) => {
@@ -803,20 +917,19 @@ async function nativeWindowForTarget(
 
 async function browserWindowTargets(
   socket: BrowserUseCdpSocket,
-  sequence: { next: number },
   signal: AbortSignal,
+  maxResponseBytes = MAX_BROWSER_USE_RESPONSE_BYTES,
 ) {
-  return browserUseCdpTargetsSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: sequence.next++,
-        method: "Target.getTargets",
-        params: {},
-        maxResponseBytes: MAX_BROWSER_USE_RESPONSE_BYTES,
-      },
+  return (
+    await socket.call(
+      browserUseCdpTargetsSchema,
+      "Target.getTargets",
+      {},
       signal,
-    ),
+      {
+        maxResponseBytes,
+      },
+    )
   ).targetInfos;
 }
 
@@ -829,12 +942,8 @@ async function browserUseInputWindowMatches(
   signal: AbortSignal,
 ): Promise<boolean> {
   return (
-    (await nativeWindowForTarget(
-      socket,
-      target.pageTargetId,
-      { next: 0 },
-      signal,
-    )) === target.primaryWindowId
+    (await nativeWindowForTarget(socket, target.pageTargetId, signal)) ===
+    target.primaryWindowId
   );
 }
 
@@ -843,14 +952,15 @@ export async function initialBrowserUseWindow(
   cdpUrl: string,
   signal: AbortSignal,
 ): Promise<BrowserUseWindowCandidate> {
-  return await withBrowserUseCdpDeadline(signal, async (deadline) => {
-    return await withBrowserUseCdpSocket(cdpUrl, deadline, async (socket) => {
-      const sequence = { next: 1 };
-      const pages = (
-        await browserWindowTargets(socket, sequence, deadline)
-      ).filter((target) => {
-        return target.type === "page";
-      });
+  return await withBrowserUseDeadlineSocket(
+    cdpUrl,
+    signal,
+    async (socket, deadline) => {
+      const pages = (await browserWindowTargets(socket, deadline)).filter(
+        (target) => {
+          return target.type === "page";
+        },
+      );
       const page = pages[0];
       if (pages.length !== 1 || !page || page.url !== "about:blank") {
         throw new BrowserUseProviderError(
@@ -862,15 +972,14 @@ export async function initialBrowserUseWindow(
       const primaryWindowId = await nativeWindowForTarget(
         socket,
         page.targetId,
-        sequence,
         deadline,
       );
       if (primaryWindowId === null) {
         throw new Error("The initial Browser window disappeared");
       }
       return { targetId: page.targetId, primaryWindowId };
-    });
-  });
+    },
+  );
 }
 
 /** Creation is never retried: an unknown response may already have a window. */
@@ -879,54 +988,49 @@ export async function createBrowserUseWindow(
   initialDisplay: BrowserDisplaySize | undefined,
   signal: AbortSignal,
 ): Promise<BrowserUseWindowCandidate> {
-  const created = await settleIncludingAbort(
-    withBrowserUseCdpDeadline(signal, async (deadline) => {
-      return await withBrowserUseCdpSocket(cdpUrl, deadline, async (socket) => {
-        const target = object({ targetId: string().min(1) }).parse(
-          await sendBrowserUseCdpCommand(
-            socket,
-            {
-              id: 1,
-              method: "Target.createTarget",
-              // Creation bounds are outer DIP. Calibrate exact contents after creation.
-              params: {
-                url: "about:blank",
-                newWindow: true,
-                ...(initialDisplay
-                  ? browserDisplayContents(initialDisplay, 1)
-                  : {}),
-              },
-            },
-            deadline,
-          ),
-        );
-        const primaryWindowId = await nativeWindowForTarget(
-          socket,
-          target.targetId,
-          { next: 2 },
-          deadline,
-        );
-        if (primaryWindowId === null) {
-          throw new Error("The created Browser window is no longer available");
-        }
-        return { targetId: target.targetId, primaryWindowId };
-      });
-    }),
-  );
-  if (!created.ok) {
-    signal.throwIfAborted();
-    if (created.error instanceof BrowserUseProviderError) {
-      throw created.error;
-    }
-    throw new BrowserUseProviderError(
-      502,
-      "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
-      "Managed Browser window creation could not be confirmed",
-    );
-  }
   // The admission owner must receive a known candidate before it can honor
   // caller cancellation and finish exact candidate cleanup.
-  return created.value;
+  return await withProviderError(
+    signal,
+    {
+      code: "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
+      message: "Managed Browser window creation could not be confirmed",
+      preserveProviderError: true,
+      abortOnSuccess: false,
+    },
+    () => {
+      return withBrowserUseDeadlineSocket(
+        cdpUrl,
+        signal,
+        async (socket, deadline) => {
+          const target = await socket.call(
+            object({ targetId: string().min(1) }),
+            "Target.createTarget",
+            // Creation bounds are outer DIP. Calibrate exact contents after creation.
+            {
+              url: "about:blank",
+              newWindow: true,
+              ...(initialDisplay
+                ? browserDisplayContents(initialDisplay, 1)
+                : {}),
+            },
+            deadline,
+          );
+          const primaryWindowId = await nativeWindowForTarget(
+            socket,
+            target.targetId,
+            deadline,
+          );
+          if (primaryWindowId === null) {
+            throw new Error(
+              "The created Browser window is no longer available",
+            );
+          }
+          return { targetId: target.targetId, primaryWindowId };
+        },
+      );
+    },
+  );
 }
 
 /** Prepare native geometry; DPR emulation belongs to the sustained viewer session. */
@@ -936,88 +1040,67 @@ export async function prepareBrowserUseWindowDisplay(
   display: BrowserDisplaySize,
   signal: AbortSignal,
 ): Promise<void> {
-  const prepared = await settleIncludingAbort(
-    withBrowserUseCdpDeadline(signal, async (deadline) => {
-      await withBrowserUseCdpSocket(cdpUrl, deadline, async (socket) => {
-        const sequence = { next: 1 };
-        if (
-          (await nativeWindowForTarget(
-            socket,
-            window.targetId,
-            sequence,
+  await withProviderError(
+    signal,
+    {
+      code: "BROWSER_USE_WINDOW_DISPLAY_ERROR",
+      message: "Managed Browser provider could not prepare the window display",
+    },
+    () => {
+      return withBrowserUseDeadlineSocket(
+        cdpUrl,
+        signal,
+        async (socket, deadline) => {
+          const assertTargetInWindow = async () => {
+            if (
+              (await nativeWindowForTarget(
+                socket,
+                window.targetId,
+                deadline,
+              )) !== window.primaryWindowId
+            ) {
+              throw new Error("The Browser preparation target left its window");
+            }
+          };
+          await assertTargetInWindow();
+          // Closing this bounded socket releases its page session. A temporary
+          // metrics override would reset at that point, so only observe native scale.
+          const { sessionId } = await socket.call(
+            browserUseCdpAttachedTargetSchema,
+            "Target.attachToTarget",
+            { targetId: window.targetId, flatten: true },
             deadline,
-          )) !== window.primaryWindowId
-        ) {
-          throw new Error("The Browser preparation target left its window");
-        }
-        // Closing this bounded socket releases its page session. A temporary
-        // metrics override would reset at that point, so only observe native scale.
-        const { sessionId } = object({ sessionId: string().min(1) }).parse(
-          await sendBrowserUseCdpCommand(
-            socket,
+          );
+          const layout = await socket.call(
+            object({
+              visualViewport: object({ clientWidth: number().positive() }),
+              cssVisualViewport: object({
+                clientWidth: number().positive(),
+                zoom: number().positive().optional(),
+              }),
+            }),
+            "Page.getLayoutMetrics",
+            {},
+            deadline,
+            { sessionId },
+          );
+          const nativeDpr =
+            layout.visualViewport.clientWidth /
+            layout.cssVisualViewport.clientWidth /
+            (layout.cssVisualViewport.zoom ?? 1);
+          await assertTargetInWindow();
+          await socket.send(
+            "Browser.setContentsSize",
             {
-              id: sequence.next++,
-              method: "Target.attachToTarget",
-              params: { targetId: window.targetId, flatten: true },
-            },
-            deadline,
-          ),
-        );
-        const layout = object({
-          visualViewport: object({ clientWidth: number().positive() }),
-          cssVisualViewport: object({
-            clientWidth: number().positive(),
-            zoom: number().positive().optional(),
-          }),
-        }).parse(
-          await sendBrowserUseCdpCommand(
-            socket,
-            {
-              id: sequence.next++,
-              method: "Page.getLayoutMetrics",
-              params: {},
-              sessionId,
-            },
-            deadline,
-          ),
-        );
-        const nativeDpr =
-          layout.visualViewport.clientWidth /
-          layout.cssVisualViewport.clientWidth /
-          (layout.cssVisualViewport.zoom ?? 1);
-        if (
-          (await nativeWindowForTarget(
-            socket,
-            window.targetId,
-            sequence,
-            deadline,
-          )) !== window.primaryWindowId
-        ) {
-          throw new Error("The Browser preparation target left its window");
-        }
-        await sendBrowserUseCdpCommand(
-          socket,
-          {
-            id: sequence.next++,
-            method: "Browser.setContentsSize",
-            params: {
               windowId: window.primaryWindowId,
               ...browserDisplayContents(display, nativeDpr),
             },
-          },
-          deadline,
-        );
-      });
-    }),
+            deadline,
+          );
+        },
+      );
+    },
   );
-  signal.throwIfAborted();
-  if (!prepared.ok) {
-    throw new BrowserUseProviderError(
-      502,
-      "BROWSER_USE_WINDOW_DISPLAY_ERROR",
-      "Managed Browser provider could not prepare the window display",
-    );
-  }
 }
 
 export async function browserUseWindowExists(
@@ -1085,64 +1168,53 @@ export async function browserUseWindowsExist(
   if (primaryWindowIds.length === 0) {
     return checks;
   }
+  // Browser Use's HTTPS CDP gateway accepts WSS at the same URL. Native
+  // window health does not need an additional /json/version round trip.
+  const endpoint = new URL(browserUseCdpUrlSchema.parse(connection.cdpUrl));
+  endpoint.protocol = "wss:";
   const attempt = await settleIncludingAbort(
-    withBrowserUseCdpDeadline(signal, async (deadline) => {
-      // Browser Use's HTTPS CDP gateway accepts WSS at the same URL. Native
-      // window health does not need an additional /json/version round trip.
-      const endpoint = new URL(browserUseCdpUrlSchema.parse(connection.cdpUrl));
-      endpoint.protocol = "wss:";
-      return await withBrowserUseCdpSocket(
-        endpoint.href,
-        deadline,
-        async (socket) => {
-          await mapConcurrent(
-            primaryWindowIds.map((primaryWindowId, index) => {
-              return {
-                primaryWindowId,
-                id: index + 1,
-              };
-            }),
-            BROWSER_USE_WINDOW_LOOKUP_CONCURRENCY,
-            async ({ primaryWindowId, id }) => {
-              let phase: BrowserUseWindowHealthError["phase"] = "command";
-              const health = await settleIncludingAbort(async () => {
-                const result = await settle(
-                  sendBrowserUseCdpCommand(
-                    socket,
-                    {
-                      id,
-                      method: "Browser.getWindowBounds",
-                      params: { windowId: primaryWindowId },
-                    },
-                    deadline,
-                  ),
-                );
-                deadline.throwIfAborted();
-                if (!result.ok) {
-                  if (
-                    result.error instanceof BrowserUseCdpCommandError &&
-                    result.error.code === -32_000 &&
-                    result.error.message === "Browser window not found"
-                  ) {
-                    return false;
-                  }
-                  throw result.error;
-                }
-                phase = "validation";
-                browserUseCdpWindowBoundsSchema.parse(result.value);
-                return true;
-              });
-              checks.set(
-                primaryWindowId,
-                health.ok
-                  ? { ...health, observedAt: nowDate() }
-                  : nativeWindowHealthFailure(phase, health.error),
+    withBrowserUseDeadlineSocket(
+      endpoint.href,
+      signal,
+      async (socket, deadline) => {
+        await mapConcurrent(
+          primaryWindowIds,
+          BROWSER_USE_WINDOW_LOOKUP_CONCURRENCY,
+          async (primaryWindowId) => {
+            let phase: BrowserUseWindowHealthError["phase"] = "command";
+            const health = await settleIncludingAbort(async () => {
+              const result = await settle(
+                socket.send(
+                  "Browser.getWindowBounds",
+                  { windowId: primaryWindowId },
+                  deadline,
+                ),
               );
-            },
-          );
-        },
-      );
-    }),
+              deadline.throwIfAborted();
+              if (!result.ok) {
+                if (
+                  result.error instanceof BrowserUseCdpCommandError &&
+                  result.error.code === -32_000 &&
+                  result.error.message === "Browser window not found"
+                ) {
+                  return false;
+                }
+                throw result.error;
+              }
+              phase = "validation";
+              browserUseCdpWindowBoundsSchema.parse(result.value);
+              return true;
+            });
+            checks.set(
+              primaryWindowId,
+              health.ok
+                ? { ...health, observedAt: nowDate() }
+                : nativeWindowHealthFailure(phase, health.error),
+            );
+          },
+        );
+      },
+    ),
   );
   signal.throwIfAborted();
   if (!attempt.ok) {
@@ -1244,6 +1316,28 @@ async function withBrowserUseCdpDeadline<T>(
   return result.value;
 }
 
+async function withBrowserUseDeadlineSocket<T>(
+  cdpUrl: string,
+  signal: AbortSignal,
+  operation: (
+    socket: BrowserUseCdpSocket,
+    deadline: AbortSignal,
+    connectionSignal: AbortSignal,
+  ) => Promise<T>,
+  observeTimeout?: BrowserUseCdpTimeoutObserver,
+): Promise<T> {
+  return await withBrowserUseCdpDeadline(signal, async (deadline) => {
+    return await withBrowserUseCdpSocket(
+      cdpUrl,
+      deadline,
+      async (socket, connectionSignal) => {
+        return await operation(socket, deadline, connectionSignal);
+      },
+      observeTimeout,
+    );
+  });
+}
+
 export async function listBrowserUseTabUrls(
   connection: BrowserUseNativeConnection,
   primaryWindowId: number,
@@ -1253,36 +1347,26 @@ export async function listBrowserUseTabUrls(
   readonly urls: readonly string[];
 }> {
   return await withBrowserUseBridge(connection, signal, async (client) => {
-    const observed = await client.call("getWindow", {
-      windowId: primaryWindowId,
+    const window = await nativeBrowserWindow(client, primaryWindowId, {
       populate: true,
+      mismatchMessage: "Browser URL inventory returned a different window",
     });
-    const windows = array(browserUseNativeWindowSchema).parse(
-      observed.value === null ? [] : [observed.value],
-    );
+    if (!window) {
+      return { windowExists: false, urls: [] };
+    }
+    const tabs = array(browserUseNativeTabSchema).parse(window.tabs);
     if (
-      windows.some((window) => {
-        return window.id !== primaryWindowId;
+      tabs.some((tab) => {
+        return tab.windowId !== window.id;
       })
     ) {
-      throw new Error("Browser URL inventory returned a different window");
+      throw new Error("Browser URL inventory contains a moved tab");
     }
-    const tabs = windows.flatMap((window) => {
-      const tabs = array(browserUseNativeTabSchema).parse(window.tabs);
-      if (
-        tabs.some((tab) => {
-          return tab.windowId !== window.id;
-        })
-      ) {
-        throw new Error("Browser URL inventory contains a moved tab");
-      }
-      return tabs;
-    });
-    if (windows.length > 0 && tabs.length === 0) {
+    if (tabs.length === 0) {
       throw new Error("Browser window has no capturable tabs");
     }
     return {
-      windowExists: windows.length > 0,
+      windowExists: true,
       urls: boundedRestorableBrowserUseTabUrls(
         tabs.flatMap((tab) => {
           return tab.url === undefined ? [] : [tab.url];
@@ -1295,46 +1379,27 @@ export async function listBrowserUseTabUrls(
 async function selectBrowserScreenshotPage(
   socket: BrowserUseCdpSocket,
   pageTargets: readonly { readonly targetId: string }[],
-  firstCommandId: number,
   cdpSignal: AbortSignal,
 ) {
-  let commandId = firstCommandId;
   let focusedSessionId: string | null = null;
   let fallbackSessionId: string | null = null;
   let selectedTargetId: string | null = null;
   for (const target of pageTargets) {
-    const attached = browserUseCdpAttachedTargetSchema.parse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId,
-          method: "Target.attachToTarget",
-          params: { targetId: target.targetId, flatten: true },
-        },
-        cdpSignal,
-      ),
-      { reportInput: true },
+    const attached = await socket.call(
+      browserUseCdpAttachedTargetSchema,
+      "Target.attachToTarget",
+      { targetId: target.targetId, flatten: true },
+      cdpSignal,
     );
-    commandId += 1;
     fallbackSessionId = attached.sessionId;
     selectedTargetId = target.targetId;
-    const focus = browserUseCdpFocusSchema.parse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId,
-          method: "Runtime.evaluate",
-          params: {
-            expression: "document.hasFocus()",
-            returnByValue: true,
-          },
-          sessionId: attached.sessionId,
-        },
-        cdpSignal,
-      ),
-      { reportInput: true },
+    const focus = await socket.call(
+      browserUseCdpFocusSchema,
+      "Runtime.evaluate",
+      { expression: "document.hasFocus()", returnByValue: true },
+      cdpSignal,
+      { sessionId: attached.sessionId },
     );
-    commandId += 1;
     if (focus.result.value === true) {
       focusedSessionId = attached.sessionId;
       break;
@@ -1346,7 +1411,7 @@ async function selectBrowserScreenshotPage(
     throw new Error("Browser Use CDP could not attach to a page target");
   }
 
-  return { sessionId, selectedTargetId, nextCommandId: commandId };
+  return { sessionId, selectedTargetId };
 }
 
 export async function captureBrowserUseScreenshot(
@@ -1356,28 +1421,20 @@ export async function captureBrowserUseScreenshot(
 ): Promise<Buffer> {
   const cdpSignal = browserUseCdpSignal(signal);
   return await withBrowserUseCdpSocket(cdpUrl, cdpSignal, async (socket) => {
-    const targets = browserUseCdpTargetsSchema.parse(
-      await sendBrowserUseCdpCommand(
+    let pageTargets = (
+      await browserWindowTargets(
         socket,
-        { id: 1, method: "Target.getTargets", params: {} },
         cdpSignal,
-      ),
-      { reportInput: true },
-    );
-    let pageTargets = targets.targetInfos.filter((target) => {
+        MAX_BROWSER_USE_CDP_RESPONSE_BYTES,
+      )
+    ).filter((target) => {
       return target.type === "page";
     });
-    const sequence = { next: 2 };
     const windowIds = await mapConcurrent(
       pageTargets,
       BROWSER_USE_WINDOW_LOOKUP_CONCURRENCY,
       async (target) => {
-        return await nativeWindowForTarget(
-          socket,
-          target.targetId,
-          sequence,
-          cdpSignal,
-        );
+        return await nativeWindowForTarget(socket, target.targetId, cdpSignal);
       },
     );
     cdpSignal.throwIfAborted();
@@ -1388,73 +1445,54 @@ export async function captureBrowserUseScreenshot(
       throw new Error("Browser Use CDP returned no page target");
     }
 
-    const selected = await selectBrowserScreenshotPage(
+    const { sessionId, selectedTargetId } = await selectBrowserScreenshotPage(
       socket,
       pageTargets,
-      sequence.next,
       cdpSignal,
     );
-    const { sessionId, selectedTargetId } = selected;
-    let commandId = selected.nextCommandId;
-    const layout = browserUseCdpLayoutMetricsSchema.parse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId,
-          method: "Page.getLayoutMetrics",
-          params: {},
-          sessionId,
-        },
-        cdpSignal,
-      ),
-      { reportInput: true },
+    const layout = await socket.call(
+      browserUseCdpLayoutMetricsSchema,
+      "Page.getLayoutMetrics",
+      {},
+      cdpSignal,
+      { sessionId },
     );
-    commandId += 1;
     const viewport = layout.cssVisualViewport;
-    if (
-      !(await browserUseInputWindowMatches(
-        socket,
-        { pageTargetId: selectedTargetId, primaryWindowId },
-        cdpSignal,
-      ))
-    ) {
-      throw new Error("The Browser screenshot page moved to another window");
-    }
-    const screenshot = browserUseCdpScreenshotSchema.parse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId,
-          method: "Page.captureScreenshot",
-          params: {
-            format: "webp",
-            quality: BROWSER_USE_SCREENSHOT_QUALITY,
-            fromSurface: true,
-            captureBeyondViewport: false,
-            clip: {
-              x: viewport.pageX,
-              y: viewport.pageY,
-              width: viewport.clientWidth,
-              height: viewport.clientHeight,
-              scale: BROWSER_USE_SCREENSHOT_WIDTH / viewport.clientWidth,
-            },
-          },
-          sessionId,
-          maxResponseBytes: MAX_BROWSER_USE_SCREENSHOT_RESPONSE_BYTES,
+    const assertPageInWindow = async () => {
+      if (
+        !(await browserUseInputWindowMatches(
+          socket,
+          { pageTargetId: selectedTargetId, primaryWindowId },
+          cdpSignal,
+        ))
+      ) {
+        throw new Error("The Browser screenshot page moved to another window");
+      }
+    };
+    await assertPageInWindow();
+    const screenshot = await socket.call(
+      browserUseCdpScreenshotSchema,
+      "Page.captureScreenshot",
+      {
+        format: "webp",
+        quality: BROWSER_USE_SCREENSHOT_QUALITY,
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip: {
+          x: viewport.pageX,
+          y: viewport.pageY,
+          width: viewport.clientWidth,
+          height: viewport.clientHeight,
+          scale: BROWSER_USE_SCREENSHOT_WIDTH / viewport.clientWidth,
         },
-        cdpSignal,
-      ),
-      { reportInput: true },
+      },
+      cdpSignal,
+      {
+        sessionId,
+        maxResponseBytes: MAX_BROWSER_USE_SCREENSHOT_RESPONSE_BYTES,
+      },
     );
-    if (
-      !(await browserUseInputWindowMatches(
-        socket,
-        { pageTargetId: selectedTargetId, primaryWindowId },
-        cdpSignal,
-      ))
-    ) {
-      throw new Error("The Browser screenshot page moved to another window");
-    }
+    await assertPageInWindow();
     return Buffer.from(screenshot.data, "base64");
   });
 }
@@ -1463,27 +1501,6 @@ interface AttachedBrowserUsePage {
   readonly targetId: string;
   readonly sessionId: string;
   readonly url: string;
-}
-
-async function attachBrowserUsePage(
-  socket: BrowserUseCdpSocket,
-  target: { readonly targetId: string; readonly url: string },
-  commandId: number,
-  signal: AbortSignal,
-): Promise<AttachedBrowserUsePage> {
-  const attached = browserUseCdpAttachedTargetSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId,
-        method: "Target.attachToTarget",
-        params: { targetId: target.targetId, flatten: true },
-      },
-      signal,
-    ),
-    { reportInput: true },
-  );
-  return { ...target, sessionId: attached.sessionId };
 }
 
 function httpPageUrl(value: string): URL | null {
@@ -1539,290 +1556,174 @@ export interface BrowserUseControlInspection {
   readonly optionSetFingerprint?: string;
 }
 
-function boundedOptionalControlLength(value: unknown): boolean {
+const numericConstraintRegex = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
+const opaqueColorRegex = /^#[0-9a-f]{6}$/u;
+
+function isNumericConstraint(value: unknown): value is string {
   return (
-    value === undefined ||
-    (typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 0 &&
-      value <= 4096)
+    typeof value === "string" &&
+    value.length <= BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH &&
+    numericConstraintRegex.test(value) &&
+    Number.isFinite(Number(value))
   );
 }
 
-function boundedOptionalControlPattern(value: unknown): boolean {
-  return (
-    value === undefined || (typeof value === "string" && value.length <= 512)
-  );
-}
+const observedFileSchema = object({
+  name: string().min(1).max(BROWSER_USER_ACTION_MAX_FILE_NAME_LENGTH),
+  type: string().max(BROWSER_USER_ACTION_MAX_FILE_TYPE_LENGTH),
+  size: number().int().min(0).max(BROWSER_USER_ACTION_MAX_OBSERVED_FILE_BYTES),
+});
 
-function boundedOptionalNumberConstraint(value: unknown): boolean {
-  return (
-    value === undefined ||
-    (typeof value === "string" &&
-      value.length <= BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
-  );
-}
+const selectOptionSchema = object({
+  index: number().int().min(0),
+  label: string().max(BROWSER_USER_ACTION_MAX_OPTION_LABEL_LENGTH),
+  value: string().max(BROWSER_USER_ACTION_MAX_OPTION_VALUE_LENGTH),
+  disabled: boolean(),
+  selected: boolean(),
+  empty: boolean(),
+});
 
-function boundedOptionalControlMetadata(
-  candidate: Readonly<Record<string, unknown>>,
-): boolean {
-  return (
-    boundedOptionalControlLength(candidate.minLength) &&
-    boundedOptionalControlLength(candidate.maxLength) &&
-    boundedOptionalControlPattern(candidate.pattern) &&
-    boundedOptionalNumberConstraint(candidate.min) &&
-    boundedOptionalNumberConstraint(candidate.max) &&
-    boundedOptionalNumberConstraint(candidate.step)
-  );
-}
+const controlInspectionBaseSchema = object({
+  tagName: string().max(64),
+  inputType: string().max(64),
+  connected: boolean(),
+  mainDocument: boolean(),
+  writable: boolean(),
+  siteRequired: boolean(),
+  multiple: boolean(),
+  checked: boolean().optional(),
+  minLength: number().int().min(0).max(4096).optional(),
+  maxLength: number().int().min(0).max(4096).optional(),
+  pattern: string().max(512).optional(),
+  min: string()
+    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
+    .optional(),
+  max: string()
+    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
+    .optional(),
+  step: string()
+    .max(BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH)
+    .optional(),
+});
 
-function safeSelectOptions(
+function safeRangeInspection(
   value: unknown,
-): readonly BrowserUseSelectOption[] | null {
-  if (!Array.isArray(value) || value.length > BROWSER_USER_ACTION_MAX_OPTIONS) {
-    return null;
-  }
-  const options: BrowserUseSelectOption[] = [];
-  for (const [index, entry] of value.entries()) {
-    if (typeof entry !== "object" || entry === null) {
-      return null;
-    }
-    const option = entry as Record<string, unknown>;
-    if (
-      option.index !== index ||
-      typeof option.label !== "string" ||
-      option.label.length > BROWSER_USER_ACTION_MAX_OPTION_LABEL_LENGTH ||
-      typeof option.value !== "string" ||
-      option.value.length > BROWSER_USER_ACTION_MAX_OPTION_VALUE_LENGTH ||
-      typeof option.disabled !== "boolean" ||
-      typeof option.selected !== "boolean" ||
-      option.empty !== (option.value === "")
-    ) {
-      return null;
-    }
-    options.push({
-      index,
-      label: option.label,
-      value: option.value,
-      disabled: option.disabled,
-      selected: option.selected,
-      empty: option.empty,
-    });
-  }
-  return options;
-}
-
-function optionalControlMetadata(candidate: Record<string, unknown>) {
-  return {
-    ...(candidate.minLength === undefined
-      ? {}
-      : { minLength: candidate.minLength as number }),
-    ...(candidate.maxLength === undefined
-      ? {}
-      : { maxLength: candidate.maxLength as number }),
-    ...(candidate.pattern === undefined
-      ? {}
-      : { pattern: candidate.pattern as string }),
-    ...(candidate.min === undefined ? {} : { min: candidate.min as string }),
-    ...(candidate.max === undefined ? {} : { max: candidate.max as string }),
-    ...(candidate.step === undefined ? {} : { step: candidate.step as string }),
-  };
-}
-
-function validCheckboxInspection(
-  candidate: Readonly<Record<string, unknown>>,
-): boolean {
-  return (
-    (candidate.checked === undefined ||
-      typeof candidate.checked === "boolean") &&
-    (candidate.inputType !== "checkbox" ||
-      typeof candidate.checked === "boolean")
-  );
-}
-
-function optionalCheckboxMetadata(
-  candidate: Readonly<Record<string, unknown>>,
-) {
-  return candidate.checked === undefined
-    ? {}
-    : { checked: candidate.checked as boolean };
-}
-
-function validObservedFile(entry: unknown): boolean {
-  if (typeof entry !== "object" || entry === null) {
-    return false;
-  }
-  const file = entry as Record<string, unknown>;
-  return (
-    typeof file.name === "string" &&
-    file.name.length > 0 &&
-    file.name.length <= BROWSER_USER_ACTION_MAX_FILE_NAME_LENGTH &&
-    typeof file.type === "string" &&
-    file.type.length <= BROWSER_USER_ACTION_MAX_FILE_TYPE_LENGTH &&
-    typeof file.size === "number" &&
-    Number.isSafeInteger(file.size) &&
-    file.size >= 0 &&
-    file.size <= BROWSER_USER_ACTION_MAX_OBSERVED_FILE_BYTES
-  );
-}
-
-function validRangeInspection(
-  candidate: Readonly<Record<string, unknown>>,
-): boolean {
-  if (candidate.inputType !== "range" || !candidate.writable) {
-    return true;
-  }
-  const numeric = (value: unknown): value is string => {
-    return (
-      typeof value === "string" &&
-      value.length <= BROWSER_USER_ACTION_MAX_NUMBER_CONSTRAINT_LENGTH &&
-      /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(value) &&
-      Number.isFinite(Number(value))
-    );
-  };
+  base: Pick<BrowserUseControlInspection, "min" | "max" | "step">,
+): { readonly rangeValue: string } | null {
+  const { min, max, step } = base;
+  const range = object({ rangeValue: string() }).safeParse(value);
   // Chromium clamps a range to its minimum when min exceeds max (including
   // default bounds). This is a valid single-position control, not corruption.
-  return (
-    numeric(candidate.rangeValue) &&
-    (candidate.min === undefined || numeric(candidate.min)) &&
-    (candidate.max === undefined || numeric(candidate.max)) &&
-    (candidate.step === undefined ||
-      candidate.step === "any" ||
-      (numeric(candidate.step) && Number(candidate.step) > 0)) &&
-    Math.abs(candidate.min === undefined ? 0 : Number(candidate.min)) <= 1e9 &&
-    Math.abs(candidate.max === undefined ? 100 : Number(candidate.max)) <= 1e9
-  );
+  const validBounds =
+    (min === undefined || isNumericConstraint(min)) &&
+    (max === undefined || isNumericConstraint(max)) &&
+    (step === undefined ||
+      step === "any" ||
+      (isNumericConstraint(step) && Number(step) > 0)) &&
+    Math.abs(min === undefined ? 0 : Number(min)) <= 1e9 &&
+    Math.abs(max === undefined ? 100 : Number(max)) <= 1e9;
+  return range.success &&
+    isNumericConstraint(range.data.rangeValue) &&
+    validBounds
+    ? range.data
+    : null;
 }
 
-function validColorInspection(
-  candidate: Readonly<Record<string, unknown>>,
-): boolean {
-  if (candidate.inputType !== "color" || !candidate.writable) {
-    return true;
-  }
-  return (
-    candidate.colorMode === "opaque-srgb" &&
-    typeof candidate.colorValue === "string" &&
-    /^#[0-9a-f]{6}$/u.test(candidate.colorValue)
-  );
-}
-
-function validFileInspection(
-  candidate: Readonly<Record<string, unknown>>,
-): boolean {
-  if (candidate.inputType !== "file" || !candidate.writable) {
-    return true;
-  }
-  return (
-    typeof candidate.accept === "string" &&
-    candidate.accept.length <= BROWSER_USER_ACTION_MAX_ACCEPT_LENGTH &&
-    Array.isArray(candidate.files) &&
-    candidate.files.length <= BROWSER_USER_ACTION_MAX_FILES &&
-    candidate.files.every(validObservedFile)
-  );
-}
-
-function validControlShape(
-  candidate: Readonly<Record<string, unknown>>,
-): candidate is Readonly<Record<string, unknown>> &
-  Pick<
+function safeSelectInspection(
+  value: unknown,
+  base: Pick<
     BrowserUseControlInspection,
-    | "tagName"
-    | "inputType"
-    | "connected"
-    | "mainDocument"
-    | "writable"
-    | "siteRequired"
-    | "multiple"
-  > {
-  return (
-    typeof candidate.tagName === "string" &&
-    candidate.tagName.length <= 64 &&
-    typeof candidate.inputType === "string" &&
-    candidate.inputType.length <= 64 &&
-    typeof candidate.connected === "boolean" &&
-    typeof candidate.mainDocument === "boolean" &&
-    typeof candidate.writable === "boolean" &&
-    typeof candidate.siteRequired === "boolean" &&
-    typeof candidate.multiple === "boolean" &&
-    validCheckboxInspection(candidate) &&
-    validRangeInspection(candidate) &&
-    validColorInspection(candidate) &&
-    boundedOptionalControlMetadata(candidate)
-  );
+    "inputType" | "siteRequired" | "writable"
+  >,
+):
+  | {
+      readonly ok: true;
+      readonly fields?: Partial<BrowserUseControlInspection>;
+    }
+  | { readonly ok: false } {
+  const select = object({
+    options: array(selectOptionSchema).max(BROWSER_USER_ACTION_MAX_OPTIONS),
+  }).safeParse(value);
+  const validOptions =
+    select.success &&
+    select.data.options.every((option, index) => {
+      return option.index === index && option.empty === (option.value === "");
+    });
+  if (!validOptions) {
+    return base.writable ? { ok: false } : { ok: true };
+  }
+  return {
+    ok: true,
+    fields: {
+      options: select.data.options,
+      optionSetFingerprint: sha256Hex(
+        JSON.stringify({
+          mode: base.inputType,
+          required: base.siteRequired,
+          options: select.data.options,
+        }),
+      ),
+    },
+  };
 }
 
 function safeControlInspection(
   value: unknown,
 ): BrowserUseControlInspection | null {
-  if (typeof value !== "object" || value === null) {
+  const parsed = controlInspectionBaseSchema.safeParse(value);
+  if (!parsed.success) {
     return null;
   }
-  const candidate = value as Record<string, unknown>;
-  if (!validControlShape(candidate) || !validFileInspection(candidate)) {
+  const base = parsed.data;
+  const { tagName, inputType, writable, siteRequired, multiple } = base;
+  if (inputType === "checkbox" && base.checked === undefined) {
     return null;
   }
-  const options =
-    candidate.tagName === "SELECT"
-      ? safeSelectOptions(candidate.options)
-      : undefined;
-  if (
-    candidate.tagName === "SELECT" &&
-    candidate.writable &&
-    options === null
-  ) {
-    return null;
+  const extra: Partial<BrowserUseControlInspection> = {};
+  if (inputType === "range" && writable) {
+    const range = safeRangeInspection(value, base);
+    if (!range) {
+      return null;
+    }
+    Object.assign(extra, range);
   }
-  return {
-    tagName: candidate.tagName,
-    inputType: candidate.inputType,
-    connected: candidate.connected,
-    mainDocument: candidate.mainDocument,
-    writable: candidate.writable,
-    siteRequired: candidate.siteRequired,
-    multiple: candidate.multiple,
-    ...optionalCheckboxMetadata(candidate),
-    ...(candidate.inputType === "range" && candidate.writable
-      ? { rangeValue: candidate.rangeValue as string }
-      : {}),
-    ...(candidate.inputType === "color" && candidate.writable
-      ? {
-          colorValue: candidate.colorValue as string,
-          colorMode: "opaque-srgb" as const,
-        }
-      : {}),
-    ...optionalControlMetadata(candidate),
-    ...(candidate.inputType === "file" && candidate.writable
-      ? {
-          accept: candidate.accept as string,
-          files: candidate.files as BrowserUseControlInspection["files"],
-          fileSetFingerprint: createHash("sha256")
-            .update(
-              JSON.stringify({
-                accept: candidate.accept,
-                multiple: candidate.multiple,
-                required: candidate.siteRequired,
-                files: candidate.files,
-              }),
-            )
-            .digest("hex"),
-        }
-      : {}),
-    ...(options === undefined || options === null
-      ? {}
-      : {
-          options,
-          optionSetFingerprint: createHash("sha256")
-            .update(
-              JSON.stringify({
-                mode: candidate.inputType,
-                required: candidate.siteRequired,
-                options,
-              }),
-            )
-            .digest("hex"),
+  if (inputType === "color" && writable) {
+    const color = object({
+      colorMode: literal("opaque-srgb"),
+      colorValue: string().regex(opaqueColorRegex),
+    }).safeParse(value);
+    if (!color.success) {
+      return null;
+    }
+    Object.assign(extra, color.data);
+  }
+  if (inputType === "file" && writable) {
+    const file = object({
+      accept: string().max(BROWSER_USER_ACTION_MAX_ACCEPT_LENGTH),
+      files: array(observedFileSchema).max(BROWSER_USER_ACTION_MAX_FILES),
+    }).safeParse(value);
+    if (!file.success) {
+      return null;
+    }
+    Object.assign(extra, file.data, {
+      fileSetFingerprint: sha256Hex(
+        JSON.stringify({
+          accept: file.data.accept,
+          multiple,
+          required: siteRequired,
+          files: file.data.files,
         }),
-  };
+      ),
+    });
+  }
+  if (tagName === "SELECT") {
+    const select = safeSelectInspection(value, base);
+    if (!select.ok) {
+      return null;
+    }
+    Object.assign(extra, select.fields);
+  }
+  return { ...base, ...extra };
 }
 
 function browserUseControlInspectionFunction(): string {
@@ -1931,37 +1832,24 @@ async function inspectBrowserUseControls(
   socket: BrowserUseCdpSocket,
   sessionId: string,
   objectIds: readonly string[],
-  commandId: number,
   signal: AbortSignal,
 ): Promise<readonly BrowserUseControlInspection[]> {
   const [firstObjectId, ...otherObjectIds] = objectIds;
   if (!firstObjectId) {
     return [];
   }
-  const inspected = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId,
-        method: "Runtime.callFunctionOn",
-        params: {
-          objectId: firstObjectId,
-          functionDeclaration: browserUseControlInspectionFunction(),
-          arguments: otherObjectIds.map((objectId) => {
-            return { objectId };
-          }),
-          returnByValue: true,
-        },
-        sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
+  const value = await socket.callValue(
+    {
+      objectId: firstObjectId,
+      functionDeclaration: browserUseControlInspectionFunction(),
+      arguments: otherObjectIds.map((objectId) => {
+        return { objectId };
+      }),
+      sessionId,
+    },
+    signal,
   );
-  const inspections = safeControlInspections(
-    inspected.result.value,
-    objectIds.length,
-  );
+  const inspections = safeControlInspections(value, objectIds.length);
   if (!inspections) {
     throw new Error("Browser Use CDP control inspection failed");
   }
@@ -2003,30 +1891,19 @@ async function readBrowserUseRadioMembers(
     readonly anchorObjectId: string;
     readonly formOwnerObjectId: string | null;
     readonly memberObjectIds: readonly string[];
-    readonly firstCommandId: number;
   },
   signal: AbortSignal,
 ): Promise<{
-  readonly name: string | null;
-  readonly options:
-    readonly zInfer<typeof browserUseRadioOptionSchema>[] | null;
+  readonly name: string;
+  readonly options: readonly zInfer<typeof browserUseRadioOptionSchema>[];
   readonly memberNodeIds: readonly number[];
-  readonly commandId: number;
-}> {
+} | null> {
   const { sessionId, arrayObjectId, anchorObjectId, memberObjectIds } = args;
-  let commandId = args.firstCommandId;
-  const metadata = object({
-    result: object({ value: zUnknown().optional() }),
-  }).parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId++,
-        method: "Runtime.callFunctionOn",
-        sessionId,
-        params: {
-          objectId: arrayObjectId,
-          functionDeclaration: `function(anchor, owner) {
+  const value = await socket.callValue(
+    {
+      objectId: arrayObjectId,
+      sessionId,
+      functionDeclaration: `function(anchor, owner) {
         if (!Array.isArray(this) || !(anchor instanceof HTMLInputElement) ||
             anchor.type !== "radio" || anchor.getRootNode() !== document || !anchor.name ||
             anchor.form !== owner ||
@@ -2043,139 +1920,72 @@ async function readBrowserUseRadioMembers(
         return options.filter((option) => option.selected).length <= 1
           ? { name: anchor.name, options } : null;
       }`,
-          arguments: [
-            { objectId: anchorObjectId },
-            args.formOwnerObjectId
-              ? { objectId: args.formOwnerObjectId }
-              : { value: null },
-          ],
-          returnByValue: true,
-        },
-      },
-      signal,
-    ),
-    { reportInput: true },
+      arguments: [
+        { objectId: anchorObjectId },
+        args.formOwnerObjectId
+          ? { objectId: args.formOwnerObjectId }
+          : { value: null },
+      ],
+    },
+    signal,
   );
-  const metadataSchema = object({
+  const parsed = object({
     name: string().min(1).max(128),
     options: array(browserUseRadioOptionSchema).length(memberObjectIds.length),
-  });
-  const parsed = metadataSchema.safeParse(metadata.result.value);
+  }).safeParse(value);
   if (
     !parsed.success ||
     parsed.data.options.some((option) => {
       return !option.writable;
     })
   ) {
-    return { name: null, options: null, memberNodeIds: [], commandId };
+    return null;
   }
   const memberNodeIds: number[] = [];
   for (const objectId of memberObjectIds) {
-    const description = object({
-      node: object({
-        backendNodeId: number().int().positive().safe(),
-        nodeName: literal("INPUT"),
-      }),
-    }).safeParse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId++,
-          method: "DOM.describeNode",
-          sessionId,
-          params: { objectId, depth: 0 },
-        },
-        signal,
-      ),
+    const backendNodeId = await socket.describeNode(
+      { objectId, sessionId, nodeName: "INPUT" },
+      signal,
     );
-    if (!description.success) {
-      return { name: null, options: null, memberNodeIds: [], commandId };
+    if (backendNodeId === null) {
+      return null;
     }
-    memberNodeIds.push(description.data.node.backendNodeId);
+    memberNodeIds.push(backendNodeId);
   }
   return {
     name: parsed.data.name,
     options: parsed.data.options,
     memberNodeIds,
-    commandId,
   };
-}
-
-function browserUseRadioGroupFingerprint(
-  name: string,
-  formOwnerNodeId: number | null,
-  memberNodeIds: readonly number[],
-  options: readonly zInfer<typeof browserUseRadioOptionSchema>[],
-  siteRequired: boolean,
-): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        name,
-        formOwnerNodeId,
-        memberNodeIds,
-        siteRequired,
-        options: options.map(({ label, value, disabled }) => {
-          return { label, value, disabled };
-        }),
-      }),
-    )
-    .digest("hex");
-}
-
-function browserUseRadioGroupOptions(
-  options: readonly zInfer<typeof browserUseRadioOptionSchema>[],
-): BrowserUseRadioGroup["options"] {
-  return options.map((option, index) => {
-    return {
-      index,
-      label: option.label,
-      value: option.value,
-      disabled: option.disabled,
-      selected: option.selected,
-      required: option.required,
-    };
-  });
 }
 
 async function readBrowserUseRadioGroupHandles(
   socket: BrowserUseCdpSocket,
   sessionId: string,
   arrayObjectId: string,
-  firstCommandId: number,
   signal: AbortSignal,
 ): Promise<{
-  readonly handles: {
-    readonly memberObjectIds: readonly string[];
-    readonly formOwnerObjectId: string | null;
-    readonly formOwnerNodeId: number | null;
-  } | null;
-  readonly commandId: number;
-}> {
-  let commandId = firstCommandId;
-  const properties = object({
-    result: array(
-      object({
-        name: string(),
-        value: object({
-          objectId: string().min(1).optional(),
-          subtype: string().optional(),
-          value: zUnknown().optional(),
-        }).optional(),
-      }).passthrough(),
-    ),
-  }).parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId++,
-        method: "Runtime.getProperties",
-        sessionId,
-        params: { objectId: arrayObjectId, ownProperties: true },
-      },
-      signal,
-    ),
-    { reportInput: true },
+  readonly memberObjectIds: readonly string[];
+  readonly formOwnerObjectId: string | null;
+  readonly formOwnerNodeId: number | null;
+} | null> {
+  const properties = await socket.call(
+    object({
+      result: array(
+        object({
+          name: string(),
+          value: object({
+            objectId: string().min(1).optional(),
+            subtype: string().optional(),
+            value: zUnknown().optional(),
+          }).optional(),
+        }).passthrough(),
+      ),
+    }),
+    "Runtime.getProperties",
+    { objectId: arrayObjectId, ownProperties: true },
+    signal,
+    { sessionId },
   );
   const indexed = properties.result
     .filter((property) => {
@@ -2191,7 +2001,7 @@ async function readBrowserUseRadioGroupHandles(
       return Number(property.name) !== index || !property.value?.objectId;
     })
   ) {
-    return { handles: null, commandId };
+    return null;
   }
   const formOwner = properties.result.find((property) => {
     return property.name === "formOwner";
@@ -2201,42 +2011,25 @@ async function readBrowserUseRadioGroupHandles(
     (!formOwner.objectId &&
       (formOwner.subtype !== "null" || formOwner.value !== null))
   ) {
-    return { handles: null, commandId };
+    return null;
   }
   const formOwnerObjectId = formOwner.objectId ?? null;
   let formOwnerNodeId: number | null = null;
   if (formOwnerObjectId) {
-    const description = object({
-      node: object({
-        backendNodeId: number().int().positive().safe(),
-        nodeName: literal("FORM"),
-      }),
-    }).safeParse(
-      await sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId++,
-          method: "DOM.describeNode",
-          sessionId,
-          params: { objectId: formOwnerObjectId, depth: 0 },
-        },
-        signal,
-      ),
+    formOwnerNodeId = await socket.describeNode(
+      { objectId: formOwnerObjectId, sessionId, nodeName: "FORM" },
+      signal,
     );
-    if (!description.success) {
-      return { handles: null, commandId };
+    if (formOwnerNodeId === null) {
+      return null;
     }
-    formOwnerNodeId = description.data.node.backendNodeId;
   }
   return {
-    handles: {
-      memberObjectIds: indexed.map((property) => {
-        return property.value?.objectId ?? "";
-      }),
-      formOwnerObjectId,
-      formOwnerNodeId,
-    },
-    commandId,
+    memberObjectIds: indexed.map((property) => {
+      return property.value?.objectId ?? "";
+    }),
+    formOwnerObjectId,
+    formOwnerNodeId,
   };
 }
 
@@ -2245,25 +2038,14 @@ async function inspectBrowserUseRadioGroup(
   socket: BrowserUseCdpSocket,
   sessionId: string,
   anchorObjectId: string,
-  firstCommandId: number,
   signal: AbortSignal,
-): Promise<{
-  readonly group: BrowserUseRadioGroup | null;
-  readonly commandId: number;
-}> {
-  let commandId = firstCommandId;
-  const arrayResult = object({
-    result: object({ objectId: string().min(1).optional() }),
-  }).parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId++,
-        method: "Runtime.callFunctionOn",
-        sessionId,
-        params: {
-          objectId: anchorObjectId,
-          functionDeclaration: `function(limit) {
+): Promise<BrowserUseRadioGroup | null> {
+  const arrayResult = await socket.call(
+    object({ result: object({ objectId: string().min(1).optional() }) }),
+    "Runtime.callFunctionOn",
+    {
+      objectId: anchorObjectId,
+      functionDeclaration: `function(limit) {
         if (!(this instanceof HTMLInputElement) || this.type !== "radio" ||
             this.getRootNode() !== document || !this.name || this.name.length > 128) return null;
         const members = [...document.querySelectorAll("input")].filter((node) =>
@@ -2273,31 +2055,26 @@ async function inspectBrowserUseRadioGroup(
         Object.defineProperty(members, "formOwner", { value: this.form });
         return members;
       }`,
-          arguments: [{ value: BROWSER_USER_ACTION_MAX_RADIO_MEMBERS }],
-          returnByValue: false,
-        },
-      },
-      signal,
-    ),
-    { reportInput: true },
+      arguments: [{ value: BROWSER_USER_ACTION_MAX_RADIO_MEMBERS }],
+      returnByValue: false,
+    },
+    signal,
+    { sessionId },
   );
   const arrayObjectId = arrayResult.result.objectId;
   if (!arrayObjectId) {
-    return { group: null, commandId };
+    return null;
   }
-  const resolved = await readBrowserUseRadioGroupHandles(
+  const handles = await readBrowserUseRadioGroupHandles(
     socket,
     sessionId,
     arrayObjectId,
-    commandId,
     signal,
   );
-  commandId = resolved.commandId;
-  if (!resolved.handles) {
-    return { group: null, commandId };
+  if (!handles) {
+    return null;
   }
-  const { memberObjectIds, formOwnerObjectId, formOwnerNodeId } =
-    resolved.handles;
+  const { memberObjectIds, formOwnerObjectId, formOwnerNodeId } = handles;
   const observed = await readBrowserUseRadioMembers(
     socket,
     {
@@ -2306,167 +2083,148 @@ async function inspectBrowserUseRadioGroup(
       anchorObjectId,
       formOwnerObjectId,
       memberObjectIds,
-      firstCommandId: commandId,
     },
     signal,
   );
-  commandId = observed.commandId;
-  const { name, options, memberNodeIds } = observed;
   if (
-    !name ||
-    !options ||
-    new Set(memberNodeIds).size !== memberNodeIds.length
+    !observed ||
+    new Set(observed.memberNodeIds).size !== observed.memberNodeIds.length
   ) {
-    return { group: null, commandId };
+    return null;
   }
+  const { name, options, memberNodeIds } = observed;
   const siteRequired = options.some((option) => {
     return option.required;
   });
-  const fingerprint = browserUseRadioGroupFingerprint(
-    name,
-    formOwnerNodeId,
-    memberNodeIds,
-    options,
-    siteRequired,
-  );
   return {
-    group: {
-      name,
-      formOwnerObjectId,
-      memberNodeIds,
-      memberObjectIds,
-      siteRequired,
-      fingerprint,
-      selectedIndex: options.findIndex((option) => {
-        return option.selected;
+    name,
+    formOwnerObjectId,
+    memberNodeIds,
+    memberObjectIds,
+    siteRequired,
+    fingerprint: sha256Hex(
+      JSON.stringify({
+        name,
+        formOwnerNodeId,
+        memberNodeIds,
+        siteRequired,
+        options: options.map(({ label, value, disabled }) => {
+          return { label, value, disabled };
+        }),
       }),
-      options: browserUseRadioGroupOptions(options),
-    },
-    commandId,
+    ),
+    selectedIndex: options.findIndex((option) => {
+      return option.selected;
+    }),
+    options: options.map(({ writable: _writable, ...option }, index) => {
+      return { index, ...option };
+    }),
   };
 }
 
-async function openBrowserUseValidationPage(
+async function openBrowserUsePage(
   socket: BrowserUseCdpSocket,
-  pageTargetId: string,
+  target: {
+    readonly pageTargetId: string;
+    readonly primaryWindowId: number;
+  },
   signal: AbortSignal,
-): Promise<{
-  readonly page: AttachedBrowserUsePage;
-  readonly commandId: number;
-}> {
-  const targets = browserUseCdpTargetsSchema.parse(
-    await sendBrowserUseCdpCommand(
+): Promise<
+  | { readonly kind: "page_target_not_found" | "unsupported_page" }
+  | {
+      readonly kind: "ok";
+      readonly page: AttachedBrowserUsePage;
+      readonly frameId: string;
+      readonly loaderId: string;
+      readonly pageUrl: URL;
+    }
+> {
+  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
+    return { kind: "page_target_not_found" };
+  }
+  const pageTarget = (
+    await browserWindowTargets(
       socket,
-      { id: 1, method: "Target.getTargets", params: {} },
       signal,
-    ),
-    { reportInput: true },
-  );
-  const pageTarget = targets.targetInfos.find((target) => {
-    return target.type === "page" && target.targetId === pageTargetId;
+      MAX_BROWSER_USE_CDP_RESPONSE_BYTES,
+    )
+  ).find((candidate) => {
+    return (
+      candidate.type === "page" && candidate.targetId === target.pageTargetId
+    );
   });
   if (!pageTarget) {
-    throw new BrowserUseUserActionValidationError("page_target_not_found");
+    return { kind: "page_target_not_found" };
   }
-  return {
-    page: await attachBrowserUsePage(socket, pageTarget, 2, signal),
-    commandId: 3,
-  };
-}
-
-async function resolveBrowserUseValidationControl(
-  socket: BrowserUseCdpSocket,
-  args: {
-    readonly sessionId: string;
-    readonly backendNodeId: number;
-    readonly commandId: number;
-    readonly fieldPosition: number;
-  },
-  signal: AbortSignal,
-): Promise<{
-  readonly objectId: string;
-  readonly commandId: number;
-}> {
-  const resolved = await settle(
-    sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: args.commandId,
-        method: "DOM.resolveNode",
-        params: { backendNodeId: args.backendNodeId },
-        sessionId: args.sessionId,
-      },
-      signal,
-    ),
+  const { sessionId } = await socket.call(
+    browserUseCdpAttachedTargetSchema,
+    "Target.attachToTarget",
+    { targetId: pageTarget.targetId, flatten: true },
+    signal,
   );
-  signal.throwIfAborted();
-  if (!resolved.ok) {
-    if (!isMissingBrowserUseNode(resolved.error)) {
-      throw resolved.error;
-    }
-    throw new BrowserUseUserActionValidationError(
-      "backend_node_not_found",
-      args.fieldPosition,
-    );
-  }
-  const remote = browserUseCdpRemoteObjectSchema.safeParse(resolved.value);
-  if (!remote.success) {
-    throw new Error(
-      "Browser Use CDP node resolution returned an invalid response",
-    );
+  const { frame } = (
+    await socket.call(
+      browserUseCdpFrameTreeSchema,
+      "Page.getFrameTree",
+      {},
+      signal,
+      { sessionId },
+    )
+  ).frameTree;
+  const pageUrl = httpPageUrl(frame.url);
+  if (!pageUrl) {
+    return { kind: "unsupported_page" };
   }
   return {
-    objectId: remote.data.object.objectId,
-    commandId: args.commandId + 1,
+    kind: "ok",
+    page: { ...pageTarget, sessionId },
+    frameId: frame.id,
+    loaderId: frame.loaderId,
+    pageUrl,
   };
 }
 
-async function inspectBrowserUseCreationRadioGroups(
+function isWritableControl(inspection: BrowserUseControlInspection): boolean {
+  return inspection.connected && inspection.mainDocument && inspection.writable;
+}
+
+function isSupportedControlTag(
+  tagName: string,
+): tagName is "INPUT" | "TEXTAREA" | "SELECT" {
+  return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
+}
+
+async function resolveAndInspectControls(
   socket: BrowserUseCdpSocket,
-  args: {
-    readonly sessionId: string;
-    readonly capturedControls: readonly {
-      readonly backendNodeId: number;
-      readonly objectId: string;
-    }[];
-    readonly inspections: readonly BrowserUseControlInspection[];
-    readonly commandId: number;
-  },
+  sessionId: string,
+  backendNodeIds: readonly number[],
   signal: AbortSignal,
-): Promise<readonly (BrowserUseRadioGroup | null)[]> {
-  let commandId = args.commandId;
-  const radioGroups: (BrowserUseRadioGroup | null)[] = [];
-  for (const [index, control] of args.capturedControls.entries()) {
-    if (args.inspections[index]?.inputType !== "radio") {
-      radioGroups.push(null);
-      continue;
+): Promise<
+  | { readonly ok: false; readonly missingPosition: number }
+  | {
+      readonly ok: true;
+      readonly objectIds: readonly string[];
+      readonly inspections: readonly BrowserUseControlInspection[];
     }
-    const inspected = await inspectBrowserUseRadioGroup(
-      socket,
-      args.sessionId,
-      control.objectId,
-      commandId,
+> {
+  const objectIds: string[] = [];
+  for (const [index, backendNodeId] of backendNodeIds.entries()) {
+    const objectId = await socket.resolveNode(
+      { sessionId, backendNodeId },
       signal,
     );
-    commandId = inspected.commandId;
-    if (
-      !inspected.group ||
-      !inspected.group.memberNodeIds.includes(control.backendNodeId)
-    ) {
-      throw new BrowserUseUserActionValidationError(
-        "unsupported_control",
-        index + 1,
-      );
+    if (!objectId) {
+      return { ok: false, missingPosition: index + 1 };
     }
-    radioGroups.push(inspected.group);
+    objectIds.push(objectId);
   }
-  const allIdentities = args.capturedControls.flatMap((control, index) => {
-    return radioGroups[index]?.memberNodeIds ?? [control.backendNodeId];
-  });
-  if (new Set(allIdentities).size !== allIdentities.length) {
-    throw new BrowserUseUserActionValidationError("unsupported_control");
-  }
-  return radioGroups;
+  const inspections = await inspectBrowserUseControls(
+    socket,
+    sessionId,
+    objectIds,
+    signal,
+  );
+  return { ok: true, objectIds, inspections };
 }
 
 async function validateBrowserUseUserActionOnSocket(
@@ -2478,68 +2236,27 @@ async function validateBrowserUseUserActionOnSocket(
   },
   signal: AbortSignal,
 ): Promise<BrowserUseUserActionValidation> {
-  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
-    throw new BrowserUseUserActionValidationError("page_target_not_found");
+  const opened = await openBrowserUsePage(socket, target, signal);
+  if (opened.kind !== "ok") {
+    throw new BrowserUseUserActionValidationError(opened.kind);
   }
-  const opened = await openBrowserUseValidationPage(
-    socket,
-    target.pageTargetId,
-    signal,
-  );
-  let commandId = opened.commandId;
-  const frameTree = browserUseCdpFrameTreeSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: commandId,
-        method: "Page.getFrameTree",
-        params: {},
-        sessionId: opened.page.sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
-  );
-  commandId += 1;
-  const pageUrl = httpPageUrl(frameTree.frameTree.frame.url);
-  if (!pageUrl) {
-    throw new BrowserUseUserActionValidationError("unsupported_page");
-  }
-  const capturedControls: {
-    readonly backendNodeId: number;
-    readonly objectId: string;
-  }[] = [];
-  for (const [index, backendNodeId] of target.backendNodeIds.entries()) {
-    const captured = await resolveBrowserUseValidationControl(
-      socket,
-      {
-        sessionId: opened.page.sessionId,
-        backendNodeId,
-        commandId,
-        fieldPosition: index + 1,
-      },
-      signal,
-    );
-    commandId = captured.commandId;
-    capturedControls.push({ backendNodeId, objectId: captured.objectId });
-  }
-  const inspections = await inspectBrowserUseControls(
+  const resolved = await resolveAndInspectControls(
     socket,
     opened.page.sessionId,
-    capturedControls.map((control) => {
-      return control.objectId;
-    }),
-    commandId,
+    target.backendNodeIds,
     signal,
   );
+  if (!resolved.ok) {
+    throw new BrowserUseUserActionValidationError(
+      "backend_node_not_found",
+      resolved.missingPosition,
+    );
+  }
+  const { objectIds, inspections } = resolved;
   const unsupportedPosition = inspections.findIndex((inspection) => {
     return (
-      !inspection.connected ||
-      !inspection.mainDocument ||
-      !inspection.writable ||
-      (inspection.tagName !== "INPUT" &&
-        inspection.tagName !== "TEXTAREA" &&
-        inspection.tagName !== "SELECT")
+      !isWritableControl(inspection) ||
+      !isSupportedControlTag(inspection.tagName)
     );
   });
   if (unsupportedPosition !== -1) {
@@ -2548,48 +2265,58 @@ async function validateBrowserUseUserActionOnSocket(
       unsupportedPosition + 1,
     );
   }
-  const radioGroups = await inspectBrowserUseCreationRadioGroups(
-    socket,
-    {
-      sessionId: opened.page.sessionId,
-      capturedControls,
-      inspections,
-      commandId: commandId + 1,
-    },
-    signal,
-  );
-  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
-    throw new BrowserUseUserActionValidationError("page_target_not_found");
-  }
-  const fields = capturedControls.map((control, index) => {
+  const fields: BrowserUseUserActionTarget[] = [];
+  const allIdentities: number[] = [];
+  for (const [index, backendNodeId] of target.backendNodeIds.entries()) {
+    const objectId = objectIds[index];
     const inspection = inspections[index];
     if (
+      !objectId ||
       !inspection ||
-      (inspection.tagName !== "INPUT" &&
-        inspection.tagName !== "TEXTAREA" &&
-        inspection.tagName !== "SELECT")
+      !isSupportedControlTag(inspection.tagName)
     ) {
       throw new BrowserUseUserActionValidationError(
         "unsupported_control",
         index + 1,
       );
     }
-    return {
-      backendNodeId: control.backendNodeId,
-      ...(radioGroups[index]
-        ? { radioMemberNodeIds: radioGroups[index].memberNodeIds }
-        : {}),
+    let radioMemberNodeIds: readonly number[] | undefined;
+    if (inspection.inputType === "radio") {
+      const group = await inspectBrowserUseRadioGroup(
+        socket,
+        opened.page.sessionId,
+        objectId,
+        signal,
+      );
+      if (!group || !group.memberNodeIds.includes(backendNodeId)) {
+        throw new BrowserUseUserActionValidationError(
+          "unsupported_control",
+          index + 1,
+        );
+      }
+      radioMemberNodeIds = group.memberNodeIds;
+    }
+    allIdentities.push(...(radioMemberNodeIds ?? [backendNodeId]));
+    fields.push({
+      backendNodeId,
+      ...(radioMemberNodeIds ? { radioMemberNodeIds } : {}),
       fingerprint: {
         tagName: inspection.tagName,
         inputType: inspection.inputType,
       },
-    } satisfies BrowserUseUserActionTarget;
-  });
+    });
+  }
+  if (new Set(allIdentities).size !== allIdentities.length) {
+    throw new BrowserUseUserActionValidationError("unsupported_control");
+  }
+  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
+    throw new BrowserUseUserActionValidationError("page_target_not_found");
+  }
   return {
     pageTargetId: opened.page.targetId,
-    documentLoaderId: frameTree.frameTree.frame.loaderId,
-    pageUrl: pageUrl.toString(),
-    siteOrigin: pageUrl.origin,
+    documentLoaderId: opened.loaderId,
+    pageUrl: opened.pageUrl.toString(),
+    siteOrigin: opened.pageUrl.origin,
     fields,
   };
 }
@@ -2607,15 +2334,17 @@ export async function validateBrowserUseUserAction(
   },
   signal: AbortSignal,
 ): Promise<BrowserUseUserActionValidation> {
-  return await withBrowserUseCdpDeadline(signal, async (cdpSignal) => {
-    return await withBrowserUseCdpSocket(cdpUrl, cdpSignal, async (socket) => {
+  return await withBrowserUseDeadlineSocket(
+    cdpUrl,
+    signal,
+    async (socket, cdpSignal) => {
       return await validateBrowserUseUserActionOnSocket(
         socket,
         target,
         cdpSignal,
       );
-    });
-  });
+    },
+  );
 }
 
 export interface BrowserUseUserActionApplyField {
@@ -2677,35 +2406,18 @@ function isMissingBrowserUseNode(error: unknown): boolean {
   );
 }
 
-interface ResolvedBrowserUseUserActionField {
+interface ResolvedBrowserUseUserActionField extends Pick<
+  BrowserUseUserActionApplyField,
+  | "required"
+  | "value"
+  | "rangeChoice"
+  | "colorChoice"
+  | "radioChoice"
+  | "checkbox"
+  | "selection"
+> {
   readonly objectId: string;
-  readonly required?: boolean;
-  readonly value?: string;
-  readonly rangeChoice?: {
-    readonly observedValue: string;
-    readonly observedMin?: string;
-    readonly observedMax?: string;
-    readonly observedStep?: string;
-    readonly value: string;
-  };
-  readonly colorChoice?: {
-    readonly observedColor: string;
-    readonly value: string;
-  };
   readonly radio?: BrowserUseRadioGroup;
-  readonly radioChoice?: {
-    readonly memberIndex: number;
-    readonly observedSelectedIndex: number;
-    readonly groupFingerprint: string;
-  };
-  readonly checkbox?: {
-    readonly checked: boolean;
-    readonly observedChecked: boolean;
-  };
-  readonly selection?: {
-    readonly optionIndexes: readonly number[];
-    readonly optionSetFingerprint: string;
-  };
   readonly inspection: BrowserUseControlInspection;
 }
 
@@ -2714,106 +2426,15 @@ async function openBrowserUseApplyPage(
   target: BrowserUseUserActionExactTarget,
   signal: AbortSignal,
 ): Promise<(AttachedBrowserUsePage & { readonly frameId: string }) | null> {
-  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
-    return null;
-  }
-  const targets = browserUseCdpTargetsSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      { id: 1, method: "Target.getTargets", params: {} },
-      signal,
-    ),
-    { reportInput: true },
-  );
-  const targetInfo = targets.targetInfos.find((candidate) => {
-    return (
-      candidate.type === "page" && candidate.targetId === target.pageTargetId
-    );
-  });
-  if (!targetInfo) {
-    return null;
-  }
-  const attached = await attachBrowserUsePage(socket, targetInfo, 2, signal);
-  const frameTree = browserUseCdpFrameTreeSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 3,
-        method: "Page.getFrameTree",
-        params: {},
-        sessionId: attached.sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
-  );
-  const currentPageUrl = httpPageUrl(frameTree.frameTree.frame.url);
+  const opened = await openBrowserUsePage(socket, target, signal);
   if (
-    frameTree.frameTree.frame.loaderId !== target.documentLoaderId ||
-    !currentPageUrl ||
-    createHash("sha256").update(currentPageUrl.toString()).digest("hex") !==
-      target.pageUrlHash
+    opened.kind !== "ok" ||
+    opened.loaderId !== target.documentLoaderId ||
+    sha256Hex(opened.pageUrl.toString()) !== target.pageUrlHash
   ) {
     return null;
   }
-  return { ...attached, frameId: frameTree.frameTree.frame.id };
-}
-
-function checkboxObservationMatches(
-  field: BrowserUseUserActionApplyField,
-  inspection: BrowserUseControlInspection,
-): boolean {
-  return (
-    field.checkbox === undefined ||
-    inspection.checked === field.checkbox.observedChecked
-  );
-}
-
-async function inspectBrowserUseApplyRadioGroups(
-  socket: BrowserUseCdpSocket,
-  args: {
-    readonly sessionId: string;
-    readonly fields: readonly BrowserUseUserActionApplyField[];
-    readonly objectIds: readonly string[];
-    readonly commandId: number;
-  },
-  signal: AbortSignal,
-): Promise<{
-  readonly groups: readonly (BrowserUseRadioGroup | null)[];
-  readonly commandId: number;
-} | null> {
-  let commandId = args.commandId;
-  const groups: (BrowserUseRadioGroup | null)[] = [];
-  for (const [index, field] of args.fields.entries()) {
-    if (field.fingerprint.inputType !== "radio") {
-      groups.push(null);
-      continue;
-    }
-    const anchor = args.objectIds[index];
-    if (!anchor || !field.radioMemberNodeIds) {
-      return null;
-    }
-    const observed = await inspectBrowserUseRadioGroup(
-      socket,
-      args.sessionId,
-      anchor,
-      commandId,
-      signal,
-    );
-    commandId = observed.commandId;
-    if (
-      !observed.group ||
-      observed.group.memberNodeIds.length !== field.radioMemberNodeIds.length ||
-      observed.group.memberNodeIds.some((id, position) => {
-        return id !== field.radioMemberNodeIds?.[position];
-      }) ||
-      !observed.group.memberNodeIds.includes(field.backendNodeId)
-    ) {
-      return null;
-    }
-    groups.push(observed.group);
-  }
-  return { groups, commandId };
+  return { ...opened.page, frameId: opened.frameId };
 }
 
 function browserUseApplyChoiceMatches(
@@ -2822,7 +2443,8 @@ function browserUseApplyChoiceMatches(
   radio: BrowserUseRadioGroup | null | undefined,
 ): boolean {
   return (
-    checkboxObservationMatches(field, inspection) &&
+    (field.checkbox === undefined ||
+      inspection.checked === field.checkbox.observedChecked) &&
     (field.rangeChoice === undefined ||
       (inspection.rangeValue === field.rangeChoice.observedValue &&
         inspection.min === field.rangeChoice.observedMin &&
@@ -2839,12 +2461,6 @@ function browserUseApplyChoiceMatches(
     (field.selection === undefined ||
       inspection.optionSetFingerprint === field.selection.optionSetFingerprint)
   );
-}
-
-function browserUseSubmittedScalarValue(
-  field: BrowserUseUserActionApplyField,
-): string | undefined {
-  return field.colorChoice?.value ?? field.rangeChoice?.value ?? field.value;
 }
 
 function resolveBrowserUseApplyField(
@@ -2869,33 +2485,28 @@ function resolveBrowserUseApplyField(
   if (
     !inspection ||
     !objectId ||
-    !inspection.connected ||
-    !inspection.mainDocument ||
-    !inspection.writable ||
+    !isWritableControl(inspection) ||
     inspection.tagName !== field.fingerprint.tagName ||
     inspection.inputType !== field.fingerprint.inputType ||
     !browserUseApplyChoiceMatches(field, inspection, radio)
   ) {
     return null;
   }
-  const value = browserUseSubmittedScalarValue(field);
+  const {
+    backendNodeId: _backendNodeId,
+    fingerprint: _fingerprint,
+    radioMemberNodeIds: _radioMemberNodeIds,
+    fileChoice: _fileChoice,
+    ...choiceFields
+  } = field;
+  const value =
+    field.colorChoice?.value ?? field.rangeChoice?.value ?? field.value;
   return {
+    ...choiceFields,
     objectId,
     inspection,
-    required: field.required,
     ...(radio ? { radio } : {}),
-    ...(field.radioChoice === undefined
-      ? {}
-      : { radioChoice: field.radioChoice }),
     ...(value === undefined ? {} : { value }),
-    ...(field.rangeChoice === undefined
-      ? {}
-      : { rangeChoice: field.rangeChoice }),
-    ...(field.colorChoice === undefined
-      ? {}
-      : { colorChoice: field.colorChoice }),
-    ...(field.checkbox === undefined ? {} : { checkbox: field.checkbox }),
-    ...(field.selection === undefined ? {} : { selection: field.selection }),
   };
 }
 
@@ -2904,62 +2515,48 @@ async function resolveBrowserUseApplyFields(
   sessionId: string,
   fields: readonly BrowserUseUserActionApplyField[],
   signal: AbortSignal,
-): Promise<{
-  readonly fields: readonly ResolvedBrowserUseUserActionField[];
-  readonly commandId: number;
-} | null> {
-  let commandId = 4;
-  const objectIds: string[] = [];
-  for (const field of fields) {
-    const remoteResult = await settle(
-      sendBrowserUseCdpCommand(
-        socket,
-        {
-          id: commandId,
-          method: "DOM.resolveNode",
-          params: { backendNodeId: field.backendNodeId },
-          sessionId,
-        },
-        signal,
-      ),
-    );
-    if (!remoteResult.ok) {
-      if (isMissingBrowserUseNode(remoteResult.error)) {
-        return null;
-      }
-      throw remoteResult.error;
-    }
-    const remote = browserUseCdpRemoteObjectSchema.safeParse(
-      remoteResult.value,
-    );
-    if (!remote.success) {
-      throw new Error("Browser Use CDP node resolution failed");
-    }
-    objectIds.push(remote.data.object.objectId);
-    commandId += 1;
-  }
-  const inspections = await inspectBrowserUseControls(
+): Promise<readonly ResolvedBrowserUseUserActionField[] | null> {
+  const loaded = await resolveAndInspectControls(
     socket,
     sessionId,
-    objectIds,
-    commandId,
+    fields.map((field) => {
+      return field.backendNodeId;
+    }),
     signal,
   );
-  commandId += objectIds.length === 0 ? 0 : 1;
-  const radio = await inspectBrowserUseApplyRadioGroups(
-    socket,
-    { sessionId, fields, objectIds, commandId },
-    signal,
-  );
-  if (!radio) {
+  if (!loaded.ok) {
     return null;
   }
+  const { objectIds, inspections } = loaded;
   const resolved: ResolvedBrowserUseUserActionField[] = [];
   for (const [index, field] of fields.entries()) {
+    let radio: BrowserUseRadioGroup | null = null;
+    if (field.fingerprint.inputType === "radio") {
+      const anchor = objectIds[index];
+      if (!anchor || !field.radioMemberNodeIds) {
+        return null;
+      }
+      radio = await inspectBrowserUseRadioGroup(
+        socket,
+        sessionId,
+        anchor,
+        signal,
+      );
+      if (
+        !radio ||
+        radio.memberNodeIds.length !== field.radioMemberNodeIds.length ||
+        radio.memberNodeIds.some((id, position) => {
+          return id !== field.radioMemberNodeIds?.[position];
+        }) ||
+        !radio.memberNodeIds.includes(field.backendNodeId)
+      ) {
+        return null;
+      }
+    }
     const matched = resolveBrowserUseApplyField(
       field,
       inspections[index],
-      radio.groups[index],
+      radio,
       objectIds[index],
     );
     if (!matched) {
@@ -2967,7 +2564,7 @@ async function resolveBrowserUseApplyFields(
     }
     resolved.push(matched);
   }
-  return { fields: resolved, commandId: radio.commandId };
+  return resolved;
 }
 
 /** Read the same sealed target as apply, without a Browser value write. */
@@ -2983,60 +2580,55 @@ export async function preflightBrowserUseUserAction(
     }
   | { readonly kind: "stale" }
 > {
-  return await withBrowserUseCdpDeadline(signal, async (cdpSignal) => {
-    const observeTimeout: BrowserUseCdpTimeoutObserver = (
+  const observeTimeout: BrowserUseCdpTimeoutObserver = (phase, durationMs) => {
+    L.warn("Browser input preflight CDP phase", {
+      type: "browser_input_preflight_phase",
+      attemptId,
       phase,
+      outcome: "timeout",
       durationMs,
-    ) => {
-      L.warn("Browser input preflight CDP phase", {
-        type: "browser_input_preflight_phase",
-        attemptId,
-        phase,
-        outcome: "timeout",
-        durationMs,
-      });
-    };
-    return await withBrowserUseCdpSocket(
-      cdpUrl,
-      cdpSignal,
-      async (socket) => {
-        const attached = await observeBrowserUseCdpPhase(
-          "target",
-          cdpSignal,
-          observeTimeout,
-          async () => {
-            return await openBrowserUseApplyPage(socket, target, cdpSignal);
-          },
-        );
-        if (!attached) {
-          return { kind: "stale" };
-        }
-        const resolved = await observeBrowserUseCdpPhase(
-          "controls",
-          cdpSignal,
-          observeTimeout,
-          async () => {
-            return await resolveBrowserUseApplyFields(
-              socket,
-              attached.sessionId,
-              target.fields,
-              cdpSignal,
-            );
-          },
-        );
-        return resolved &&
-          (await browserUseInputWindowMatches(socket, target, cdpSignal))
-          ? {
-              kind: "valid",
-              controls: resolved.fields.map((field) => {
-                return field.inspection;
-              }),
-            }
-          : { kind: "stale" };
-      },
-      observeTimeout,
-    );
-  });
+    });
+  };
+  return await withBrowserUseDeadlineSocket(
+    cdpUrl,
+    signal,
+    async (socket, cdpSignal) => {
+      const attached = await observeBrowserUseCdpPhase(
+        "target",
+        cdpSignal,
+        observeTimeout,
+        async () => {
+          return await openBrowserUseApplyPage(socket, target, cdpSignal);
+        },
+      );
+      if (!attached) {
+        return { kind: "stale" };
+      }
+      const resolved = await observeBrowserUseCdpPhase(
+        "controls",
+        cdpSignal,
+        observeTimeout,
+        async () => {
+          return await resolveBrowserUseApplyFields(
+            socket,
+            attached.sessionId,
+            target.fields,
+            cdpSignal,
+          );
+        },
+      );
+      return resolved &&
+        (await browserUseInputWindowMatches(socket, target, cdpSignal))
+        ? {
+            kind: "valid",
+            controls: resolved.map((field) => {
+              return field.inspection;
+            }),
+          }
+        : { kind: "stale" };
+    },
+    observeTimeout,
+  );
 }
 
 function validSelectApplyFields(
@@ -3084,16 +2676,13 @@ function validSelectApplyFields(
 
 async function validateBrowserUseApplyValues(
   socket: BrowserUseCdpSocket,
-  args: {
-    readonly sessionId: string;
-    readonly fields: readonly ResolvedBrowserUseUserActionField[];
-    readonly commandId: number;
-  },
+  sessionId: string,
+  fields: readonly ResolvedBrowserUseUserActionField[],
   signal: AbortSignal,
 ): Promise<boolean> {
   if (
-    !validSelectApplyFields(args.fields) ||
-    args.fields.some((field) => {
+    !validSelectApplyFields(fields) ||
+    fields.some((field) => {
       return (
         field.radio &&
         ((field.required === true &&
@@ -3110,7 +2699,7 @@ async function validateBrowserUseApplyValues(
                 field.radio.options[field.radio.selectedIndex]?.disabled))))
       );
     }) ||
-    args.fields.some((field) => {
+    fields.some((field) => {
       return (
         field.inspection.inputType === "checkbox" &&
         (field.inspection.checked === undefined ||
@@ -3122,7 +2711,7 @@ async function validateBrowserUseApplyValues(
   ) {
     return false;
   }
-  const scalarFields = args.fields.filter((field) => {
+  const scalarFields = fields.filter((field) => {
     return (
       field.inspection.tagName !== "SELECT" &&
       field.inspection.inputType !== "checkbox" &&
@@ -3133,15 +2722,11 @@ async function validateBrowserUseApplyValues(
   if (!firstField) {
     return true;
   }
-  const checked = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: args.commandId,
-        method: "Runtime.callFunctionOn",
-        params: {
-          objectId: firstField.objectId,
-          functionDeclaration: `function (nextValue, ...otherControlValues) {
+  const checked = await socket.callValue(
+    {
+      objectId: firstField.objectId,
+      sessionId,
+      functionDeclaration: `function (nextValue, ...otherControlValues) {
             const controls = [this];
             const values = [nextValue];
             for (let index = 0; index < otherControlValues.length; index += 2) {
@@ -3162,24 +2747,16 @@ async function validateBrowserUseApplyValues(
               return clone.value === value && clone.checkValidity();
             });
           }`,
-          arguments: [
-            { value: firstField.value ?? null },
-            ...otherFields.flatMap((field) => {
-              return [
-                { objectId: field.objectId },
-                { value: field.value ?? null },
-              ];
-            }),
-          ],
-          returnByValue: true,
-        },
-        sessionId: args.sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
+      arguments: [
+        { value: firstField.value ?? null },
+        ...otherFields.flatMap((field) => {
+          return [{ objectId: field.objectId }, { value: field.value ?? null }];
+        }),
+      ],
+    },
+    signal,
   );
-  return checked.result.value === true;
+  return checked === true;
 }
 
 function browserUseControlWriterFunction(): string {
@@ -3311,17 +2888,56 @@ function browserUseControlWriterFunction(): string {
         }`;
 }
 
-async function writeBrowserUseControlFields(
+async function writeAndVerifyBrowserUseControl(
   socket: BrowserUseCdpSocket,
   args: {
     readonly sessionId: string;
-    readonly fields: readonly ResolvedBrowserUseUserActionField[];
-    readonly commandId: number;
+    readonly objectId: string;
+    readonly writeFunction: string;
+    readonly writeArguments: readonly Readonly<Record<string, unknown>>[];
+    readonly verifyFunction: string;
+    readonly verifyArguments: readonly Readonly<Record<string, unknown>>[];
   },
   mutation: { writeStarted: boolean },
   signal: AbortSignal,
 ): Promise<void> {
-  const [first, ...others] = args.fields;
+  mutation.writeStarted = true;
+  const wrote = await socket.callValue(
+    {
+      objectId: args.objectId,
+      sessionId: args.sessionId,
+      functionDeclaration: args.writeFunction,
+      arguments: args.writeArguments,
+    },
+    signal,
+  );
+  if (wrote !== true) {
+    throw new BrowserUseUserActionMutationError(true);
+  }
+  // Every batch needs a separate CDP task to observe microtasks queued
+  // by the website's event handlers, including those affecting scalar controls.
+  const verified = await socket.callValue(
+    {
+      objectId: args.objectId,
+      sessionId: args.sessionId,
+      functionDeclaration: args.verifyFunction,
+      arguments: args.verifyArguments,
+    },
+    signal,
+  );
+  if (verified !== true) {
+    throw new BrowserUseUserActionMutationError(true);
+  }
+}
+
+async function writeBrowserUseControlFields(
+  socket: BrowserUseCdpSocket,
+  sessionId: string,
+  fields: readonly ResolvedBrowserUseUserActionField[],
+  mutation: { writeStarted: boolean },
+  signal: AbortSignal,
+): Promise<void> {
+  const [first, ...others] = fields;
   if (!first) {
     return;
   }
@@ -3376,7 +2992,7 @@ async function writeBrowserUseControlFields(
     ...others.flatMap((field) => {
       return [{ objectId: field.objectId }, { value: descriptor(field) }];
     }),
-    ...args.fields.flatMap((field) => {
+    ...fields.flatMap((field) => {
       if (!field.radio) {
         return [];
       }
@@ -3390,53 +3006,23 @@ async function writeBrowserUseControlFields(
       ];
     }),
   ];
-  const params = {
-    objectId: first.objectId,
-    functionDeclaration: browserUseControlWriterFunction(),
-    arguments: writerArguments,
-    returnByValue: true,
-  };
-  mutation.writeStarted = true;
-  const result = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: args.commandId,
-        method: "Runtime.callFunctionOn",
-        params,
-        sessionId: args.sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
+  const writerFunction = browserUseControlWriterFunction();
+  await writeAndVerifyBrowserUseControl(
+    socket,
+    {
+      sessionId,
+      objectId: first.objectId,
+      writeFunction: writerFunction,
+      writeArguments: writerArguments,
+      verifyFunction: writerFunction,
+      verifyArguments: [
+        { value: { ...firstSpec, verifyOnly: true } },
+        ...writerArguments.slice(1),
+      ],
+    },
+    mutation,
+    signal,
   );
-  if (result.result.value !== true) {
-    throw new BrowserUseUserActionMutationError(true);
-  }
-  // Every batch needs a separate CDP task to observe microtasks queued
-  // by the website's event handlers, including those affecting scalar controls.
-  const verified = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: args.commandId + 1,
-        method: "Runtime.callFunctionOn",
-        params: {
-          ...params,
-          arguments: [
-            { value: { ...firstSpec, verifyOnly: true } },
-            ...writerArguments.slice(1),
-          ],
-        },
-        sessionId: args.sessionId,
-      },
-      signal,
-    ),
-    { reportInput: true },
-  );
-  if (verified.result.value !== true) {
-    throw new BrowserUseUserActionMutationError(true);
-  }
 }
 
 async function resolveBrowserUseFileControl(
@@ -3453,60 +3039,37 @@ async function resolveBrowserUseFileControl(
   if (!page) {
     return null;
   }
-  const world = object({ executionContextId: number().int().positive() }).parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 4,
-        method: "Page.createIsolatedWorld",
-        params: {
-          frameId: page.frameId,
-          worldName: "okou-native-file-input",
-          grantUniveralAccess: false,
-        },
-        sessionId: page.sessionId,
-      },
-      signal,
-    ),
+  const world = await socket.call(
+    object({ executionContextId: number().int().positive() }),
+    "Page.createIsolatedWorld",
+    {
+      frameId: page.frameId,
+      worldName: "okou-native-file-input",
+      grantUniveralAccess: false,
+    },
+    signal,
+    { sessionId: page.sessionId },
   );
-  const remoteResult = await settle(
-    sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 5,
-        method: "DOM.resolveNode",
-        params: {
-          backendNodeId: field.backendNodeId,
-          executionContextId: world.executionContextId,
-        },
-        sessionId: page.sessionId,
-      },
-      signal,
-    ),
+  const objectId = await socket.resolveNode(
+    {
+      sessionId: page.sessionId,
+      backendNodeId: field.backendNodeId,
+      executionContextId: world.executionContextId,
+    },
+    signal,
   );
-  if (!remoteResult.ok) {
-    if (isMissingBrowserUseNode(remoteResult.error)) {
-      return null;
-    }
-    throw remoteResult.error;
+  if (!objectId) {
+    return null;
   }
-  const remote = browserUseCdpRemoteObjectSchema.safeParse(remoteResult.value);
-  if (!remote.success) {
-    throw new Error("Browser Use CDP node resolution failed");
-  }
-  const objectId = remote.data.object.objectId;
   const [observed] = await inspectBrowserUseControls(
     socket,
     page.sessionId,
     [objectId],
-    6,
     signal,
   );
   if (
     !observed ||
-    !observed.writable ||
-    !observed.connected ||
-    !observed.mainDocument ||
+    !isWritableControl(observed) ||
     observed.tagName !== "INPUT" ||
     observed.inputType !== "file" ||
     !observed.fileSetFingerprint ||
@@ -3546,15 +3109,16 @@ function assessBrowserUseFileChoice(
   return "write";
 }
 
+const browserUseFileMatchExpression = `this instanceof HTMLInputElement && this.type === "file" &&
+    this.isConnected && this.ownerDocument === document &&
+    this.getRootNode() === document && !this.matches(":disabled") &&
+    !this.webkitdirectory &&
+    this.accept === original.accept && this.multiple === original.multiple &&
+    this.required === original.required &&
+    JSON.stringify([...this.files].map(f => ({ name: f.name, size: f.size, type: f.type })))`;
+
 const browserUseFileWriter = `function (original, operation, files) {
-    if (!(this instanceof HTMLInputElement) || this.type !== "file" ||
-      !this.isConnected || this.ownerDocument !== document ||
-      this.getRootNode() !== document || this.matches(":disabled") ||
-      this.webkitdirectory ||
-      this.accept !== original.accept || this.multiple !== original.multiple ||
-      this.required !== original.required ||
-      JSON.stringify([...this.files].map(f => ({ name: f.name, size: f.size, type: f.type }))) !==
-        JSON.stringify(original.files)) return false;
+    if (!(${browserUseFileMatchExpression} === JSON.stringify(original.files))) return false;
     const transfer = new DataTransfer();
     if (operation === "replace") for (const item of files) {
       const raw = atob(item.contentBase64);
@@ -3567,6 +3131,10 @@ const browserUseFileWriter = `function (original, operation, files) {
     this.dispatchEvent(new Event("input", { bubbles: true }));
     this.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
+  }`;
+
+const browserUseFileVerifier = `function (original, expected) {
+    return ${browserUseFileMatchExpression} === JSON.stringify(expected);
   }`;
 
 async function applyBrowserUseFileActionOnSocket(
@@ -3603,11 +3171,7 @@ async function applyBrowserUseFileActionOnSocket(
     return "invalid";
   }
   const expected = choice.files.map(({ name, type, size }) => {
-    return {
-      name,
-      size,
-      type,
-    };
+    return { name, size, type };
   });
   const snapshot = {
     accept: observed.accept,
@@ -3618,63 +3182,23 @@ async function applyBrowserUseFileActionOnSocket(
   if (!(await browserUseInputWindowMatches(socket, target, signal))) {
     return "stale";
   }
-  mutation.writeStarted = true;
-  const wrote = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 7,
-        method: "Runtime.callFunctionOn",
-        sessionId: page.sessionId,
-        params: {
-          objectId,
-          functionDeclaration: browserUseFileWriter,
-          arguments: [
-            { value: snapshot },
-            { value: choice.operation },
-            { value: choice.files },
-          ],
-          returnByValue: true,
-        },
-      },
-      signal,
-    ),
+  await writeAndVerifyBrowserUseControl(
+    socket,
+    {
+      sessionId: page.sessionId,
+      objectId,
+      writeFunction: browserUseFileWriter,
+      writeArguments: [
+        { value: snapshot },
+        { value: choice.operation },
+        { value: choice.files },
+      ],
+      verifyFunction: browserUseFileVerifier,
+      verifyArguments: [{ value: snapshot }, { value: expected }],
+    },
+    mutation,
+    signal,
   );
-  if (wrote.result.value !== true) {
-    throw new BrowserUseUserActionMutationError(true);
-  }
-  const verified = browserUseCdpValueSchema.parse(
-    await sendBrowserUseCdpCommand(
-      socket,
-      {
-        id: 8,
-        method: "Runtime.callFunctionOn",
-        sessionId: page.sessionId,
-        params: {
-          objectId,
-          functionDeclaration: `function (original, expected) {
-      return this instanceof HTMLInputElement && this.type === "file" &&
-        this.isConnected && this.ownerDocument === document &&
-        this.getRootNode() === document && !this.matches(":disabled") &&
-        !this.webkitdirectory &&
-        this.accept === original.accept && this.multiple === original.multiple &&
-        this.required === original.required &&
-        JSON.stringify([...this.files].map(f => ({ name: f.name, size: f.size, type: f.type }))) ===
-          JSON.stringify(expected);
-    }`,
-          arguments: [{ value: snapshot }, { value: expected }],
-          returnByValue: true,
-        },
-      },
-      signal,
-    ),
-  );
-  if (
-    verified.result.value !== true ||
-    !(await browserUseInputWindowMatches(socket, target, signal))
-  ) {
-    throw new BrowserUseUserActionMutationError(true);
-  }
   return "succeeded";
 }
 
@@ -3684,60 +3208,62 @@ async function applyBrowserUseUserActionOnSocket(
   mutation: { writeStarted: boolean },
   signal: AbortSignal,
 ): Promise<"succeeded" | "stale" | "invalid"> {
+  let outcome: "succeeded" | "stale" | "invalid";
   if (
     target.fields.some((field) => {
       return field.fingerprint.inputType === "file";
     })
   ) {
-    return await applyBrowserUseFileActionOnSocket(
+    outcome = await applyBrowserUseFileActionOnSocket(
       socket,
       target,
       mutation,
       signal,
     );
-  }
-  const attached = await openBrowserUseApplyPage(socket, target, signal);
-  if (!attached) {
-    return "stale";
-  }
-  const resolved = await resolveBrowserUseApplyFields(
-    socket,
-    attached.sessionId,
-    target.fields,
-    signal,
-  );
-  if (!resolved) {
-    return "stale";
+  } else {
+    const attached = await openBrowserUseApplyPage(socket, target, signal);
+    if (!attached) {
+      return "stale";
+    }
+    const resolved = await resolveBrowserUseApplyFields(
+      socket,
+      attached.sessionId,
+      target.fields,
+      signal,
+    );
+    if (!resolved) {
+      return "stale";
+    }
+    if (
+      !(await validateBrowserUseApplyValues(
+        socket,
+        attached.sessionId,
+        resolved,
+        signal,
+      ))
+    ) {
+      return "invalid";
+    }
+    if (!(await browserUseInputWindowMatches(socket, target, signal))) {
+      return "stale";
+    }
+    await writeBrowserUseControlFields(
+      socket,
+      attached.sessionId,
+      resolved,
+      mutation,
+      signal,
+    );
+    outcome = "succeeded";
   }
   if (
-    !(await validateBrowserUseApplyValues(
-      socket,
-      {
-        sessionId: attached.sessionId,
-        fields: resolved.fields,
-        commandId: resolved.commandId,
-      },
-      signal,
-    ))
+    outcome === "succeeded" &&
+    mutation.writeStarted &&
+    !(await browserUseInputWindowMatches(socket, target, signal))
   ) {
-    return "invalid";
+    throw new BrowserUseUserActionMutationError(true);
   }
-  const writeArgs = {
-    sessionId: attached.sessionId,
-    fields: resolved.fields,
-    commandId: resolved.commandId + (resolved.fields.length > 0 ? 1 : 0),
-  };
-  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
-    return "stale";
-  }
-  await writeBrowserUseControlFields(socket, writeArgs, mutation, signal);
-  if (!(await browserUseInputWindowMatches(socket, target, signal))) {
-    if (mutation.writeStarted) {
-      throw new BrowserUseUserActionMutationError(true);
-    }
-    return "stale";
-  }
-  return "succeeded";
+  return outcome;
 }
 
 export async function applyBrowserUseUserAction(
@@ -3772,28 +3298,17 @@ async function tryCloseRestoredBrowserSeed(
   signal: AbortSignal,
 ) {
   await bestEffort(
-    withBrowserUseCdpDeadline(signal, async (deadline) => {
-      await withBrowserUseCdpSocket(cdpUrl, deadline, async (socket) => {
-        const sequence = { next: 1 };
-        if (
-          (await nativeWindowForTarget(
-            socket,
-            window.targetId,
-            sequence,
-            deadline,
-          )) === window.primaryWindowId
-        ) {
-          await sendBrowserUseCdpCommand(
-            socket,
-            {
-              id: sequence.next++,
-              method: "Target.closeTarget",
-              params: { targetId: window.targetId },
-            },
-            deadline,
-          );
-        }
-      });
+    withBrowserUseDeadlineSocket(cdpUrl, signal, async (socket, deadline) => {
+      if (
+        (await nativeWindowForTarget(socket, window.targetId, deadline)) ===
+        window.primaryWindowId
+      ) {
+        await socket.send(
+          "Target.closeTarget",
+          { targetId: window.targetId },
+          deadline,
+        );
+      }
     }),
     signal,
   );
@@ -3809,36 +3324,34 @@ export async function restoreBrowserUseWindowTabUrls(
   if (restorable.length === 0) {
     return;
   }
-  const restored = await settleIncludingAbort(
-    withBrowserUseBridge(connection, signal, async (client) => {
-      if (!(await nativeBrowserWindow(client, window.primaryWindowId))) {
-        throw new Error("The Browser restore window is unavailable");
-      }
-      for (const url of restorable) {
-        const created = await client.call("createTab", {
-          windowId: window.primaryWindowId,
-          url,
-          active: false,
-        });
-        const tab = browserUseNativeTabSchema.parse(created.value);
-        if (tab.windowId !== window.primaryWindowId) {
-          throw new Error(
-            "The Browser could not confirm restored tab placement",
-          );
+  await withProviderError(
+    signal,
+    {
+      code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+      message: "Managed Browser operation could not be confirmed",
+      preserveProviderError: true,
+    },
+    async () => {
+      await withBrowserUseBridge(connection, signal, async (client) => {
+        if (!(await nativeBrowserWindow(client, window.primaryWindowId))) {
+          throw new Error("The Browser restore window is unavailable");
         }
-      }
-    }),
+        for (const url of restorable) {
+          const created = await client.call("createTab", {
+            windowId: window.primaryWindowId,
+            url,
+            active: false,
+          });
+          const tab = browserUseNativeTabSchema.parse(created.value);
+          if (tab.windowId !== window.primaryWindowId) {
+            throw new Error(
+              "The Browser could not confirm restored tab placement",
+            );
+          }
+        }
+      });
+    },
   );
-  signal.throwIfAborted();
-  if (!restored.ok) {
-    throw restored.error instanceof BrowserUseProviderError
-      ? restored.error
-      : new BrowserUseProviderError(
-          502,
-          "BROWSER_USE_SHARED_OPERATION_FAILED",
-          "Managed Browser operation could not be confirmed",
-        );
-  }
   // The restored URLs are ready; blank-seed cleanup cannot undo that result.
   await tryCloseRestoredBrowserSeed(connection.cdpUrl, window, signal);
 }
@@ -3864,23 +3377,23 @@ export async function resizeBrowserUseSession(
   primaryWindowId: number,
   signal: AbortSignal,
 ): Promise<void> {
-  const result = await settle(
-    resizeBrowserUseCdp(
-      cdpUrl,
-      width,
-      height,
-      primaryWindowId,
-      browserUseCdpSignal(signal),
-    ),
+  await withProviderError(
+    signal,
+    {
+      code: "BROWSER_USE_RESIZE_ERROR",
+      message: "Managed browser provider could not resize the browser",
+    },
+    async () => {
+      const cdpSignal = browserUseCdpSignal(signal);
+      await withBrowserUseCdpSocket(cdpUrl, cdpSignal, async (socket) => {
+        await socket.send(
+          "Browser.setContentsSize",
+          { windowId: primaryWindowId, width, height },
+          cdpSignal,
+        );
+      });
+    },
   );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    throw new BrowserUseProviderError(
-      502,
-      "BROWSER_USE_RESIZE_ERROR",
-      "Managed browser provider could not resize the browser",
-    );
-  }
 }
 
 function boundedProviderMessage(message: string): string {
@@ -4062,28 +3575,51 @@ export async function createBrowserUseProfile(
   return parseBrowserUseProfile(body).id;
 }
 
+async function findBrowserUseById<T extends { readonly id: string }>(
+  args: {
+    readonly path: string;
+    readonly expectedId: string;
+    readonly parse: (body: unknown) => T;
+    readonly mismatchMessage: string;
+    readonly passSignalToFetch?: boolean;
+  },
+  signal: AbortSignal,
+): Promise<T | null> {
+  const result = await browserUseResponse(
+    args.path,
+    args.passSignalToFetch ? { method: "GET", signal } : { method: "GET" },
+    signal,
+    [404],
+  );
+  signal.throwIfAborted();
+  if (result.response.status === 404) {
+    return null;
+  }
+  const parsed = args.parse(result.body);
+  if (parsed.id !== args.expectedId) {
+    throw new BrowserUseProviderError(
+      502,
+      "BROWSER_USE_INVALID_RESPONSE",
+      args.mismatchMessage,
+    );
+  }
+  return parsed;
+}
+
 export async function getBrowserUseProfile(
   profileId: string,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const result = await browserUseResponse(
-    `/profiles/${encodeURIComponent(profileId)}`,
-    { method: "GET" },
+  const profile = await findBrowserUseById(
+    {
+      path: `/profiles/${encodeURIComponent(profileId)}`,
+      expectedId: profileId,
+      parse: parseBrowserUseProfile,
+      mismatchMessage: "Managed browser provider returned a different profile",
+    },
     signal,
-    [404],
   );
-  if (result.response.status === 404) {
-    return null;
-  }
-  const profile = parseBrowserUseProfile(result.body);
-  if (profile.id !== profileId) {
-    throw new BrowserUseProviderError(
-      502,
-      "BROWSER_USE_INVALID_RESPONSE",
-      "Managed browser provider returned a different profile",
-    );
-  }
-  return profile.id;
+  return profile?.id ?? null;
 }
 
 export async function deleteBrowserUseProfile(
@@ -4189,25 +3725,17 @@ export async function findBrowserUseSession(
   signal: AbortSignal,
 ): Promise<BrowserUseSession | null> {
   return await withBrowserUseCdpDeadline(signal, async (deadline) => {
-    const result = await browserUseResponse(
-      `/browsers/${encodeURIComponent(providerSessionId)}`,
-      { method: "GET", signal: deadline },
+    return await findBrowserUseById(
+      {
+        path: `/browsers/${encodeURIComponent(providerSessionId)}`,
+        expectedId: providerSessionId,
+        parse: parseBrowserUseSession,
+        mismatchMessage:
+          "Managed browser provider returned a different session",
+        passSignalToFetch: true,
+      },
       deadline,
-      [404],
     );
-    deadline.throwIfAborted();
-    if (result.response.status === 404) {
-      return null;
-    }
-    const session = parseBrowserUseSession(result.body);
-    if (session.id !== providerSessionId) {
-      throw new BrowserUseProviderError(
-        502,
-        "BROWSER_USE_INVALID_RESPONSE",
-        "Managed browser provider returned a different session",
-      );
-    }
-    return session;
   });
 }
 

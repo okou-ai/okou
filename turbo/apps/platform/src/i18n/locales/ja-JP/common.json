@@ -3,92 +3,14 @@
     "close": "閉じる"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex エラー",
-      "commandStatus": "コマンド {{status}}",
-      "contextCompaction": "コンテキストを圧縮しました",
-      "error": "エラー: {{error}}",
-      "fileChangeKind": "変更",
-      "fileOperationCompleted": "ファイル操作が完了しました",
-      "fileOperationStatus": "ファイル操作 {{status}}",
-      "fileReadCompleted": "ファイルの読み込みが完了しました",
-      "fileReadStatus": "ファイル読み取り {{status}}",
-      "filesChanged": "[ファイル] 変更されたファイル:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "アイテム",
-      "moreChanges_one": "- ... +{{count}} その他の変更点",
-      "moreChanges_other": "- ... +{{count}} その他の変更点",
-      "moreSteps_one": "- ... +{{count}} の追加手順",
-      "moreSteps_other": "- ... +{{count}} の追加手順",
-      "planPrefix": "【予定】",
-      "planStatus": {
-        "completed": "完了",
-        "inProgress": "進行中",
-        "pending": "保留",
-        "step": "ステップ"
-      },
-      "status": "ステータス: {{status}}",
-      "statusDetail": "ステータス: {{status}}",
-      "subAgentActivity": {
-        "completed": "サブエージェントが完了しました",
-        "interacted": "サブエージェントと対話しました",
-        "interrupted": "サブエージェントを中断しました",
-        "started": "サブエージェントを開始しました"
-      },
-      "turnFailed": "ターンに失敗しました",
-      "turnStatus": "ターン: {{status}}",
-      "warning": "[警告] {{message}}",
-      "warningFallback": "Codex 警告"
-    },
     "context": {
-      "access": "アクセス",
-      "cleanupPaths": "クリーンアップパス",
-      "environmentMapping": "環境マッピング",
-      "featureFlags": "機能フラグ",
-      "filterSkills": "名前またはパスでスキルを絞り込み",
-      "firewalls": "ファイアウォール",
-      "mountKind": {
-        "instructions": "指示",
-        "memory": "メモリ",
-        "skill": "スキル",
-        "template": "テンプレート"
-      },
-      "mountOutcome": {
-        "applied": "適用済み",
-        "empty": "空",
-        "failed": "失敗",
-        "reused": "再利用",
-        "skipped": "スキップ"
-      },
-      "mountPath": "マウントパス",
-      "name": "名前",
-      "networkPolicies": "ネットワークポリシー",
-      "noMatchingSkills": "一致するスキルはありません",
-      "none": "なし",
-      "prompt": "プロンプト",
-      "readOnly": "読み取り専用",
-      "readWrite": "読み取り/書き込み",
-      "runId": "実行ID",
-      "secrets": "シークレット",
-      "session": "セッション",
-      "skillsCount": "スキル ({{total}})",
-      "status": "ステータス",
-      "storageMounts": "ストレージマウント",
-      "storageName": "ストレージ名",
-      "systemPrompt": "システムプロンプト",
-      "type": "種類",
-      "value": "値",
-      "variables": "変数",
-      "version": "バージョン"
+      "access": "アクセス"
     },
     "detail": {
-      "activity": "アクティビティ",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "現在の実行が完了するまで待ってから、新しい実行を開始してください。",
-          "title": "同時実行制限に達しました"
+          "guidance": "クラウドコンピューターが空いてからもう一度お試しください。",
+          "title": "すべてのクラウドコンピューターが使用中です"
         },
         "paidPlanRequired": {
           "title": "有料プランが必要です"
@@ -97,229 +19,26 @@
           "guidance": "モデルプロバイダーは一時的に利用できません。",
           "title": "モデルプロバイダーが一時的に利用できません"
         }
-      },
-      "fields": {
-        "duration": "期間",
-        "model": "モデル",
-        "source": "ソース",
-        "status": "ステータス",
-        "time": "時間"
-      },
-      "modelProvidedBy": "{{model}} は {{provider}} によって提供されます",
-      "steps": {
-        "matched": "({{matched}}/{{total}} が一致しました)",
-        "noEvents": "利用可能なイベントはありません",
-        "search": "ステップを検索",
-        "systemPrompt": "システムプロンプト",
-        "title": "ステップ",
-        "total": "合計{{total}}",
-        "userPrompt": "プロンプト"
-      },
-      "tabs": {
-        "context": "コンテキスト",
-        "network": "ネットワーク",
-        "steps": "ステップ"
       }
     },
     "events": {
-      "agents_one": "エージェント",
-      "agents_other": "エージェント",
-      "allTasksCompleted": "すべてのタスクが完了しました",
-      "argsLabel": "引数:",
-      "calls_one": "{{formattedCount}} 呼び出し",
-      "calls_other": "{{formattedCount}} 呼び出し",
-      "commands_one": "コマンド",
-      "commands_other": "コマンド",
-      "duration": "期間: {{duration}}",
-      "emptyOutput": "(空の出力)",
-      "files_one": "{{formattedCount}} ファイル",
-      "files_other": "{{formattedCount}} ファイル",
-      "initialize": "初期化する",
-      "inputTokens": "入力: {{formattedCount}}",
-      "models_one": "{{formattedCount}} モデル",
-      "models_other": "{{formattedCount}} モデル",
-      "moreItems_one": "... {{count}} その他の項目",
-      "moreItems_other": "... {{count}} その他のアイテム",
-      "nameLabel": "名前:",
-      "outputTokens": "出力: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} 行",
-      "remainingLines_other": "+{{formattedCount}} 行",
-      "searches_one": "{{formattedCount}} 検索",
-      "searches_other": "{{formattedCount}} 検索",
       "steps_one": "{{formattedCount}} ステップ",
-      "steps_other": "{{formattedCount}} ステップ",
-      "summary": "概要",
-      "task": "タスク",
-      "thinking": "思考",
-      "todo": "TODO",
-      "toolFailed": "{{toolName}} が失敗しました",
-      "tools_one": "ツール",
-      "tools_other": "ツール",
-      "truncated": "省略",
-      "turns_one": "{{formattedCount}} ターン",
-      "turns_other": "{{formattedCount}} ターン",
-      "unknownTool": "不明"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "このインポートされたログでは実行コンテキストは使用できません。",
-        "title": "コンテキストが利用できません"
-      },
-      "documentTitle": "ログを検査",
-      "errors": {
-        "invalid": "無効な JSON ファイルです。エクスポートされたアクティビティ ログ JSON ファイルをアップロードします。",
-        "oversized": "JSON ファイルが大きすぎます。エクスポートされた 25 MB 未満のアクティビティ ログ JSON ファイルをアップロードします。"
-      },
-      "fallbackName": "インポートされたログ",
-      "inspect": "検査",
-      "networkUnavailable": {
-        "description": "このインポートされたログではネットワーク ログは利用できません。",
-        "title": "ネットワークログは利用できません"
-      },
-      "noLog": {
-        "description": "エクスポートしたアクティビティログのJSONファイルをアップロードして内容を確認できます。",
-        "title": "ログがロードされていません",
-        "upload": "JSONをアップロード"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "ブロック"
-      },
-      "browser": "ブラウザ",
-      "capture": {
-        "binaryData": "[バイナリ データ、{{size}} Base64 エンコード]",
-        "complete": "完了",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "リクエストボディ",
-        "requestHeaders": "リクエストヘッダー",
-        "responseBody": "応答本文",
-        "responseHeaders": "応答ヘッダー",
-        "truncated": "省略"
-      },
-      "details": {
-        "action": "アクション",
-        "authCacheHit": "キャッシュヒット",
-        "authRefreshedConnectors": "リフレッシュされたコネクタ",
-        "authRefreshedSecrets": "更新されたシークレット",
-        "authResolvedSecrets": "解決されたシークレット",
-        "authUrlRewrite": "URL書き換え",
-        "baseUrl": "ベースURL",
-        "billable": "請求可能",
-        "browserUserAgent": "ブラウザユーザーエージェント",
-        "connectorBaseUrl": "コネクタのベース URL",
-        "connectorDiagnostic": "コネクタ診断",
-        "connectorEnvNames": "コネクタ環境名",
-        "connectorReason": "コネクタの理由",
-        "connectorRouteCandidates": "コネクタルート候補",
-        "connectorRouteReason": "コネクタルートの理由",
-        "dnsEvent": "DNSイベント",
-        "dnsQueryType": "DNS クエリの種類",
-        "dnsResult": "DNS結果",
-        "dnsSerial": "DNSシリアル",
-        "error": "エラー",
-        "firewall": "ファイアウォール",
-        "host": "ホスト",
-        "latency": "レイテンシ",
-        "method": "方法",
-        "modelCatalogCacheBypassReason": "モデル カタログ キャッシュ バイパスの理由",
-        "modelCatalogCacheEntryAge": "モデル カタログ キャッシュ エントリの経過時間",
-        "modelCatalogCacheEvictionCount": "モデルカタログキャッシュエビクション数",
-        "modelCatalogCacheStatus": "モデルカタログキャッシュステータス",
-        "modelCatalogCacheValidationLatency": "モデル カタログ キャッシュ検証のレイテンシ",
-        "modelCatalogPrefetchRole": "モデルカタログのプリフェッチの役割",
-        "modelCatalogUpstreamEncoding": "モデルカタログのアップストリームエンコーディング",
-        "openrouterAttempts": "OpenRouter プロバイダーの試行",
-        "openrouterAttemptsIncomplete": "OpenRouter 不完全な試行記録",
-        "openrouterGenerationId": "OpenRouter 生成 ID",
-        "openrouterModel": "OpenRouter モデル",
-        "openrouterProvider": "OpenRouter プロバイダー",
-        "params": "パラメータ",
-        "permission": "許可",
-        "permissionError": "許可エラー",
-        "port": "港",
-        "requestSize": "リクエストサイズ",
-        "responseSize": "応答サイズ",
-        "ruleMatch": "ルールマッチ",
-        "status": "ステータス",
-        "timestamp": "タイムスタンプ",
-        "type": "種類",
-        "upstreamBindingClientBindingCount": "アップストリームクライアントバインディング数",
-        "upstreamBindingClientBindingEndpointMatch": "アップストリーム クライアント バインディング エンドポイントの一致",
-        "upstreamBindingClientBindingHosts": "アップストリームクライアントバインディングホスト",
-        "upstreamBindingClientBindingMatch": "アップストリームクライアントバインディングの一致",
-        "upstreamBindingClientId": "アップストリーム バインディング クライアント ID",
-        "upstreamBindingClientSockname": "アップストリーム バインディング クライアントのソケット名",
-        "upstreamBindingDirectBindingHost": "アップストリーム ダイレクト バインディング ホスト",
-        "upstreamBindingDirectBindingKinds": "上流の直接バインディングの種類",
-        "upstreamBindingDirectBindingPort": "アップストリーム直接バインディングポート",
-        "upstreamBindingDirectBindingPresent": "上流の直接結合の存在",
-        "upstreamBindingReason": "上流のバインド理由",
-        "upstreamBindingRequestHost": "アップストリーム バインディング リクエスト ホスト",
-        "upstreamBindingRequestPort": "アップストリームバインディングリクエストポート",
-        "upstreamBindingServerAddress": "アップストリームバインディングサーバーアドレス",
-        "upstreamBindingServerConnected": "アップストリーム バインディング サーバーが接続されました",
-        "upstreamBindingServerId": "アップストリームバインディングサーバーID",
-        "upstreamBindingServerPeername": "アップストリーム バインディング サーバーのピア名",
-        "upstreamBindingServerSockname": "アップストリーム バインディング サーバーのソケット名",
-        "upstreamBindingTrustedHost": "アップストリームバインディングトラステッドホスト",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "全種類",
-        "selectedTypes_one": "{{formattedCount}} タイプ",
-        "selectedTypes_other": "{{formattedCount}} タイプ",
-        "type": "タイプフィルター"
-      },
-      "headers": {
-        "latency": "レイテンシ",
-        "method": "方法",
-        "permission": "許可",
-        "status": "ステータス",
-        "time": "時間",
-        "type": "種類",
-        "urlHost": "URL / ホスト"
-      },
-      "no": "いいえ",
-      "noMatchingLogs": "ロードされた結果に一致するログがありません",
-      "unknown": "不明",
-      "yes": "はい"
-    },
-    "sources": {
-      "agent": "エージェント",
-      "agentphone": "iMessage",
-      "automationEvent": "オートメーションイベント",
-      "automationSchedule": "オートメーションスケジュール",
-      "discord": "Discord",
-      "email": "メール",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "チーム",
-      "telegram": "Telegram",
-      "test": "テスト",
-      "web": "ウェブ",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} ステップ"
     },
     "statuses": {
-      "cancelled": "キャンセルされました",
       "completed": "完了",
-      "failed": "失敗しました",
-      "pending": "保留中",
-      "queued": "キューに入れられました",
-      "running": "ランニング",
-      "timeout": "タイムアウト"
+      "running": "ランニング"
     }
   },
   "agentContext": {
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
+    "instruction": "追加指示",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "サンドボックス往復時間",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
     "title": "コンテキスト使用率",
@@ -958,7 +677,13 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "アクセス許可の履歴"
+    "title": "アクセス許可の履歴",
+    "upgrade": {
+      "action": "Team にアップグレード",
+      "description": "現在のプランでは直近の 3 件のみ表示されます。",
+      "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
+      "title": "アクセス許可の履歴をすべて表示"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1082,47 +807,47 @@
     },
     "concurrency": {
       "activeUntil": "{{date}} までアクティブ",
-      "addSlots": "スロットを追加",
+      "addSlots": "クラウドコンピューターを追加",
       "billedMonthly": "毎月請求される",
       "buyAmount": "{{amount}} を購入する",
-      "buyButton": "同時実行を購入",
-      "buyTitle": "同時実行性を購入する",
-      "cancelDescription": "これにより、現在の請求期間の終了時に更新が停止されます。それまで既存のスロットはアクティブのままです。",
+      "buyButton": "クラウドコンピューターを追加",
+      "buyTitle": "クラウドコンピューターを追加",
+      "cancelDescription": "これにより、現在の請求期間の終了時に更新が停止されます。それまで既存のクラウドコンピューターはアクティブのままです。",
       "cancelEntireOption": "サブスクリプション全体をキャンセル",
       "cancellationScheduled": "キャンセル予定",
       "changeButton": "変更",
       "changeQuantityOptionDescription": "増加はすぐに適用されます。削減は次回の請求日から開始されます。",
-      "changeTitle": "同時実行数を変更",
-      "concurrentRun_one": "{{value}} 同時実行",
-      "concurrentRun_other": "{{value}} 同時実行数",
-      "decreaseAria": "追加の同時実行数を減らす",
+      "changeTitle": "クラウドコンピューターを管理",
+      "concurrentRun_one": "クラウドコンピューター {{value}} 台",
+      "concurrentRun_other": "クラウドコンピューター {{value}} 台",
+      "decreaseAria": "クラウドコンピューターの台数を減らす",
       "dueNow": "今回のお支払い",
       "dueToday": "本日のお支払い",
-      "emptyDescription": "このワークスペースに対して追加の同時実行を購入します。",
-      "emptyTitle": "同時実行サブスクリプションなし",
+      "emptyDescription": "ワークスペースに月額制のクラウドコンピューターを追加します。",
+      "emptyTitle": "クラウドコンピューターのサブスクリプションなし",
       "includedWithPlan": "プランに含まれる",
-      "increaseAria": "追加の同時実行数を増やす",
+      "increaseAria": "クラウドコンピューターの台数を増やす",
       "monthlyTotal": "月額合計",
       "paidAddOn": "有料アドオン",
-      "payAndAddSlots": "支払ってスロットを追加",
+      "payAndAddSlots": "支払ってクラウドコンピューターを追加",
       "payAndUpdate": "支払って更新",
-      "restoreConcurrency": "同時実行枠を復元",
-      "restoreQuantityDescription": "有料の同時実行枠（{{quantity}}）の更新を再開します。プランは変更されません。",
+      "restoreConcurrency": "クラウドコンピューターを復元",
+      "restoreQuantityDescription": "有料のクラウドコンピューター（{{quantity}}）の更新を再開します。プランは変更されません。",
       "restoreTeamPlan": "Teamプランを復元",
-      "restoreTitle": "同時実行サブスクリプションを復元しますか?",
+      "restoreTitle": "クラウドコンピューターのサブスクリプションを復元しますか?",
       "reviewChange": "変更を確認",
       "reviewDescription": "今回のお支払い額と更新後の月額サブスクリプションを確認してください。",
       "reviewPurchase": "購入内容を確認",
-      "reviewPurchaseTitle": "同時実行数の購入内容を確認",
-      "reviewTitle": "同時実行数の変更を確認",
+      "reviewPurchaseTitle": "クラウドコンピューターの購入内容を確認",
+      "reviewTitle": "クラウドコンピューターの台数の変更を確認",
       "scheduleChange": "変更を予約",
       "scheduledChange": "{{date}}に{{quantity}}に変更",
-      "scheduledReviewDescription": "現在のスロットはこの請求期間の終了まで有効です。少ない数量は更新時から適用され、返金やアカウントクレジットは発生しません。",
-      "slot_one": "{{value}} スロット",
-      "slot_other": "{{value}} スロット",
-      "slots": "スロット",
-      "title": "同時実行性",
-      "updateSlots": "スロットを更新"
+      "scheduledReviewDescription": "現在のクラウドコンピューターはこの請求期間の終了まで有効です。少ない数量は更新時から適用され、返金やアカウントクレジットは発生しません。",
+      "slot_one": "クラウドコンピューター {{value}} 台",
+      "slot_other": "クラウドコンピューター {{value}} 台",
+      "slots": "クラウドコンピューター",
+      "title": "クラウドコンピューター",
+      "updateSlots": "クラウドコンピューターを更新"
     },
     "credits": {
       "amount": "金額",
@@ -1145,8 +870,8 @@
     "downgrade": {
       "cancelSubscription": "サブスクリプションをキャンセルする",
       "chooseTarget": "どのプランにダウングレードするかを選択します。",
-      "concurrencyEndsDate": "有料の同時実行枠（{{quantity}}）は{{date}}まで有効で、その後Teamプランとともに終了します。それまでに追加したスロットも同じ日に終了します。",
-      "concurrencyEndsPeriod": "有料の同時実行枠（{{quantity}}）は請求期間の終了まで有効で、その後Teamプランとともに終了します。それまでに追加したスロットも同時に終了します。",
+      "concurrencyEndsDate": "有料のクラウドコンピューター（{{quantity}}）は{{date}}まで有効で、その後Teamプランとともに終了します。それまでに追加したクラウドコンピューターも同じ日に終了します。",
+      "concurrencyEndsPeriod": "有料のクラウドコンピューター（{{quantity}}）は請求期間の終了まで有効で、その後Teamプランとともに終了します。それまでに追加したクラウドコンピューターも同時に終了します。",
       "confirmProCancellation": "Pro プランをキャンセルしてもよろしいですか?",
       "confirmTarget": "{{plan}} にダウングレードしますか?",
       "inProgress": "ダウングレード中...",
@@ -1185,7 +910,7 @@
         "name": "無料"
       },
       "highlights": {
-        "addOnConcurrency": "処理容量を追加",
+        "addOnConcurrency": "クラウドコンピューターを追加",
         "advancedTools": "数十種類の高度なツールを内蔵",
         "appPermissions": "操作と期限を指定したアプリ権限",
         "browserAndComputer": "ブラウザとパソコンの操作",
@@ -1231,7 +956,7 @@
         "bonusCredits": "ボーナスクレジット",
         "bonusIncluded": "ボーナス {{credits}} を含む",
         "choosePlan": "プランを選択",
-        "concurrentSlots": "同時実行スロット",
+        "concurrentSlots": "クラウドコンピューター",
         "configurePackages": "メンバーパッケージを設定",
         "credits": "クレジット",
         "currentMember": "現在のメンバー",
@@ -1286,6 +1011,26 @@
         "planChangeError": "サブスクリプションの変更を準備できませんでした。",
         "planStep": "プラン",
         "priceFrom": "最低",
+        "promotion": {
+          "add": "プロモーションコードを追加",
+          "adjustments": "税金と調整額",
+          "apply": "適用",
+          "code": "プロモーションコード",
+          "confirm": "{{amount}} の支払いを確定",
+          "discount": "割引",
+          "estimate": "月額の見積もり",
+          "expired": "価格が変更されたか期限切れです。コードを再適用または削除してください。",
+          "failed": "価格を更新できません。もう一度お試しください。",
+          "forever": "割引は毎月適用されます。",
+          "invalid": "コードが無効か、この購入に適用できません。",
+          "listPrice": "割引前の月額",
+          "once": "割引は初回のお支払いにのみ適用されます。",
+          "percent": "{{percent}}% 割引",
+          "permanent": "無期限",
+          "remove": "プロモーションコードを削除",
+          "repeating": "割引は {{months}} か月間適用されます。",
+          "subtotal": "小計"
+        },
         "purchasedCredits": "購入クレジット",
         "selectPlan": "{{plan}} で始める",
         "selectUsage": "{{name}} の利用設定",
@@ -1298,13 +1043,13 @@
     "restore": {
       "cancellationDescription": "これにより、{{plan}} プランの予定されたキャンセルが取り消されます。",
       "cancellationDescriptionDate": "これにより、{{plan}} プランの予定されたキャンセルが取り消されます。 {{date}} に更新されます。",
-      "concurrencyContinues": "有料の同時実行枠（{{quantity}}）は引き続き有効で、プランとともに更新されます。",
+      "concurrencyContinues": "有料のクラウドコンピューター（{{quantity}}）は引き続き有効で、プランとともに更新されます。",
       "downgradeDescription": "これにより、{{target}} へのスケジュールされたダウングレードがキャンセルされます。 {{plan}} プランは引き続き更新されます。",
       "inProgress": "復元中...",
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
-      "description": "より多くのクレジットと同時実行",
+      "description": "クレジットとクラウドコンピューターを増やす",
       "getPlan": "{{plan}} を取得"
     },
     "toasts": {
@@ -1312,12 +1057,12 @@
       "cancellationScheduledDate": "キャンセル予定。現在のプランは {{date}} まで有効です。",
       "cancellationScheduledPeriod": "キャンセル予定。現在のプランは、請求期間が終了するまで有効のままです。",
       "checkoutCompleted": "{{plan}} チェックアウトが完了しました。クレジットは請求書の支払い後に追加されます。",
-      "concurrencyAdded": "同時実行性が追加されました。新しいスロットは、Stripe がサブスクリプションを確認した後に利用可能になります。",
-      "concurrencyCanceled": "同時実行サブスクリプションがキャンセルされました。",
-      "concurrencyCanceledDate": "同時実行サブスクリプションがキャンセルされました。スロットは {{date}} までアクティブのままです。",
-      "concurrencyChanged": "同時実行数の変更を確定しました。Stripe の処理後にスロット数が更新されます。",
-      "concurrencyReduced": "同時実行数の削減は次回の請求日に予定されています。",
-      "concurrencyRestored": "同時実行サブスクリプションが復元されました。",
+      "concurrencyAdded": "クラウドコンピューターが追加されました。新しいクラウドコンピューターは、Stripe がサブスクリプションを確認した後に利用可能になります。",
+      "concurrencyCanceled": "クラウドコンピューターのサブスクリプションがキャンセルされました。",
+      "concurrencyCanceledDate": "クラウドコンピューターのサブスクリプションがキャンセルされました。クラウドコンピューターは {{date}} までアクティブのままです。",
+      "concurrencyChanged": "クラウドコンピューターの台数の変更を確定しました。Stripe の処理後にクラウドコンピューターの台数が更新されます。",
+      "concurrencyReduced": "クラウドコンピューターの台数の削減は次回の請求日に予定されています。",
+      "concurrencyRestored": "クラウドコンピューターのサブスクリプションが復元されました。",
       "creditPurchaseConfirmed": "支払いが確認されました。Stripe による請求書の処理後にクレジットが反映されます。",
       "creditsAdded": "クレジットが追加されました。 {{assistantName}} とのチャットを続けることができます。",
       "downgradeScheduledDate": "ダウングレードが予定されています。現在のプランは {{date}} まで有効です。",
@@ -1554,6 +1299,7 @@
     "attachments": {
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
+      "foldersUnsupported": "フォルダのアップロードには対応していません。ファイルを選択してください。",
       "googleDrivePicker": {
         "action": "Google Drive からアップロード",
         "authorizationError": "Google Drive を開けませんでした。ポップアップが許可されていることを確認してから、もう一度お試しください。",
@@ -2014,8 +1760,10 @@
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "cancelRequest": "リクエストをキャンセル",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
+      "declineAnswer": "回答を拒否",
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "openConversation": "会話を開く",
@@ -2066,6 +1814,8 @@
         "filesystemFullDescription": "この実行ではこれ以上ファイルを保存できません。再試行して続けてください。",
         "filesystemFullTitle": "この実行の保存容量が足りません",
         "fiveHourReset": "5時間の上限は {{time}} にリセット",
+        "googleAccountVerificationDescription": "同じ Google アカウントで Antigravity を開き、本人確認を完了してからもう一度お試しください。",
+        "googleAccountVerificationTitle": "Google アカウントの確認が必要です",
         "inputTooLargeDescription": "メッセージを短くして、もう一度送信してください。",
         "inputTooLargeTitle": "メッセージが大きすぎます",
         "invalidApiKeyTitle": "サブスクリプションのサインインを更新する必要があります",
@@ -2358,6 +2108,7 @@
       "file": "[ファイル: {{filename}}]",
       "pauseVoice": "音声メッセージを一時停止",
       "playVoice": "音声メッセージを再生",
+      "retrySend": "メッセージの送信を再試行",
       "retryVoice": "音声の再生を再試行",
       "template": "[テンプレート: {{title}}]",
       "voice": "音声メッセージ"
@@ -2495,14 +2246,8 @@
       },
       "estimate": {
         "credits": "{{credits}}クレジット",
-        "details": "タスクの詳細",
         "duration": "約{{duration}}",
-        "elapsed": "経過時間",
-        "minutes": "{{range}}分",
-        "takingLonger": "内容が多いため、丁寧に仕上げています。もう少々お待ちください",
-        "title": "タスクの見積もり",
-        "totalCredits": "推定クレジット",
-        "totalTime": "推定所要時間"
+        "minutes": "{{range}}分"
       },
       "expandWorkHistory": "作業履歴を展開",
       "fastModelName": "{{model}} Fast",
@@ -2918,6 +2663,10 @@
       "categoryLabel": "サイトの用途",
       "empty": "一致する作例がありません",
       "items": {
+        "beauty-riot": {
+          "prompt": "インディペンデントなファッションブランドのサイトを作って。シーズンコレクションとブランドストーリーを紹介して、限定アイテムを購入できるようにしたい。",
+          "title": "ファッションブランド"
+        },
         "black-slabs": {
           "prompt": "業務ソフトの製品サイトを作って。導入事例、料金、デモ予約へのリンクを載せて。",
           "title": "企業向けソフトのデモ予約"
@@ -2930,9 +2679,29 @@
           "prompt": "機能やプランの違いを説明し、無料体験に案内する製品ページを作って。",
           "title": "プラン比較と無料体験"
         },
+        "consumer-ember": {
+          "prompt": "炭酸飲料ブランドのサイトを作って。3つのフレーバーを紹介して、ケースのサイズを選んで定期便に申し込めるようにしたい。",
+          "title": "ドリンクのショップ"
+        },
+        "creative-orbit": {
+          "prompt": "クリエイティブスタジオのポートフォリオサイトを作って。プロジェクトを並べたインタラクティブな地球儀と詳しい事例紹介、依頼しやすい問い合わせ導線がほしい。",
+          "title": "スタジオのポートフォリオ"
+        },
+        "creator-signature": {
+          "prompt": "リーダーシップコーチのサイトを作って。コーチングの考え方と個別プログラムを紹介して、初回面談を予約できるようにしたい。",
+          "title": "リーダーシップコーチング"
+        },
+        "culture-stickerbomb": {
+          "prompt": "体験型の科学ミュージアムのサイトを作って。展示の紹介と、時間指定チケットを予約するための入口がほしい。",
+          "title": "ミュージアムのチケット予約"
+        },
         "dot-matrix": {
           "prompt": "ブランドスタジオのサイトを作って。サービスを紹介し、相談を予約できるようにして。",
           "title": "ブランドスタジオへの相談"
+        },
+        "events-cobalt": {
+          "prompt": "ビジネスカンファレンスのサイトを作って。登壇者の紹介、スケジュール作成、パスの比較、オンライン登録ができるようにしたい。",
+          "title": "カンファレンスの参加登録"
         },
         "frame-stack": {
           "prompt": "主な機能を順番に紹介し、無料体験に案内する製品サイトを作って。",
@@ -2949,6 +2718,34 @@
         "glass-bloom": {
           "prompt": "主な機能、料金、よくある質問への回答を載せた製品ページを作って。",
           "title": "製品概要とよくある質問"
+        },
+        "health-monochrome": {
+          "prompt": "ブティック型の歯科医院のサイトを作って。診療への考え方、治療内容、医師の紹介と予約リクエストの入口がほしい。",
+          "title": "歯科医院"
+        },
+        "hotel-cumulus": {
+          "prompt": "湖のほとりにある家族経営の貸別荘のサイトを作って。部屋とホストを紹介して、宿泊を直接予約できるようにしたい。",
+          "title": "貸別荘の予約"
+        },
+        "hotel-daylight": {
+          "prompt": "ゲントでホストが運営するデザインアパートメント6室のサイトを作って。部屋とホストを紹介して、直接予約をリクエストできるようにしたい。",
+          "title": "デザインアパートの予約"
+        },
+        "professional-halftone": {
+          "prompt": "戦略コンサルティング会社のサイトを作って。インタラクティブなエッセイとパートナー紹介を載せて、初回相談を予約できるようにしたい。",
+          "title": "戦略コンサルティング"
+        },
+        "realestate-axon": {
+          "prompt": "ウォーターフロントのマンション開発のサイトを作って。建物をフロアごとに見て、空き住戸を比較し、内覧を申し込めるようにしたい。",
+          "title": "ウォーターフロントの住宅"
+        },
+        "restaurant-roundel": {
+          "prompt": "地域の家族経営レストランのサイトを作って。日替わりメニューを見て、席の予約やテイクアウトの注文ができるようにしたい。",
+          "title": "レストランの予約"
+        },
+        "saas-glassline": {
+          "prompt": "小さなチーム向けのAI会議アシスタントのサイトを作って。会議の録音、文字起こし、要約の流れを見せて、無料トライアルかデモ予約に誘導したい。",
+          "title": "AI議事録"
         },
         "serif-stack": {
           "prompt": "選んだプロジェクトを活用事例として紹介し、料金へのリンクを載せた製品ページを作って。",
@@ -2991,6 +2788,32 @@
       "updateDesktopToBrowse": "フォルダを参照するには Okou Desktop を更新してください。",
       "upOneLevel": "親フォルダ"
     }
+  },
+  "computers": {
+    "active": "使用中の Okou コンピューター",
+    "busy": "すべての Okou コンピューターが使用中です",
+    "buy": "同時使用の上限を増やす · {{price}}/月",
+    "connect": "コンピューターを接続",
+    "empty": "使用中の Okou コンピューターはありません",
+    "increase": "同時使用の上限を増やす",
+    "limit": "Okou コンピューターの同時使用上限",
+    "manage": "同時使用の上限を管理",
+    "members": "使用状況を見る",
+    "mine": "自分のコンピューター",
+    "noneShared": "共有されたコンピューターはありません",
+    "okou": "Okou コンピューター",
+    "one": "1 つのタスクで 1 台を使用します",
+    "others": "他のメンバー",
+    "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
+    "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
+    "quantity_other": "{{count}} Okou コンピューター",
+    "queued": "タスクは待機中です。空きができると自動で開始します。",
+    "team": "チームのコンピューター",
+    "title": "コンピューター",
+    "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
+    "view": "コンピューターを見る",
+    "waiting": "Okou コンピューターの空きを待っています",
+    "you": "自分"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
@@ -5121,36 +4944,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 同時実行",
-    "concurrentRuns_other": "{{count}} 同時実行数",
-    "description": "使用中の同時実行数を確認し、アップグレードして待ち時間をスキップします。",
+    "concurrentRuns_one": "クラウドコンピューター {{count}} 台",
+    "concurrentRuns_other": "クラウドコンピューター {{count}} 台",
+    "description": "タスクは待機中です。クラウドコンピューターが空き次第、自動的に開始します。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "アドオン",
       "addsToLimit": "現在の制限に追加されます",
       "appliedAfterCheckout": "チェックアウト完了後に適用されます",
-      "buy": "{{price}}/月を購入する",
-      "decreaseQuantity": "同時実行数を減らす",
-      "description": "このワークスペースに専用の同時実行を追加すると、月ごとに請求されます。",
-      "increaseQuantity": "同時実行数を増やす",
+      "buy": "追加 · {{price}}/月",
+      "decreaseQuantity": "クラウドコンピューターの台数を減らす",
+      "description": "ワークスペースに月額制のクラウドコンピューターを追加します。",
+      "increaseQuantity": "クラウドコンピューターの台数を増やす",
       "quantity": "数量",
-      "subscription_one": "{{count}} スロットの月額サブスクリプション",
-      "subscription_other": "{{count}} スロットの月次サブスクリプション",
-      "title": "追加の同時実行性"
+      "subscription_one": "クラウドコンピューター {{count}} 台（月払い）",
+      "subscription_other": "クラウドコンピューター {{count}} 台（月払い）",
+      "title": "クラウドコンピューターを追加"
     },
     "redirecting": "リダイレクト中...",
     "status": {
       "availableNow": "現在利用可能",
-      "inUse_one": "{{limit}} スロットの {{active}} が使用中です",
-      "inUse_other": "{{limit}} スロット中 {{active}} が使用中です"
+      "inUse_one": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中",
+      "inUse_other": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中"
     },
     "tiers": {
       "free": "無料",
       "pro": "プロ",
       "team": "チーム"
     },
-    "title": "リクエストは順番待ちです",
+    "title": "すべてのクラウドコンピューターが使用中です",
     "upgrade": {
       "action": "{{plan}} にアップグレードする",
       "features": {
@@ -5162,7 +4985,9 @@
       "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
       "teamDescription": "Team でより多くのタスクを並行実行。"
-    }
+    },
+    "usageDescription": "クラウドコンピューターは1台につき一度に1つのタスクを処理できます。",
+    "usageTitle": "クラウドコンピューターの使用状況"
   },
   "remoteAccessGuide": {
     "bannerTitle": "リモートアクセスの使い方"
@@ -5175,7 +5000,6 @@
     "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
-    "connect": "接続",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
@@ -5185,29 +5009,23 @@
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
     "download": "ダウンロード",
     "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
-    "failed": "サインインできませんでした。ユーザー名とパスワードを確認してください。",
     "frames": "画面更新",
     "fullscreen": "全画面表示の切り替え",
     "history": "ダウンロード · 60 秒",
     "idle": "最近の画面更新はありません",
     "input": "リモート操作",
     "latency": "往復遅延",
+    "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
-    "password": "パスワード",
     "popout": "新しいタブで開く",
-    "privacy": "コンピューターのログイン情報を入力してください。Okou はパスワードを保存しません。",
     "received": "受信済み",
     "release": "操作を終了",
     "retry": "再接続",
     "sent": "送信済み",
-    "signInTo": "{{name}} にサインイン",
     "stats": "接続統計",
-    "title": "リモートデスクトップ",
-    "unavailable": "画面共有が有効か確認してください。",
+    "title": "デスクトップ",
     "unsupported": "Okou Desktop を更新してください。",
     "upload": "アップロード",
-    "username": "ユーザー名",
-    "view": "デスクトップを表示",
     "watching": "表示のみ"
   },
   "remoteDevices": {
@@ -5237,6 +5055,7 @@
     "deleteDescription": "このデバイスとすべての接続が完全に削除されます。",
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",
+    "devicePermissions": "デバイスの権限",
     "empty": "リモートデバイスはまだありません。",
     "fair": "普通",
     "fast": "快適",
@@ -5283,24 +5102,30 @@
     "shared": "共有中",
     "shareDevice": "コンピュータを共有",
     "sharedWithMe": "自分と共有",
-    "sharingHelp": "メンバーは VNC でデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "slow": "遅延大",
     "specificMembers": "指定したメンバー",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
+      "browser": "ブラウザ",
+      "computer": "Computer",
+      "computerEgress": "コンピューターの接続元",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直接接続",
       "diskUsed": "ディスク使用量",
       "download": "↓ ダウンロード",
       "load": "負荷",
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
+      "relay": "中継",
+      "relayNode": "中継ノード",
       "unavailable": "リソース情報を取得できません",
+      "unknownLocation": "不明",
       "upload": "↑ アップロード"
     },
-    "vnc": "VNC",
     "wholeOrganization": "組織全体"
   },
   "runErrors": {
@@ -5362,6 +5187,7 @@
         "label": "サブスクリプションの使用状況",
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
+        "modelWeeklyLimit": "{{model}} 週間上限",
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
@@ -5424,7 +5250,7 @@
           "title": "好み"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "プロアクティブサービス"
         },
         "tools": {
           "title": "ツール"
@@ -5590,9 +5416,12 @@
         "status": {
           "connected": "接続済み",
           "fiveHour": "5時間",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 残り",
+          "modelWeekly": "{{model}} 週間",
           "stale": "注意",
-          "week": "週"
+          "week": "週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },
@@ -6787,6 +6616,7 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
+      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }
@@ -6805,9 +6635,9 @@
     "apps": {
       "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
       "desktop": {
-        "description": "アプリの操作、コマンドの実行、ローカルファイルの処理",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "コマンドを実行し、ローカルファイルを操作",
+        "macos": "macOS",
+        "title": "パソコン版 {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

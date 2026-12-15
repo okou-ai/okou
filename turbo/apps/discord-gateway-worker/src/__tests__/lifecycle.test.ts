@@ -1,15 +1,12 @@
 import { Response } from "miniflare";
 import { describe, expect, it } from "vitest";
-import {
-  BOT_TOKEN,
-  BOT_USER_ID,
-  MESSAGE_ID,
-  createRelay,
-} from "./relay-fixture";
+import { BOT_TOKEN, BOT_USER_ID, MESSAGE_ID, useRelay } from "./relay-fixture";
 
 describe("Discord Gateway lifecycle", () => {
-  it("resumes the same session after a Reconnect request (op 7)", async () => {
-    const relay = await createRelay();
+  const sharedRelay = useRelay();
+
+  it("resumes the same session after a Reconnect request (op 7)", async (context) => {
+    const relay = sharedRelay.session(context);
     const gateway = await relay.start();
     gateway.hello();
     await gateway.next(2);
@@ -27,8 +24,8 @@ describe("Discord Gateway lifecycle", () => {
     });
   });
 
-  it("resumes rather than identifying after a resumable Invalid Session (op 9 d=true)", async () => {
-    const relay = await createRelay();
+  it("resumes rather than identifying after a resumable Invalid Session (op 9 d=true)", async (context) => {
+    const relay = sharedRelay.session(context);
     const gateway = await relay.start();
     gateway.hello();
     await gateway.next(2);
@@ -49,17 +46,13 @@ describe("Discord Gateway lifecycle", () => {
     ).toBe(false);
   }, 15_000);
 
-  it("identifies again after an invalid sequence close instead of resuming it", async () => {
-    const relay = await createRelay();
+  it("identifies again after an invalid sequence close instead of resuming it", async (context) => {
+    const relay = sharedRelay.session(context);
     const gateway = await relay.start();
     gateway.hello();
     await gateway.next(2);
     gateway.ready("invalid-sequence-session");
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({ resumable: true });
+    await relay.waitForHealth({ resumable: true });
     gateway.socket.close(4007, "Invalid sequence");
 
     const replacement = await relay.connections.next();
@@ -72,17 +65,13 @@ describe("Discord Gateway lifecycle", () => {
     );
   }, 10_000);
 
-  it("identifies a new session after close 4009 (session timed out)", async () => {
-    const relay = await createRelay();
+  it("identifies a new session after close 4009 (session timed out)", async (context) => {
+    const relay = sharedRelay.session(context);
     const gateway = await relay.start();
     gateway.hello();
     await gateway.next(2);
     gateway.ready("timed-out-session");
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({ resumable: true });
+    await relay.waitForHealth({ resumable: true });
 
     gateway.socket.close(4009, "Session timed out");
     const replacement = await relay.connections.next();
@@ -95,8 +84,8 @@ describe("Discord Gateway lifecycle", () => {
     ).toBe(false);
   }, 20_000);
 
-  it("stops when READY belongs to another application", async () => {
-    const relay = await createRelay();
+  it("stops when READY belongs to another application", async (context) => {
+    const relay = sharedRelay.session(context);
     const gateway = await relay.start();
     gateway.hello();
     await gateway.next(2);
@@ -112,39 +101,34 @@ describe("Discord Gateway lifecycle", () => {
       },
     });
 
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({
-        running: false,
-        resumable: false,
-        fatal: "application-mismatch",
-      });
+    await relay.waitForHealth({
+      running: false,
+      resumable: false,
+      fatal: "application-mismatch",
+    });
     expect(relay.opened).toHaveLength(1);
   });
 
-  it.each([401, 403])(
+  it.for([401, 403])(
     "stops without connecting when Gateway discovery returns %i",
-    async (status) => {
-      const relay = await createRelay();
+    async (status, context) => {
+      const relay = sharedRelay.session(context);
       relay.gatewayReply = () => {
         return new Response(null, { status });
       };
       expect((await relay.request("/start")).status).toBe(200);
       await relay.discoveries.next();
 
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({ running: false, fatal: "gateway-authentication" });
+      await relay.waitForHealth({
+        running: false,
+        fatal: "gateway-authentication",
+      });
       expect(relay.opened).toEqual([]);
     },
   );
 
-  it("waits for Retry-After when Gateway discovery is rate limited", async () => {
-    const relay = await createRelay();
+  it("waits for Retry-After when Gateway discovery is rate limited", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.gatewayReply = () => {
       relay.gatewayReply = null;
       return new Response(null, {
@@ -166,8 +150,8 @@ describe("Discord Gateway lifecycle", () => {
     expect(await relay.health()).toMatchObject({ running: true, fatal: null });
   }, 15_000);
 
-  it("connects as one shard when Discord merely recommends more shards", async () => {
-    const relay = await createRelay();
+  it("connects as one shard when Discord merely recommends more shards", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.gatewayMetadata.shards = 2;
     const gateway = await relay.start();
     gateway.hello();

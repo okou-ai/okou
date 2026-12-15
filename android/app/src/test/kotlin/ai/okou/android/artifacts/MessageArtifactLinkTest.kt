@@ -240,7 +240,7 @@ class MessageArtifactLinkTest {
             "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx",
             staging?.canonicalLink,
         )
-        assertEquals(ArtifactKind.Presentation, staging?.kind)
+        assertEquals(ArtifactKind.PresentationFile, staging?.kind)
     }
 
     @Test

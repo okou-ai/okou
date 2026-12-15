@@ -1,5 +1,5 @@
+import { command, type Command, type Computed } from "ccstate";
 import { settle } from "../utils";
-import { command } from "ccstate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -32,108 +32,69 @@ async function ownerResponse<T>(operation: Promise<T>) {
   }
   throw error;
 }
-const list$ = command(({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  return ownerResponse(
-    set(
-      readHostedSiteDomains$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.siteDomains)),
-      },
-      signal,
-    ),
+function ownerDomainHandler<TParams extends object, TResult>(
+  params$: Computed<TParams>,
+  service$: Command<
+    Promise<TResult>,
+    [{ readonly orgId: string; readonly userId: string } & TParams, AbortSignal]
+  >,
+) {
+  return authRoute(
+    ownerAuth,
+    command(({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      return ownerResponse(
+        set(
+          service$,
+          { ...get(organizationAuthContext$), ...get(params$) },
+          signal,
+        ),
+      );
+    }),
   );
-});
-const setup$ = command(({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  return ownerResponse(
-    set(
-      readHostedSiteDomainSetup$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.siteDomainSetup)),
-      },
-      signal,
-    ),
+}
+
+function ownerDomainMutationHandler<
+  TParams extends object,
+  TBody extends object,
+  TError,
+  TResult,
+>(
+  params$: Computed<TParams>,
+  body$: Computed<
+    Promise<
+      | { readonly ok: true; readonly data: TBody }
+      | { readonly ok: false; readonly response: TError }
+    >
+  >,
+  service$: Command<
+    Promise<TResult>,
+    [
+      { readonly orgId: string; readonly userId: string } & TParams & TBody,
+      AbortSignal,
+    ]
+  >,
+) {
+  return authRoute(
+    ownerAuth,
+    command(async ({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      const body = await get(body$);
+      signal.throwIfAborted();
+      if (!body.ok) {
+        return body.response;
+      }
+      return ownerResponse(
+        set(
+          service$,
+          { ...get(organizationAuthContext$), ...get(params$), ...body.data },
+          signal,
+        ),
+      );
+    }),
   );
-});
-const add$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(bodyResultOf(hostContract.addSiteDomain));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return ownerResponse(
-    set(
-      addHostedSiteDomain$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.addSiteDomain)),
-        ...body.data,
-      },
-      signal,
-    ),
-  );
-});
-const verify$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(bodyResultOf(hostContract.verifySiteDomain));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return ownerResponse(
-    set(
-      verifyHostedSiteDomain$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.verifySiteDomain)),
-        ...body.data,
-      },
-      signal,
-    ),
-  );
-});
-const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(bodyResultOf(hostContract.removeSiteDomain));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return ownerResponse(
-    set(
-      removeHostedSiteDomain$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.removeSiteDomain)),
-        ...body.data,
-      },
-      signal,
-    ),
-  );
-});
-const select$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(bodyResultOf(hostContract.selectSiteDomain));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return ownerResponse(
-    set(
-      selectHostedSiteDomain$,
-      {
-        ...get(organizationAuthContext$),
-        ...get(pathParamsOf(hostContract.selectSiteDomain)),
-        ...body.data,
-      },
-      signal,
-    ),
-  );
-});
+}
+
 const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   return {
@@ -165,23 +126,51 @@ const ownerAuth = {
   missingOrganizationStatus: 401,
 } as const;
 export const hostedSiteDomainRoutes: readonly RouteEntry[] = [
-  { route: hostContract.siteDomains, handler: authRoute(ownerAuth, list$) },
+  {
+    route: hostContract.siteDomains,
+    handler: ownerDomainHandler(
+      pathParamsOf(hostContract.siteDomains),
+      readHostedSiteDomains$,
+    ),
+  },
   {
     route: hostContract.siteDomainSetup,
-    handler: authRoute(ownerAuth, setup$),
+    handler: ownerDomainHandler(
+      pathParamsOf(hostContract.siteDomainSetup),
+      readHostedSiteDomainSetup$,
+    ),
   },
-  { route: hostContract.addSiteDomain, handler: authRoute(ownerAuth, add$) },
+  {
+    route: hostContract.addSiteDomain,
+    handler: ownerDomainMutationHandler(
+      pathParamsOf(hostContract.addSiteDomain),
+      bodyResultOf(hostContract.addSiteDomain),
+      addHostedSiteDomain$,
+    ),
+  },
   {
     route: hostContract.verifySiteDomain,
-    handler: authRoute(ownerAuth, verify$),
+    handler: ownerDomainMutationHandler(
+      pathParamsOf(hostContract.verifySiteDomain),
+      bodyResultOf(hostContract.verifySiteDomain),
+      verifyHostedSiteDomain$,
+    ),
   },
   {
     route: hostContract.removeSiteDomain,
-    handler: authRoute(ownerAuth, remove$),
+    handler: ownerDomainMutationHandler(
+      pathParamsOf(hostContract.removeSiteDomain),
+      bodyResultOf(hostContract.removeSiteDomain),
+      removeHostedSiteDomain$,
+    ),
   },
   {
     route: hostContract.selectSiteDomain,
-    handler: authRoute(ownerAuth, select$),
+    handler: ownerDomainMutationHandler(
+      pathParamsOf(hostContract.selectSiteDomain),
+      bodyResultOf(hostContract.selectSiteDomain),
+      selectHostedSiteDomain$,
+    ),
   },
   { route: hostContract.resolveCustomDomain, handler: resolve$ },
   { route: hostContract.customDomainProbe, handler: probe$ },

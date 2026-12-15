@@ -34,6 +34,17 @@
       let parts = url.path.split(separator: "/").map(String.init)
       guard parts.first == "api" else { return "{}" }
       let segments = Array(parts.dropFirst())
+      if segments.count == 5, segments[0] == "chat-threads", segments[1] == Self.threadID,
+        segments[2] == "inputs", UUID(uuidString: segments[3]) != nil, segments[4] == "status"
+      {
+        return """
+          {"threadId":"\(Self.threadID)","eventId":"\(segments[3])","status":"unavailable",
+           "input":null,"replacement":null,"runId":null,"terminal":null}
+          """
+      }
+      if segments == ["chat", "events"], request.httpMethod == "POST" {
+        return #"{"threadId":"\#(Self.threadID)"}"#
+      }
       if let computer = computerAuthorizationResponseJSON(segments: segments, host: host) {
         return computer
       }

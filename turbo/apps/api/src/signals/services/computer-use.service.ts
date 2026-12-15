@@ -7,8 +7,10 @@ import {
   NODE_DELEGATE_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
+  NODE_TRICKLE_CAPABILITY,
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
+  NODE_SCREEN_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
@@ -53,6 +55,7 @@ import {
   NODE_HOST_SESSION_PREFIX,
   generateNodeHostCredential,
   isNodeHostSessionId,
+  checkPresenceAuthority$,
   resolveComputerUseHost$,
   verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
@@ -179,17 +182,6 @@ function normalizeHostPermissions(
   };
 }
 
-// Standalone hosts advertised tunnel v2 before adding paired VNC in 1.9.0.
-export function supportsScreenSharing(
-  sessionId: string,
-  appVersion: string,
-): boolean {
-  return (
-    !isNodeHostSessionId(sessionId) ||
-    desktopVersionIsSupported(appVersion, "1.9.0")
-  );
-}
-
 function hostMinimumSupportedVersion(sessionId: string | null): string | null {
   return sessionId !== null && isNodeHostSessionId(sessionId)
     ? nodeMinimumSupportedVersion()
@@ -230,13 +222,39 @@ export const hostAvailabilityFields = Object.freeze({
   livenessMode: computerUseHosts.livenessMode,
 });
 
+type AvailabilityHost = Pick<
+  ComputerUseHostRow,
+  keyof typeof hostAvailabilityFields
+>;
+
+function presenceAuthority(
+  host: AvailabilityHost,
+  now: Date,
+): ComputerUseHostAuthority | undefined {
+  if (
+    host.livenessMode === "heartbeat" ||
+    !host.sessionId ||
+    !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now)
+  ) {
+    return undefined;
+  }
+  return {
+    hostId: host.id,
+    orgId: host.orgId,
+    userId: host.userId,
+    sessionId: host.sessionId,
+    connectionGeneration: host.connectionGeneration,
+  };
+}
+
 /** Presence replaces only liveness; current server-owned authority is still required. */
 export const computerUseHostAvailability$ = command(
   async (
     { set },
-    host: Pick<ComputerUseHostRow, keyof typeof hostAvailabilityFields>,
+    host: AvailabilityHost,
     now: Date,
     signal: AbortSignal,
+    sessions?: ReadonlyMap<string, Date | null>,
   ): Promise<HostAvailability> => {
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
@@ -245,24 +263,12 @@ export const computerUseHostAvailability$ = command(
     if (host.livenessMode === "heartbeat") {
       return { online: computerUseHostIsOnline(host, now) };
     }
-    if (
-      !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now) ||
-      !host.sessionId
-    ) {
+    const authority = presenceAuthority(host, now);
+    if (!authority) {
       return { online: false };
     }
     const authorization = await settle(
-      set(
-        resolveComputerUseHost$,
-        {
-          hostId: host.id,
-          orgId: host.orgId,
-          userId: host.userId,
-          sessionId: host.sessionId,
-          connectionGeneration: host.connectionGeneration,
-        },
-        signal,
-      ),
+      set(checkPresenceAuthority$, authority, sessions, signal),
       signal,
     );
     if (!authorization.ok) {
@@ -280,9 +286,7 @@ export const computerUseHostAvailability$ = command(
       }
       throw authorization.error;
     }
-    const authorized = authorization.value;
-
-    if (authorized === null) {
+    if (!authorization.value) {
       return { online: false };
     }
     const span = trace
@@ -442,7 +446,6 @@ interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly osVersion: string;
   readonly supportedCapabilities: readonly string[];
   readonly permissions: ComputerUseHostRow["permissions"];
-  readonly localPort?: number | null;
 }
 
 export const startComputerUseHost$ = command(
@@ -497,7 +500,6 @@ export const startComputerUseHost$ = command(
           livenessMode,
           status: "online",
           lastSeenAt: now,
-          localPort: params.localPort ?? null,
           createdAt: now,
           updatedAt: now,
         })
@@ -523,7 +525,6 @@ export const startComputerUseHost$ = command(
             livenessMode,
             status: "online",
             lastSeenAt: now,
-            localPort: params.localPort ?? null,
             updatedAt: now,
           },
         })
@@ -725,7 +726,6 @@ export const startNodeComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
-      readonly localPort?: number | null;
     },
     signal: AbortSignal,
   ): Promise<
@@ -908,12 +908,12 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   return {
     ownerId: host.userId,
     managed,
+    trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
     webRtc:
       (!managed ||
         delegatedOwner ||
         host.supportedCapabilities.includes(NODE_MANAGED_RTC_CAPABILITY)) &&
       host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
-    localPort: managed ? null : host.localPort,
   };
 }
 
@@ -994,7 +994,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly webRtc: boolean;
-        readonly localPort: number | null;
+        readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
       }
@@ -1072,20 +1072,11 @@ export const resolveGrantedNodeAccess$ = command(
 
 function supportsBrowserService(
   host: ComputerUseHostRow,
-  params: {
-    remoteDesktop?: boolean;
-    terminal?: boolean;
-    requiredCapability: string;
-    services: readonly RemoteService[];
-  },
+  params: NodeAccessParams,
 ) {
   if (
-    params.remoteDesktop &&
-    (!host.sessionId || !supportsScreenSharing(host.sessionId, host.appVersion))
-  ) {
-    return false;
-  }
-  if (
+    (params.services.includes("desktop") &&
+      !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
     !host.supportedCapabilities.includes(params.requiredCapability) ||
     (params.terminal &&
       !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
@@ -1099,10 +1090,8 @@ function supportsBrowserService(
 
 export const resolveBrowserNodeAccess$ = command(
   async (
-    { get, set },
-    params: NodeAccessParams & {
-      readonly remoteDesktop?: boolean;
-    },
+    { set },
+    params: NodeAccessParams,
     signal: AbortSignal,
   ): Promise<
     | {
@@ -1113,35 +1102,14 @@ export const resolveBrowserNodeAccess$ = command(
         readonly managed: boolean;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
-        readonly localPort: number | null;
+        readonly trickle: boolean;
       }
     | { readonly status: "not_found" }
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
     const now = nowDate();
-    const [existing] = await get(db$)
-      .select({
-        id: computerUseHosts.id,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.targetHostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          or(
-            eq(computerUseHosts.userId, params.userId),
-            sharedConnection(params),
-          ),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return { status: "not_found" };
-    }
-    const { onlineHosts } = await set(
+    const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
       {
         orgId: params.orgId,
@@ -1153,6 +1121,9 @@ export const resolveBrowserNodeAccess$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!hasHosts) {
+      return { status: "not_found" };
+    }
     const host = onlineHosts.find((candidate) => {
       return candidate.id === params.targetHostId;
     });
@@ -1175,7 +1146,8 @@ export const resolveBrowserNodeAccess$ = command(
     const ownerSession =
       !transport.managed ||
       host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY) ||
-      params.terminal === true;
+      params.terminal === true ||
+      params.services.includes("desktop");
     return {
       status: "allowed",
       hostId: host.id,
@@ -1224,7 +1196,6 @@ export const heartbeatComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
-      readonly localPort?: number | null;
     },
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
@@ -1244,15 +1215,12 @@ export const heartbeatComputerUseHost$ = command(
     }
 
     const now = nowDate();
-    const nextLocalPort =
-      params.localPort !== undefined ? params.localPort : host.localPort;
     const stateChanged =
       (!host.nameCustomized && host.displayName !== displayName) ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
-      !samePermissions(host.permissions, params.permissions) ||
-      host.localPort !== nextLocalPort;
+      !samePermissions(host.permissions, params.permissions);
     if (!stateChanged && computerUseHostLivenessIsFresh(host, now)) {
       return { status: "ok", hostId: host.id, hasPendingCommands: false };
     }
@@ -1265,7 +1233,6 @@ export const heartbeatComputerUseHost$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
-        localPort: nextLocalPort,
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
@@ -1305,7 +1272,6 @@ export const stopComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         status: "offline",
-        localPort: null,
         localToken: null,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
@@ -1360,12 +1326,39 @@ export const listComputerUseHosts$ = command(
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
+    // Recheck all listed sessions in one snapshot. A replaced generation
+    // must stay offline even when its old presence channel is still active.
+    const conditions = hosts.flatMap((host) => {
+      const authority = presenceAuthority(host, now);
+      return authority ? [computerUseHostAuthorityCondition(authority)] : [];
+    });
+    const current = conditions.length
+      ? await db
+          .select({
+            id: computerUseHosts.id,
+            validatedAt: computerUseHosts.sessionValidatedAt,
+          })
+          .from(computerUseHosts)
+          .where(or(...conditions))
+      : [];
+    signal.throwIfAborted();
+    const sessions = new Map(
+      current.map((row) => {
+        return [row.id, row.validatedAt];
+      }),
+    );
     return {
       hosts: await joinAll(
         hosts.map(async (host) => {
           return serializeHost(
             host,
-            await set(computerUseHostAvailability$, host, now, signal),
+            await set(
+              computerUseHostAvailability$,
+              host,
+              now,
+              signal,
+              sessions,
+            ),
           );
         }),
       ),

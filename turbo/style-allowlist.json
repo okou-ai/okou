@@ -605,10 +605,10 @@
     {
       "file": "apps/platform/src/views/okou-page/remote-desktop.tsx",
       "token": "ph-no-capture",
-      "count": 2,
+      "count": 1,
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker on the credentials form and remote framebuffer to exclude both subtrees from autocapture.",
+      "rationale": "PostHog checks this marker to exclude the remote framebuffer from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

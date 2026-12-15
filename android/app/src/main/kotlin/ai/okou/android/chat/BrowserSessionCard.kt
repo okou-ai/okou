@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.api.boundedTransportRetryDelayMillis
@@ -32,7 +33,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,14 +53,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal val LocalBrowserSessions = staticCompositionLocalOf<BrowserSessionModel?> { null }
-
 @Composable
 internal fun BrowserSessionCard(
     block: ConversationActionBlock.BrowserSession,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalBrowserSessions.current
+    val model = LocalConversationActionCards.current?.browserSessions
     val waitingForModel = model == null && LocalConversationCardModelsPending.current
     var resumeToken by remember(model, block.threadId) { mutableStateOf<Int?>(null) }
     var nextResumeToken by remember(model, block.threadId) { mutableIntStateOf(0) }
@@ -166,7 +164,12 @@ private fun BrowserSessionScreenshot(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         val edge = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtMost(2048) }
-        val url = remember(source) { source?.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl) }
+        val url =
+            remember(source) {
+                source?.toHttpUrlOrNull()?.takeIf {
+                    isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                }
+            }
         val version =
             remember(url, threadId) { url?.let { imageVersion("browser-session:$threadId", it) } }
         val cached =

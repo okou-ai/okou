@@ -2,7 +2,7 @@ import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { command } from "ccstate";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { contentBundleKey } from "@okouai/core/content-bundle";
-import { env, envSingleton } from "../../lib/env";
+import { envSingleton } from "../../lib/env";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { signContentBundleGetUrls$ } from "../external/s3";
 import type {
@@ -15,10 +15,7 @@ const SIGNING_BUCKET_MS = 24 * 60 * 60 * 1000;
 
 // Only completed signatures for already selected immutable bundles are shared.
 const contentBundleUrlCache = envSingleton(() => {
-  return {
-    bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-    recent: new Map<string, string>(),
-  };
+  return new Map<string, string>();
 });
 
 export function selectExecutionContentBundles(
@@ -72,10 +69,10 @@ export const signExecutionContentBundles$ = command(
     readonly signingMs: number | undefined;
   }> => {
     signal.throwIfAborted();
-    const { bucket, recent } = contentBundleUrlCache();
+    const recent = contentBundleUrlCache();
     const clock = nowDate();
     const startedAt = monotonicNow();
-    // The SDK's 48-hour lifetime leaves at least 24 hours in every UTC bucket.
+    // The 48-hour lifetime leaves at least 24 hours in every UTC bucket.
     const signingAt =
       Math.floor(clock.getTime() / SIGNING_BUCKET_MS) * SIGNING_BUCKET_MS;
     const prefix = `${signingAt}:`;
@@ -97,7 +94,6 @@ export const signExecutionContentBundles$ = command(
     if (missing.length > 0) {
       const signed = await set(
         signContentBundleGetUrls$,
-        bucket,
         missing.map(contentBundleKey),
         new Date(signingAt),
         signal,

@@ -425,7 +425,7 @@ describe("mcp-elicitation validators and URL codec", () => {
     });
   });
 
-  it("formats human-readable and machine-parseable accept and decline messages", () => {
+  it("formats human-readable and machine-parseable messages for all response actions", () => {
     const accepted = formatElicitationIntentMessage({
       elicitationId: REQUEST_ID,
       title: GOOGLE_GMAIL_PAYLOAD.title,
@@ -451,6 +451,17 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(declined).toContain('Declined "Use this data?".');
     expect(declined).toContain(
       `{"elicitationId":"${REQUEST_ID}","action":"decline"}`,
+    );
+
+    const canceled = formatElicitationIntentMessage({
+      elicitationId: REQUEST_ID,
+      title: GOOGLE_GMAIL_PAYLOAD.title,
+      action: "cancel",
+      requestedSchema: GOOGLE_GMAIL_PAYLOAD.requestedSchema,
+    });
+    expect(canceled).toContain('Canceled "Use this data?".');
+    expect(canceled).toContain(
+      `{"elicitationId":"${REQUEST_ID}","action":"cancel"}`,
     );
 
     const fenced = formatElicitationIntentMessage({

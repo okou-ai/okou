@@ -72,6 +72,7 @@ const envelopeSchema = object({
   schemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
   hash: string().regex(/^sha256:[a-f0-9]{64}$/u),
   entries: array(zUnknown()).max(MAX_ENTRIES),
+  absentSlugs: array(slug).max(MAX_ENTRIES).optional(),
 });
 
 type RunCatalogRow = Infer<typeof runCatalogRowSchema>;
@@ -83,7 +84,8 @@ interface CatalogCapture {
 
 export interface RunCatalogSnapshot extends CatalogCapture {
   readonly rows: ReadonlyMap<string, RunCatalogRow>;
-  readonly slugs: readonly string[];
+  readonly absentSlugs: ReadonlySet<string>;
+  readonly coveredSlugs: readonly string[];
 }
 
 interface WarmupState {
@@ -134,20 +136,44 @@ export const publishRunCatalogSnapshot$ = command(
     const rows = await db
       .with(hotSlugs)
       .select({
+        hotSlug: hotSlugs.slug,
         entry: connectorCatalogExecutionColumns,
-        skillPublication: connectorCatalogSkillPublicationColumns,
+        bundle: connectorCatalogSkillPublicationColumns.bundle,
+        sourceVersionId:
+          connectorCatalogSkillPublicationColumns.sourceVersionId,
       })
-      .from(connectorCatalogEntries)
-      .innerJoin(
-        hotSlugs,
+      .from(hotSlugs)
+      .leftJoin(
+        connectorCatalogEntries,
         and(
           eq(connectorCatalogEntries.slug, hotSlugs.slug),
           eq(connectorCatalogEntries.hash, capture.hash),
         ),
       );
     signal.throwIfAborted();
-    const entries = rows.filter(hasPreparedSkill);
-    const raw = Buffer.from(JSON.stringify({ ...capture, entries }));
+    const entries: RunCatalogRow[] = [];
+    const absentSlugs: string[] = [];
+    for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
+      if (entry === null) {
+        const parsed = slug.safeParse(hotSlug);
+        if (parsed.success) {
+          absentSlugs.push(parsed.data);
+        }
+        continue;
+      }
+      // An incomplete bundled Skill can be backfilled at this same hash.
+      const row = { entry, skillPublication: { bundle, sourceVersionId } };
+      if (hasPreparedSkill(row)) {
+        entries.push(row);
+      }
+    }
+    const raw = Buffer.from(
+      JSON.stringify({
+        ...capture,
+        entries,
+        absentSlugs: absentSlugs.length > 0 ? absentSlugs : undefined,
+      }),
+    );
     if (raw.byteLength > MAX_RAW_BYTES) {
       log.warn("Run catalog snapshot exceeds raw size limit", {
         hash: capture.hash,
@@ -215,6 +241,14 @@ async function decodeSnapshot(
   ) {
     throw new Error("Run catalog snapshot identity mismatch");
   }
+  // Older immutable v1 objects only establish coverage for positive entries.
+  const absentSlugs = new Set(decoded.absentSlugs);
+  if (
+    absentSlugs.size !== (decoded.absentSlugs?.length ?? 0) ||
+    decoded.entries.length + absentSlugs.size > MAX_ENTRIES
+  ) {
+    throw new Error("Invalid Run catalog snapshot coverage");
+  }
   const rows = new Map<string, RunCatalogRow>();
   for (const [index, payload] of decoded.entries.entries()) {
     if (index > 0 && index % DECODE_BATCH_SIZE === 0) {
@@ -222,12 +256,21 @@ async function decodeSnapshot(
       await setImmediate(undefined, { signal });
     }
     const row = runCatalogRowSchema.parse(payload);
-    if (rows.has(row.entry.slug) || !hasPreparedSkill(row)) {
+    if (
+      rows.has(row.entry.slug) ||
+      absentSlugs.has(row.entry.slug) ||
+      !hasPreparedSkill(row)
+    ) {
       throw new Error("Invalid Run catalog snapshot entry");
     }
     rows.set(row.entry.slug, row);
   }
-  return { ...capture, rows, slugs: [...rows.keys()] };
+  return {
+    ...capture,
+    rows,
+    absentSlugs,
+    coveredSlugs: [...rows.keys(), ...absentSlugs],
+  };
 }
 
 /** Return only newly started work. The caller owns its detached lifetime. */

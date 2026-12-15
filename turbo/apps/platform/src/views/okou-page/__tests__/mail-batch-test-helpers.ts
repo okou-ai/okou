@@ -2,6 +2,7 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailDraftBatchSchema,
@@ -208,6 +209,43 @@ export function mailResponse(id: string, draft: MailDraft) {
   };
 }
 
+type ReviewRead = (
+  id: string,
+) => MailDraft | undefined | Promise<MailDraft | undefined>;
+
+function mailReviewStream(ids: readonly string[], read: ReviewRead) {
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      await Promise.all(
+        ids.map(async (mailDraftId) => {
+          const value = await read(mailDraftId);
+          const draft = value ? mailReviewDraftSchema.parse(value) : null;
+          controller.enqueue(
+            encoder.encode(JSON.stringify({ mailDraftId, draft }) + "\n"),
+          );
+        }),
+      );
+      controller.close();
+    },
+  });
+}
+
+export function mockMailReviews(context: TestContext, read: ReviewRead) {
+  const requests: string[] = [];
+  context.mocks.api(mailContract.reviewBatch, ({ params, respond }) => {
+    requests.push(params.batchId);
+    const batch = context.store.get(storedBatches$).get(params.batchId);
+    if (!batch) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
+      });
+    }
+    return respond(200, mailReviewStream(batch.mailDraftIds, read));
+  });
+  return requests;
+}
+
 /** API-owned mail state; every write recorded here is an actual HTTP action. */
 export function installBatchMailApi(
   context: TestContext,
@@ -273,9 +311,12 @@ export function installBatchMailApi(
     return respond(204);
   });
 
+  const reviews = mockMailReviews(context, (id) => {
+    return drafts.get(id);
+  });
   const batchReads = mockBatchReads(context, drafts);
 
-  return { drafts, reads, sends, discards, batchReads };
+  return { drafts, reads, reviews, sends, discards, batchReads };
 }
 
 export function mailButton(

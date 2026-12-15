@@ -166,7 +166,7 @@ describe("okou connector permission-request command", () => {
     mockConsoleError.mockClear();
   });
 
-  it("explains custom unknown-endpoint outcomes in permission-request help", async () => {
+  it("explains callback authorship and custom unknown-endpoint outcomes in permission-request help", async () => {
     const previous = permissionRequestCommand.configureOutput();
     let help = "";
     permissionRequestCommand.configureOutput({
@@ -183,6 +183,8 @@ describe("okou connector permission-request command", () => {
       permissionRequestCommand.configureOutput(previous);
     }
     const text = help.replace(/\s+/gu, " ");
+    expect(text).toContain("--callback-prompt as the next user message");
+    expect(text).toContain("in the user's language and voice");
     expect(text).toContain("Neither label alone means access was denied");
     expect(text).toContain("allow needs no additional permission approval");
     expect(text).toContain(
@@ -371,6 +373,56 @@ describe("okou connector permission-request command", () => {
       "no SigV4 signature was validated and no AWS request was sent",
     );
     expect(output).toContain("[Manage AWS permissions]");
+  });
+
+  it.each([
+    { name: "missing", flags: [] },
+    { name: "blank", flags: ["--callback-prompt", "   "] },
+    {
+      name: "placeholder",
+      flags: ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"],
+    },
+  ])(
+    "rejects a $name next step before printing a Web Chat grant link",
+    async ({ flags }) => {
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
+      await expect(
+        permissionRequestCommand.parseAsync([
+          "node",
+          "cli",
+          "slack",
+          "--permission",
+          SLACK_READ_PERMISSION,
+          "--url",
+          SLACK_READ_URL,
+          ...flags,
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+        "--callback-prompt",
+      );
+      expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
+        "action=allow",
+      );
+    },
+  );
+
+  it("requires a next step before requesting browser authorization in Web Chat", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
+    await expect(
+      permissionRequestCommand.parseAsync([
+        "node",
+        "cli",
+        "browser",
+        "--permission",
+        "browser:write",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "--callback-prompt",
+    );
   });
 
   it("includes the current thread and callback prompt in the Run member grant URL", async () => {
@@ -982,7 +1034,7 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
-  it("adds the standard optional callback to browser authorization", async () => {
+  it("adds the required Web Chat callback to browser authorization", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
     vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);

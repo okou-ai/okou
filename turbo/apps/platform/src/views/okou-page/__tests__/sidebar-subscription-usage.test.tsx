@@ -491,7 +491,6 @@ test("A weekly ChatGPT fallback reset preserves the weekly row and tooltip witho
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
   expect(within(codex).getByText("Weekly limit")).toBeInTheDocument();
   expect(within(codex).getByText("—")).toBeInTheDocument();
-  expect(within(codex).queryByText("Usage unavailable")).toBeNull();
   const meter = within(codex).getByRole("meter", {
     name: "ChatGPT Weekly limit remaining",
   });
@@ -541,7 +540,6 @@ test("Expired Google AI accounts without live usage are omitted from sidebar sub
   expect(
     within(panel).queryByRole("region", { name: /Google AI/i }),
   ).toBeNull();
-  expect(within(panel).queryByText("Usage unavailable")).toBeNull();
 });
 
 test.each([
@@ -593,3 +591,103 @@ test.each([
     });
   },
 );
+
+test("Claude model-scoped weekly limit renders a dedicated meter and tooltip without lowering overall sidebar summary", async () => {
+  mockNow(new Date(timestamp), context.signal);
+  vi.stubEnv("TZ", "UTC");
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      return vi.unstubAllEnvs();
+    },
+    { once: true },
+  );
+  context.mocks.data.userPreferences({ timezone: "UTC", locale: "en-US" });
+  const thursday = "2026-03-12T15:00:00Z";
+  const friday = "2026-03-13T19:00:00Z";
+  const saturday = "2026-03-14T18:00:00Z";
+  context.mocks.data.personalModelProviders([
+    account("Claude", {
+      fiveHour: quota(88, 5, thursday),
+      weekly: quota(76, 168, friday),
+      modelWindows: [
+        {
+          key: "fable",
+          label: "Fable",
+          ...quota(0, 168, saturday),
+        },
+      ],
+    }),
+  ]);
+  await visit();
+
+  // Exhausted Fable must not switch the collapsed rail into low-usage warning
+  // or misreport overall Claude remaining percentage.
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("Claude: 76% left");
+
+  const claude = within(panel).getByRole("region", { name: "Claude usage" });
+  expect(within(claude).getAllByRole("meter")).toHaveLength(3);
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude 5-hour limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "88");
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude Weekly limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "76");
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude Fable weekly limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(within(claude).getByText("Fable weekly limit")).toBeInTheDocument();
+  expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
+
+  const target = await action("Claude usage", claude);
+  target.focus();
+  await screen.findByText(/Mar 14, 2026.*6:00 PM UTC/u);
+  await expect(
+    screen.findAllByText("Fable weekly limit"),
+  ).resolves.toHaveLength(2);
+});
+
+test("Exhausted overall Claude weekly quota clamps both 5-hour and model-scoped weekly meters to zero", async () => {
+  mockNow(new Date(timestamp), context.signal);
+  const thursday = "2026-03-12T15:00:00Z";
+  const friday = "2026-03-13T19:00:00Z";
+  context.mocks.data.personalModelProviders([
+    account("Claude", {
+      fiveHour: quota(80, 5, thursday),
+      weekly: quota(0, 168, friday),
+      modelWindows: [
+        {
+          key: "fable",
+          label: "Fable",
+          ...quota(45, 168, null),
+        },
+      ],
+    }),
+  ]);
+  await visit();
+
+  const { panel } = await preview(low);
+  const claude = within(panel).getByRole("region", { name: "Claude usage" });
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude 5-hour limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude Weekly limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(
+    within(claude).getByRole("meter", {
+      name: "Claude Fable weekly limit remaining",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+});

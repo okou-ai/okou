@@ -3,92 +3,14 @@
     "close": "Tutup"
   },
   "activity": {
-    "codex": {
-      "codexError": "Galat Codex",
-      "commandStatus": "Perintah {{status}}",
-      "contextCompaction": "Konteks dipadatkan",
-      "error": "Galat: {{error}}",
-      "fileChangeKind": "ubah",
-      "fileOperationCompleted": "Operasi file selesai",
-      "fileOperationStatus": "Operasi file {{status}}",
-      "fileReadCompleted": "Pembacaan file selesai",
-      "fileReadStatus": "Pembacaan file {{status}}",
-      "filesChanged": "[files] File yang berubah:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "item",
-      "moreChanges_one": "- ... +{{count}} perubahan lagi",
-      "moreChanges_other": "- ... +{{count}} perubahan lagi",
-      "moreSteps_one": "- ... +{{count}} langkah lagi",
-      "moreSteps_other": "- ... +{{count}} langkah lagi",
-      "planPrefix": "[plan]",
-      "planStatus": {
-        "completed": "selesai",
-        "inProgress": "sedang berlangsung",
-        "pending": "tertunda",
-        "step": "langkah"
-      },
-      "status": "Status: {{status}}",
-      "statusDetail": "status: {{status}}",
-      "subAgentActivity": {
-        "completed": "Subagen selesai",
-        "interacted": "Berinteraksi dengan subagen",
-        "interrupted": "Subagen dihentikan",
-        "started": "Subagen dimulai"
-      },
-      "turnFailed": "Giliran gagal",
-      "turnStatus": "Giliran {{status}}",
-      "warning": "[warning] {{message}}",
-      "warningFallback": "Peringatan Codex"
-    },
     "context": {
-      "access": "Akses",
-      "cleanupPaths": "Jalur pembersihan",
-      "environmentMapping": "Pemetaan Lingkungan",
-      "featureFlags": "Flag Fitur",
-      "filterSkills": "Filter skill berdasarkan nama atau jalur",
-      "firewalls": "Firewall",
-      "mountKind": {
-        "instructions": "Instruksi",
-        "memory": "Memori",
-        "skill": "Skill",
-        "template": "Templat"
-      },
-      "mountOutcome": {
-        "applied": "Diterapkan",
-        "empty": "Kosong",
-        "failed": "Gagal",
-        "reused": "Digunakan kembali",
-        "skipped": "Dilewati"
-      },
-      "mountPath": "Jalur mount",
-      "name": "Nama",
-      "networkPolicies": "Kebijakan Jaringan",
-      "noMatchingSkills": "Tidak ada skill yang cocok",
-      "none": "Tidak ada",
-      "prompt": "Prompt",
-      "readOnly": "Hanya baca",
-      "readWrite": "Baca/tulis",
-      "runId": "ID Run",
-      "secrets": "Rahasia",
-      "session": "Sesi",
-      "skillsCount": "Skill ({{total}})",
-      "status": "Status",
-      "storageMounts": "Mount penyimpanan",
-      "storageName": "Nama Penyimpanan",
-      "systemPrompt": "Prompt sistem",
-      "type": "Jenis",
-      "value": "Nilai",
-      "variables": "Variabel",
-      "version": "Versi"
+      "access": "Akses"
     },
     "detail": {
-      "activity": "Aktivitas",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Tunggu run saat ini selesai sebelum menjalankan run baru.",
-          "title": "Batas run bersamaan tercapai"
+          "guidance": "Coba lagi saat komputer cloud tersedia.",
+          "title": "Semua komputer cloud sedang digunakan"
         },
         "paidPlanRequired": {
           "title": "Paket berbayar diperlukan"
@@ -97,229 +19,26 @@
           "guidance": "Provider model sedang tidak tersedia.",
           "title": "Provider sementara tidak tersedia"
         }
-      },
-      "fields": {
-        "duration": "Durasi",
-        "model": "Model",
-        "source": "Sumber",
-        "status": "Status",
-        "time": "Waktu"
-      },
-      "modelProvidedBy": "{{model}} disediakan oleh {{provider}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} cocok)",
-        "noEvents": "Tidak ada event tersedia",
-        "search": "Cari langkah",
-        "systemPrompt": "Prompt sistem",
-        "title": "Langkah",
-        "total": "{{total}} total",
-        "userPrompt": "Prompt"
-      },
-      "tabs": {
-        "context": "Konteks",
-        "network": "Jaringan",
-        "steps": "Langkah"
       }
     },
     "events": {
-      "agents_one": "agen",
-      "agents_other": "agen",
-      "allTasksCompleted": "Semua tugas selesai",
-      "argsLabel": "args:",
-      "calls_one": "{{formattedCount}} panggilan",
-      "calls_other": "{{formattedCount}} panggilan",
-      "commands_one": "perintah",
-      "commands_other": "perintah",
-      "duration": "Durasi: {{duration}}",
-      "emptyOutput": "(output kosong)",
-      "files_one": "{{formattedCount}} file",
-      "files_other": "{{formattedCount}} file",
-      "initialize": "Inisialisasi",
-      "inputTokens": "di: {{formattedCount}}",
-      "models_one": "{{formattedCount}} model",
-      "models_other": "{{formattedCount}} model",
-      "moreItems_one": "... {{count}} item lagi",
-      "moreItems_other": "... {{count}} item lagi",
-      "nameLabel": "nama:",
-      "outputTokens": "keluar: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} baris",
-      "remainingLines_other": "+{{formattedCount}} baris",
-      "searches_one": "{{formattedCount}} pencarian",
-      "searches_other": "{{formattedCount}} pencarian",
       "steps_one": "{{formattedCount}} langkah",
-      "steps_other": "{{formattedCount}} langkah",
-      "summary": "Ringkasan",
-      "task": "Tugas",
-      "thinking": "Berpikir",
-      "todo": "Todo",
-      "toolFailed": "{{toolName}} gagal",
-      "tools_one": "alat",
-      "tools_other": "alat",
-      "truncated": "dipotong",
-      "turns_one": "{{formattedCount}} giliran",
-      "turns_other": "{{formattedCount}} giliran",
-      "unknownTool": "Tidak diketahui"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "Konteks eksekusi tidak tersedia di log impor ini.",
-        "title": "Konteks tidak tersedia"
-      },
-      "documentTitle": "Inspeksi Log",
-      "errors": {
-        "invalid": "File JSON tidak valid. Unggah file JSON log aktivitas yang diekspor.",
-        "oversized": "File JSON terlalu besar. Unggah file JSON log aktivitas yang diekspor di bawah 25 MB."
-      },
-      "fallbackName": "Log Impor",
-      "inspect": "Inspeksi",
-      "networkUnavailable": {
-        "description": "Log jaringan tidak tersedia di log impor ini.",
-        "title": "Log jaringan tidak tersedia"
-      },
-      "noLog": {
-        "description": "Unggah file JSON log aktivitas untuk memeriksanya.",
-        "title": "Belum ada log yang dimuat",
-        "upload": "Unggah JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOKIR"
-      },
-      "browser": "browser",
-      "capture": {
-        "binaryData": "[Data biner, {{size}} base64-encoded]",
-        "complete": "selesai",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "Isi Permintaan",
-        "requestHeaders": "Header Permintaan",
-        "responseBody": "Isi Respons",
-        "responseHeaders": "Header Respons",
-        "truncated": "dipotong"
-      },
-      "details": {
-        "action": "Aksi",
-        "authCacheHit": "Cache Hit",
-        "authRefreshedConnectors": "Konektor Dimuat Ulang",
-        "authRefreshedSecrets": "Secret Dimuat Ulang",
-        "authResolvedSecrets": "Secret Diselesaikan",
-        "authUrlRewrite": "Penulisan Ulang URL",
-        "baseUrl": "URL Dasar",
-        "billable": "Dapat Ditagih",
-        "browserUserAgent": "Browser User-Agent",
-        "connectorBaseUrl": "URL Dasar Konektor",
-        "connectorDiagnostic": "Diagnostik Konektor",
-        "connectorEnvNames": "Nama Env Konektor",
-        "connectorReason": "Alasan Konektor",
-        "connectorRouteCandidates": "Calon Rute Konektor",
-        "connectorRouteReason": "Alasan Rute Konektor",
-        "dnsEvent": "Peristiwa DNS",
-        "dnsQueryType": "Tipe Kueri DNS",
-        "dnsResult": "Hasil DNS",
-        "dnsSerial": "Serial DNS",
-        "error": "Galat",
-        "firewall": "Firewall",
-        "host": "Host",
-        "latency": "Latensi",
-        "method": "Metode",
-        "modelCatalogCacheBypassReason": "Alasan Pengabaian Cache Katalog Model",
-        "modelCatalogCacheEntryAge": "Usia Entri Cache Katalog Model",
-        "modelCatalogCacheEvictionCount": "Jumlah Pengusiran Cache Katalog Model",
-        "modelCatalogCacheStatus": "Status Cache Katalog Model",
-        "modelCatalogCacheValidationLatency": "Latensi Validasi Cache Katalog Model",
-        "modelCatalogPrefetchRole": "Peran Prefetch Katalog Model",
-        "modelCatalogUpstreamEncoding": "Encoding Upstream Katalog Model",
-        "openrouterAttempts": "OpenRouter Percobaan penyedia",
-        "openrouterAttemptsIncomplete": "OpenRouter Percobaan tidak lengkap",
-        "openrouterGenerationId": "OpenRouter ID generasi",
-        "openrouterModel": "OpenRouter Model",
-        "openrouterProvider": "OpenRouter Penyedia",
-        "params": "Parameter",
-        "permission": "Izin",
-        "permissionError": "Galat Izin",
-        "port": "Port",
-        "requestSize": "Ukuran Permintaan",
-        "responseSize": "Ukuran Respons",
-        "ruleMatch": "Kecocokan Aturan",
-        "status": "Status",
-        "timestamp": "Stempel Waktu",
-        "type": "Tipe",
-        "upstreamBindingClientBindingCount": "Jumlah Binding Klien Upstream",
-        "upstreamBindingClientBindingEndpointMatch": "Kecocokan Endpoint Binding Klien Upstream",
-        "upstreamBindingClientBindingHosts": "Host Binding Klien Upstream",
-        "upstreamBindingClientBindingMatch": "Kecocokan Binding Klien Upstream",
-        "upstreamBindingClientId": "ID Klien Binding Upstream",
-        "upstreamBindingClientSockname": "Sockname Klien Binding Upstream",
-        "upstreamBindingDirectBindingHost": "Host Binding Langsung Upstream",
-        "upstreamBindingDirectBindingKinds": "Jenis Binding Langsung Upstream",
-        "upstreamBindingDirectBindingPort": "Port Binding Langsung Upstream",
-        "upstreamBindingDirectBindingPresent": "Binding Langsung Upstream Ada",
-        "upstreamBindingReason": "Alasan Binding Upstream",
-        "upstreamBindingRequestHost": "Host Permintaan Binding Upstream",
-        "upstreamBindingRequestPort": "Port Permintaan Binding Upstream",
-        "upstreamBindingServerAddress": "Alamat Server Binding Upstream",
-        "upstreamBindingServerConnected": "Server Binding Upstream Terhubung",
-        "upstreamBindingServerId": "ID Server Binding Upstream",
-        "upstreamBindingServerPeername": "Peername Server Binding Upstream",
-        "upstreamBindingServerSockname": "Sockname Server Binding Upstream",
-        "upstreamBindingTrustedHost": "Host Tepercaya Binding Upstream",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "Semua tipe",
-        "selectedTypes_one": "{{formattedCount}} tipe",
-        "selectedTypes_other": "{{formattedCount}} tipe",
-        "type": "Filter tipe"
-      },
-      "headers": {
-        "latency": "Latensi",
-        "method": "Metode",
-        "permission": "Izin",
-        "status": "Status",
-        "time": "Waktu",
-        "type": "Jenis",
-        "urlHost": "URL / Host"
-      },
-      "no": "Tidak",
-      "noMatchingLogs": "Tidak ada log yang cocok dalam hasil yang dimuat",
-      "unknown": "tidak diketahui",
-      "yes": "Ya"
-    },
-    "sources": {
-      "agent": "Agen",
-      "agentphone": "iMessage",
-      "automationEvent": "Peristiwa otomatisasi",
-      "automationSchedule": "Jadwal otomatisasi",
-      "discord": "Discord",
-      "email": "Email",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "Tes",
-      "web": "Web",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} langkah"
     },
     "statuses": {
-      "cancelled": "Dibatalkan",
       "completed": "Selesai",
-      "failed": "Gagal",
-      "pending": "Menunggu",
-      "queued": "Dalam antrean",
-      "running": "Berjalan",
-      "timeout": "Timeout"
+      "running": "Berjalan"
     }
   },
   "agentContext": {
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
+    "instruction": "Instruksi",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Latensi sandbox",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
@@ -958,7 +677,13 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat akses"
+    "title": "Riwayat akses",
+    "upgrade": {
+      "action": "Tingkatkan ke Team",
+      "description": "Paket Anda hanya menampilkan 3 peristiwa terbaru.",
+      "memberHint": "Minta admin ruang kerja untuk meningkatkan paket ke Team.",
+      "title": "Lihat riwayat akses lengkap"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1082,47 +807,47 @@
     },
     "concurrency": {
       "activeUntil": "Aktif hingga {{date}}",
-      "addSlots": "Tambahkan slot",
+      "addSlots": "Tambah komputer cloud",
       "billedMonthly": "Ditagih bulanan",
       "buyAmount": "Beli {{amount}}",
-      "buyButton": "Beli concurrency",
-      "buyTitle": "Beli concurrency",
-      "cancelDescription": "Ini menghentikan perpanjangan di akhir periode tagihan saat ini. Slot yang ada tetap aktif sampai saat itu.",
+      "buyButton": "Tambah komputer cloud",
+      "buyTitle": "Tambah komputer cloud",
+      "cancelDescription": "Ini menghentikan perpanjangan di akhir periode tagihan saat ini. Komputer cloud yang ada tetap aktif sampai saat itu.",
       "cancelEntireOption": "Batalkan seluruh langganan",
       "cancellationScheduled": "Pembatalan dijadwalkan",
       "changeButton": "Ubah",
       "changeQuantityOptionDescription": "Penambahan berlaku segera. Pengurangan dimulai pada tanggal penagihan berikutnya.",
-      "changeTitle": "Ubah concurrency",
-      "concurrentRun_one": "{{value}} eksekusi concurrent",
-      "concurrentRun_other": "{{value}} eksekusi concurrent",
-      "decreaseAria": "Kurangi jumlah concurrency tambahan",
+      "changeTitle": "Kelola komputer cloud",
+      "concurrentRun_one": "{{value}} komputer cloud",
+      "concurrentRun_other": "{{value}} komputer cloud",
+      "decreaseAria": "Kurangi jumlah komputer cloud",
       "dueNow": "Jatuh tempo sekarang",
       "dueToday": "Jatuh tempo hari ini",
-      "emptyDescription": "Beli eksekusi concurrent tambahan untuk ruang kerja ini.",
-      "emptyTitle": "Tidak ada langganan concurrency",
+      "emptyDescription": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
+      "emptyTitle": "Tidak ada langganan komputer cloud",
       "includedWithPlan": "termasuk dalam paket Anda",
-      "increaseAria": "Tambah jumlah concurrency tambahan",
+      "increaseAria": "Tambah jumlah komputer cloud",
       "monthlyTotal": "Total bulanan",
       "paidAddOn": "add-on berbayar",
-      "payAndAddSlots": "Bayar dan tambahkan slot",
+      "payAndAddSlots": "Bayar dan tambahkan komputer cloud",
       "payAndUpdate": "Bayar dan perbarui",
-      "restoreConcurrency": "Pulihkan konkurensi",
-      "restoreQuantityDescription": "Tindakan ini memulihkan perpanjangan konkurensi berbayar Anda ({{quantity}}). Paket Anda tidak akan berubah.",
+      "restoreConcurrency": "Pulihkan komputer cloud",
+      "restoreQuantityDescription": "Tindakan ini memulihkan perpanjangan langganan komputer cloud Anda ({{quantity}}). Paket Anda tidak akan berubah.",
       "restoreTeamPlan": "Pulihkan paket Team",
-      "restoreTitle": "Pulihkan langganan concurrency?",
+      "restoreTitle": "Pulihkan langganan komputer cloud?",
       "reviewChange": "Tinjau perubahan",
       "reviewDescription": "Tinjau jumlah yang harus dibayar sekarang dan langganan bulanan Anda yang diperbarui.",
       "reviewPurchase": "Tinjau pembelian",
-      "reviewPurchaseTitle": "Tinjau pembelian kapasitas bersamaan",
-      "reviewTitle": "Tinjau perubahan kapasitas bersamaan",
+      "reviewPurchaseTitle": "Tinjau pembelian komputer cloud",
+      "reviewTitle": "Tinjau perubahan komputer cloud",
       "scheduleChange": "Jadwalkan perubahan",
       "scheduledChange": "Berubah menjadi {{quantity}} pada {{date}}",
-      "scheduledReviewDescription": "Slot saat ini tetap aktif hingga periode penagihan ini berakhir. Jumlah yang lebih rendah berlaku saat perpanjangan, tanpa pengembalian dana atau kredit akun.",
-      "slot_one": "{{value}} slot",
-      "slot_other": "{{value}} slot",
-      "slots": "Slot",
-      "title": "Concurrency",
-      "updateSlots": "Perbarui slot"
+      "scheduledReviewDescription": "Komputer cloud saat ini tetap aktif hingga periode penagihan ini berakhir. Jumlah yang lebih rendah berlaku saat perpanjangan, tanpa pengembalian dana atau kredit akun.",
+      "slot_one": "{{value}} komputer cloud",
+      "slot_other": "{{value}} komputer cloud",
+      "slots": "Komputer cloud",
+      "title": "Komputer cloud",
+      "updateSlots": "Perbarui komputer cloud"
     },
     "credits": {
       "amount": "Jumlah",
@@ -1145,8 +870,8 @@
     "downgrade": {
       "cancelSubscription": "Batalkan langganan",
       "chooseTarget": "Pilih paket yang ingin diturunkan.",
-      "concurrencyEndsDate": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif hingga {{date}}, lalu berakhir bersama paket Team Anda. Semua slot yang ditambahkan sebelum itu akan berakhir pada tanggal yang sama.",
-      "concurrencyEndsPeriod": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif hingga akhir periode penagihan, lalu berakhir bersama paket Team Anda. Semua slot yang ditambahkan sebelum itu akan berakhir pada waktu yang sama.",
+      "concurrencyEndsDate": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif hingga {{date}}, lalu berakhir bersama paket Team Anda. Semua komputer cloud yang ditambahkan sebelum itu akan berakhir pada tanggal yang sama.",
+      "concurrencyEndsPeriod": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif hingga akhir periode penagihan, lalu berakhir bersama paket Team Anda. Semua komputer cloud yang ditambahkan sebelum itu akan berakhir pada waktu yang sama.",
       "confirmProCancellation": "Yakin ingin membatalkan paket Pro Anda?",
       "confirmTarget": "Turunkan ke {{plan}}?",
       "inProgress": "Menurunkan paket...",
@@ -1185,7 +910,7 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Tambah kapasitas",
+        "addOnConcurrency": "Tambah komputer cloud",
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
@@ -1231,7 +956,7 @@
         "bonusCredits": "Kredit bonus",
         "bonusIncluded": "termasuk {{credits}} bonus",
         "choosePlan": "Pilih paket",
-        "concurrentSlots": "Slot bersamaan",
+        "concurrentSlots": "Komputer cloud",
         "configurePackages": "Konfigurasikan paket anggota",
         "credits": "Kredit",
         "currentMember": "Anggota saat ini",
@@ -1286,6 +1011,26 @@
         "planChangeError": "Perubahan langganan tidak dapat disiapkan.",
         "planStep": "Paket",
         "priceFrom": "mulai",
+        "promotion": {
+          "add": "Tambahkan kode promo",
+          "adjustments": "Pajak dan penyesuaian",
+          "apply": "Terapkan",
+          "code": "Kode promo",
+          "confirm": "Konfirmasi {{amount}}",
+          "discount": "Diskon",
+          "estimate": "Estimasi tagihan bulanan",
+          "expired": "Harga berubah atau kedaluwarsa. Terapkan ulang atau hapus kode.",
+          "failed": "Harga gagal diperbarui. Coba lagi.",
+          "forever": "Diskon berlaku setiap bulan.",
+          "invalid": "Kode tidak valid atau tidak berlaku untuk pembelian ini.",
+          "listPrice": "Harga bulanan sebelum diskon",
+          "once": "Diskon hanya berlaku untuk pembayaran pertama.",
+          "percent": "Diskon {{percent}}%",
+          "permanent": "Selamanya",
+          "remove": "Hapus kode promo",
+          "repeating": "Diskon berlaku selama {{months}} bulan.",
+          "subtotal": "Subtotal"
+        },
         "purchasedCredits": "Kredit yang dibeli",
         "selectPlan": "Mulai dengan {{plan}}",
         "selectUsage": "Penggunaan untuk {{name}}",
@@ -1298,13 +1043,13 @@
     "restore": {
       "cancellationDescription": "Ini akan membatalkan pembatalan terjadwal untuk paket {{plan}} Anda.",
       "cancellationDescriptionDate": "Ini akan membatalkan pembatalan terjadwal untuk paket {{plan}} Anda. Paket akan diperbarui pada {{date}}.",
-      "concurrencyContinues": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif dan terus diperpanjang bersama paket Anda.",
+      "concurrencyContinues": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif dan terus diperpanjang bersama paket Anda.",
       "downgradeDescription": "Ini akan membatalkan penurunan paket terjadwal ke {{target}}. Paket {{plan}} Anda akan terus diperbarui.",
       "inProgress": "Memulihkan...",
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
-      "description": "Lebih banyak kredit & eksekusi bersamaan",
+      "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Dapatkan {{plan}}"
     },
     "toasts": {
@@ -1312,12 +1057,12 @@
       "cancellationScheduledDate": "Pembatalan dijadwalkan. Paket Anda saat ini tetap aktif hingga {{date}}.",
       "cancellationScheduledPeriod": "Pembatalan dijadwalkan. Paket Anda saat ini tetap aktif hingga periode tagihan berakhir.",
       "checkoutCompleted": "Checkout {{plan}} selesai. Kredit akan ditambahkan setelah tagihan dibayar.",
-      "concurrencyAdded": "Kapasitas bersamaan ditambahkan. Slot baru Anda akan tersedia setelah Stripe mengonfirmasi langganan.",
-      "concurrencyCanceled": "Langganan kapasitas bersamaan dibatalkan.",
-      "concurrencyCanceledDate": "Langganan kapasitas bersamaan dibatalkan. Slot tetap aktif hingga {{date}}.",
-      "concurrencyChanged": "Perubahan kapasitas bersamaan dikonfirmasi. Jumlah slot akan diperbarui setelah Stripe memproses perubahan.",
-      "concurrencyReduced": "Pengurangan concurrency dijadwalkan untuk tanggal penagihan berikutnya.",
-      "concurrencyRestored": "Langganan kapasitas bersamaan dipulihkan.",
+      "concurrencyAdded": "Komputer cloud ditambahkan. Komputer cloud baru Anda akan tersedia setelah Stripe mengonfirmasi langganan.",
+      "concurrencyCanceled": "Langganan komputer cloud dibatalkan.",
+      "concurrencyCanceledDate": "Langganan komputer cloud dibatalkan. Komputer cloud tetap aktif hingga {{date}}.",
+      "concurrencyChanged": "Perubahan komputer cloud dikonfirmasi. Jumlah komputer cloud akan diperbarui setelah Stripe memproses perubahan.",
+      "concurrencyReduced": "Pengurangan komputer cloud dijadwalkan untuk tanggal penagihan berikutnya.",
+      "concurrencyRestored": "Langganan komputer cloud dipulihkan.",
       "creditPurchaseConfirmed": "Pembayaran dikonfirmasi. Kredit akan muncul setelah Stripe memproses faktur.",
       "creditsAdded": "Kredit ditambahkan. Anda dapat melanjutkan mengobrol dengan {{assistantName}}.",
       "downgradeScheduledDate": "Penurunan paket dijadwalkan. Paket Anda saat ini tetap aktif hingga {{date}}.",
@@ -1554,6 +1299,7 @@
     "attachments": {
       "attach": "Lampirkan",
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
+      "foldersUnsupported": "Folder tidak dapat diunggah. Silakan unggah file saja.",
       "googleDrivePicker": {
         "action": "Unggah dari Google Drive",
         "authorizationError": "Tidak dapat membuka Google Drive. Pastikan pop-up diizinkan, lalu coba lagi.",
@@ -2014,8 +1760,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Batalkan permintaan",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
+      "declineAnswer": "Tolak menjawab",
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "openConversation": "Buka percakapan",
@@ -2066,6 +1814,8 @@
         "filesystemFullDescription": "Proses ini tidak dapat menyimpan lebih banyak file. Coba lagi untuk melanjutkan.",
         "filesystemFullTitle": "Penyimpanan untuk proses ini habis",
         "fiveHourReset": "Batas 5 jam direset {{time}}",
+        "googleAccountVerificationDescription": "Buka Antigravity dengan akun Google yang sama, selesaikan verifikasi, lalu coba lagi.",
+        "googleAccountVerificationTitle": "Akun Google perlu diverifikasi",
         "inputTooLargeDescription": "Persingkat pesan Anda lalu kirim lagi.",
         "inputTooLargeTitle": "Pesan Anda terlalu besar",
         "invalidApiKeyTitle": "Login langganan Anda perlu diperbarui",
@@ -2358,6 +2108,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Jeda pesan suara",
       "playVoice": "Putar pesan suara",
+      "retrySend": "Coba kirim ulang pesan",
       "retryVoice": "Coba putar kembali",
       "template": "[Template: {{title}}]",
       "voice": "Pesan suara"
@@ -2495,14 +2246,8 @@
       },
       "estimate": {
         "credits": "{{credits}} kredit",
-        "details": "Detail tugas",
         "duration": "Sekitar {{duration}}",
-        "elapsed": "Waktu berlalu",
-        "minutes": "{{range}} menit",
-        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi.",
-        "title": "Perkiraan tugas",
-        "totalCredits": "Perkiraan kredit",
-        "totalTime": "Perkiraan total waktu"
+        "minutes": "{{range}} menit"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",
@@ -2918,6 +2663,10 @@
       "categoryLabel": "Tujuan situs",
       "empty": "Tidak ada contoh yang cocok",
       "items": {
+        "beauty-riot": {
+          "prompt": "Buat situs untuk label fesyen independen, tempat pengunjung menjelajahi koleksi musiman, mengenal cerita merek, dan membeli koleksi edisi terbatas.",
+          "title": "Label fesyen independen"
+        },
         "black-slabs": {
           "prompt": "Buat situs perangkat lunak operasional yang memuat kisah pelanggan, harga, dan tautan untuk memesan demo.",
           "title": "Demo perangkat lunak"
@@ -2930,9 +2679,29 @@
           "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
           "title": "Paket & coba gratis"
         },
+        "consumer-ember": {
+          "prompt": "Buat situs untuk merek minuman bersoda, tempat pelanggan menjelajahi tiga rasa, memilih ukuran kemasan, dan berlangganan pengiriman rutin.",
+          "title": "Toko minuman"
+        },
+        "creative-orbit": {
+          "prompt": "Buat portofolio untuk studio kreatif dengan globe proyek interaktif, studi kasus yang lengkap, dan cara mudah bagi klien untuk memulai proyek.",
+          "title": "Portofolio studio kreatif"
+        },
+        "creator-signature": {
+          "prompt": "Buat situs untuk coach kepemimpinan, tempat pengunjung mengenal filosofi coaching, melihat program satu lawan satu, dan memesan panggilan perkenalan.",
+          "title": "Coaching kepemimpinan"
+        },
+        "culture-stickerbomb": {
+          "prompt": "Buat situs museum sains interaktif yang memperkenalkan pameran dan memungkinkan pengunjung memesan tiket sesuai jam masuk.",
+          "title": "Tiket museum"
+        },
         "dot-matrix": {
           "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
           "title": "Konsultasi studio merek"
+        },
+        "events-cobalt": {
+          "prompt": "Buat situs untuk konferensi bisnis, tempat peserta melihat pembicara, menyusun jadwal, membandingkan tiket, dan mendaftar secara online.",
+          "title": "Pendaftaran konferensi"
         },
         "frame-stack": {
           "prompt": "Buat situs yang memperkenalkan fitur utama produk langkah demi langkah dan menawarkan uji coba gratis.",
@@ -2949,6 +2718,34 @@
         "glass-bloom": {
           "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
           "title": "Ringkasan produk & FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Buat situs untuk klinik gigi butik yang menceritakan pendekatannya, memperkenalkan perawatan dan dokternya, serta menerima permintaan janji temu.",
+          "title": "Klinik gigi butik"
+        },
+        "hotel-cumulus": {
+          "prompt": "Buat situs untuk rumah liburan keluarga di tepi danau, tempat tamu melihat kamar, mengenal tuan rumah, dan memesan langsung.",
+          "title": "Rumah liburan"
+        },
+        "hotel-daylight": {
+          "prompt": "Buat situs untuk enam apartemen desain di Ghent yang dikelola langsung oleh tuan rumah, tempat tamu melihat kamar, mengenal tuan rumah, dan mengajukan pemesanan langsung.",
+          "title": "Apartemen desain"
+        },
+        "professional-halftone": {
+          "prompt": "Buat situs untuk konsultan strategi, tempat pengunjung membaca esai interaktif, mengenal para partner, dan memesan konsultasi awal.",
+          "title": "Konsultan strategi"
+        },
+        "realestate-axon": {
+          "prompt": "Buat situs untuk proyek apartemen tepi air, tempat calon pembeli menjelajahi gedung lantai demi lantai, membandingkan unit yang tersedia, dan meminta jadwal kunjungan.",
+          "title": "Apartemen tepi air"
+        },
+        "restaurant-roundel": {
+          "prompt": "Buat situs untuk restoran keluarga di lingkungan sekitar, tempat tamu melihat menu spesial harian, memesan meja, dan memesan makanan untuk dibawa pulang.",
+          "title": "Reservasi restoran"
+        },
+        "saas-glassline": {
+          "prompt": "Buat situs untuk asisten rapat AI bagi tim kecil yang menunjukkan cara merekam, mentranskripsi, dan merangkum rapat, serta mengajak pengunjung mencoba gratis atau memesan demo.",
+          "title": "Catatan rapat AI"
         },
         "serif-stack": {
           "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",
@@ -2991,6 +2788,32 @@
       "updateDesktopToBrowse": "Perbarui Okou Desktop untuk menelusuri folder.",
       "upOneLevel": "Folder induk"
     }
+  },
+  "computers": {
+    "active": "Komputer Okou saya yang aktif",
+    "busy": "Semua komputer Okou sedang digunakan",
+    "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "connect": "Hubungkan komputer",
+    "empty": "Tidak ada komputer Okou aktif",
+    "increase": "Naikkan batas aktif",
+    "limit": "Batas komputer Okou aktif",
+    "manage": "Kelola batas aktif",
+    "members": "Lihat penggunaan",
+    "mine": "Komputer saya",
+    "noneShared": "Belum ada komputer yang dibagikan kepada Anda",
+    "okou": "Komputer Okou",
+    "one": "Satu komputer aktif per tugas",
+    "others": "Anggota lain",
+    "plan": "Hingga {{slots}} komputer Okou aktif",
+    "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
+    "quantity_other": "{{count}} Komputer Okou",
+    "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
+    "team": "Komputer tim",
+    "title": "Komputer",
+    "usage": "{{active}} / {{limit}} aktif di ruang kerja",
+    "view": "Lihat komputer",
+    "waiting": "Menunggu komputer Okou",
+    "you": "Anda"
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
@@ -5121,36 +4944,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} eksekusi bersamaan",
-    "concurrentRuns_other": "{{count}} eksekusi bersamaan",
-    "description": "Lihat berapa banyak eksekusi bersamaan yang sedang digunakan dan upgrade untuk melewati waktu tunggu.",
+    "concurrentRuns_one": "{{count}} komputer cloud",
+    "concurrentRuns_other": "{{count}} komputer cloud",
+    "description": "Tugas Anda masuk antrean dan akan dimulai otomatis saat komputer cloud tersedia.",
     "perMonth": "/bulan",
     "pricePerMonth": "{{price}}/bulan",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Menambah batas Anda saat ini",
       "appliedAfterCheckout": "Diterapkan setelah checkout selesai",
-      "buy": "Beli {{price}}/bulan",
-      "decreaseQuantity": "Kurangi jumlah concurrency",
-      "description": "Tambahkan eksekusi bersamaan khusus ke ruang kerja ini, ditagih bulanan.",
-      "increaseQuantity": "Tambah jumlah concurrency",
+      "buy": "Tambah · {{price}}/bulan",
+      "decreaseQuantity": "Kurangi jumlah komputer cloud",
+      "description": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
+      "increaseQuantity": "Tambah jumlah komputer cloud",
       "quantity": "Jumlah",
-      "subscription_one": "Langganan bulanan {{count}} slot",
-      "subscription_other": "Langganan bulanan {{count}} slot",
-      "title": "Concurrency tambahan"
+      "subscription_one": "{{count}} komputer cloud, ditagih bulanan",
+      "subscription_other": "{{count}} komputer cloud, ditagih bulanan",
+      "title": "Tambah komputer cloud"
     },
     "redirecting": "Mengalihkan...",
     "status": {
       "availableNow": "Tersedia sekarang",
-      "inUse_one": "{{active}} dari {{limit}} slot digunakan",
-      "inUse_other": "{{active}} dari {{limit}} slot digunakan"
+      "inUse_one": "{{active}} dari {{limit}} komputer cloud digunakan",
+      "inUse_other": "{{active}} dari {{limit}} komputer cloud digunakan"
     },
     "tiers": {
       "free": "Gratis",
       "pro": "Pro",
       "team": "Tim"
     },
-    "title": "Permintaan Anda sedang mengantre",
+    "title": "Semua komputer cloud sedang digunakan",
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {
@@ -5162,7 +4985,9 @@
       "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
-    }
+    },
+    "usageDescription": "Setiap komputer cloud menangani satu tugas dalam satu waktu.",
+    "usageTitle": "Penggunaan komputer cloud"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Cara menggunakan akses jarak jauh"
@@ -5175,7 +5000,6 @@
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
-    "connect": "Hubungkan",
     "connecting": "Menghubungkan ke desktop…",
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
@@ -5185,29 +5009,23 @@
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
     "download": "Unduh",
     "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
-    "failed": "Gagal masuk. Periksa nama pengguna dan kata sandi.",
     "frames": "Pembaruan layar",
     "fullscreen": "Alihkan layar penuh",
     "history": "Unduh · 60 dtk",
     "idle": "Tidak ada perubahan layar baru-baru ini",
     "input": "Kontrol jarak jauh",
     "latency": "Waktu bolak-balik",
+    "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
-    "password": "Kata sandi",
     "popout": "Buka di tab baru",
-    "privacy": "Gunakan akun komputer Anda. Okou tidak menyimpan kata sandi Anda.",
     "received": "Diterima",
     "release": "Lepas kontrol",
     "retry": "Hubungkan lagi",
     "sent": "Dikirim",
-    "signInTo": "Masuk ke {{name}}",
     "stats": "Statistik koneksi",
-    "title": "Desktop jarak jauh",
-    "unavailable": "Pastikan berbagi layar diaktifkan.",
+    "title": "Desktop",
     "unsupported": "Perbarui Okou Desktop untuk menggunakan desktop jarak jauh.",
     "upload": "Unggah",
-    "username": "Nama pengguna",
-    "view": "Lihat desktop",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
@@ -5237,6 +5055,7 @@
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
+    "devicePermissions": "Izin perangkat",
     "empty": "Belum ada perangkat jarak jauh.",
     "fair": "Sedang",
     "fast": "Lancar",
@@ -5283,24 +5102,30 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop melalui VNC. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
+      "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
+      "direct": "Langsung",
       "diskUsed": "Disk terpakai",
       "download": "↓ Unduh",
       "load": "Beban",
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
+      "relay": "Relai",
+      "relayNode": "Simpul relai",
       "unavailable": "Sumber daya tidak tersedia",
+      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {
@@ -5362,6 +5187,7 @@
         "label": "Penggunaan langganan",
         "limitReached": "Batas tercapai",
         "lowUsage": "Penggunaan langganan: tersisa kurang dari 20%",
+        "modelWeeklyLimit": "Batas mingguan {{model}}",
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "usage": "Penggunaan {{provider}}",
         "usageRemaining": "Sisa {{provider}} {{window}}",
@@ -5424,7 +5250,7 @@
           "title": "Preferensi"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Layanan proaktif"
         },
         "tools": {
           "title": "Alat"
@@ -5590,9 +5416,12 @@
         "status": {
           "connected": "Terhubung",
           "fiveHour": "5 jam",
+          "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
+          "modelWeekly": "{{model}} mingguan",
           "stale": "Perhatian",
-          "week": "Minggu"
+          "week": "Minggu",
+          "weekShort": "M"
         },
         "useAccount": "Gunakan"
       },
@@ -6787,6 +6616,7 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
+      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }
@@ -6805,9 +6635,9 @@
     "apps": {
       "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
       "desktop": {
-        "description": "Gunakan aplikasi, jalankan perintah, dan kelola file lokal",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Jalankan perintah dan kelola file lokal",
+        "macos": "macOS",
+        "title": "{{brandName}} untuk komputer"
       },
       "ios": {
         "beta": "TestFlight",

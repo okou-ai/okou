@@ -116,7 +116,6 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
-    expect(enabled.body.enabled).not.toContain("nodeTunnel");
     expect(enabled.body.enabled).not.toContain("remoteDevices");
     const iosEnabled = await accept(
       api().enabled({
@@ -126,7 +125,6 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(iosEnabled.body.enabled).toContain("remoteDevices");
-    expect(iosEnabled.body.enabled).not.toContain("nodeTunnel");
     const rawRequest = setupRawAppRequest({
       context,
       routes: featureSwitchesRoutes,

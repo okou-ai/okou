@@ -344,6 +344,39 @@ export const cronRetainChatEventsContract = c.router({
   },
 });
 
+export const cronRunEstimatesContract = c.router({
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/reconcile-run-estimates",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        success: literal(true),
+        reconciled: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Pair completed run estimates with settled usage before compaction",
+  },
+  calibrate: {
+    method: "GET",
+    path: "/api/cron/calibrate-run-estimates",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        success: literal(true),
+        samples: number().int().nonnegative(),
+        updatedKinds: array(string()),
+        deletedOutcomes: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Calibrate run estimates and delete outcomes outside the history window",
+  },
+});
+
 export const cronCompactUsageEventsContract = c.router({
   compact: {
     method: "GET",
@@ -693,17 +726,16 @@ export const cronProcessBackgroundJobsContract = c.router({
   },
 });
 
-export const cronProcessMarketingRewardJobsContract = c.router({
+export const cronProcessGetStartedTasksContract = c.router({
   process: {
     method: "GET",
-    path: "/api/cron/process-marketing-reward-jobs",
+    path: "/api/cron/process-get-started-tasks",
     headers: authHeadersSchema,
     responses: {
       200: object({ processed: number() }),
       401: apiErrorSchema,
     },
-    summary:
-      "Observe marketing invitations and deliver pending reward and workflow events",
+    summary: "Observe pending invitations and archive Get Started task history",
   },
 });
 

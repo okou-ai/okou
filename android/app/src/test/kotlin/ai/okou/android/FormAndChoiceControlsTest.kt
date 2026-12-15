@@ -308,7 +308,7 @@ class FormAndChoiceControlsTest {
             val releaseRename = CountDownLatch(1)
             fixture.renameReplyGate = releaseRename
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {

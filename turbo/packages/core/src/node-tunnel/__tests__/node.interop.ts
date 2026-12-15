@@ -19,7 +19,7 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { openBrowserService, secureDesktopStream } from "../browser";
 import { openNodeExec } from "../exec";
 import { nodeTunnelFetch } from "../http";
-import { openLoopbackTunnel, openRelayTunnel } from "../index";
+import { openRelayTunnel } from "../index";
 import { NodeTunnelError, type NodeTunnelSession } from "../session";
 
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
@@ -95,15 +95,29 @@ class TestRelay {
       const pair = this.sockets.get(pipeId) ?? {};
       pair[role] = socket;
       this.sockets.set(pipeId, pair);
+      socket.on("close", () => {
+        const peer = role === "host" ? pair.client : pair.host;
+        peer?.close();
+        this.sockets.delete(pipeId);
+      });
       socket.on("message", (data: RawData, isBinary) => {
-        if (!isBinary) {
-          if (data.toString() === "ping") socket.send("pong");
+        const peer = role === "host" ? pair.client : pair.host;
+        if (isBinary) {
+          if (peer?.readyState === WebSocket.OPEN)
+            peer.send(data, { binary: true });
           return;
         }
-        const current = this.sockets.get(pipeId);
-        const peer = role === "host" ? current?.client : current?.host;
-        if (peer?.readyState === WebSocket.OPEN)
-          peer.send(data, { binary: true });
+        if (data.toString() === "ping") {
+          socket.send("pong");
+          return;
+        }
+        const message = JSON.parse(data.toString()) as {
+          type: string;
+          reason: string;
+        };
+        if (message.type === "close" && peer?.readyState === WebSocket.OPEN) {
+          peer.send(JSON.stringify({ type: "closed", reason: message.reason }));
+        }
       });
       if (
         pair.host?.readyState === WebSocket.OPEN &&
@@ -130,7 +144,7 @@ class TestRelay {
 
 class NodeProcess {
   readonly child: ChildProcessWithoutNullStreams;
-  readonly port: Promise<number>;
+  readonly ready: Promise<void>;
 
   constructor() {
     const dir = mkdtempSync(join(tmpdir(), "okou-node-interop-"));
@@ -142,8 +156,6 @@ class NodeProcess {
         "desktop",
         "--app-version",
         "interop",
-        "--port",
-        "0",
         "--dev-node-id",
         NODE_ID,
         "--dev-ticket-keys",
@@ -153,10 +165,10 @@ class NodeProcess {
     );
     this.child.stderr.resume();
     const lines = createInterface({ input: this.child.stdout });
-    this.port = new Promise<number>((resolve, reject) => {
+    this.ready = new Promise<void>((resolve, reject) => {
       lines.on("line", (line) => {
-        const message = JSON.parse(line) as { type: string; port?: number };
-        if (message.type === "ready" && message.port) resolve(message.port);
+        const message = JSON.parse(line) as { type: string };
+        if (message.type === "ready") resolve();
       });
       this.child.once("exit", (code) => {
         reject(new Error(`node exited early (${code})`));
@@ -194,31 +206,46 @@ if (!existsSync(binary)) {
 
 describe("Rust node ↔ TypeScript client", () => {
   let node: NodeProcess;
-  let port: number;
+  let pipes: TestRelay;
 
   beforeAll(async () => {
     node = new NodeProcess();
-    port = await node.port;
+    await node.ready;
+    pipes = new TestRelay();
+    await new Promise<void>((resolve) => {
+      pipes.server.once("listening", resolve);
+    });
   });
 
   afterAll(async () => {
+    pipes.close();
     await node.stop();
   });
 
-  async function loopback(t = ticket()): Promise<NodeTunnelSession> {
-    return openLoopbackTunnel({
-      port,
+  async function connectNode(t = ticket()): Promise<NodeTunnelSession> {
+    const pipe = {
+      pipeId: pipeToken(),
+      sub: "org_1:user_1",
+      port: 1,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      relayUrl: pipes.url,
+    };
+    node.control({
+      type: "pipeWake",
+      payload: { ...pipe, mode: "tunnel", hostSig: pipeToken() },
+    });
+    return openRelayTunnel({
+      grant: { ...pipe, clientSig: pipeToken() },
       ticket: t,
       expectedNodeId: NODE_ID,
       client,
       signal: AbortSignal.timeout(5000),
-      connectTimeoutMs: 2000,
     });
   }
 
-  it("handshakes over loopback and reads /v1/meta", async () => {
+  it("handshakes over Pipe and reads /v1/meta", async () => {
     const t = ticket();
-    const session = await loopback(t);
+    const session = await connectNode(t);
     expect(session.welcome).toMatchObject({
       version: 2,
       nodeId: NODE_ID,
@@ -241,7 +268,9 @@ describe("Rust node ↔ TypeScript client", () => {
     ["expired", { iat: 1_000, exp: 2_000 }, "ticket_expired"],
     ["wrong audience", { aud: randomUUID() }, "wrong_audience"],
   ])("rejects a %s ticket", async (_name, overrides, code) => {
-    await expect(loopback(ticket(overrides))).rejects.toMatchObject({ code });
+    await expect(connectNode(ticket(overrides))).rejects.toMatchObject({
+      code,
+    });
   });
 
   it("keeps the live resource stream open across an agent revocation", async () => {
@@ -250,8 +279,8 @@ describe("Rust node ↔ TypeScript client", () => {
       sub: "org_1:user_1:owner",
       scope: ["svc:resources"],
     });
-    const owner = await loopback(signed);
-    const agent = await loopback();
+    const owner = await connectNode(signed);
+    const agent = await connectNode();
     const response = await nodeTunnelFetch(owner, "svc:resources", {
       method: "GET",
       path: "/v1/resources",
@@ -282,12 +311,12 @@ describe("Rust node ↔ TypeScript client", () => {
 
   it("rejects a forged signature", async () => {
     const forged = `${ticket().slice(0, -4)}AAAA`;
-    await expect(loopback(forged)).rejects.toBeInstanceOf(NodeTunnelError);
+    await expect(connectNode(forged)).rejects.toBeInstanceOf(NodeTunnelError);
   });
 
   it("resets targets outside the ticket scope with policy_denied", async () => {
     const t = ticket({ scope: ["svc:meta"] });
-    const session = await loopback(t);
+    const session = await connectNode(t);
     await expect(session.openStream("svc:exec")).rejects.toMatchObject({
       code: "policy_denied",
     });
@@ -319,7 +348,7 @@ describe("Rust node ↔ TypeScript client", () => {
       throw new Error("no port");
 
     const t = ticket();
-    const session = await loopback(t);
+    const session = await connectNode(t);
     const [tcp, meta] = await Promise.all([
       session.openStream(`tcp://127.0.0.1:${address.port}`),
       nodeTunnelFetch(session, "svc:meta", {
@@ -366,7 +395,7 @@ describe("Rust node ↔ TypeScript client", () => {
     const dir = mkdtempSync(join(tmpdir(), "tunnel-file-"));
     const path = encodeURIComponent(join(dir, "file"));
     const token = ticket();
-    const session = await loopback(token);
+    const session = await connectNode(token);
     try {
       const source = randomBytes(8 * 1024 * 1024);
       const upload = await nodeTunnelFetch(session, "svc:fs", {
@@ -404,7 +433,7 @@ describe("Rust node ↔ TypeScript client", () => {
     const dir = mkdtempSync(join(tmpdir(), "tunnel-drop-"));
     const path = join(dir, "existing");
     const token = ticket();
-    const session = await loopback(token);
+    const session = await connectNode(token);
     try {
       writeFileSync(path, "original");
       const stream = await session.openStream("svc:fs");
@@ -434,7 +463,7 @@ describe("Rust node ↔ TypeScript client", () => {
 
   it("runs a command and kills an argv command when the stream is cancelled", async () => {
     const t = ticket();
-    const session = await loopback(t);
+    const session = await connectNode(t);
     const echo = await openNodeExec(session, {
       ticket: t,
       argv: ["sh", "-c", "cat; echo done >&2"],
@@ -474,7 +503,7 @@ describe("Rust node ↔ TypeScript client", () => {
 
   it("keeps a script running after a cancel until a signal stops it", async () => {
     const t = ticket();
-    const session = await loopback(t);
+    const session = await connectNode(t);
     let pid = 0;
     const detached = await openNodeExec(session, {
       ticket: t,
@@ -535,7 +564,7 @@ describe("Rust node ↔ TypeScript client", () => {
   });
 
   it("re-authenticates a session with a fresh ticket", async () => {
-    const session = await loopback();
+    const session = await connectNode();
     await session.reauth(ticket({ exp: Math.floor(Date.now() / 1000) + 600 }));
     expect(session.welcome.ticketExp).toBeGreaterThan(Date.now() / 1000 + 500);
     session.close();
@@ -551,7 +580,7 @@ describe("Rust node ↔ TypeScript client", () => {
       relayUrl: relay.url,
       pipeId,
       sub: "org_1:user_1",
-      port: 43_127,
+      port: 1,
       exp: Math.floor(Date.now() / 1000) + 300,
       clientSig: pipeToken(),
     };
@@ -618,7 +647,6 @@ describe("Rust node ↔ TypeScript client", () => {
           link: "relay:" + sub + ":81",
         }),
         nodeId: NODE_ID,
-        localPort: null,
       };
       node.control({
         type: "pipeWake",
@@ -707,7 +735,18 @@ describe("Rust node ↔ TypeScript client", () => {
       relay.close();
     }
   });
-  it("restricts browser desktop tickets to paired screen sharing streams", async () => {
+  function configureScreen(enabled: boolean, screenRecording = true) {
+    node.control({
+      type: "configure",
+      hostId: NODE_ID,
+      workspaces: [],
+      permissions: { accessibility: true, screenRecording },
+      nativeScreen: enabled,
+    });
+  }
+
+  async function openNativeScreen() {
+    const pairingKey = pipeToken();
     const relay = new TestRelay();
     await new Promise<void>((resolve) => {
       return relay.server.once("listening", resolve);
@@ -716,14 +755,19 @@ describe("Rust node ↔ TypeScript client", () => {
     const pipe = {
       pipeId: pipeToken(),
       sub: "org_1:user_1",
-      port: 1,
+      port: 88,
       exp: Math.floor(Date.now() / 1000) + 300,
       relayUrl: relay.url,
     };
     const authorization = {
-      ticket: ticket({ scope: ["svc:vnc"], jti: ticketId }),
+      ticket: ticket({
+        scope: ["svc:screen"],
+        jti: ticketId,
+        owner: true,
+        sub: pipe.sub + ":owner",
+        link: "relay:" + pipe.sub + ":88",
+      }),
       nodeId: NODE_ID,
-      localPort: null,
     };
     node.control({
       type: "pipeWake",
@@ -731,29 +775,73 @@ describe("Rust node ↔ TypeScript client", () => {
         ...pipe,
         mode: "tunnel",
         hostSig: pipeToken(),
-        desktop: { ticketId, pairingKey: pipeToken() },
+        desktop: { ticketId, pairingKey },
       },
     });
     const { session, stream } = await openBrowserService({
       authorization,
       grant: { ...pipe, clientSig: pipeToken() },
       version: "test",
-      target: "svc:vnc",
+      target: "svc:screen",
       signal: AbortSignal.timeout(10_000),
     });
+    return {
+      session,
+      pair: (key = pairingKey) => {
+        return secureDesktopStream(stream, key, "okou-screen-v1");
+      },
+      close() {
+        session.close();
+        relay.close();
+      },
+    };
+  }
+
+  it("requires local consent and both permissions before starting native RFB", async () => {
+    for (const [enabled, recording] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      configureScreen(enabled, recording);
+      const screen = await openNativeScreen();
+      try {
+        await expect(screen.pair()).rejects.toThrow();
+      } finally {
+        screen.close();
+        configureScreen(false);
+      }
+    }
+  });
+
+  it("ends an authenticated native stream when the host disables screen access", async () => {
+    configureScreen(true);
+    const screen = await openNativeScreen();
     try {
-      expect(session.welcome.services).toStrictEqual(["svc:vnc"]);
-      await expect(
-        session.openStream("tcp://127.0.0.1:5900"),
-      ).rejects.toMatchObject({ code: "policy_denied" });
-      await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      const secure = await screen.pair();
+      expect(new TextDecoder().decode(await secure.receive())).toBe(
+        "RFB 003.008\n",
+      );
+      configureScreen(false);
+      await expect(secure.receive()).rejects.toThrow();
+    } finally {
+      screen.close();
+      configureScreen(false);
+    }
+  });
+
+  it("restricts desktop tickets to the paired screen stream", async () => {
+    configureScreen(true);
+    const screen = await openNativeScreen();
+    try {
+      expect(screen.session.welcome.services).toStrictEqual(["svc:screen"]);
+      await expect(screen.session.openStream("svc:fs")).rejects.toMatchObject({
         code: "policy_denied",
       });
-      // A relay observer has the signed ticket, but lacks the private wake key.
-      await expect(secureDesktopStream(stream, pipeToken())).rejects.toThrow();
+      // The relay sees the signed ticket but lacks the private wake key.
+      await expect(screen.pair(pipeToken())).rejects.toThrow();
     } finally {
-      session.close();
-      relay.close();
+      screen.close();
+      configureScreen(false);
     }
   });
 
@@ -775,7 +863,7 @@ describe("Rust node ↔ TypeScript client", () => {
       link: "relay:" + sub + ":18",
     });
     try {
-      await expect(loopback(fsTicket)).rejects.toMatchObject({
+      await expect(connectNode(fsTicket)).rejects.toMatchObject({
         code: "ticket_invalid",
       });
       node.control({
@@ -818,52 +906,8 @@ describe("Rust node ↔ TypeScript client", () => {
     }
   });
 
-  it("opens a relay tunnel through openRelayTunnel", async () => {
-    const relay = new TestRelay();
-    await new Promise<void>((resolve) => {
-      return relay.server.once("listening", resolve);
-    });
-    const pipeId = pipeToken();
-    const exp = Math.floor(Date.now() / 1000) + 300;
-    node.control({
-      type: "pipeWake",
-      payload: {
-        pipeId,
-        sub: "org_1:user_1",
-        port: 43_127,
-        exp,
-        hostSig: pipeToken(),
-        mode: "tunnel",
-        relayUrl: relay.url,
-      },
-    });
-    const t = ticket();
-    const session = await openRelayTunnel({
-      grant: {
-        relayUrl: relay.url,
-        pipeId,
-        sub: "org_1:user_1",
-        port: 43_127,
-        exp,
-        clientSig: pipeToken(),
-      },
-      ticket: t,
-      expectedNodeId: NODE_ID,
-      client,
-      signal: AbortSignal.timeout(10_000),
-    });
-    const meta = await nodeTunnelFetch(session, "svc:meta", {
-      method: "GET",
-      path: "/v1/meta",
-      ticket: t,
-    });
-    expect(await meta.json()).toMatchObject({ nodeId: NODE_ID });
-    session.close();
-    relay.close();
-  });
-
   it("drains an active stream before closing for upgrade", async () => {
-    const session = await loopback();
+    const session = await connectNode();
     const pending = await session.openStream("svc:meta");
     node.control({ type: "goaway", reason: "upgrade" });
     await expect
@@ -889,7 +933,7 @@ describe("Rust node ↔ TypeScript client", () => {
   });
 
   it("reports going_away when the node closes during a new open", async () => {
-    const session = await loopback();
+    const session = await connectNode();
     node.control({ type: "goaway", reason: "upgrade" });
     await session.openStream("svc:meta").then(
       (stream) => {

@@ -15,6 +15,9 @@ export function isRemoteAccessScope(
 const CONNECTORS_SCOPE_PARAM = "scope";
 
 export const connectorsScope$ = computed((get): ConnectorsScope => {
+  if (get(pathname$) === "/computers") {
+    return "remote-control";
+  }
   const params = get(searchParams$);
   const raw = params.get(CONNECTORS_SCOPE_PARAM);
   if (raw === "connected" || raw === "custom" || raw === "remote-control") {

@@ -75,7 +75,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             try {
                 check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
                     val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.codexResets)
+                    val actions = requireNotNull(original.actionCards?.codexResets)
                     actions.reset(request, requireNotNull(actions.readAccount().account))
                     verificationStarted.await()
 
@@ -98,7 +98,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun reauthorizationDuringSubmissionRetainsTheOriginalKeyAfterTheLastCreditIsUsed() {
+    fun reauthorizationReloadsCanonicalAccountStateAfterInterruptedSubmission() {
         ChatListApiFixture().use { fixture ->
             val submissionStarted = CompletableDeferred<Unit>()
             val releaseSubmission = CountDownLatch(1)
@@ -120,20 +120,16 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             try {
                 check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
                     val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.codexResets)
+                    val actions = requireNotNull(original.actionCards?.codexResets)
                     actions.reset(request, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
                     val resumed = reauthorize(model, original)
                     releaseSubmission.countDown()
-                    assertEquals(Phase.RetryApply, resumed.readAccount().phase)
-                    resumed.retryReset(request)
-
-                    assertEquals(
-                        ResetSubscriptionResultOutcome.ALREADYREDEEMED,
-                        resumed.resetReceipt(),
-                    )
-                    assertEquals(List(2) { request.idempotencyKey }, writes.toList())
+                    val reloaded = resumed.readAccount()
+                    assertEquals(Phase.Ready, reloaded.phase)
+                    assertEquals(0L, reloaded.account?.subscriptionResetCredits)
+                    assertEquals(listOf(request.idempotencyKey), writes.toList())
                 }
             } finally {
                 releaseSubmission.countDown()
@@ -161,8 +157,8 @@ class CodexResetSessionTest : SessionModelTestFixture() {
         model.retry(model.uiState.value.generation)
         val ready = readyWorkspace(model)
         assertEquals(original.identity, ready.identity)
-        return requireNotNull(ready.codexResets).also {
-            assertNotSame(original.codexResets, it)
+        return requireNotNull(ready.actionCards?.codexResets).also {
+            assertNotSame(original.actionCards?.codexResets, it)
         }
     }
 

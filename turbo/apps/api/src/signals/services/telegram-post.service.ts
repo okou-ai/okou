@@ -1,9 +1,5 @@
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
-import {
   OFFICIAL_TELEGRAM_BOT_ID,
   integrationsTelegramContract,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
@@ -18,19 +14,18 @@ import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-u
 import { handleTelegramModelRecovery$ } from "./telegram-model-recovery.service";
 import { command } from "ccstate";
 import { and, desc, eq } from "drizzle-orm";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { env } from "../../lib/env";
 import { THREAD_CONTEXT_PRIORITY } from "../../lib/conversation-guidance";
 import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { logger } from "../../lib/log";
+import { timingSafeTextEqual } from "../../lib/signed-token";
 import { escapeHtml } from "../../lib/telegram-format";
 import { now } from "../../lib/time";
 import { request$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import {
   sendChatAction,
   sendMessage,
@@ -43,16 +38,11 @@ import {
 import { safeJsonParse, settle, tapError } from "../utils";
 import type { CanonicalInputAsset } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
-import {
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -61,7 +51,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
   bindTelegramReplyMessageRoute$,
@@ -72,6 +61,9 @@ import {
 import {
   formatTelegramUserDisplayName,
   linkOfficialTelegramUser$,
+  normalizeTelegramDisplayName,
+  normalizeTelegramUsername,
+  signTelegramConnectParams,
 } from "./telegram-link.service";
 const log = logger("api:telegram:post");
 const MAX_CONTEXT_MESSAGES = 10;
@@ -194,18 +186,6 @@ interface TelegramMessageData {
   readonly message: TelegramMessage;
 }
 
-interface UnaddressedTelegramMessageData {
-  readonly userLink:
-    | {
-        readonly id: string;
-        readonly orgId: string;
-      }
-    | null
-    | undefined;
-  readonly chatId: string;
-  readonly message: TelegramMessage;
-}
-
 interface TelegramFileContext {
   readonly file_id: string;
   readonly file_type:
@@ -247,35 +227,12 @@ function okText(): Response {
   return textResponse("OK", 200);
 }
 
-function normalizeTelegramUsername(
-  telegramUsername: string | null | undefined,
-): string | null {
-  const value = telegramUsername?.trim().replace(/^@+/, "");
-  return value || null;
-}
-
-function normalizeTelegramDisplayName(
-  telegramDisplayName: string | null | undefined,
-): string | null {
-  const value = telegramDisplayName?.trim().replace(/\s+/g, " ");
-  return value ? value.slice(0, 255) : null;
-}
-
 function verifyTelegramWebhook(
   request: Request,
   expectedSecret: string,
 ): boolean {
   const token = request.headers.get("x-telegram-bot-api-secret-token");
-  if (!token) {
-    return false;
-  }
-
-  const tokenBuffer = Buffer.from(token);
-  const expectedBuffer = Buffer.from(expectedSecret);
-  return (
-    tokenBuffer.length === expectedBuffer.length &&
-    timingSafeEqual(tokenBuffer, expectedBuffer)
-  );
+  return token !== null && timingSafeTextEqual(expectedSecret, token);
 }
 
 function isTelegramUpdate(value: unknown): value is TelegramWebhookUpdate {
@@ -309,97 +266,50 @@ function selectLargestPhoto(
   }, undefined);
 }
 
+function buildTelegramFileContext(
+  fileType: TelegramFileContext["file_type"],
+  source: TelegramFileBase & {
+    readonly file_name?: string;
+    readonly mime_type?: string;
+    readonly width?: number;
+    readonly height?: number;
+    readonly duration?: number;
+    readonly length?: number;
+  },
+): TelegramInboundFileContext {
+  return {
+    file_id: source.file_id,
+    file_unique_id: source.file_unique_id,
+    file_type: fileType,
+    ...(source.file_name !== undefined ? { file_name: source.file_name } : {}),
+    ...(source.mime_type !== undefined ? { mime_type: source.mime_type } : {}),
+    file_size: source.file_size,
+    ...(source.width !== undefined
+      ? { width: source.width, height: source.height }
+      : source.length !== undefined
+        ? { width: source.length, height: source.length }
+        : {}),
+    ...(source.duration !== undefined ? { duration: source.duration } : {}),
+  };
+}
+
 function extractTelegramFileForContext(
   message: TelegramMessage,
 ): TelegramInboundFileContext | undefined {
-  const photo = selectLargestPhoto(message.photo);
-  if (photo) {
-    return {
-      file_id: photo.file_id,
-      file_unique_id: photo.file_unique_id,
-      file_type: "photo",
-      file_size: photo.file_size,
-      width: photo.width,
-      height: photo.height,
-    };
-  }
-  if (message.document) {
-    return {
-      file_id: message.document.file_id,
-      file_unique_id: message.document.file_unique_id,
-      file_type: "document",
-      file_name: message.document.file_name,
-      mime_type: message.document.mime_type,
-      file_size: message.document.file_size,
-    };
-  }
-  if (message.video) {
-    return {
-      file_id: message.video.file_id,
-      file_unique_id: message.video.file_unique_id,
-      file_type: "video",
-      file_name: message.video.file_name,
-      mime_type: message.video.mime_type,
-      file_size: message.video.file_size,
-      width: message.video.width,
-      height: message.video.height,
-      duration: message.video.duration,
-    };
-  }
-  if (message.audio) {
-    return {
-      file_id: message.audio.file_id,
-      file_unique_id: message.audio.file_unique_id,
-      file_type: "audio",
-      file_name: message.audio.file_name,
-      mime_type: message.audio.mime_type,
-      file_size: message.audio.file_size,
-      duration: message.audio.duration,
-    };
-  }
-  if (message.voice) {
-    return {
-      file_id: message.voice.file_id,
-      file_unique_id: message.voice.file_unique_id,
-      file_type: "voice",
-      mime_type: message.voice.mime_type,
-      file_size: message.voice.file_size,
-      duration: message.voice.duration,
-    };
-  }
-  if (message.animation) {
-    return {
-      file_id: message.animation.file_id,
-      file_unique_id: message.animation.file_unique_id,
-      file_type: "animation",
-      file_name: message.animation.file_name,
-      mime_type: message.animation.mime_type,
-      file_size: message.animation.file_size,
-      width: message.animation.width,
-      height: message.animation.height,
-      duration: message.animation.duration,
-    };
-  }
-  if (message.video_note) {
-    return {
-      file_id: message.video_note.file_id,
-      file_unique_id: message.video_note.file_unique_id,
-      file_type: "video_note",
-      file_size: message.video_note.file_size,
-      width: message.video_note.length,
-      height: message.video_note.length,
-      duration: message.video_note.duration,
-    };
-  }
-  if (message.sticker) {
-    return {
-      file_id: message.sticker.file_id,
-      file_unique_id: message.sticker.file_unique_id,
-      file_type: "sticker",
-      file_size: message.sticker.file_size,
-      width: message.sticker.width,
-      height: message.sticker.height,
-    };
+  const entries = [
+    ["photo", selectLargestPhoto(message.photo)],
+    ["document", message.document],
+    ["video", message.video],
+    ["audio", message.audio],
+    ["voice", message.voice],
+    ["animation", message.animation],
+    ["video_note", message.video_note],
+    ["sticker", message.sticker],
+  ] as const;
+  for (const [fileType, source] of entries) {
+    if (source) {
+      return buildTelegramFileContext(fileType, source);
+    }
   }
   return undefined;
 }
@@ -588,26 +498,6 @@ function hasBotMention(
   });
 }
 
-function signConnectParams(args: {
-  readonly installationId: string;
-  readonly telegramUserId: string;
-  readonly timestamp: number;
-  readonly botToken: string;
-  readonly telegramUsername?: string | null;
-  readonly telegramDisplayName?: string | null;
-}): string {
-  const username = normalizeTelegramUsername(args.telegramUsername);
-  const displayName = normalizeTelegramDisplayName(args.telegramDisplayName);
-  let data = `${args.installationId}:${args.telegramUserId}:${args.timestamp}`;
-  if (username || displayName) {
-    data += `:${username ?? ""}`;
-  }
-  if (displayName) {
-    data += `:${displayName}`;
-  }
-  return createHmac("sha256", args.botToken).update(data).digest("hex");
-}
-
 function buildConnectUrl(args: {
   readonly installationId: string;
   readonly telegramUserId: string;
@@ -620,7 +510,7 @@ function buildConnectUrl(args: {
     bot: args.installationId,
     tgUser: args.telegramUserId,
     ts: String(timestamp),
-    sig: signConnectParams({ ...args, timestamp }),
+    sig: signTelegramConnectParams({ ...args, timestamp }),
   });
   const username = normalizeTelegramUsername(args.telegramUsername);
   const displayName = normalizeTelegramDisplayName(args.telegramDisplayName);
@@ -955,19 +845,6 @@ function formatTelegramContext(
   ].join("\n");
 }
 
-function agentMessageScope(args: {
-  readonly userLinkKind: "official";
-  readonly botId: string;
-  readonly orgId: string;
-  readonly userLinkId: string;
-}): TelegramMessageScope {
-  return {
-    kind: "official",
-    orgId: args.orgId,
-    userLinkId: args.userLinkId,
-  };
-}
-
 function rootMessageIdForAgentMessage(args: {
   readonly isDM: boolean;
   readonly message: TelegramMessage;
@@ -1199,45 +1076,34 @@ const persistTelegramChatMessage$ = command(
       });
       signal.throwIfAborted();
     }
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const eventId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: binding.chatThreadId,
         orgId: args.source.orgId,
         userId: args.source.userLink.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: chatEventId,
-      chatThreadId: binding.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      content: null,
-      userMessage: createUserMessageDocument({
-        text: canonicalAsset ? runPrompt.text : args.prompt,
-        files: integrationInputMessageFiles(assets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "telegram",
-          chatId: args.chatId,
-          messageId: String(args.source.message.message_id),
-          isDm: args.source.isDM,
-          botUsername: args.source.botUsername,
-        }),
-      }),
-      runId: null,
-      telegramContext: telegramLaunchContext({
-        ...args,
-        prompt: runPrompt.prompt,
-      }),
-      createdAt: currentTime,
-    } as const;
-    const eventId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.source.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: chatEventId,
+          chatThreadId: binding.chatThreadId,
+          eventType: "input.prompt",
+          content: null,
+          userMessage: createUserMessageDocument({
+            text: canonicalAsset ? runPrompt.text : args.prompt,
+            files: integrationInputMessageFiles(assets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "telegram",
+              chatId: args.chatId,
+              messageId: String(args.source.message.message_id),
+              isDm: args.source.isDM,
+              botUsername: args.source.botUsername,
+            }),
+          }),
+          runId: null,
+          telegramContext: telegramLaunchContext({
+            ...args,
+            prompt: runPrompt.prompt,
+          }),
+          createdAt: currentTime,
+        },
       },
       signal,
     );
@@ -1257,10 +1123,9 @@ const replyTelegramChatQueueWait$ = command(
       readonly chatId: string;
       readonly replyToMessageId: number;
     },
-    reason: ChatQueueWaitReason,
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(reason);
     if (notice) {
       await postTelegramMessage({ ...args, text: notice });
       signal.throwIfAborted();
@@ -1293,92 +1158,27 @@ const runAgentForTelegram$ = command(
       return;
     }
 
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: args.source.orgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: new Date(args.source.apiStartTime),
-            eventId: persisted.chatEventId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: args.source.userLink.userId,
-          orgId: args.source.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.source.userLink.userId,
-              orgId: args.source.orgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.source.userLink.userId,
-            orgId: args.source.orgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          (async () => {
-            const pick = await set(
-              enqueuedChatQueueWaitReason$,
-              {
-                orgId: args.source.orgId,
-                chatThreadId: persisted.chatThreadId,
-                eventId: persisted.chatEventId,
-              },
-              signal,
-            );
-            await set(
-              replyTelegramChatQueueWait$,
-              {
-                botToken: args.source.botToken,
-                chatId: args.chatId,
-                replyToMessageId: args.source.message.message_id,
-              },
-              pick.reason,
-              signal,
-            );
-          })(),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleTelegramChannelChat$,
+      {
+        orgId: args.source.orgId,
+        userId: args.source.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.source.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: {
+          botToken: args.source.botToken,
+          chatId: args.chatId,
+          replyToMessageId: args.source.message.message_id,
+        },
+      },
+      signal,
     );
   },
+);
+
+const scheduleTelegramChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyTelegramChatQueueWait$,
 );
 
 const loadTelegramContext$ = command(
@@ -1399,6 +1199,16 @@ const loadTelegramContext$ = command(
   },
 );
 
+const storeTelegramMessage$ = command(
+  async ({ set }, args: TelegramMessageData): Promise<void> => {
+    const file = extractTelegramFileForContext(args.message);
+    await set(writeDb$)
+      .insert(telegramMessages)
+      .values(telegramStoredMessageValues(args, file))
+      .onConflictDoNothing();
+  },
+);
+
 const handleTelegramAgentMessage$ = command(
   async (
     { set },
@@ -1408,23 +1218,12 @@ const handleTelegramAgentMessage$ = command(
     const chatId = String(args.message.chat.id);
     await sendTypingActionSafely(args.botToken, chatId);
     signal.throwIfAborted();
-    const scope = agentMessageScope({
-      userLinkKind: args.userLinkKind,
-      botId: args.botId,
+    const scope: TelegramMessageScope = {
+      kind: "official",
       orgId: args.orgId,
       userLinkId: args.userLink.id,
-    });
-    const messageDb = set(writeDb$);
-    async function storeTelegramMessage(
-      args: TelegramMessageData,
-    ): Promise<void> {
-      const file = extractTelegramFileForContext(args.message);
-      await messageDb
-        .insert(telegramMessages)
-        .values(telegramStoredMessageValues(args, file))
-        .onConflictDoNothing();
-    }
-    await storeTelegramMessage({
+    };
+    await set(storeTelegramMessage$, {
       scope,
       chatId,
       message: args.message,
@@ -1438,13 +1237,13 @@ const handleTelegramAgentMessage$ = command(
       currentMessageId: String(args.message.message_id),
       botId: args.botId,
     });
-    const context = await (async () => {
-      const read = contextRead;
-      const result = await settle(read, signal);
-      return resolveOptionalChatEnrichment("telegram", result, () => {
+    const context = resolveOptionalChatEnrichment(
+      "telegram",
+      await settle(contextRead, signal),
+      () => {
         return "";
-      });
-    })();
+      },
+    );
     signal.throwIfAborted();
 
     const runPrompt = buildTelegramAgentPrompt(args);
@@ -1464,6 +1263,23 @@ const handleTelegramAgentMessage$ = command(
   },
 );
 
+const resolveOfficialMessageUserLink$ = command(
+  async ({ set }, message: TelegramMessage, signal: AbortSignal) => {
+    const displayName = formatTelegramUserDisplayName(message.from ?? {});
+    const userLink = await set(
+      resolveOfficialUserLink$,
+      {
+        telegramUserId: String(message.from?.id ?? 0),
+        telegramUsername: message.from?.username ?? null,
+        telegramDisplayName: displayName,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return { displayName, userLink };
+  },
+);
+
 const handleOfficialCommand$ = command(
   async (
     { set },
@@ -1477,22 +1293,15 @@ const handleOfficialCommand$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     const chatId = String(args.message.chat.id);
-    const fromUserId = String(args.message.from?.id ?? 0);
-    const displayName = formatTelegramUserDisplayName(args.message.from ?? {});
     const replyToMessageId =
       args.message.chat.type === "private"
         ? undefined
         : args.message.message_id;
-    const userLink = await set(
-      resolveOfficialUserLink$,
-      {
-        telegramUserId: fromUserId,
-        telegramUsername: args.message.from?.username ?? null,
-        telegramDisplayName: displayName,
-      },
+    const { displayName, userLink } = await set(
+      resolveOfficialMessageUserLink$,
+      args.message,
       signal,
     );
-    signal.throwIfAborted();
     const presentation = BRAND_PRESENTATION;
     const assistantName = presentation.assistantName;
     const reply = async (text: string, sig: AbortSignal): Promise<void> => {
@@ -1506,18 +1315,14 @@ const handleOfficialCommand$ = command(
     };
     const connectPrompt = (sig: AbortSignal): Promise<void> => {
       sig.throwIfAborted();
-      return sendConnectPrompt({
-        botToken: args.botToken,
-        botId: OFFICIAL_TELEGRAM_BOT_ID,
-        botUsername: args.botUsername,
-        chatId,
-        chatType: args.message.chat.type,
-        fromUserId,
-        telegramUsername: args.message.from?.username ?? null,
-        telegramDisplayName: displayName,
-        agentName: assistantName,
-        replyToMessageId,
-      });
+      return sendConnectPrompt(
+        telegramConnectPromptData(
+          { botToken: args.botToken, botUsername: args.botUsername },
+          chatId,
+          args.message,
+          displayName,
+        ),
+      );
     };
 
     if (args.command === "help") {
@@ -1567,9 +1372,12 @@ const handleOfficialCommand$ = command(
 );
 
 function telegramConnectPromptData(
-  config: NonNullable<ReturnType<typeof getRunnableOfficialTelegramBotConfig>>,
+  config: {
+    readonly botToken: string;
+    readonly botUsername: string | null;
+  },
   chatId: string,
-  args: OfficialTelegramMessageData,
+  message: TelegramMessage,
   displayName: string | null,
 ) {
   return {
@@ -1577,15 +1385,13 @@ function telegramConnectPromptData(
     botId: OFFICIAL_TELEGRAM_BOT_ID,
     botUsername: config.botUsername,
     chatId,
-    chatType: args.message.chat.type,
-    fromUserId: String(args.message.from?.id ?? 0),
-    telegramUsername: args.message.from?.username ?? null,
+    chatType: message.chat.type,
+    fromUserId: String(message.from?.id ?? 0),
+    telegramUsername: message.from?.username ?? null,
     telegramDisplayName: displayName,
     agentName: BRAND_PRESENTATION.assistantName,
     replyToMessageId:
-      args.message.chat.type === "private"
-        ? undefined
-        : args.message.message_id,
+      message.chat.type === "private" ? undefined : message.message_id,
   };
 }
 
@@ -1607,7 +1413,6 @@ const processOfficialWebhookMessage$ = command(
     if (!config) {
       return;
     }
-    const db = set(writeDb$);
     const commandName = parseBotCommand(
       args.message.text ?? args.message.caption,
       config.botUsername,
@@ -1627,17 +1432,11 @@ const processOfficialWebhookMessage$ = command(
     }
 
     const chatId = String(args.message.chat.id);
-    const displayName = formatTelegramUserDisplayName(args.message.from ?? {});
-    const userLink = await set(
-      resolveOfficialUserLink$,
-      {
-        telegramUserId: String(args.message.from?.id ?? 0),
-        telegramUsername: args.message.from?.username ?? null,
-        telegramDisplayName: displayName,
-      },
+    const { displayName, userLink } = await set(
+      resolveOfficialMessageUserLink$,
+      args.message,
       signal,
     );
-    signal.throwIfAborted();
 
     const isPrivateChat = args.message.chat.type === "private";
     const isAddressed =
@@ -1645,43 +1444,18 @@ const processOfficialWebhookMessage$ = command(
       hasBotMention(args.message, config.botUsername) ||
       isTelegramReplyToBotId(args.message, config.botId);
     if (!isAddressed) {
-      const unaddressedDb = db;
-      async function storeUnaddressedOfficialMessage(
-        args: UnaddressedTelegramMessageData,
-        signal: AbortSignal,
-      ): Promise<void> {
-        if (!args.userLink) {
-          return;
-        }
-        const messageDb = unaddressedDb;
-        async function storeTelegramMessage(
-          args: TelegramMessageData,
-        ): Promise<void> {
-          const file = extractTelegramFileForContext(args.message);
-          await messageDb
-            .insert(telegramMessages)
-            .values(telegramStoredMessageValues(args, file))
-            .onConflictDoNothing();
-        }
-        await storeTelegramMessage({
+      if (userLink) {
+        await set(storeTelegramMessage$, {
           scope: {
             kind: "official",
-            orgId: args.userLink.orgId,
-            userLinkId: args.userLink.id,
+            orgId: userLink.orgId,
+            userLinkId: userLink.id,
           },
-          chatId: args.chatId,
+          chatId,
           message: args.message,
         });
         signal.throwIfAborted();
       }
-      await storeUnaddressedOfficialMessage(
-        {
-          userLink,
-          chatId,
-          message: args.message,
-        },
-        signal,
-      );
       return;
     }
 
@@ -1697,7 +1471,7 @@ const processOfficialWebhookMessage$ = command(
       ).kind !== "member"
     ) {
       await sendConnectPrompt(
-        telegramConnectPromptData(config, chatId, args, displayName),
+        telegramConnectPromptData(config, chatId, args.message, displayName),
       );
       signal.throwIfAborted();
       return;

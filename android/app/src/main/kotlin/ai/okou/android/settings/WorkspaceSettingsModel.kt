@@ -85,12 +85,14 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
 internal data class ConversationSwitches(
     val debug: Boolean = false,
     val usageSubscriptionTokens: Boolean = false,
+    val markdownHtmlPreview: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
+        markdownHtmlPreview = "markdownHtmlPreview" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -321,9 +323,15 @@ internal constructor(
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
                 shared.snapshot
-                    .map { it["_debug"] to it["usageSubscriptionTokens"] }
+                    .map {
+                        Triple(
+                            it["_debug"],
+                            it["usageSubscriptionTokens"],
+                            it["markdownHtmlPreview"],
+                        )
+                    }
                     .distinctUntilChanged()
-                    .collect { (debug, usage) ->
+                    .collect { (debug, usage, htmlPreview) ->
                         if (
                             !authorized() ||
                                 !debugRestored ||
@@ -333,7 +341,7 @@ internal constructor(
                         ) {
                             return@collect
                         }
-                        if (debug == null && usage == null) return@collect
+                        if (debug == null && usage == null && htmlPreview == null) return@collect
                         val current = mutable.value.conversationOptions
                         if (current.value == null && (debug == null || usage == null)) {
                             return@collect
@@ -343,6 +351,7 @@ internal constructor(
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
+                                markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect

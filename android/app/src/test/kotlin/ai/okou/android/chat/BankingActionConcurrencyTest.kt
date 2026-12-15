@@ -13,7 +13,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -28,9 +30,29 @@ import org.junit.Test
 class BankingActionConcurrencyTest {
     private val jobs = mutableListOf<Job>()
 
-    private fun track(store: ViewModelStore, model: BankingActionModel) {
-        jobs += checkNotNull(model.viewModelScope.coroutineContext[Job])
-        store.put("bank", model)
+    private fun createModel(
+        store: ViewModelStore,
+        api: BankingApiFixture,
+        changes: Flow<ChatChanges> = emptyFlow(),
+        clock: Clock = Clock.System,
+    ): BankingActionModel {
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    bankingActions =
+                        BankingActionModel(
+                            api.service,
+                            api.composer.service,
+                            {},
+                            { throw it },
+                            scope,
+                            clock = clock,
+                        ),
+                )
+            }
+        jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
+        store.put("cards", cards)
+        return checkNotNull(cards.bankingActions)
     }
 
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
@@ -59,16 +81,7 @@ class BankingActionConcurrencyTest {
                         )
                 }
                 renew(5)
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                        clock = clock,
-                    )
-                track(store, model)
+                val model = createModel(store, api, clock = clock)
                 model.startObservingExpiry()
                 model.activate(key, bankingRequest)
                 val original =
@@ -84,7 +97,7 @@ class BankingActionConcurrencyTest {
                 runCurrent()
                 assertTrue(model.state.value.matches(bankingRequest))
                 // An old confirmation must not revoke the renewed grant.
-                model.revokeGrant(key, original)
+                model.revokeGrant(original)
                 model.state.first { !it.busy }
                 assertTrue(api.requests.none { it.method == "POST" })
                 now += 9.seconds
@@ -123,15 +136,7 @@ class BankingActionConcurrencyTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 val reviewed = model.state.first { !it.reading }.choices.getValue(BANK_ACCOUNT)
                 api.status = bankingStatusFixture(connected = false)
@@ -141,7 +146,6 @@ class BankingActionConcurrencyTest {
                 model.refresh()
                 model.state.first { !it.reading && it.hasManageableAccounts }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(reviewed),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -176,20 +180,12 @@ class BankingActionConcurrencyTest {
                     }
                 }
                 try {
-                    val changes = MutableSharedFlow<Unit>()
-                    val model =
-                        BankingActionModel(
-                            api.service,
-                            api.composer.service,
-                            changes,
-                            {},
-                            { throw it },
-                        )
-                    track(store, model)
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val model = createModel(store, api, changes)
                     model.activate(key, bankingRequest)
                     model.activate(other, bankingRequest)
                     entered.await()
-                    changes.emit(Unit)
+                    changes.emit(ChatChanges(bankingAccess = true))
                     api.status = bankingStatusFixture(granted = true)
                     release.countDown()
                     model.state.first { it.matches(bankingRequest) && !it.reading }
@@ -199,7 +195,7 @@ class BankingActionConcurrencyTest {
                     assertEquals(2, reads.get())
                     model.deactivate(key)
                     api.status = bankingStatusFixture(connected = false)
-                    changes.emit(Unit)
+                    changes.emit(ChatChanges(bankingAccess = true))
                     model.state.first { it.status?.connection == null && !it.reading }
                     assertEquals(3, reads.get())
                     store.clear()
@@ -216,7 +212,7 @@ class BankingActionConcurrencyTest {
     }
 
     @Test
-    fun overlappingCardsCannotWriteTwiceAndReauthorizationExportsOnlyOpaqueFlags() = runTest {
+    fun overlappingCardsCannotWriteTwice() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -229,36 +225,20 @@ class BankingActionConcurrencyTest {
                     assertTrue(release.await(10, TimeUnit.SECONDS))
                 }
                 try {
-                    val changes = MutableSharedFlow<Unit>()
-                    val model =
-                        BankingActionModel(
-                            api.service,
-                            api.composer.service,
-                            changes,
-                            {},
-                            { throw it },
-                        )
-                    track(store, model)
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val model = createModel(store, api, changes)
                     model.activate(key, bankingRequest)
                     model.activate(other, bankingRequest)
                     val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                     model.saveGrant(
-                        key,
                         bankingRequest,
                         setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                         SaveBankingGrantRequestDuration.VALUE_7D,
                     )
                     entered.await()
-                    model.revokeGrant(other, grant)
+                    model.revokeGrant(grant)
                     model.startConnect(other)
                     model.continueRequest(other, bankingRequest)
-                    val recovered = model.recoverEntries()
-                    assertEquals(setOf(key.clientEventId), recovered.keys)
-                    assertEquals(
-                        BankingWrite.Save,
-                        recovered.getValue(key.clientEventId).write?.kind,
-                    )
-                    assertFalse(recovered.toString().contains(BANK_ACCOUNT))
                     assertEquals(1, api.requests.count { it.method == "POST" })
                     model.deactivate(key)
                     model.deactivate(other)
@@ -294,15 +274,7 @@ class BankingActionConcurrencyTest {
                     assertTrue(release.await(10, TimeUnit.SECONDS))
                 }
                 try {
-                    val model =
-                        BankingActionModel(
-                            api.service,
-                            api.composer.service,
-                            MutableSharedFlow(),
-                            {},
-                            { throw it },
-                        )
-                    track(store, model)
+                    val model = createModel(store, api)
                     model.activate(key, bankingRequest)
                     model.state.first { !it.reading }
                     model.startConnect(key)

@@ -222,6 +222,14 @@ export const concurrencyInfoSchema = object({
 export const queueResponseSchema = object({
   concurrency: concurrencyInfoSchema,
   runningTasks: array(runningTaskSchema),
+  myComputers: array(
+    object({
+      runId: uuid(),
+      threadId: uuid().nullable(),
+      title: string().nullable(),
+      activeSince: string(),
+    }),
+  ).optional(),
 });
 
 export {

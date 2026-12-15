@@ -273,8 +273,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         val started = AtomicReference<String?>(null)
         val workflowResponse = chatsFixture.commandResponse
         chatsFixture.commandResponse = { request ->
-            val url = request.requestUrl
-            val path = url?.encodedPath
+            val path = request.requestUrl?.encodedPath
             if (
                 request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
             ) {
@@ -282,35 +281,28 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 if (path == "/api/chat-threads" || wire["destination"] != null) {
                     val threadId = wire["clientThreadId"]?.jsonPrimitive?.content
                     if (threadId != null && started.compareAndSet(null, threadId)) {
-                        chatsFixture.historyThreadIds += threadId
+                        chatsFixture.setHistoryEvents(
+                            threadId,
+                            listOf(
+                                historyEventWire(
+                                    id = HISTORY_RUN,
+                                    seq = 1,
+                                    thread = threadId,
+                                    type = "input.automation",
+                                    payload =
+                                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
+                                ),
+                                historyEventWire(
+                                    thread = threadId,
+                                    type = "run.completed",
+                                    payload = "null",
+                                ),
+                            ),
+                        )
                     }
                 }
             }
-            val startedId = started.get()
-            if (
-                request.method == "GET" &&
-                    startedId != null &&
-                    path == "/api/chat-threads/$startedId/event-rows"
-            ) {
-                val rows =
-                    if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L) {
-                        val launch =
-                            historyEventWire(
-                                id = HISTORY_RUN,
-                                seq = 1,
-                                thread = startedId,
-                                type = "input.automation",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
-                            )
-                        "$launch,${historyEventWire(thread = startedId, type = "run.completed", payload = "null")}"
-                    } else ""
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-                )
-            } else {
-                workflowResponse(request)
-            }
+            workflowResponse(request)
         }
 
         app.gate.countDown()

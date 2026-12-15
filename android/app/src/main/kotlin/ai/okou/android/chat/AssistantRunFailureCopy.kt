@@ -147,6 +147,11 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
                 R.string.run_failure_account_verification_required_title,
                 R.string.run_failure_account_verification_required_description,
             )
+        KnownRunFailureReason.GOOGLE_ACCOUNT_VERIFICATION_REQUIRED ->
+            AssistantRunFailureCopy(
+                R.string.run_failure_google_account_verification_required_title,
+                R.string.run_failure_google_account_verification_required_description,
+            )
         KnownRunFailureReason.PROVIDER_BAD_REQUEST ->
             AssistantRunFailureCopy(
                 R.string.run_failure_provider_bad_request_title,

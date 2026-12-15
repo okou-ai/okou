@@ -2,7 +2,7 @@
 //! Sandbox publications are restricted to separately registered exact targets.
 
 use crate::node::ticket::{
-    SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC,
+    SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,7 @@ const CATALOG: &[Registration] = &[
         browser: true,
     },
     Registration {
-        scope: SCOPE_VNC,
+        scope: SCOPE_SCREEN,
         browser: true,
     },
     Registration {
@@ -130,6 +130,5 @@ mod tests {
         ] {
             assert_eq!(parse_target(&format!("tcp://{address}")), None, "{address}");
         }
-        assert_eq!(parse_target("svc:vnc"), Some(Target::Service(SCOPE_VNC)));
     }
 }

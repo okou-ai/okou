@@ -7,10 +7,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import {
-  mockLoopbackNode,
-  mockRelayNode,
-} from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -37,14 +34,18 @@ function installDesktopDevice(options?: {
   readonly accessAllowed?: boolean;
   readonly sharedWithMe?: boolean;
 }) {
-  const allowed = options?.accessAllowed ?? true;
+  const fileAccess = {
+    expiresAt:
+      (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
+  };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    const { expiresAt } = fileAccess;
     return respond(200, {
       devices: [
         {
           id: DEVICE_ID,
           displayName: "Ethan's MacBook Pro",
-          accessAllowed: allowed,
+          accessAllowed: expiresAt !== null,
           ...(options?.sharedWithMe
             ? {
                 sharedWithMe: true,
@@ -53,13 +54,13 @@ function installDesktopDevice(options?: {
                 services: [
                   {
                     service: "fs" as const,
-                    action: "ask" as const,
-                    expiresAt: null,
+                    action: expiresAt ? ("allow" as const) : ("ask" as const),
+                    expiresAt,
                   },
                 ],
               }
             : {}),
-          accessExpiresAt: allowed ? "2099-01-01T00:00:00.000Z" : null,
+          accessExpiresAt: expiresAt,
           connections: [
             {
               id: CONNECTION_ID,
@@ -73,6 +74,7 @@ function installDesktopDevice(options?: {
       ],
     });
   });
+  return fileAccess;
 }
 
 function folderListing(path: string, names: readonly string[]) {
@@ -148,7 +150,7 @@ async function openComputerFolders(): Promise<HTMLElement> {
   return dialog;
 }
 
-test("creates a local-folder Project from the sidebar dialog and omits the standalone composer workspace button", async () => {
+test("creates a local-folder Project from the sidebar dialog", async () => {
   installDesktopDevice();
   let createdId: string | undefined;
   let capturedBody: {
@@ -174,9 +176,6 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
       updatedAt: TIMESTAMP,
     });
   });
-
-  // Standalone composer workspace trigger is no longer rendered.
-  expect(queryFastControl("button", "Workspace")).toBeNull();
 
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
@@ -208,7 +207,7 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
 
 test("a rejected folder binding keeps the selected path and name available for retry", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
   click(await findFastControl("button", "dev", dialog));
   await findFastControl("button", "okou", dialog);
@@ -260,7 +259,7 @@ test("reports an offline computer from the node tunnel instead of falling back t
 
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   expect(queryFastControl("button", "Create project", dialog)).toBeNull();
@@ -290,7 +289,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
 
 test("shows the node's permission error for a folder it cannot read", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   click(await findFastControl("button", "Private", dialog));
@@ -302,7 +301,7 @@ test("shows the node's permission error for a folder it cannot read", async () =
 
 test("keeps browsing folders after the node tunnel connection drops", async () => {
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
@@ -319,7 +318,7 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
 
 test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
     // Inside the client's renewal margin, so the next request asks for a new
@@ -343,7 +342,7 @@ test("renews the ticket of a live node tunnel session before it expires", async 
     return clock;
   }, context.signal);
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
@@ -414,7 +413,7 @@ test("reports a timeout when the node does not answer a folder request in time",
   mockMonotonicNow(() => {
     return elapsed;
   }, context.signal);
-  mockLoopbackNode(context, {
+  mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: (request) => {
       return request.query.get("path") === `${HOME}/dev`
@@ -437,7 +436,7 @@ test("reports a timeout when the node does not answer a folder request in time",
 
 test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -558,7 +557,6 @@ test("shows the folder and its access status in a local project thread", async (
   const folderPill = await findFastControl("button", "skill-test");
   expect(folderPill).toHaveTextContent("skill-test");
   expect(folderPill).toBeEnabled();
-  expect(queryFastControl("button", "Workspace")).toBeNull();
 
   const user = userEvent.setup();
   await user.hover(folderPill);
@@ -656,8 +654,8 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
-  click(await screen.findByText("VNC"));
-  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  click(await screen.findByText("Desktop"));
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
   await within(desktop).findByText(/Device unavailable/);
   expect(location.pathname).toBe(`/chats/${thread.id}`);
 });
@@ -717,7 +715,7 @@ test("shows the existing chat's project and device folder as read-only context",
 
 test("starts a project with a device folder from the new chat picker", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { projectPicker: true });
   click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
@@ -733,72 +731,65 @@ test("starts a project with a device folder from the new chat picker", async () 
   await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
 });
 
-test("a project waits for the selected node's file grant before browsing", async () => {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
-  });
-  let allowed = false;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: DEVICE_ID,
-          displayName: "Build Mac",
-          accessAllowed: allowed,
-          accessExpiresAt: null,
-          services: [
-            {
-              service: "fs",
-              action: allowed ? "allow" : "ask",
-              expiresAt: null,
-            },
-          ],
-          connections: [
-            {
-              id: CONNECTION_ID,
-              kind: "desktop",
-              displayName: "Build Mac",
-              lastSeenAt: TIMESTAMP,
-              sshDependencyIds: [],
-            },
-          ],
-        },
-      ],
+test.each(["ask", "deny"] as const)(
+  "browses project folders when Agent file access is set to %s",
+  async (action) => {
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
     });
-  });
-  const changes: unknown[] = [];
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ respond, body }) => {
-      changes.push(body);
-      allowed = true;
-      return respond(204);
-    },
-  );
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
-  await projectEditor(context, [], { path: "chat" });
-  click(await findFastControl("button", "Create Project"));
-  const editor = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Local folder (optional)", editor));
-  await fill(
-    await within(editor).findByPlaceholderText("Search computers…"),
-    "build",
-  );
-  await within(editor).findByRole("option", { name: /Build Mac/ });
-  await userEvent.keyboard("{Enter}");
-  const permissions = await screen.findByRole("dialog", { name: "Build Mac" });
-  const proceed = await findFastControl("button", "Select folder", permissions);
-  expect(proceed).toBeDisabled();
-  click(await findFastControl("button", "Allow", permissions));
-  await waitFor(() => {
-    expect(proceed).toBeEnabled();
-  });
-  expect(changes).toStrictEqual([
-    { service: "fs", action: "allow", expiresIn: "1h" },
-  ]);
-  click(proceed);
-  await within(editor).findByText("Documents");
-});
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: DEVICE_ID,
+            displayName: "Build Mac",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            services: [
+              {
+                service: "fs",
+                action,
+                expiresAt: null,
+              },
+            ],
+            connections: [
+              {
+                id: CONNECTION_ID,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: TIMESTAMP,
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+    await projectEditor(context, [], { path: "chat" });
+    click(await findFastControl("button", "Create Project"));
+    const editor = await screen.findByRole("dialog", {
+      name: "Create Project",
+    });
+    click(await findFastControl("button", "Local folder (optional)", editor));
+    await fill(
+      await within(editor).findByPlaceholderText("Search computers…"),
+      "build",
+    );
+    const device = await within(editor).findByRole("option", {
+      name: /Build Mac/,
+    });
+    if (action === "ask") {
+      click(device);
+    } else {
+      await userEvent.keyboard("{Enter}");
+    }
+    click(await findFastControl("button", "dev", editor));
+    await findFastControl("button", "okou", editor);
+    click(await findFastControl("button", "Select “dev”", editor));
+    expect(within(editor).getByText("~/dev")).toBeInTheDocument();
+  },
+);
 
 test.each(["project", "chat"])(
   "the project picker opens the bound node from a %s without leaving the page",
@@ -850,7 +841,9 @@ test.each(["project", "chat"])(
       entry === "chat" ? "/chats/" + thread.id : "/projects/" + local.id;
     await projectEditor(context, [local], { threads: [thread], path });
     click(await findFastControl("button", /Build Mac.*site/));
-    click(await screen.findByText("Dashboard"));
+    click(
+      await within(await screen.findByRole("dialog")).findByText("Build Mac"),
+    );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
       findFastControl("button", "Dashboard", node),
@@ -858,3 +851,53 @@ test.each(["project", "chat"])(
     expect(location.pathname).toBe(path);
   },
 );
+
+test("the project menu manages this user's permissions on the bound shared computer", async () => {
+  const user = userEvent.setup();
+  const fileAccess = installDesktopDevice({
+    sharedWithMe: true,
+    accessAllowed: false,
+  });
+  const local = {
+    ...project("Build"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/dev/site",
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      if (
+        params.deviceId === DEVICE_ID &&
+        body.service === "fs" &&
+        body.action === "allow" &&
+        body.expiresIn === "1h"
+      ) {
+        fileAccess.expiresAt = new Date(now() + 3_600_000).toISOString();
+      }
+      return respond(204);
+    },
+  );
+  await projectEditor(context, [local], { path: "chat" });
+  const trigger = await findFastControl("button", "Options for Build");
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const permissions = await findFastControl("menuitem", "Device permissions");
+  await user.keyboard("{ArrowDown}");
+  expect(permissions).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Ethan's MacBook Pro",
+  });
+  const group = await within(dialog).findByRole("group", {
+    name: "Access files",
+  });
+  await user.click(await findFastControl("button", "Allow", group));
+  await within(group).findByText("1 hour");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+});

@@ -85,8 +85,13 @@ together.
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
 row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
-16/24sp text with full accessible title. Weight is 400, rising to 600 only
-where an unread dot is visible. Use the selected theme treatment for the
+16/24sp text with full accessible title, falling back to `New chat` (localized
+`composer_new`) when untitled or provisional. Weight is 400, rising to 600 only
+where an unread dot is visible. When a mounted row's title changes in place
+(initial generated title or rename), run the
+[200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+keyed by chat ID so initial display, scroll reuse, resizing, and reduced motion
+update directly without animating. Use the selected theme treatment for the
 current two-pane chat independently of its placement or state.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                             |
@@ -104,12 +109,15 @@ draft icon is added or removed. Restore focus by surviving item, and check
 text and state contrast on resting, selected and pressed colors.
 
 In an expanded empty Inbox Project, show `New chat in this Project` as
-one full-width child ListItem. Align its 18dp supporting-color `edit_square` icon and
+one full-width child ListItem. Align its 18dp `edit_square` icon and
 single-line regular label with a draft chat, using the same inset, 8dp
-gap and measured height. Ellipsize the label and keep its full accessible
-name. Wait for a confirmed chat list and count provisional children as
-content. Count the action as one row when staggering running indicators
-so the following rows stay in phase.
+gap and measured height. Use `Primary` for the enabled icon, label, and
+state layers (see [color exceptions](../shared/components.md#color-exceptions)),
+default `ListItem` disabled content color when disabled, and `OnSurface`
+for the independent keyboard focus outline. Ellipsize the label and keep
+its full accessible name. Wait for a confirmed chat list and count
+provisional children as content. Count the action as one row when
+staggering running indicators so the following rows stay in phase.
 
 ### Running pulse
 

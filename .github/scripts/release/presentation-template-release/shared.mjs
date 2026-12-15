@@ -20,6 +20,13 @@ const CONFIGURATIONS = new Map([
       directory: "Template-Presentation-Native",
     },
   ],
+  [
+    "website",
+    {
+      url: new URL("../website-template-release.json", import.meta.url),
+      directory: "Template-Website",
+    },
+  ],
 ]);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 export const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
@@ -44,6 +51,14 @@ function assertUnique(values, label) {
   }
 }
 
+/**
+ * Website packages are digest-pinned in Core (`template:<slug>`) rather than
+ * served through a Registry HEAD, so their releases carry no colour system.
+ */
+export function isWebsiteRelease(release) {
+  return release.resourceId === `template:${release.slug}`;
+}
+
 export function assertSha256(value, label) {
   if (!SHA256_PATTERN.test(value)) {
     throw new Error(`${label} must be a lowercase SHA-256 digest`);
@@ -64,6 +79,19 @@ function validateConfigShape(config, directory) {
 }
 
 function validateRelease(release, outputFormat) {
+  if (outputFormat === "website") {
+    const valid =
+      typeof release.slug === "string" &&
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(release.slug) &&
+      release.resourceId === `template:${release.slug}` &&
+      release.defaultColorSystem === undefined &&
+      typeof release.storageId === "string" &&
+      /^[0-9a-f-]{36}$/.test(release.storageId);
+    if (!valid) {
+      throw new Error(`${release.slug ?? "unknown"}: invalid release metadata`);
+    }
+    return;
+  }
   const resourceMatches =
     outputFormat === "pptx"
       ? typeof release.slug === "string" &&

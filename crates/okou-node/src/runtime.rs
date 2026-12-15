@@ -11,10 +11,11 @@ use crate::api::{
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
+use crate::instance::{Identity, Instance, RunningNode};
+use crate::node::NODE_TUNNEL_CAPABILITY;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::WakeDispatcher;
-use crate::node::{NODE_TUNNEL_CAPABILITY, server};
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 pub const PIPE_WAKE_EVENT: &str = "pipeWake";
@@ -23,6 +24,7 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
 pub struct NodeRuntimeOptions {
+    pub config_path: PathBuf,
     pub shareable: bool,
     pub api_url: String,
     pub token_manager: Arc<TokenManager>,
@@ -31,8 +33,6 @@ pub struct NodeRuntimeOptions {
     pub home_dir: PathBuf,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
-    /// Preferred loopback node port (`node::server::PREFERRED_PORT` in production).
-    pub node_port: u16,
 }
 
 pub async fn run_node(
@@ -47,6 +47,23 @@ pub async fn run_node_service(
     shutdown: CancellationToken,
     service: Option<PathBuf>,
 ) -> Result<(), String> {
+    let instance = if service.is_some() {
+        Instance::Service
+    } else {
+        Instance::Foreground
+    };
+    let identity = Identity::new(
+        &options.api_url,
+        &options.installation_id,
+        &options
+            .token_manager
+            .bearer_token()
+            .await
+            .map_err(|err| err.to_string())?,
+        options.host_name.clone(),
+    );
+    let running = RunningNode::acquire(&options.config_path, instance, &identity)
+        .map_err(|err| format!("Cannot start node: {err}"))?;
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
 
@@ -59,27 +76,17 @@ pub async fn run_node_service(
         directories: directories.clone(),
         node_id: None,
     });
-    let node_listener = if options.shareable {
-        None
-    } else {
-        Some(
-            server::bind(options.node_port)
-                .await
-                .map_err(|err| format!("Could not bind the node port: {err}"))?,
-        )
-    };
-    let local_port = node_listener
-        .as_ref()
-        .and_then(|listener| listener.local_addr().ok())
-        .map(|addr| addr.port());
-    let server_context = node.clone();
-    let node_server = tokio::spawn(async move {
-        if let Some(listener) = node_listener {
-            server::serve(listener, server_context).await;
-        }
-    });
 
     let mut capabilities = supported_capabilities();
+    #[cfg(target_os = "linux")]
+    if ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+        || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
+    {
+        node.native_screen.send_replace(true);
+        capabilities.push("node.screen.v1".to_string());
+    }
     if options.shareable {
         capabilities.push("node.team.v1".to_string());
         capabilities.push("node.webrtc.managed.v1".to_string());
@@ -99,7 +106,6 @@ pub async fn run_node_service(
         os_version: os_version.clone(),
         supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
-        local_port,
     };
 
     let registration =
@@ -108,13 +114,11 @@ pub async fn run_node_service(
         Ok(registration) => registration,
         Err(err) => {
             node.shutdown();
-            node_server.abort();
             return Err(err);
         }
     };
     let Some(registration) = registration else {
         node.shutdown();
-        node_server.abort();
         return Ok(());
     };
 
@@ -171,7 +175,6 @@ pub async fn run_node_service(
 
     if shutdown.is_cancelled() {
         node.shutdown();
-        node_server.abort();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
         }
@@ -196,6 +199,7 @@ pub async fn run_node_service(
     // Ably failed to connect initially.
     let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
         let api_hb = api.clone();
+        let node_hb = node.clone();
         let host_id_hb = host_id.clone();
         let installation_id_hb = options.installation_id.clone();
         let host_name_hb = options.host_name.clone();
@@ -214,11 +218,10 @@ pub async fn run_node_service(
                             installation_id: installation_id_hb.clone(),
                             connection_generation: generation,
                             host_name: host_name_hb.clone(),
-                            app_version: NODE_VERSION.to_string(),
+                            app_version: node_hb.node_version(),
                             os_version: os_version_hb.clone(),
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
-                            local_port,
                         };
                         match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
                             Ok(_) => {}
@@ -249,6 +252,9 @@ pub async fn run_node_service(
                 event = sub.next() => {
                     match event {
                         Some(AblyEvent::Connected) => {
+                            if let Err(error) = running.set_connected(true) {
+                                tracing::warn!(%error, "Could not publish node status");
+                            }
                             tracing::info!("Ably presence active and subscribed");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "ready", None)
@@ -262,16 +268,22 @@ pub async fn run_node_service(
                                     node.revoke_all();
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
-                                wakes.dispatch(&msg.data);
+                                wakes.dispatch(&msg.data, |_, name, sender| {
+                                    sub.subscribe_transient(name, sender);
+                                });
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
+                            if let Err(error) = running.set_connected(false) {
+                                tracing::warn!(%error, "Could not publish node status");
+                            }
                             tracing::warn!(?reason, "Ably disconnected; waiting for reconnect");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "unavailable", None)
                                 .await;
                         }
                         Some(AblyEvent::Error { code, message }) => {
+                            let _ = running.set_connected(false);
                             tracing::error!(code, %message, "Ably terminal error");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "unavailable", Some(code))
@@ -288,6 +300,7 @@ pub async fn run_node_service(
                 }
             }
         }
+        let _ = running.set_connected(false);
         let _ = sub.close_and_wait().await;
     } else {
         runtime_cancel.cancelled().await;
@@ -307,7 +320,6 @@ pub async fn run_node_service(
     }
     node.shutdown();
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
-    node_server.abort();
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
     }
@@ -326,6 +338,7 @@ pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
+        "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),

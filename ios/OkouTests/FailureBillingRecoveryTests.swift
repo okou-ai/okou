@@ -23,8 +23,7 @@ final class FailureBillingRecoveryTests: XCTestCase {
     ).rows
     XCTAssertTrue(transcript.contains { $0.message?.text == "Already generated content." })
     XCTAssertFalse(try XCTUnwrap(initial.billing).hasCredits)
-    let adminCopy = AssistantFailureCopy.content(
-      initial, providerMessage: "Add credits to continue.")
+    let adminCopy = AssistantFailureCopy.content(initial)
     XCTAssertEqual(adminCopy.title, "Out of credits")
     XCTAssertEqual(adminCopy.description, "This workspace didn't have enough credits for this run.")
     fixture.state.value.withLock {
@@ -34,9 +33,7 @@ final class FailureBillingRecoveryTests: XCTestCase {
     await conversation.refreshFailureAccounts()
     let member = await conversation.readFailureState(failure)
     XCTAssertFalse(try XCTUnwrap(member.billing).hasCredits)
-    let memberCopy = AssistantFailureCopy.content(
-      member, providerMessage: "Ask a workspace admin to add credits or upgrade the workspace plan."
-    )
+    let memberCopy = AssistantFailureCopy.content(member)
     XCTAssertEqual(memberCopy.title, adminCopy.title)
     XCTAssertEqual(memberCopy.description, adminCopy.description)
     await conversation.recoverFailure(failure.id)
@@ -54,6 +51,30 @@ final class FailureBillingRecoveryTests: XCTestCase {
     let historical = conversation.failureState(failure)
     XCTAssertFalse(historical.isCurrent)
     XCTAssertEqual(AssistantFailureCopy.content(historical).description, adminCopy.description)
+  }
+
+  func testRepeatedCreditDiagnosticUsesOnlyTheBillingCard() async throws {
+    let fixture = FailureRecoveryFixture(reason: "insufficient_credits", error: "No credits")
+    fixture.state.value.withLock {
+      $0.rows[1] = FailureRecoveryFixture.row(
+        2, type: "output.message",
+        payload: #"{"content":"Insufficient credits. Add credits to continue."}"#)
+    }
+    let session = await fixture.open()
+    defer { session.close() }
+    let conversation = session.chat
+    let rows = ConversationRowProjection(
+      conversation: conversation, transcript: conversation.currentTranscript,
+      window: conversation.currentWindow, isSending: conversation.isSending,
+      models: conversation.modelSelection?.presentation
+    ).rows
+    let row = try XCTUnwrap(rows.first { $0.id == FailureRecoveryFixture.failureID })
+    guard case .failure(_, let state, _, _) = row.content else {
+      return XCTFail("Expected a billing card")
+    }
+    XCTAssertEqual(AssistantFailureCopy.content(state).title, "Out of credits")
+    XCTAssertFalse(
+      rows.contains { $0.message?.text == "Insufficient credits. Add credits to continue." })
   }
 
   func testRetiringBillingContextCancelsOriginalHTTPAndPreventsFutureReads() async throws {

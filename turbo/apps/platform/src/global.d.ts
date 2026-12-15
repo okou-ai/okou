@@ -39,7 +39,6 @@ interface OkouGlobal {
   readonly switchClerkSession: (sessionId: string) => Promise<void>;
   readonly requireForceUpgrade: () => void;
   loggers?: DebugLoggers;
-  inspectLogs?: () => void;
   getBuildCommitSha?: () => string | null;
   getBuildVersion?: () => string | null;
 }

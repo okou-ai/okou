@@ -1,9 +1,11 @@
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
+import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { command, computed, type Command, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
+import { embedMarkdownHtmlPreviews } from "../markdown-html-preview.ts";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -78,10 +80,19 @@ export function createSharedThreadRichContentSignals(
   const trees$ = computed(async (get): Promise<ReadonlyMap<number, Root>> => {
     // Let the page shell and plain bodies render before rich parsing begins.
     await Promise.resolve();
-    const footnotes =
-      messages.some((message) => {
-        return message.content.includes("[^");
-      }) && (await get(featureSwitches$))[FeatureSwitchKey.MarkdownFootnotes];
+    const features = messages.some((message) => {
+      return (
+        message.content.includes("[^") ||
+        (message.role === "assistant" &&
+          (startsWithWorkflowRecap(message.content) ||
+            message.content.includes("html-preview")))
+      );
+    })
+      ? await get(featureSwitches$)
+      : undefined;
+    const recapView = features?.[FeatureSwitchKey.WorkflowRecap]
+      ? "shared"
+      : "mermaid";
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
     const resolveImageLoad = createScopedResolver(() => {
       return createImageLoadSignals();
@@ -95,11 +106,20 @@ export function createSharedThreadRichContentSignals(
     });
     const trees = new Map<number, Root>();
     for (const message of messages) {
+      const preview =
+        message.role === "assistant" &&
+        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        message.content.includes("html-preview");
       const tree = parseMarkdownTree(message.content, {
+        htmlPreview: preview && "chat",
+        workflowRecap: message.role === "assistant" ? recapView : undefined,
         math: true,
         mermaid: true,
-        footnotes,
+        footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes],
       });
+      if (preview) {
+        embedMarkdownHtmlPreviews(tree, location.href);
+      }
       embedMermaidSignals(tree, diagrams.register);
       embedHostedSiteCards(tree);
       embedImageLoadSignals(tree, resolveImageLoad);

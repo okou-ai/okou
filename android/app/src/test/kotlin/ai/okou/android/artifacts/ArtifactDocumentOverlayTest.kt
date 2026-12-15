@@ -1,0 +1,699 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.InlineImageFixture
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTheme
+import ai.okou.android.R
+import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.ConversationLink
+import android.os.Looper
+import android.util.Base64
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+class ArtifactDocumentOverlayTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun documentVisit(id: String): ArtifactPreviewVisit =
+        ArtifactPreviewVisit(
+            null,
+            listOf(
+                ArtifactPreviewEntry(id, id, item = ArtifactItem(id, id, ArtifactKind.File, null)),
+            ),
+            0,
+        )
+
+    private fun createOverlayModel(
+        parent: ArtifactCatalogModel,
+        visit: ArtifactPreviewVisit,
+    ): ArtifactCatalogModel =
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory { initializer { parent.documentOverlayModel(visit) } },
+        )["document-overlay", ArtifactCatalogModel::class.java]
+
+    private fun withLoadedSummary(
+        markdown: String = "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~",
+        block: (ArtifactCatalogModel, ArtifactApiFixture) -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse().setBody(markdown)
+                } else previous(request)
+            }
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+            }
+            block(model, fixture)
+        }
+    }
+
+    @Test
+    fun replaceOverlayKeepsOriginalOpenerAndClosingRestoresFocus() {
+        withLoadedSummary { model, fixture ->
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        documentVisit(fixture.checklist.id),
+                    ),
+                )
+                val first = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                assertEquals(fixture.summary.id, first.openerArtifactId)
+                assertEquals("link:checklist", first.openingFocus)
+                assertEquals(fixture.checklist.id, first.visit.initialLink)
+
+                assertTrue(
+                    model.replaceDocumentOverlayVisit(
+                        first,
+                        documentVisit(fixture.site.id),
+                        initiallyExpanded = true,
+                    ),
+                )
+                val second = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                assertEquals(fixture.summary.id, second.openerArtifactId)
+                assertEquals("link:checklist", second.openingFocus)
+                assertEquals(fixture.site.id, second.visit.initialLink)
+                assertTrue(second.initiallyExpanded)
+                // Stale overlay handle cannot replace the current overlay.
+                assertFalse(
+                    model.replaceDocumentOverlayVisit(first, documentVisit(fixture.slides.id)),
+                )
+
+                model.closeDocumentOverlay(first)
+                assertNotNull(model.documentOverlay)
+                model.closeDocumentOverlay(second)
+                assertNull(model.documentOverlay)
+                assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
+                assertEquals("link:checklist", model.documentReturn?.openingFocus)
+            }
+        }
+    }
+
+    @Test
+    fun reconcileClearsOverlayAndReturnOnRevisionChangeButKeepsSameRevision() {
+        withLoadedSummary { model, fixture ->
+            compose.runOnUiThread {
+                val doc =
+                    checkNotNull(
+                        (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown,
+                    )
+                val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
+                assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 42))
+                assertTrue(model.documentOverlay is ArtifactDocumentOverlay.FullCode)
+
+                model.reconcileDocumentState(
+                    artifactId = fixture.summary.id,
+                    markdownRevision = doc.revision,
+                    hasContent = true,
+                    unavailable = false,
+                )
+                assertNotNull(model.documentOverlay)
+
+                model.closeDocumentOverlay()
+                assertNull(model.documentOverlay)
+                val codeReturn = model.documentReturn
+                assertNotNull(codeReturn?.codeVisit)
+                assertEquals(42, codeReturn?.codeVisit?.previewOffsetPx)
+
+                model.reconcileDocumentState(
+                    artifactId = fixture.summary.id,
+                    markdownRevision = doc.revision,
+                    hasContent = true,
+                    unavailable = false,
+                )
+                assertEquals(codeReturn, model.documentReturn)
+
+                model.reconcileDocumentState(
+                    artifactId = fixture.summary.id,
+                    markdownRevision = "other-revision".encodeUtf8(),
+                    hasContent = true,
+                    unavailable = false,
+                )
+                assertNull(model.documentReturn)
+            }
+        }
+    }
+
+    @Test
+    fun unavailableChatAndFocusReturnConsumeIndependentlyInEitherOrder() {
+        withLoadedSummary { model, fixture ->
+            compose.runOnUiThread {
+                val rev = "rev-1".encodeUtf8()
+                assertFalse(model.reportDocumentChatUnavailable())
+
+                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
+                assertTrue(model.reportDocumentChatUnavailable())
+                assertTrue(model.hasPendingDocumentReturn(fixture.summary.id))
+                assertTrue(model.documentReturn?.chatUnavailable == true)
+
+                // Consuming unavailable feedback first keeps focus return pending.
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
+                assertFalse(model.documentReturn?.chatUnavailable == true)
+                assertEquals("link:chat", model.documentReturn?.openingFocus)
+                model.finishDocumentReturn(model.documentReturn)
+                assertNull(model.documentReturn)
+
+                // Finishing focus return first keeps unavailable feedback pending.
+                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
+                assertTrue(model.reportDocumentChatUnavailable())
+                model.finishDocumentReturn(model.documentReturn)
+                assertNull(model.documentReturn?.openingFocus)
+                assertTrue(model.documentReturn?.chatUnavailable == true)
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
+                assertNull(model.documentReturn)
+            }
+        }
+    }
+
+    @Test
+    fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
+        withLoadedSummary { model, fixture ->
+            compose.runOnUiThread {
+                model.openDocumentSourceChat(fixture.summary.id)
+                assertFalse(model.hasPendingDocumentReturn(fixture.summary.id))
+                model.clearDocumentSourceChat(fixture.summary.id)
+                assertNull(model.documentReturn)
+
+                model.openDocumentSourceChat(fixture.summary.id)
+                assertTrue(model.reportDocumentChatUnavailable())
+                // Normal source-focus completion leaves pending unavailable feedback intact.
+                model.clearDocumentSourceChat(fixture.summary.id)
+                assertTrue(model.documentReturn?.chatUnavailable == true)
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
+                assertNull(model.documentReturn)
+
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        documentVisit(fixture.checklist.id),
+                    ),
+                )
+                // Selecting the same root keeps the overlay intact.
+                model.select(fixture.summary.id)
+                assertNotNull(model.documentOverlay)
+
+                // Selecting another root clears both overlay and document return.
+                model.select(fixture.checklist.id)
+                assertNull(model.documentOverlay)
+                assertNull(model.documentReturn)
+            }
+        }
+    }
+
+    @Test
+    fun overlayDocumentActionsStayTerminalAndReplaceSingleOverlayInPlace() {
+        withLoadedSummary { rootModel, fixture ->
+            val checklistVisit = documentVisit(fixture.checklist.id)
+            val overlayModel = compose.runOnUiThread {
+                assertTrue(
+                    rootModel.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        checklistVisit,
+                    ),
+                )
+                createOverlayModel(rootModel, checklistVisit).apply {
+                    setActive(true, showCatalog = false)
+                    select(fixture.checklist.id)
+                }
+            }
+            try {
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    (overlayModel.state.value.preview?.content as? ArtifactContent.Text)
+                        ?.markdown != null
+                }
+                val checklistDoc =
+                    checkNotNull(
+                        (overlayModel.state.value.preview?.content as? ArtifactContent.Text)
+                            ?.markdown,
+                    )
+                val firstOverlay = rootModel.documentOverlay as ArtifactDocumentOverlay.Visit
+                val feedback = mutableListOf<CopyFeedbackNotice>()
+                var sourceOpened = false
+                var captured: ArtifactDocumentActions? = null
+                compose.setContent {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        captured =
+                            rememberDocumentActions(
+                                model = overlayModel,
+                                id = fixture.checklist.id,
+                                revision = checklistDoc.revision,
+                                expanded = false,
+                                export =
+                                    ArtifactExportControls(
+                                        enabled = false,
+                                        sharing = false,
+                                        snackbar = SnackbarHostState(),
+                                        result = null,
+                                        save = {},
+                                        share = null,
+                                        onLinkCopyFeedback = { feedback += it },
+                                        onBrowserLaunchFailure = {},
+                                        leavePreview = {},
+                                    ),
+                                threads =
+                                    listOf(
+                                        ConfirmedChat(
+                                            id = "chat-1",
+                                            title = "Chat 1",
+                                            sortAt = "2026-01-01T00:00:00Z",
+                                            createdAt = "2026-01-01T00:00:00Z",
+                                            updatedAt = "2026-01-01T00:00:00Z",
+                                            pinnedAt = null,
+                                            archived = false,
+                                            renamedAt = null,
+                                        ),
+                                    ),
+                                onSource = { sourceOpened = true },
+                                active = true,
+                                allowDocumentOverlay = false,
+                                onReplaceDocumentVisit = { nextVisit, expanded ->
+                                    rootModel.replaceDocumentOverlayVisit(
+                                        firstOverlay,
+                                        nextVisit,
+                                        expanded,
+                                    )
+                                },
+                            )
+                    }
+                }
+                compose.runOnIdle {
+                    val actions = checkNotNull(captured)
+                    assertNull(actions.media.openPreview)
+                    assertNull(actions.media.openInlineImage)
+                    assertNull(actions.media.openInlineVideo)
+                    assertFalse(actions.media.canOpenInlineMedia)
+                    assertNull(actions.code.open)
+
+                    // Chat links inside an overlay report unavailable without navigating or
+                    // mutating return state.
+                    actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
+                    assertFalse(sourceOpened)
+                    assertEquals(
+                        listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true)),
+                        feedback,
+                    )
+                    assertNull(overlayModel.documentReturn)
+                    assertNull(rootModel.documentReturn)
+
+                    // Artifact links replace the root's single overlay in place without nesting.
+                    actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                    assertNull(overlayModel.documentOverlay)
+                    val replaced = rootModel.documentOverlay as ArtifactDocumentOverlay.Visit
+                    assertEquals(fixture.summary.id, replaced.openerArtifactId)
+                    assertEquals("link:checklist", replaced.openingFocus)
+                    assertEquals("/artifacts/seconddoc1.md", replaced.visit.initialLink)
+                }
+            } finally {
+                compose.runOnIdle { overlayModel.setActive(false) }
+            }
+        }
+    }
+
+    @Test
+    fun passiveMarkdownPreviewDisablesInlineImageActionsAndLinkNavigation() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val images = InlineImageFixture(api).apply { install(earlier = false) }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse()
+                        .setBody(
+                            "![Launch measurement](/artifacts/${images.readyReference})\n\n" +
+                                "[Checklist](/artifacts/checklist1.md)",
+                        )
+                } else previous(request)
+            }
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+            }
+            val preview = checkNotNull(model.state.value.preview)
+            val markdown = checkNotNull((preview.content as? ArtifactContent.Text)?.markdown)
+            var interactive by mutableStateOf(true)
+            val anchorFocus = FocusRequester()
+            lateinit var focusManager: FocusManager
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    focusManager = LocalFocusManager.current
+                    Column {
+                        Box(
+                            Modifier.size(24.dp)
+                                .testTag("passive_anchor")
+                                .focusRequester(anchorFocus)
+                                .focusable(),
+                        )
+                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                            val actions =
+                                rememberDocumentActions(
+                                    model = model,
+                                    id = fixture.summary.id,
+                                    revision = markdown.revision,
+                                    expanded = false,
+                                    export =
+                                        ArtifactExportControls(
+                                            enabled = false,
+                                            sharing = false,
+                                            snackbar = SnackbarHostState(),
+                                            result = null,
+                                            save = {},
+                                            share = null,
+                                            onLinkCopyFeedback = {},
+                                            onBrowserLaunchFailure = {},
+                                            leavePreview = {},
+                                        ),
+                                    threads = emptyList(),
+                                    onSource = null,
+                                    active = interactive,
+                                )
+                            ArtifactPreview(
+                                preview = preview,
+                                position = rememberScrollState(),
+                                wide = false,
+                                source = null,
+                                restoreSourceFocus = false,
+                                onSourceFocusRestored = {},
+                                onSource = {},
+                                saveResult = null,
+                                sharing = false,
+                                shareSnackbar = null,
+                                onBrowserLaunchFailure = null,
+                                active = interactive,
+                                documentActions = actions,
+                            )
+                        }
+                    }
+                }
+            }
+            val clickableImage = hasContentDescription("Launch measurement") and hasClickAction()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose
+                    .onAllNodes(clickableImage, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            compose.onNodeWithTag("passive_anchor").assertIsNotFocused()
+
+            interactive = false
+            compose.waitForIdle()
+            compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.onNode(clickableImage, useUnmergedTree = true).assertIsNotFocused()
+            compose.onNode(clickableImage, useUnmergedTree = true).performClick()
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            compose.waitForIdle()
+            assertNull(model.documentOverlay)
+        }
+    }
+
+    @Test
+    fun unavailableChatClearsOverlayAndReturnAndFailsClosedInsideOverlayModel() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse()
+                        .setBody(
+                            "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~",
+                        )
+                } else previous(request)
+            }
+            val unavailable = MutableStateFlow<Set<String>>(emptySet())
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+
+            val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
+            compose.runOnUiThread {
+                assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 12))
+                assertNotNull(model.documentOverlay)
+                unavailable.value = setOf(CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentOverlay == null &&
+                    model.observePreview(fixture.summary.id).value?.problem ==
+                        ArtifactProblem.Missing
+            }
+            assertNull(model.documentReturn)
+
+            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val doc =
+                checkNotNull(
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown,
+                )
+            compose.runOnUiThread {
+                model.openDocumentChat(fixture.summary.id, doc.revision, "link:chat")
+                assertNotNull(model.documentReturn)
+                unavailable.value = setOf(CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentReturn == null
+            }
+
+            // Overlay child model inherits unavailable threads immediately and tracks live changes.
+            compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val overlayModel = compose.runOnUiThread {
+                createOverlayModel(model, documentVisit(fixture.checklist.id)).apply {
+                    setActive(true, showCatalog = false)
+                    select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+                }
+            }
+            try {
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    overlayModel.observePreview(fixture.checklist.id).value?.problem ==
+                        ArtifactProblem.Missing
+                }
+                assertNull(overlayModel.observePreview(fixture.checklist.id).value?.content)
+
+                compose.runOnUiThread { unavailable.value = emptySet() }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val content = overlayModel.observePreview(fixture.checklist.id).value?.content
+                    content is ArtifactContent.Text
+                }
+
+                compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val preview = overlayModel.observePreview(fixture.checklist.id).value
+                    preview?.problem == ArtifactProblem.Missing && preview.content == null
+                }
+                val rootPreview = model.observePreview(fixture.summary.id).value
+                assertTrue(rootPreview?.content is ArtifactContent.Text)
+            } finally {
+                compose.runOnUiThread { overlayModel.setActive(false) }
+            }
+        }
+    }
+
+    @Test
+    fun documentOverlayModelPreservesActiveUploadedVisualPreviewsWhenAnotherChatIsUnavailable() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val unavailable = MutableStateFlow(setOf(CHAT_IN_PROJECT))
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val png =
+                Base64.decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                    Base64.DEFAULT,
+                )
+            val attachment =
+                ChatAttachmentReference(
+                    id = "uploaded-active-chat-img",
+                    filename = "photo.png",
+                    contentType = "image/png",
+                    size = png.size.toLong(),
+                )
+            val staged = File.createTempFile("overlay-upload-", ".png", compose.activity.cacheDir)
+            try {
+                staged.writeBytes(png)
+                runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
+                assertNotNull(
+                    api.service.artifacts.uploadedPreviewMemoryKey(
+                        attachment.attachmentPreviewId(),
+                    ),
+                )
+
+                val overlayModel = compose.runOnUiThread {
+                    createOverlayModel(model, documentVisit(fixture.checklist.id)).apply {
+                        setActive(true, showCatalog = false)
+                        select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+                    }
+                }
+                try {
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        overlayModel.observePreview(fixture.checklist.id).value?.problem ==
+                            ArtifactProblem.Missing
+                    }
+                    assertNotNull(
+                        api.service.artifacts.uploadedPreviewMemoryKey(
+                            attachment.attachmentPreviewId(),
+                        ),
+                    )
+                    compose.runOnUiThread {
+                        unavailable.value = setOf(CHAT_IN_PROJECT, CHAT_PERSONAL)
+                    }
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        api.service.artifacts.uploadedPreviewMemoryKey(
+                            attachment.attachmentPreviewId(),
+                        ) == null
+                    }
+                } finally {
+                    compose.runOnUiThread { overlayModel.setActive(false) }
+                }
+            } finally {
+                staged.delete()
+            }
+        }
+    }
+}

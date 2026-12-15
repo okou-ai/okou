@@ -1,4 +1,14 @@
-import { discriminatedUnion, string, type ZodType } from "zod";
+import {
+  array,
+  boolean,
+  discriminatedUnion,
+  literal,
+  object,
+  string,
+  url,
+  uuid,
+  type ZodType,
+} from "zod";
 import type {
   NoBodyMarker,
   ResponseWithBody,
@@ -115,6 +125,15 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import {
+  customConnectorAuthModeSchema,
+  customConnectorFieldSchema,
+  customConnectorOAuth2Contract,
+  customConnectorOAuthProviderAdapterSchema,
+  customConnectorsContract,
+  customConnectorValuesContract,
+} from "../contracts/custom-connectors";
+import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
@@ -422,6 +441,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
+  },
+  {
+    name: "sendMailDrafts",
+    request: "SendMailDraftsRequest",
+    response: "SendMailDraftsResponse",
+    route: mailContract.sendDrafts,
   },
   {
     name: "deleteMailDraft",
@@ -1019,6 +1044,23 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "Unit",
     route: chatThreadPinOrderContract.reorder,
   },
+  {
+    name: "customConnectors",
+    response: "CustomConnectors",
+    route: customConnectorsContract.list,
+  },
+  {
+    name: "customConnectorOauthStart",
+    request: "CustomConnectorOauthStartRequest",
+    response: "CustomConnectorOauthStart",
+    route: customConnectorOAuth2Contract.start,
+  },
+  {
+    name: "customConnectorValuesSet",
+    request: "CustomConnectorValuesRequest",
+    response: "CustomConnectorValues",
+    route: customConnectorValuesContract.set,
+  },
 ];
 
 export interface KotlinTypeBinding {
@@ -1085,7 +1127,97 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   },
 );
 
+const customConnectorOauthConfigReadSchema = object({
+  providerAdapter: customConnectorOAuthProviderAdapterSchema,
+});
+
+const customConnectorReadSchema = object({
+  id: uuid(),
+  slug: string(),
+  displayName: string(),
+  iconDataUrl: customConnectorIconDataUrlSchema.nullable().optional(),
+  authMode: customConnectorAuthModeSchema,
+  fields: array(customConnectorFieldSchema),
+  oauthConfig: customConnectorOauthConfigReadSchema.optional(),
+  connected: boolean().optional(),
+  connectedAccountId: uuid().optional(),
+  missingRequiredFields: array(string()).optional(),
+  configuredFieldKeys: array(string()).optional(),
+});
+
+const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "CustomConnectorAuthMode",
+    schema: customConnectorAuthModeSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorField",
+    schema: customConnectorFieldSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorOauthConfig",
+    schema: customConnectorOauthConfigReadSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnector",
+    schema: customConnectorReadSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectors",
+    schema: customConnectorsContract.list.responses[200],
+    readSchema: object({
+      connectors: array(customConnectorReadSchema),
+    }),
+    direction: "output",
+  },
+  {
+    name: "CustomConnectorOauthStartRequest",
+    schema: customConnectorOAuth2Contract.start.body,
+    direction: "input",
+  },
+  {
+    name: "CustomConnectorOauthStart",
+    schema: customConnectorOAuth2Contract.start.responses[200],
+    readSchema: discriminatedUnion("result", [
+      object({
+        result: literal("authorization"),
+        authorizationUrl: url(),
+        connectionId: uuid().optional(),
+        oauthAttemptId: uuid(),
+      }),
+      object({
+        result: literal("connected"),
+        connector: customConnectorReadSchema,
+        connectionId: uuid(),
+      }),
+    ]),
+    direction: "output",
+  },
+  {
+    name: "CustomConnectorValuesRequest",
+    schema: customConnectorValuesContract.set.body,
+    direction: "input",
+  },
+  {
+    name: "CustomConnectorValues",
+    schema: customConnectorValuesContract.set.responses[200],
+    readSchema: customConnectorReadSchema.extend({
+      connectionId: uuid(),
+    }),
+    direction: "output",
+  },
+];
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  ...customConnectorTypeBindings,
   {
     name: "BrowserUserActionResponse",
     schema: browserUserActionsContract.get.responses[200],
@@ -1163,42 +1295,62 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "MailDraftResponseMailDraft",
+    schema: mailDraftSchema,
+    readSchema: mailDraftSchema.options[0]
+      .pick({
+        from: true,
+        fromName: true,
+        to: true,
+        cc: true,
+        bcc: true,
+        subject: true,
+        body: true,
+        bodyHtml: true,
+        inlineImages: true,
+        accessStatus: true,
+        reconnectConnectionId: true,
+        status: true,
+        detailAvailable: true,
+        bounces: true,
+        attachments: true,
+        gmailDraftId: true,
+        gmailThreadId: true,
+        gmailMessageId: true,
+      })
+      .partial({
+        gmailDraftId: true,
+        gmailThreadId: true,
+        gmailMessageId: true,
+      })
+      .extend({
+        provider: mailProviderSchema,
+        outlookWebLink: mailDraftSchema.options[1].shape.outlookWebLink,
+      }),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
-    readSchema: mailContract.getDraft.responses[200]
-      .omit({ mailDraftUrl: true })
-      .extend({
-        mailDraft: mailDraftSchema.options[0]
-          .pick({
-            from: true,
-            fromName: true,
-            to: true,
-            cc: true,
-            bcc: true,
-            subject: true,
-            body: true,
-            bodyHtml: true,
-            inlineImages: true,
-            accessStatus: true,
-            reconnectConnectionId: true,
-            status: true,
-            detailAvailable: true,
-            bounces: true,
-            attachments: true,
-            gmailDraftId: true,
-            gmailThreadId: true,
-            gmailMessageId: true,
-          })
-          .partial({
-            gmailDraftId: true,
-            gmailThreadId: true,
-            gmailMessageId: true,
-          })
-          .extend({
-            provider: mailProviderSchema,
-            outlookWebLink: mailDraftSchema.options[1].shape.outlookWebLink,
-          }),
-      }),
+    readSchema: mailContract.getDraft.responses[200].omit({
+      mailDraftUrl: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "SendMailDraftsRequest",
+    schema: mailContract.sendDrafts.body,
+    direction: "input",
+  },
+  {
+    name: "SendMailDraftsResponse",
+    schema: mailContract.sendDrafts.responses[200],
+    readSchema: mailContract.sendDrafts.responses[200].extend({
+      results: mailContract.sendDrafts.responses[200].shape.results.element
+        .omit({ message: true })
+        .array(),
+    }),
     direction: "output",
   },
   {

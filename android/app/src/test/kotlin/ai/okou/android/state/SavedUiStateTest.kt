@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -901,7 +902,7 @@ class SavedUiStateTest {
                     ArtifactsDestination(
                         sourceId = "chat",
                         searchResultId = "video-1",
-                        searchResultIsVideo = true,
+                        searchResultMode = ArtifactPreviewMode.Video,
                     ),
                 searchMessageAnchor = SearchMessageAnchor(22, 0..3),
                 settingsReturnDirectly = true,

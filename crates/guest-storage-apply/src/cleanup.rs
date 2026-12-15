@@ -46,6 +46,9 @@ pub(crate) fn cleanup_stale_paths_with_quarantine(
     quarantine: &crate::quarantine::Quarantine,
 ) -> io::Result<()> {
     let detector = CleanupMountPointDetector::new(cleanup_mountinfo);
+    let can_move = |logical: &Path, device| detector.can_quarantine(logical, device);
+    #[cfg(target_os = "linux")]
+    let mut read_ahead = quarantine.sibling_read_ahead(preserved, retained_roots, can_move);
     cleanup_stale_paths_with_options(
         cleanup_paths,
         preserved,
@@ -57,14 +60,14 @@ pub(crate) fn cleanup_stale_paths_with_quarantine(
                     directory,
                     &entry.file_name(),
                     logical,
-                    |logical, device| detector.can_quarantine(logical, device),
+                    can_move,
                 )
             })
         },
         |path| {
-            if quarantine.try_move(path, |logical, device| {
-                detector.can_quarantine(logical, device)
-            })? {
+            if quarantine.try_move(path, can_move)? {
+                #[cfg(target_os = "linux")]
+                read_ahead(path);
                 return Ok(RemoveOutcome::Removed);
             }
             remove_directory_tree(path)
@@ -117,12 +120,12 @@ fn cleanup_stale_paths_with_options<M, R, T>(
     retained_roots: &[String],
     is_mount_point: M,
     remove_entry: R,
-    remove_tree: T,
+    mut remove_tree: T,
 ) -> io::Result<()>
 where
     M: Fn(&Path) -> io::Result<bool>,
     R: Fn(&CleanupDirectory, &fs::DirEntry, &Path) -> io::Result<()>,
-    T: Fn(&Path) -> io::Result<RemoveOutcome>,
+    T: FnMut(&Path) -> io::Result<RemoveOutcome>,
 {
     let preserved = PreservedPaths::new(preserved);
     let retained_roots: HashSet<_> = retained_roots

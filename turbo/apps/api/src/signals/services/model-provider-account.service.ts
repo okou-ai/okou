@@ -224,12 +224,14 @@ function hasMeasuredSubscriptionUsage(
   if (!usage) {
     return false;
   }
-  return [usage.fiveHour, usage.weekly].some((window) => {
-    return (
-      window !== null &&
-      (window.remainingPercent !== null || window.usedPercent !== null)
-    );
-  });
+  return [usage.fiveHour, usage.weekly, ...(usage.modelWindows ?? [])].some(
+    (window) => {
+      return (
+        window !== null &&
+        (window.remainingPercent !== null || window.usedPercent !== null)
+      );
+    },
+  );
 }
 
 function subscriptionMetadataValues(

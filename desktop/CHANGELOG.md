@@ -1,5 +1,60 @@
 # Changelog
 
+## [1.20.2](https://github.com/okou-ai/okou/compare/desktop-v1.20.1...desktop-v1.20.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **desktop:** keep restored sessions pending during account verification timeouts ([#56557](https://github.com/okou-ai/okou/issues/56557)) ([3a9ab38](https://github.com/okou-ai/okou/commit/3a9ab3803fb9069b2409747a94e09f654a1efb1c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.20.1](https://github.com/okou-ai/okou/compare/desktop-v1.20.0...desktop-v1.20.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.20.0](https://github.com/okou-ai/okou/compare/desktop-v1.19.0...desktop-v1.20.0) (2026-12-14)
+
+
+### Features
+
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.19.0](https://github.com/okou-ai/okou/compare/desktop-v1.18.1...desktop-v1.19.0) (2026-12-14)
+
+
+### Features
+
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.18.1](https://github.com/okou-ai/okou/compare/desktop-v1.18.0...desktop-v1.18.1) (2026-12-14)
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.18.0](https://github.com/okou-ai/okou/compare/desktop-v1.17.0...desktop-v1.18.0) (2026-12-14)
 
 

@@ -18,7 +18,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +41,7 @@ internal class ConnectorVisibilityLifecycleTest {
             awaitOverview(fixture, model, 2)
 
             compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-            assertTrue(model.isForeground)
+            assertFalse(model.isForeground)
             assertEquals(2, fixture.overviewRequests.get())
             compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
             awaitOverview(fixture, model, 3)
@@ -54,14 +53,19 @@ internal class ConnectorVisibilityLifecycleTest {
         }
 
     @Test
-    fun directoryMountedBeforeStartWaitsUntilItIsVisible() =
+    fun directoryMountedBeforeResumeWaitsUntilResumed() =
         withDirectory(Lifecycle.State.CREATED) { fixture, model, owner, _ ->
             compose.waitForIdle()
             assertFalse(model.isForeground)
             assertEquals(0, fixture.overviewRequests.get())
             compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-            awaitOverview(fixture, model, 1)
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            assertEquals(0, fixture.overviewRequests.get())
             compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+            awaitOverview(fixture, model, 1)
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            assertFalse(model.isForeground)
             assertEquals(1, fixture.overviewRequests.get())
         }
 

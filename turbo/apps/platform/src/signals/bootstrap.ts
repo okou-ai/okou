@@ -47,7 +47,6 @@ import {
   setupFeishuSetupPage$,
 } from "./okou-page/feishu-settings-page.ts";
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
-import { setupActivityInspectPage$ } from "./activity-page/activity-inspect-page-setup.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
@@ -70,7 +69,10 @@ import {
   setupOnboardingCapabilitiesPage$,
 } from "./onboarding/onboarding-sources-first-page-setup.ts";
 import { setupIdeationPage$ } from "./okou-page/ideation-page-setup.ts";
-import { setupConnectorsPage$ } from "./connectors-page/connectors-page-setup.ts";
+import {
+  setupComputersPage$,
+  setupConnectorsPage$,
+} from "./connectors-page/connectors-page-setup.ts";
 import { setupForYouPage$ } from "./okou-page/for-you-page-setup.ts";
 import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
@@ -342,6 +344,10 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupDirectedConnectPage$),
   },
   {
+    path: ROUTES.computers,
+    setup: setupAuthSidebarPageWrapper(setupComputersPage$),
+  },
+  {
     path: ROUTES.connectors,
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
@@ -368,6 +374,10 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.workflowDetailAutomations,
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+  },
+  {
+    path: ROUTES.workflowDetailVisualization,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
@@ -454,10 +464,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.settingsWhatsapp,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
-  },
-  {
-    path: ROUTES.activityInspect,
-    setup: setupAuthSidebarPageWrapper(setupActivityInspectPage$),
   },
   {
     path: ROUTES.works,

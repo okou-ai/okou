@@ -49,6 +49,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
@@ -338,8 +339,8 @@ abstract class BankingActionCardFixture {
         changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
         clock: Clock = Clock.System,
         lifecycleOwner: LifecycleOwner = compose.activity,
-        recovered: Map<String, BankingRecovery> = emptyMap(),
         history: StateFlow<ConversationUiState>? = null,
+        onModel: (BankingActionModel) -> Unit = {},
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -347,23 +348,30 @@ abstract class BankingActionCardFixture {
                 override val viewModelStore = store
             }
         compose.setContent {
-            val model =
+            val cards =
                 androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        {},
-                        { throw it },
-                        clock,
-                        recovered,
-                        history = history,
-                    )
+                    ConversationActionCards.forTesting(
+                        changes.map { ChatChanges(bankingAccess = true) },
+                    ) { scope ->
+                        ConversationActionCardStores(
+                            bankingActions =
+                                BankingActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope,
+                                    clock,
+                                    history = history,
+                                ),
+                        )
+                    }
                 }
+            onModel(checkNotNull(cards.bankingActions))
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycleOwner,
-                    LocalBankingActions provides model,
+                    LocalConversationActionCards provides cards,
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
                     BankingActionCard(bankingBlock, "message")
@@ -909,20 +917,25 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         override val viewModelStore = store
                     }
                 compose.setContent {
-                    val model =
+                    val cards =
                         androidx.lifecycle.viewmodel.compose.viewModel(
                             viewModelStoreOwner = owner,
                         ) {
-                            BankingActionModel(
-                                api.service,
-                                api.composer.service,
-                                emptyFlow(),
-                                {},
-                                { throw it },
-                            )
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    bankingActions =
+                                        BankingActionModel(
+                                            api.service,
+                                            api.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
                         }
                     OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalBankingActions provides model) {
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
                             HistoryMarkdown(
                                 source = source,
                                 style = MaterialTheme.typography.bodyLarge,
@@ -977,21 +990,29 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun recoveredUnconfirmedFollowupOffersCheckStatusWhenInitialReadFails() {
+    fun unconfirmedFollowupOffersCheckStatusWhenSubsequentReadFails() {
         BankingApiFixture().use { api ->
-            api.readStatus = 400
-            val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+            api.status = bankingStatusFixture(granted = true)
+            api.failFollowupWithUnavailable()
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
+            var model: BankingActionModel? = null
             try {
-                render(
-                    api,
-                    store,
-                    recovered = mapOf(key.clientEventId to BankingRecovery(followup = true)),
-                )
+                render(api, store, changes, onModel = { model = it })
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(
                     hasText("Couldn’t confirm the follow-up. Check status before continuing."),
                     5_000,
                 )
+                api.readStatus = 400
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        val state = model?.state?.value
+                        state != null && !state.reading && state.failed
+                    }
+                }
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
                     .onNode(
@@ -1003,7 +1024,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     .assertTextColor(colors.onSurfaceVariant)
                 compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
                 api.readStatus = 200
-                api.status = bankingStatusFixture(granted = true)
                 compose.onNodeWithText("Check status").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").assertIsEnabled()
@@ -1060,29 +1080,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithText("Second checking").performClick()
                 compose.onNodeWithText("Second checking").assertIsOff()
                 api.mutationStatus = 502
+                api.applyBeforeFailure = true
                 compose.onNodeWithText("Allow access").performClick()
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the change. Check status before trying again."),
-                    5_000,
-                )
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText("Check status").fetchSemanticsNodes().size == 2
-                }
-                compose.onAllNodesWithText("Check status").onLast().assertIsEnabled()
-                api.status =
-                    api.status.copy(
-                        grant =
-                            api.status.grant!!.copy(
-                                accountIds = listOf(BANK_ACCOUNT),
-                            ),
-                    )
-                compose.onAllNodesWithText("Check status").onLast().performClick()
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
                 }
                 compose.onAllNodesWithText("Accounts with access: 1").onLast().assertIsDisplayed()
                 compose.onNodeWithText("Allow access").assertDoesNotExist()
                 compose.onNodeWithText("Change").assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }
             }
@@ -1093,17 +1099,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
     fun failedChangePreservesSelectionDraftUntilConfirmedSave() {
         BankingApiFixture().use { api ->
             val base = bankingStatusFixture(granted = true)
+            val connection = base.connection!!
+            val second = connection.accounts.first()
+            val extra = second.copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking")
             api.status =
-                base.copy(
-                    connection =
-                        base.connection!!.copy(
-                            accounts =
-                                base.connection.accounts +
-                                    base.connection.accounts
-                                        .first()
-                                        .copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking"),
-                        ),
-                )
+                base.copy(connection = connection.copy(accounts = connection.accounts + extra))
             val store = ViewModelStore()
             try {
                 render(api, store)

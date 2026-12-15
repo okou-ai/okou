@@ -26,6 +26,8 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
@@ -42,13 +44,79 @@ const accounts = () => {
 function actor(orgId = `org_${randomUUID()}`, userId = `user_${randomUUID()}`) {
   return { orgId, userId };
 }
-async function signIn(owner: ReturnType<typeof actor>) {
+async function signIn(owner: ReturnType<typeof actor>, tier?: "team" | "pro") {
+  if (tier) {
+    await publicPlanLifecycle(
+      context,
+      createBddApi(context).user(owner),
+      tier,
+    ).update("active");
+  }
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.AuditEvents]: true,
   });
 }
 
+async function addAccount(displayName: string) {
+  const connector = setupApp({ context, routes: builtinConnectorsRoutes })(
+    builtinConnectorManualGrantContract,
+  );
+
+  const response = await accept(
+    connector.connect({
+      headers,
+      params: { connectorSlug: "openai" },
+      body: {
+        authMethod: "api-token",
+        values: { apiKey: randomUUID() },
+        account: { intent: "add", displayName },
+      },
+    }),
+    [200],
+  );
+  return response.body.connectionId;
+}
+
 describe("member audit history", () => {
+  it.each(["free", "pro"])(
+    "limits %s history to the latest three events across filters and cursors",
+    async (tier) => {
+      const owner = actor();
+      await signIn(owner, tier === "pro" ? "pro" : undefined);
+      const oldest = await addAccount("Oldest");
+      const second = await addAccount("Second");
+      const third = await addAccount("Third");
+      const newest = await addAccount("Newest");
+      const preview = await accept(
+        history().list({ headers, query: { limit: 100 } }),
+        [200],
+      );
+      expect(preview.body).toMatchObject({
+        events: [
+          { accountId: newest },
+          { accountId: third },
+          { accountId: second },
+        ],
+        nextCursor: null,
+      });
+      const small = await accept(
+        history().list({ headers, query: { limit: 1 } }),
+        [200],
+      );
+      expect(small.body).toMatchObject({
+        events: [{ accountId: newest }],
+        nextCursor: null,
+      });
+      for (const query of [
+        { before: small.body.events[0]?.id },
+        { accountId: oldest },
+      ]) {
+        const result = await accept(history().list({ headers, query }), [200]);
+        expect(result.body).toStrictEqual({ events: [], nextCursor: null });
+      }
+    },
+  );
+
   it("gates history reads while continuing to collect newly added accounts", async () => {
     const owner = actor();
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
@@ -84,7 +152,7 @@ describe("member audit history", () => {
 
   it("retains new accounts and changed allow grants after disconnect without exposing credentials", async () => {
     const owner = actor();
-    await signIn(owner);
+    await signIn(owner, "team");
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const secret = `private-api-key-${randomUUID()}`;
     const connected = await accept(
@@ -476,26 +544,8 @@ describe("member audit history", () => {
     await signIn(actor());
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const target = { kind: "builtin", connectorSlug: "openai" } as const;
-    const connector = setupApp({ context, routes: builtinConnectorsRoutes })(
-      builtinConnectorManualGrantContract,
-    );
-    const add = async (displayName: string) => {
-      const response = await accept(
-        connector.connect({
-          headers,
-          params: { connectorSlug: "openai" },
-          body: {
-            authMethod: "api-token",
-            values: { apiKey: randomUUID() },
-            account: { intent: "add", displayName },
-          },
-        }),
-        [200],
-      );
-      return response.body.connectionId;
-    };
-    const work = await add("Work");
-    const personal = await add("Personal");
+    const work = await addAccount("Work");
+    const personal = await addAccount("Personal");
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
@@ -557,7 +607,7 @@ describe("member audit history", () => {
 
   it("records account allow transitions and expiry changes once while preserving approval responses", async () => {
     const owner = actor();
-    await signIn(owner);
+    await signIn(owner, "team");
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const target = { kind: "builtin", connectorSlug: "openai" } as const;
     const connected = await accept(
