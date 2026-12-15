@@ -36,7 +36,6 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -203,25 +202,22 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
             navEntry(WorkspacePaneEntry.Detail(WorkspacePane.Detail, "c1", wide = false))
 
         val paired = with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) }
-        val twoPane = paired as? WorkspaceTwoPaneScene
-        assertNotNull(twoPane)
-        assertEquals(WorkspacePane.Start, twoPane!!.key)
+        val twoPane = checkNotNull(paired as? WorkspaceTwoPaneScene)
+        assertEquals(WorkspacePane.Start, twoPane.key)
         assertEquals(320, twoPane.listWidth)
         assertEquals(listOf(wideList, wideDetail), twoPane.entries)
         assertTrue(twoPane.previousEntries.isEmpty())
 
         val listOnly = with(wideStrategy) { scope.calculateScene(listOf(wideList)) }
-        val listOnlyScene = listOnly as? WorkspaceTwoPaneScene
-        assertNotNull(listOnlyScene)
-        assertEquals(listOf(wideList), listOnlyScene!!.entries)
+        val listOnlyScene = checkNotNull(listOnly as? WorkspaceTwoPaneScene)
+        assertEquals(listOf(wideList), listOnlyScene.entries)
 
         assertNull(
             with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) },
         )
         val expandedScene =
             with(singlePane) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) }
-        assertNotNull(expandedScene)
-        assertEquals(listOf(wideList, wideDetail), expandedScene!!.previousEntries)
+        assertEquals(listOf(wideList, wideDetail), expandedScene.previousEntries)
         val underlayScene =
             with(wideStrategy) { scope.calculateScene(expandedScene.previousEntries) }
         assertTrue(underlayScene is WorkspaceTwoPaneScene)
