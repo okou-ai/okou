@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +26,160 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatRecompositionTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun streamingAcrossASteerKeepsSettledRowsAndRefreshesEarlierRepliesAndActions() {
+        val prompt =
+            HistoryMessage(
+                "input",
+                HISTORY_RUN,
+                HistoryRole.User,
+                text("Question"),
+                modelChange =
+                    HistoryModelChange(HistoryModelChangeKind.Model, HistoryModelSelection("auto")),
+            )
+        val first = HistoryMessage("first", HISTORY_RUN, HistoryRole.Assistant, text("Answer"))
+        val steer =
+            prompt.copy(
+                id = "steer",
+                blocks = text("Continue"),
+                inputOriginId = "local",
+                modelChange = null,
+            )
+        val queued = HistoryMessage("queued", null, HistoryRole.User, text("Later"), queued = true)
+        val history =
+            HistoryTranscript(
+                listOf(prompt, first, steer, queued),
+                HistoryExecution.Running,
+                workSteps = 1,
+                activeRunId = HISTORY_RUN,
+                pendingInputIds = setOf(queued.id),
+            )
+        val earlier = first.copy(id = "step", streaming = true)
+        val latest = first.copy(id = "latest", blocks = text(" "), streaming = true)
+        val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(earlier, latest)))
+        val hidden = mutableStateOf(emptySet<String>())
+        lateinit var shown: ConversationContent
+        compose.setContent {
+            val content =
+                rememberConversationContent(
+                    history,
+                    output.value,
+                    CHAT_PERSONAL,
+                    hiddenQueueInputs = hidden.value,
+                )
+            SideEffect { shown = content }
+        }
+        fun snapshot() = compose.runOnIdle {
+            assertEquals(
+                conversationContent(
+                    history,
+                    output.value,
+                    CHAT_PERSONAL,
+                    emptyList(),
+                    hidden.value,
+                ),
+                shown,
+            )
+            shown
+        }
+        assertEquals(earlier.id, snapshot().messages.last().message.id)
+        val visible = latest.copy(blocks = text(" Started"))
+        compose.runOnIdle { output.value = output.value.copy(messages = listOf(earlier, visible)) }
+        val before = snapshot()
+        val updated = visible.copy(blocks = text(" Started writing"))
+        compose.runOnIdle {
+            output.value =
+                output.value.copy(
+                    messages = listOf(earlier.copy(blocks = text("Answer expanded")), updated),
+                )
+        }
+        val after = snapshot()
+        assertSame(before.messages.first(), after.messages.first())
+        assertSame(before.messages[1], after.messages[1])
+        assertEquals(visible, before.messages.last().message)
+        assertEquals(earlier.id, after.messages.last().key)
+        assertEquals(updated, after.messages.last().turnActions?.reply?.message)
+        assertEquals(queued, after.queue.single().message)
+        compose.runOnIdle { hidden.value = setOf(queued.id) }
+        assertTrue(snapshot().queue.isEmpty())
+    }
+
+    @Test
+    fun retainedTextUpdatesTheFeedbackActionsUntilHistoryReplacesIt() {
+        val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, text("Question"))
+        val live =
+            HistoryMessage(
+                "reply",
+                HISTORY_RUN,
+                HistoryRole.Assistant,
+                text("Draft"),
+                streaming = true,
+            )
+        val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
+        val history =
+            mutableStateOf(
+                HistoryTranscript(
+                    listOf(prompt),
+                    HistoryExecution.Running,
+                    workSteps = 0,
+                    activeRunId = HISTORY_RUN,
+                ),
+            )
+        lateinit var shown: ConversationContent
+        compose.setContent {
+            val content = rememberConversationContent(history.value, output.value, CHAT_PERSONAL)
+            SideEffect { shown = content }
+        }
+        for (status in listOf("run.failed", "run.cancelled")) {
+            val feedback =
+                HistoryMessage(
+                    status,
+                    HISTORY_RUN,
+                    if (status == "run.failed") HistoryRole.System else HistoryRole.Assistant,
+                    emptyList(),
+                    status = status,
+                )
+            compose.runOnIdle {
+                history.value =
+                    HistoryTranscript(
+                        listOf(prompt, feedback),
+                        if (status == "run.failed") HistoryExecution.Failed
+                        else HistoryExecution.Cancelled,
+                        workSteps = 0,
+                        terminatedRunIds = setOf(HISTORY_RUN),
+                    )
+            }
+            val updated = live.copy(blocks = text("Retained $status"))
+            compose.runOnIdle { output.value = output.value.copy(messages = listOf(updated)) }
+            compose.runOnIdle {
+                assertEquals(
+                    conversationContent(
+                        history.value,
+                        output.value,
+                        CHAT_PERSONAL,
+                        emptyList(),
+                        emptySet(),
+                    ),
+                    shown,
+                )
+                assertEquals(updated, shown.messages.last().turnActions?.reply?.message)
+            }
+        }
+        val saved = live.copy(streaming = false, blocks = text("Saved reply"), sourceSeqId = 2)
+        compose.runOnIdle {
+            history.value =
+                history.value.copy(
+                    messages = listOf(prompt, saved, history.value.messages.last()),
+                    persistedIds = setOf(saved.id),
+                )
+        }
+        compose.runOnIdle {
+            assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage)
+        }
+    }
+
+    private fun text(value: String) = listOf(HistoryBlock(HistoryBlockKind.Text, value))
 
     @Test
     fun onlyActiveChatIndicatorChangesReachConversation() {

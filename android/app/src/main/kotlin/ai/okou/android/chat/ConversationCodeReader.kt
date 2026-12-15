@@ -443,16 +443,8 @@ private fun ConversationFullCode(
         if (presentation != null) presentation.messages
         else {
             val output by history.output.state.collectAsStateWithLifecycle()
-            remember(availableHistory?.transcript, output, visit.threadId) {
-                conversationContent(
-                        availableHistory?.transcript,
-                        output,
-                        visit.threadId,
-                        emptyList(),
-                        emptySet(),
-                    )
-                    .messages
-            }
+            rememberConversationContent(availableHistory?.transcript, output, visit.threadId)
+                .messages
         }
     val target = visit.target
     val missing = availableHistory?.phase == HistoryPhase.Missing
