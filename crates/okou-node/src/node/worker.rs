@@ -44,6 +44,8 @@ struct Request {
     managed: Option<String>,
     node_id: String,
     keys: HashMap<String, Vec<u8>>,
+    // Optional for static key sources and pre-change PROTOCOL=1 supervisors
+    // during live updates; retire omission compatibility when bumping PROTOCOL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keys_url: Option<String>,
 }
@@ -267,7 +269,7 @@ mod tests {
     use super::*;
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
 
@@ -321,6 +323,21 @@ mod tests {
         String::from_utf8(response).unwrap()
     }
 
+    async fn call_via_supervisor(worker: &Worker, ctx: &NodeContext, http_request: &str) -> String {
+        let (server, mut client) = tokio::io::duplex(65536);
+        let serve = worker.serve(server, ctx, SCOPE_FS, LinkKind::WebRtc { managed: None });
+        let exchange = async {
+            client.write_all(http_request.as_bytes()).await.unwrap();
+            client.shutdown().await.unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).await.unwrap();
+            String::from_utf8(response).unwrap()
+        };
+        let (res, response) = tokio::join!(serve, exchange);
+        res.unwrap();
+        response
+    }
+
     #[tokio::test]
     async fn lost_worker_interrupts_stalled_release_check() {
         let (local, remote) = UnixStream::pair().unwrap();
@@ -347,7 +364,13 @@ mod tests {
     async fn worker_refreshes_rotated_keys_and_accepts_legacy_requests() {
         let (t1, pk1, pk1_b64) = sign_worker_ticket(&[11u8; 32], "k1", "node-1", SCOPE_FS);
         let (t2, _pk2, pk2_b64) = sign_worker_ticket(&[22u8; 32], "k2", "node-1", SCOPE_FS);
-        let keys_body = serde_json::json!({
+        let initial_body = serde_json::json!({
+            "keys": [
+                { "kid": "k1", "publicKey": pk1_b64 },
+            ]
+        })
+        .to_string();
+        let rotated_body = serde_json::json!({
             "keys": [
                 { "kid": "k1", "publicKey": pk1_b64 },
                 { "kid": "k2", "publicKey": pk2_b64 },
@@ -359,6 +382,8 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_srv = hits.clone();
+        let rotated = Arc::new(AtomicBool::new(false));
+        let rotated_srv = rotated.clone();
         let server = tokio::spawn(async move {
             loop {
                 let Ok((mut stream, _)) = listener.accept().await else {
@@ -367,10 +392,15 @@ mod tests {
                 let mut req_buf = [0u8; 1024];
                 let _ = stream.read(&mut req_buf).await;
                 hits_srv.fetch_add(1, Ordering::SeqCst);
+                let body = if rotated_srv.load(Ordering::SeqCst) {
+                    &rotated_body
+                } else {
+                    &initial_body
+                };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    keys_body.len(),
-                    keys_body,
+                    body.len(),
+                    body,
                 );
                 let _ = stream.write_all(resp.as_bytes()).await;
                 let _ = stream.shutdown().await;
@@ -379,39 +409,65 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("alpha.txt"), b"hi").unwrap();
-        let state = WorkerState::new(Arc::new(DirectoryBrowser::new(dir.path().to_path_buf())));
-        let keys_url = format!("http://127.0.0.1:{port}/api/node-tunnel/keys");
+        let directories = Arc::new(DirectoryBrowser::new(dir.path().to_path_buf()));
+        let state = WorkerState::new(directories.clone());
+
+        let (local, remote) = UnixStream::pair().unwrap();
+        let worker = Worker {
+            version: NODE_VERSION.to_owned(),
+            mux: MuxClient::new(local, CAPACITY),
+        };
+        let mut config = yamux::Config::default();
+        config.set_max_num_streams(CAPACITY);
+        let mut conn = yamux::Connection::new(remote.compat(), config, yamux::Mode::Server);
+        let worker_state = state.clone();
+        let worker_loop = tokio::spawn(async move {
+            let mut tasks = JoinSet::new();
+            while let Some(Ok(stream)) = poll_fn(|cx| conn.poll_next_inbound(cx)).await {
+                let state = worker_state.clone();
+                tasks.spawn(async move {
+                    let _ = handle(stream.compat(), state).await;
+                });
+            }
+            while tasks.join_next().await.is_some() {}
+        });
+
+        let supervisor_ctx = NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: TicketKeys::from_api(&format!("http://127.0.0.1:{port}")),
+            directories,
+            node_id: Some("node-1".to_owned()),
+        });
+        // Warm supervisor key cache via Hello-equivalent ticket verification.
+        assert!(supervisor_ctx.verify_ticket(&t1).await.is_ok());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
         let search_req = |ticket: &str| {
             format!(
                 "GET /v1/fs/search?workspace={}&q=alpha HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: close\r\n\r\n",
                 dir.path().display()
             )
         };
-        let req_with_url = serde_json::json!({
-            "scope": SCOPE_FS,
-            "link": LinkKind::WebRtc { managed: None },
-            "managed": null,
-            "node_id": "node-1",
-            "keys": { "k1": pk1 },
-            "keys_url": keys_url,
-        });
 
-        // 1. Known key from supervisor snapshot verifies without fetching.
-        let resp1 = call_worker(&state, &req_with_url, &search_req(&t1)).await;
+        // 1. Known key from supervisor snapshot verifies in worker without fetching.
+        let resp1 = call_via_supervisor(&worker, &supervisor_ctx, &search_req(&t1)).await;
         assert!(resp1.starts_with("HTTP/1.1 200 OK"), "{resp1}");
         assert!(resp1.contains("alpha.txt"), "{resp1}");
-        assert_eq!(hits.load(Ordering::SeqCst), 0);
-
-        // 2. Rotated kid triggers a refresh against keys_url and succeeds.
-        let resp2 = call_worker(&state, &req_with_url, &search_req(&t2)).await;
-        assert!(resp2.starts_with("HTTP/1.1 200 OK"), "{resp2}");
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 2. Key rotates while tunnel stays open; supervisor still sends stale k1
+        //    snapshot plus keys_url, and worker refreshes k2 from the key endpoint.
+        rotated.store(true, Ordering::SeqCst);
+        let resp2 = call_via_supervisor(&worker, &supervisor_ctx, &search_req(&t2)).await;
+        assert!(resp2.starts_with("HTTP/1.1 200 OK"), "{resp2}");
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
 
         // 3. Subsequent stream carrying the supervisor's stale k1 snapshot
         //    must not clobber the worker's fetched k2 key.
-        let resp3 = call_worker(&state, &req_with_url, &search_req(&t2)).await;
+        let resp3 = call_via_supervisor(&worker, &supervisor_ctx, &search_req(&t2)).await;
         assert!(resp3.starts_with("HTTP/1.1 200 OK"), "{resp3}");
-        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
 
         // 4. Legacy supervisor request omitting `keys_url` falls back to static keys.
         let legacy_req = serde_json::json!({
@@ -425,8 +481,10 @@ mod tests {
         assert!(resp4.starts_with("HTTP/1.1 200 OK"), "{resp4}");
         let resp5 = call_worker(&state, &legacy_req, &search_req(&t2)).await;
         assert!(resp5.starts_with("HTTP/1.1 401"), "{resp5}");
-        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
 
+        drop(worker);
+        worker_loop.await.unwrap();
         server.abort();
     }
 

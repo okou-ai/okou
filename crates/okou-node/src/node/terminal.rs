@@ -276,6 +276,7 @@ async fn write_pty(
             }
             if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
                 match result {
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                     Ok(0) | Err(_) => return,
                     Ok(n) => data = data.get(n..).unwrap_or_default(),
                 }
