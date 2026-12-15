@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.130.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.129.0...guest-agent-v0.130.0) (2026-12-15)
+
+
+### Features
+
+* report live antigravity subagents and plans in the thinking popover ([#56804](https://github.com/okou-ai/okou/issues/56804)) ([bc5b776](https://github.com/okou-ai/okou/commit/bc5b7767da92065f5df532352dc8c1069edc462d))
+* report live claude code subagents and plans in the thinking popover ([#56773](https://github.com/okou-ai/okou/issues/56773)) ([5d7bb6e](https://github.com/okou-ai/okou/commit/5d7bb6e079cf4734fbad15c15b6bfaa69595a78f))
+
 ## [0.129.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.128.0...guest-agent-v0.129.0) (2026-12-15)
 
 

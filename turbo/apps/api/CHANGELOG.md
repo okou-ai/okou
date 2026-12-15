@@ -11,6 +11,41 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.53.0](https://github.com/okou-ai/okou/compare/api-v3.52.0...api-v3.53.0) (2026-12-15)
+
+
+### Features
+
+* authorize peer sandbox agent pipes with chat-event:write ([#56798](https://github.com/okou-ai/okou/issues/56798)) ([81f42cd](https://github.com/okou-ai/okou/commit/81f42cdb262495f9d6a9a4407d65d900a5ff897a))
+* **cli:** support pi delegation and subagent results over svc:agent ([#56795](https://github.com/okou-ai/okou/issues/56795)) ([75984c5](https://github.com/okou-ai/okou/commit/75984c5fcd83257cc0f3d4f7f29d73dd6ca01620))
+* release sandbox peer pipes to all users ([#56793](https://github.com/okou-ai/okou/issues/56793)) ([ff1202b](https://github.com/okou-ai/okou/commit/ff1202b74194018fc9efe9b87d26446052fc6b67))
+* report live claude code subagents and plans in the thinking popover ([#56773](https://github.com/okou-ai/okou/issues/56773)) ([5d7bb6e](https://github.com/okou-ai/okou/commit/5d7bb6e079cf4734fbad15c15b6bfaa69595a78f))
+
+
+### Refactoring
+
+* eliminate dead parameters, branches, and unused metadata fields across app and api ([#56812](https://github.com/okou-ai/okou/issues/56812)) ([ea16d2c](https://github.com/okou-ai/okou/commit/ea16d2c95ca88b710cc5b297a72cd83fa02b10c9))
+* eliminate redundant queries, action-block fan-out and dead exports ([#56805](https://github.com/okou-ai/okou/issues/56805)) ([0f8983a](https://github.com/okou-ai/okou/commit/0f8983a3c4dbc81f7e8d33d6d87a82879045437c))
+* eliminate unused sql returning projections and dead logic across api, app, and packages ([#56814](https://github.com/okou-ai/okou/issues/56814)) ([62a7c3d](https://github.com/okou-ai/okou/commit/62a7c3d8eb34a6d11b061da3fa4b965596738aca))
+* remove expired deployment compatibility ([#56813](https://github.com/okou-ai/okou/issues/56813)) ([f850477](https://github.com/okou-ai/okou/commit/f8504777f252b31ad1888667322b02c807f42ddf))
+
+
+### Performance Improvements
+
+* **api:** lower dispatch gzip threshold to 16 kib and retire chunked preconnection ([#56785](https://github.com/okou-ai/okou/issues/56785)) ([e91a4d3](https://github.com/okou-ai/okou/commit/e91a4d38158f8ca8a5c4b4d32a7430da1bd5cc52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.0
+    * @okouai/browser-extension-client bumped to 0.4.6
+    * @okouai/connectors bumped to 3.32.7
+    * @okouai/core bumped to 8.974.0
+    * @okouai/db bumped to 3.24.2
+    * @okouai/pi-agent-runtime bumped to 1.57.0
+
 ## [3.52.0](https://github.com/okou-ai/okou/compare/api-v3.51.0...api-v3.52.0) (2026-12-15)
 
 

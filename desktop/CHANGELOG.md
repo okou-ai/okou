@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.25.0](https://github.com/okou-ai/okou/compare/desktop-v1.24.0...desktop-v1.25.0) (2026-12-15)
+
+
+### Features
+
+* share clipboard content over paired desktop sessions ([#56791](https://github.com/okou-ai/okou/issues/56791)) ([02b3beb](https://github.com/okou-ai/okou/commit/02b3beb5ef3459518a628357d30967c4cd8cb3c6))
+
+
+### Bug Fixes
+
+* launch the signed Okou Node app directly for macOS permissions ([#56802](https://github.com/okou-ai/okou/issues/56802)) ([7763347](https://github.com/okou-ai/okou/commit/776334754410ac66697d5f2d6fae7fb121e1b803))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.24.0](https://github.com/okou-ai/okou/compare/desktop-v1.23.0...desktop-v1.24.0) (2026-12-15)
 
 

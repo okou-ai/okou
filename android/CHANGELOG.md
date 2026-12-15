@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.151.4](https://github.com/okou-ai/okou/compare/android-v0.151.3...android-v0.151.4) (2026-12-15)
+
+
+### Performance Improvements
+
+* **android:** reuse app kotlin compilation across version bumps ([#56789](https://github.com/okou-ai/okou/issues/56789)) ([7b0767e](https://github.com/okou-ai/okou/commit/7b0767e7fbe21e59492a22961d4a4264207476fa))
+
 ## [0.151.3](https://github.com/okou-ai/okou/compare/android-v0.151.2...android-v0.151.3) (2026-12-15)
 
 
