@@ -23,15 +23,10 @@ export type ConnectorCatalogValidationFailureCode = zInfer<
   typeof connectorCatalogValidationFailureCodeSchema
 >;
 
-export const connectorCatalogCompatibilityReasonSchema = zEnum([
-  "unsupported-protocol",
-  "missing-grant-provider",
-  "missing-access-provider",
-  "missing-revoke-provider",
-  "provider-contract-mismatch",
-  "missing-platform-configuration",
-]);
-
-export type ConnectorCatalogCompatibilityReason = zInfer<
-  typeof connectorCatalogCompatibilityReasonSchema
->;
+export type ConnectorCatalogCompatibilityReason =
+  | "unsupported-protocol"
+  | "missing-grant-provider"
+  | "missing-access-provider"
+  | "missing-revoke-provider"
+  | "provider-contract-mismatch"
+  | "missing-platform-configuration";

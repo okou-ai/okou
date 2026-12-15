@@ -15,8 +15,8 @@ use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
 const SETTINGS_FILE: &str = "settings.json";
 
-/// Install the files read by `agy acp` before launching it.
-pub(super) fn write_launch_config(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
+/// Install the files read by `agy` before launching it.
+pub(crate) fn write_launch_config(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
     let config_dir = antigravity_config_dir(home_dir);
     write_config_file(&config_dir.join(SETTINGS_FILE), settings)?;
     write_config_file(

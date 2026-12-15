@@ -672,9 +672,6 @@ function createAnnotationSessionSignals(viewport: AnnotationViewport) {
   const annotationSessionTarget$ = computed((get) => {
     return get(session$)?.target ?? null;
   });
-  const annotationSessionActive$ = computed((get) => {
-    return get(session$) !== null;
-  });
   const annotationDraft$ = computed((get) => {
     return get(session$)?.present ?? emptyAnnotation();
   });
@@ -763,7 +760,6 @@ function createAnnotationSessionSignals(viewport: AnnotationViewport) {
     signals: {
       annotationSessionTarget$,
       annotationResourceUrl$,
-      annotationSessionActive$,
       annotationDraft$,
       annotationTool$,
       annotationInk$,

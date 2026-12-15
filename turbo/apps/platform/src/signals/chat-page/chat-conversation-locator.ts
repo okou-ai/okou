@@ -85,13 +85,10 @@ export interface ChatConversationLocatorSignals {
   readonly turnOnRef$: Command<(() => void) | undefined, [HTMLElement | null]>;
   /** True while the pointer is over the rail. */
   readonly engaged$: Computed<boolean>;
-  /** The sampled turn sequence the ticks are drawn from. */
-  readonly sampledTurns$: Computed<readonly LocatorTurn[]>;
   /** Track the pointer's position along the tick scale. */
   readonly trackPointer$: Command<void, [number]>;
   readonly leaveRail$: Command<void, []>;
   readonly jumpToPointer$: Command<Promise<void>, [AbortSignal]>;
-  readonly jumpToTurn$: Command<Promise<void>, [number, AbortSignal]>;
   /** Open a linked event where a rail jump would land, and mark it the same way. */
   readonly landOnLinkedEvent$: Command<Promise<void>, [string, AbortSignal]>;
 }
@@ -357,28 +354,6 @@ export function createChatConversationLocatorSignals({
     set(pointerFraction$, null);
   });
 
-  const jumpToTurn$ = command(
-    async (
-      { get, set },
-      turnIndex: number,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const turn = get(sampledTurns$).find((candidate) => {
-        return candidate.turnIndex === turnIndex;
-      });
-      if (!turn || !get(scrollContainer$)) {
-        return;
-      }
-      L.debug("jump to turn", { threadId, turnIndex, eventId: turn.eventId });
-      await set(
-        landing.landOn$,
-        turn.eventId,
-        { behavior: "smooth", preloadPreviousRenderWindow: true },
-        signal,
-      );
-    },
-  );
-
   const landOnLinkedEvent$ = command(
     async ({ set }, eventId: string, signal: AbortSignal): Promise<void> => {
       await set(
@@ -394,9 +369,20 @@ export function createChatConversationLocatorSignals({
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       const hit = get(hitIndex$);
       const turn = hit === null ? undefined : get(sampledTurns$)[hit];
-      if (turn) {
-        await set(jumpToTurn$, turn.turnIndex, signal);
+      if (!turn || !get(scrollContainer$)) {
+        return;
       }
+      L.debug("jump to turn", {
+        threadId,
+        turnIndex: turn.turnIndex,
+        eventId: turn.eventId,
+      });
+      await set(
+        landing.landOn$,
+        turn.eventId,
+        { behavior: "smooth", preloadPreviousRenderWindow: true },
+        signal,
+      );
     },
   );
 
@@ -408,11 +394,9 @@ export function createChatConversationLocatorSignals({
     engaged$: computed((get) => {
       return get(engaged$);
     }),
-    sampledTurns$,
     trackPointer$,
     leaveRail$,
     jumpToPointer$,
-    jumpToTurn$,
     landOnLinkedEvent$,
   };
 }

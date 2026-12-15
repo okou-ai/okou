@@ -239,13 +239,6 @@ export type ConnectorAuthProviderRegistryCapability = {
   readonly revoke?: RuntimeTokenRevokeProvider["kind"];
 };
 
-export type ConnectorAuthProviderRegistryCapabilities = Readonly<
-  Record<
-    string,
-    Readonly<Record<string, ConnectorAuthProviderRegistryCapability>>
-  >
->;
-
 export const CONNECTOR_GENERIC_AUTH_CAPABILITY_VERSIONS = {
   manualGrant: 1,
   staticAccess: 1,
@@ -396,11 +389,6 @@ function connectorAuthProviderRegistrationCapability(
       connectorAuthProviderRequiredConfigurationNames(contract),
   };
 }
-
-type MutableConnectorAuthProviderRegistryCapabilities = Record<
-  string,
-  Record<string, ConnectorAuthProviderRegistryCapability>
->;
 
 function connectorAuthProviderRegistryEntry<
   ConnectorSlug extends ConnectorAuthProviderConnectorSlug,
@@ -1118,17 +1106,6 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
 const CONNECTOR_AUTH_METHOD_PROVIDER_REGISTRY = buildRuntimeProviderRegistry(
   CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES,
 );
-
-export function getConnectorAuthProviderRegistryCapabilities(): ConnectorAuthProviderRegistryCapabilities {
-  const capabilities: MutableConnectorAuthProviderRegistryCapabilities = {};
-  for (const registration of CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES) {
-    const methodCapabilities = capabilities[registration.connectorSlug] ?? {};
-    methodCapabilities[registration.authMethodId] =
-      connectorAuthProviderRegistryCapability(registration.entry);
-    capabilities[registration.connectorSlug] = methodCapabilities;
-  }
-  return capabilities;
-}
 
 export function getConnectorAuthProviderRegistrationCapabilities(): readonly ConnectorAuthProviderRegistrationCapability[] {
   return CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES.map((registration) => {

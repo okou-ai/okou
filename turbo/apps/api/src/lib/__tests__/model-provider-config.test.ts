@@ -494,7 +494,7 @@ describe("antigravity cloud code firewall", () => {
     [
       "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-      "antigravity:cloud-code-extended",
+      "antigravity:quota-summary",
     ],
     [
       "POST",

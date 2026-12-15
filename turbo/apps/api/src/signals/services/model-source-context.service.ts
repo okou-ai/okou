@@ -167,7 +167,8 @@ export function memberAccountSourceFromSnapshot(
     return null;
   }
   const subscriptionUsageDue =
-    first.account.type === "codex-oauth-token"
+    first.account.type === "codex-oauth-token" ||
+    first.account.type === "antigravity"
       ? isSubscriptionUsageCacheDue(first.account, now())
       : false;
   return {

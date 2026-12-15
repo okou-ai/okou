@@ -231,7 +231,7 @@ class NativeUpdateTest {
                 button(By.pkg(app.packageName).text(app.getString(label))).click()
             fun exists(label: Int) = assertNotNull(text(app.getString(label)))
             val settingsSelector = By.pkg(app.packageName).scrollable(true)
-            val settingsUpdate = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
+            val updateTitle = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
             fun canScroll(container: UiObject2, direction: Direction): Boolean {
                 val actionId =
                     if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
@@ -245,7 +245,7 @@ class NativeUpdateTest {
                     val viewport = settings.visibleBounds
                     if (viewport.isEmpty) return null
                     val row =
-                        generateSequence(settings.findObject(settingsUpdate)) { it.parent }
+                        generateSequence(settings.findObject(updateTitle)) { it.parent }
                             .firstOrNull { it.isClickable } ?: return null
                     val bounds = row.visibleBounds
                     if (bounds.isEmpty) return null
@@ -365,19 +365,33 @@ class NativeUpdateTest {
             }
             fun captureState(name: String) = captureUpdate(device, name)
             val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
-            fun awaitFocusedWindowShowing(label: BySelector): UiWindow {
+            val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+            fun awaitFocusedWindowShowing(
+                label: BySelector,
+                without: BySelector? = null,
+            ): UiWindow {
+                var lastObservation = "no focused app window"
                 val windowShowingLabel =
                     Condition<UiDevice, UiWindow?> {
                         try {
-                            it.findWindow(focusedAppWindow)?.takeIf { window ->
-                                window.hasObject(label)
-                            }
+                            check(automation.clearCache())
+                            val window = it.findWindow(focusedAppWindow)
+                            lastObservation =
+                                when {
+                                    window == null -> "no focused app window"
+                                    !window.hasObject(label) -> "window ${window.id} missing label"
+                                    without != null && window.hasObject(without) ->
+                                        "window ${window.id} still showing $without"
+                                    else -> return@Condition window
+                                }
+                            null
                         } catch (_: StaleObjectException) {
+                            lastObservation = "stale window"
                             null
                         }
                     }
                 return checkNotNull(device.wait(windowShowingLabel, 10_000)) {
-                    "Expected the focused app window to show $label"
+                    "Expected the focused app window to show $label. Last observed $lastObservation"
                 }
             }
             fun focusReadingRegion(
@@ -396,7 +410,12 @@ class NativeUpdateTest {
                 }
                 assertNotNull("Expected keyboard focus on $reader", find(focused))
             }
-            fun withShortWindowAndLargeText(width: Int, height: Int = 850, block: () -> Unit) {
+            fun withShortWindowAndLargeText(
+                width: Int,
+                height: Int = 850,
+                detailsOpen: Boolean = false,
+                block: () -> Unit,
+            ) {
                 val originalWidth = device.displayWidth
                 val originalHeight = device.displayHeight
                 val originalScale = app.resources.configuration.fontScale
@@ -437,8 +456,10 @@ class NativeUpdateTest {
                 val windowFailures = mutableListOf<Throwable>()
                 try {
                     device.executeShellCommand("wm size $size")
-                    // Both overrides can recreate the Activity and its windows.
                     awaitWindowConfiguration("display resize", size, originalScale)
+                    // The Activity can resume before the dialog gets focus. Only the compact
+                    // details panel shows Back, so the previous sheet cannot satisfy this wait.
+                    if (detailsOpen) awaitFocusedWindowShowing(back)
                     device.executeShellCommand("settings put system font_scale 2.0")
                     awaitWindowConfiguration("font scale change", size, 2f)
                     block()
@@ -461,12 +482,17 @@ class NativeUpdateTest {
                         failure.addSuppressed(diagnostic)
                     }
                 } finally {
-                    for (command in
-                        listOf(
-                            restoreFontScale,
-                            "wm size ${originalSize.ifBlank { "reset" }}",
-                        )) try {
-                        device.executeShellCommand(command)
+                    try {
+                        device.executeShellCommand(restoreFontScale)
+                        if (detailsOpen && windowFailures.isEmpty()) {
+                            awaitWindowConfiguration("font scale restoration", size, originalScale)
+                            awaitFocusedWindowShowing(back)
+                        }
+                    } catch (cleanup: Throwable) {
+                        windowFailures += cleanup
+                    }
+                    try {
+                        device.executeShellCommand("wm size ${originalSize.ifBlank { "reset" }}")
                     } catch (cleanup: Throwable) {
                         windowFailures += cleanup
                     }
@@ -477,6 +503,7 @@ class NativeUpdateTest {
                     "${originalWidth}x$originalHeight",
                     originalScale,
                 )
+                if (detailsOpen) awaitFocusedWindowShowing(updateTitle, without = back)
             }
             device.awaitChatList(app)
             val searchLabel = app.getString(R.string.chat_search_workspace)
@@ -576,15 +603,15 @@ class NativeUpdateTest {
             closeDetails()
             withShortWindowAndLargeText(width = 1000, height = 1600) {
                 val rowBounds = revealSettingsUpdate(app.getString(R.string.updates_title)).bounds
-                val titleBounds = checkNotNull(find(settingsUpdate)).visibleBounds
+                val titleBounds = checkNotNull(find(updateTitle)).visibleBounds
                 assertFalse(device.hasObject(By.pkg(app.packageName).text(checking)))
                 captureState("settings-unchecked-large-text")
 
                 initialization.complete(Unit)
                 val statusBounds = checkNotNull(text(checking)).visibleBounds
                 assertTrue(statusBounds.top >= titleBounds.bottom)
-                device.enabledUpdateControl(settingsUpdate, expectedBounds = rowBounds)
-                assertEquals(titleBounds, checkNotNull(find(settingsUpdate)).visibleBounds)
+                device.enabledUpdateControl(updateTitle, expectedBounds = rowBounds)
+                assertEquals(titleBounds, checkNotNull(find(updateTitle)).visibleBounds)
                 captureState("settings-checking-large-text")
             }
             revealSettingsUpdate(checking)
@@ -859,19 +886,16 @@ class NativeUpdateTest {
             )
             captureState("details-retry-waiting")
             assertEquals(initialDetailsBounds, detailsBounds())
-            withShortWindowAndLargeText(width = 780) {
-                exists(R.string.updates_retry_download)
+            val retry = By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
+            withShortWindowAndLargeText(width = 780, detailsOpen = true) {
+                awaitFocusedWindowShowing(retry)
                 captureState("details-short-retry-waiting")
             }
-            withShortWindowAndLargeText(width = 1000, height = 620) {
-                val retry =
-                    By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
-                val heading = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
-                val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+            withShortWindowAndLargeText(width = 1000, height = 620, detailsOpen = true) {
                 val installed = By.pkg(app.packageName).text(installedVersion)
                 val dialog = awaitFocusedWindowShowing(installed)
                 checkNotNull(dialog.findObject(back))
-                val headerBounds = checkNotNull(dialog.findObject(heading)).visibleBounds
+                val headerBounds = checkNotNull(dialog.findObject(updateTitle)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
 
                 fun pageDownTo(description: String, visible: () -> Boolean) {
@@ -910,7 +934,7 @@ class NativeUpdateTest {
                 }
                 assertEquals(
                     headerBounds,
-                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(heading))
+                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(updateTitle))
                         .visibleBounds,
                 )
                 captureState("details-extreme-short-recovery")

@@ -42,7 +42,7 @@ const ANTIGRAVITY_USER_AGENT =
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 
-type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
+export type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 
 // Upstream messages, metadata, and unknown reason values can contain account
 // data. Only allowlisted reason codes may reach the warning.
@@ -69,14 +69,44 @@ const cloudCodeErrorInfoSchema = object({
 });
 const cloudCodeLegacyErrorSchema = object({ reason: cloudCodeReasonSchema });
 
+export type CloudCodeReason = zInfer<typeof cloudCodeReasonSchema>;
+
+export function createAntigravityUsageStatusError(
+  status: number,
+): HttpStatusError {
+  return new HttpStatusError(new Response(null, { status }));
+}
+
+export function parseAntigravityCloudCodeForbiddenReason(
+  rawBody: string | undefined,
+): CloudCodeReason | undefined {
+  if (!rawBody) {
+    return undefined;
+  }
+  const parsed = cloudCodeErrorSchema.safeParse(safeJsonParse(rawBody));
+  if (!parsed.success) {
+    return undefined;
+  }
+  for (const detail of parsed.data.error.details ?? []) {
+    const info = cloudCodeErrorInfoSchema.safeParse(detail);
+    if (info.success) {
+      return info.data.reason;
+    }
+  }
+  for (const detail of parsed.data.error.errors ?? []) {
+    const legacy = cloudCodeLegacyErrorSchema.safeParse(detail);
+    if (legacy.success) {
+      return legacy.data.reason;
+    }
+  }
+  return undefined;
+}
+
 export class AntigravityCloudCodeForbiddenError extends Error {
   readonly #method: CloudCodeMethod;
-  readonly #reason: zInfer<typeof cloudCodeReasonSchema> | undefined;
+  readonly #reason: CloudCodeReason | undefined;
 
-  constructor(
-    method: CloudCodeMethod,
-    reason: zInfer<typeof cloudCodeReasonSchema> | undefined,
-  ) {
+  constructor(method: CloudCodeMethod, reason: CloudCodeReason | undefined) {
     super("Unexpected upstream HTTP status: 403");
     this.name = "AntigravityCloudCodeForbiddenError";
     this.#method = method;
@@ -95,7 +125,7 @@ export class AntigravityCloudCodeForbiddenError extends Error {
 async function readCloudCodeForbiddenReason(
   response: Response,
   signal: AbortSignal,
-): Promise<zInfer<typeof cloudCodeReasonSchema> | undefined> {
+): Promise<CloudCodeReason | undefined> {
   const readSignal = AbortSignal.any([
     signal,
     AbortSignal.timeout(FORBIDDEN_BODY_TIMEOUT_MS),
@@ -107,23 +137,7 @@ async function readCloudCodeForbiddenReason(
   if (!body.ok || body.value.kind !== "text") {
     return undefined;
   }
-  const parsed = cloudCodeErrorSchema.safeParse(safeJsonParse(body.value.text));
-  if (!parsed.success) {
-    return undefined;
-  }
-  for (const detail of parsed.data.error.details ?? []) {
-    const info = cloudCodeErrorInfoSchema.safeParse(detail);
-    if (info.success) {
-      return info.data.reason;
-    }
-  }
-  for (const detail of parsed.data.error.errors ?? []) {
-    const legacy = cloudCodeLegacyErrorSchema.safeParse(detail);
-    if (legacy.success) {
-      return legacy.data.reason;
-    }
-  }
-  return undefined;
+  return parseAntigravityCloudCodeForbiddenReason(body.value.text);
 }
 
 const FIVE_HOUR_WINDOW_PATTERN =
@@ -182,7 +196,7 @@ interface CandidateBucket {
   readonly resetAt: Date | null;
 }
 
-interface AntigravitySubscriptionMetadata {
+export interface AntigravitySubscriptionMetadata {
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
@@ -400,6 +414,58 @@ function usageFromQuotaSummary(
   return { fiveHour, weekly };
 }
 
+export function parseAntigravityLoadCodeAssistJson(
+  rawBody: string,
+):
+  | { readonly ok: true; readonly planType: string | null }
+  | { readonly ok: false } {
+  const parsed = loadCodeAssistSchema.safeParse(safeJsonParse(rawBody));
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    planType: planTypeFromTiers(parsed.data),
+  };
+}
+
+export function parseAntigravityQuotaSummaryJson(
+  rawBody: string,
+  nowMs: number,
+):
+  | {
+      readonly ok: true;
+      readonly subscriptionUsage: SubscriptionUsageMetadata | null;
+    }
+  | { readonly ok: false } {
+  const parsed = quotaSummarySchema.safeParse(safeJsonParse(rawBody));
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    subscriptionUsage: usageFromQuotaSummary(parsed.data, nowMs),
+  };
+}
+
+export function combineAntigravitySubscriptionMetadata(args: {
+  readonly planType: string | null;
+  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
+}): AntigravitySubscriptionMetadata | undefined {
+  const { planType, subscriptionUsage } = args;
+  if (!planType && !subscriptionUsage) {
+    return undefined;
+  }
+  return {
+    ...(planType ? { planType } : {}),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
+    ...(subscriptionUsage ? { subscriptionUsage } : {}),
+  };
+}
+
 /**
  * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
  * The quota summary request needs the Cloud Code project returned by
@@ -441,17 +507,8 @@ export async function fetchAntigravitySubscriptionMetadata(
       "Google AI retrieveUserQuotaSummary response shape unrecognized",
     );
   }
-  const planType = planTypeFromTiers(loaded.data);
-  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
-  if (!planType && !subscriptionUsage) {
-    return undefined;
-  }
-  return {
-    ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
-    ...(subscriptionUsage ? { subscriptionUsage } : {}),
-  };
+  return combineAntigravitySubscriptionMetadata({
+    planType: planTypeFromTiers(loaded.data),
+    subscriptionUsage: usageFromQuotaSummary(summary.data, now()),
+  });
 }

@@ -3,7 +3,7 @@ import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
-import { ne, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
 
 /**
@@ -31,36 +31,22 @@ export function googleFormsAccountProjectionUpdate(args: {
   readonly defaultConnectorId?: SQL;
   /** The proposed default is already visible in the statement's connector snapshot. */
   readonly nextDefault?: SQL;
-  readonly excludedChatThreadId?: string;
-  readonly selectedThread?: {
-    readonly chatThreadId: string;
-    readonly connectorId: string;
-  };
   readonly publicationCondition?: SQL;
 }) {
   const defaultConnectorId =
     args.nextDefault ?? args.defaultConnectorId ?? sql`${connectors.id}`;
-  const selectionCondition =
-    args.excludedChatThreadId === undefined
-      ? sql.empty()
-      : sql`AND ${ne(chatThreadConnectorSelections.chatThreadId, args.excludedChatThreadId)}`;
   const snapshotConnectorId = sql`CASE WHEN ${chatThreadConnectorSelections.connectorSlug} IS NOT NULL
     THEN ${chatThreadConnectorSelections.connectorId}
     ELSE ${defaultConnectorId} END`;
   const reconcile =
     args.nextDefault === undefined &&
     args.defaultConnectorId === undefined &&
-    args.excludedChatThreadId === undefined &&
-    args.selectedThread === undefined &&
     args.publicationCondition === undefined;
   const selection = sql`(${workflowAutomationConnectorSelectionSql({ ...args, workflowId: sql`${workflowAutomations.workflowId}`, connectorSlug: "google-forms" })})`;
-  const savedSelection =
-    args.selectedThread === undefined
-      ? snapshotConnectorId
-      : sql`CASE WHEN ${workflowUserAutomationThreads.chatThreadId} = ${args.selectedThread.chatThreadId}
-        THEN ${args.selectedThread.connectorId}::uuid ELSE ${snapshotConnectorId} END`;
   const selectedConnectorId =
-    reconcile || args.nextDefault !== undefined ? selection : savedSelection;
+    reconcile || args.nextDefault !== undefined
+      ? selection
+      : snapshotConnectorId;
   const publicationCondition =
     args.publicationCondition === undefined
       ? sql.empty()
@@ -83,7 +69,6 @@ export function googleFormsAccountProjectionUpdate(args: {
       LEFT JOIN ${chatThreadConnectorSelections}
         ON ${chatThreadConnectorSelections.chatThreadId} = ${workflowUserAutomationThreads.chatThreadId}
         AND ${chatThreadConnectorSelections.connectorSlug} = 'google-forms'
-        ${selectionCondition}
       LEFT JOIN ${connectors}
         ON ${connectors.orgId} = ${args.orgId}
         AND ${connectors.userId} = ${args.userId}

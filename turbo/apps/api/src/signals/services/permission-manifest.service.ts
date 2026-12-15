@@ -21,7 +21,10 @@ import {
   type ConnectorSlug,
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
+import {
+  ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
+  getModelProviderFirewall,
+} from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   FirewallBaseUrlResolutionError,
@@ -189,6 +192,9 @@ function applyConnectorPolicies<T extends ExpandedFirewallConfig>(
 export function modelProviderPermissionManifest(
   modelProvider: ResolvedModelProviderEnvironment | null,
   vars: Record<string, string> | undefined,
+  options?: {
+    readonly admitAntigravityQuotaSummary?: boolean;
+  },
 ): PermissionManifest | undefined {
   if (!modelProvider) {
     return undefined;
@@ -202,6 +208,12 @@ export function modelProviderPermissionManifest(
 
   const permissionNames = collectPermissionNames(firewall.apis);
   const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
+  if (
+    providerType === "antigravity" &&
+    options?.admitAntigravityQuotaSummary === true
+  ) {
+    denySet.delete(ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION);
+  }
   const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
   return {
     firewalls: [builtinFirewallEntry(firewall, vars)],

@@ -64,19 +64,67 @@ function sitePolicyRevision(
   );
 }
 
-function sitePolicyColumns() {
+export function sitePolicyColumns() {
   return {
     directArtifactId: hostedSiteDirectArtifact.id,
     directVisibility: hostedSiteDirectArtifact.visibility,
+    directTitle: hostedSiteDirectArtifact.title,
+    directAuthorUserId: hostedSiteDirectArtifact.authorUserId,
     directXmin: sql`"hosted_site_direct_artifact"."xmin"::text`.mapWith(
       nullableDriverValueDecoder(pgTextDecoder),
     ),
     presentationArtifactId: hostedSitePresentationArtifact.id,
     presentationVisibility: hostedSitePresentationArtifact.visibility,
+    presentationTitle: hostedSitePresentationArtifact.title,
+    presentationAuthorUserId: hostedSitePresentationArtifact.authorUserId,
     presentationXmin:
       sql`"hosted_site_presentation_artifact"."xmin"::text`.mapWith(
         nullableDriverValueDecoder(pgTextDecoder),
       ),
+  };
+}
+
+export function resolveSitePolicyRow(row: {
+  readonly site: typeof hostedSites.$inferSelect;
+  readonly directArtifactId: string | null;
+  readonly directVisibility: HostedSiteVisibility | null;
+  readonly directTitle: string | null;
+  readonly directAuthorUserId: string | null;
+  readonly directXmin: string | null;
+  readonly presentationArtifactId: string | null;
+  readonly presentationVisibility: HostedSiteVisibility | null;
+  readonly presentationTitle: string | null;
+  readonly presentationAuthorUserId: string | null;
+  readonly presentationXmin: string | null;
+}) {
+  const bannerTitle =
+    (row.directAuthorUserId === row.site.userId ? row.directTitle : null) ??
+    (row.presentationAuthorUserId === row.site.userId
+      ? row.presentationTitle
+      : null) ??
+    row.site.slug;
+  const artifactId = row.directArtifactId ?? row.presentationArtifactId;
+  const visibility = row.directArtifactId
+    ? row.directVisibility
+    : row.presentationVisibility;
+  const xmin = row.directArtifactId ? row.directXmin : row.presentationXmin;
+  if (artifactId && visibility && xmin) {
+    return {
+      site: row.site,
+      artifactId,
+      visibility,
+      revision: sitePolicyRevision(row.site.id, artifactId, visibility, xmin),
+      rawXmin: xmin,
+      bannerTitle,
+    };
+  }
+  return {
+    site: row.site,
+    artifactId: null,
+    visibility: "public" as const,
+    revision: null,
+    rawXmin: null,
+    bannerTitle,
   };
 }
 
@@ -146,19 +194,9 @@ const loadSitePolicy$ = command(
     if (!row) {
       return null;
     }
-    const artifactId = row.directArtifactId ?? row.presentationArtifactId;
-    const visibility = row.directArtifactId
-      ? row.directVisibility
-      : row.presentationVisibility;
-    const xmin = row.directArtifactId ? row.directXmin : row.presentationXmin;
-    if (artifactId && visibility && xmin) {
-      return {
-        site: row.site,
-        artifactId,
-        visibility,
-        revision: sitePolicyRevision(row.site.id, artifactId, visibility, xmin),
-        rawXmin: xmin,
-      };
+    const resolved = resolveSitePolicyRow(row);
+    if (resolved.artifactId) {
+      return resolved;
     }
     // Unpublished sites carry prepared visibility on their latest uploading
     // deployment manifest until completion creates the `artifacts` row.
@@ -190,16 +228,11 @@ const loadSitePolicy$ = command(
             deployment.xmin,
           ),
           rawXmin: deployment.xmin,
+          bannerTitle: resolved.bannerTitle,
         };
       }
     }
-    return {
-      site: row.site,
-      artifactId: null,
-      visibility: "public" as const,
-      revision: null,
-      rawXmin: null,
-    };
+    return resolved;
   },
 );
 
@@ -223,6 +256,7 @@ export const readHostedSitePolicy$ = command(
       artifactId: policy.artifactId,
       visibility: policy.visibility,
       revision: policy.revision,
+      bannerTitle: policy.bannerTitle,
     };
   },
 );

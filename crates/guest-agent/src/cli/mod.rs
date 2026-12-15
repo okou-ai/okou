@@ -21,7 +21,7 @@
 //! lifecycle. Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
-mod antigravity;
+pub(crate) mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
 pub(crate) mod child_exit_notifier;
@@ -330,7 +330,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
-    refresh_subscription_usage: bool,
+    sandbox_subscription_usage: bool,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -428,9 +428,9 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
-            refresh_subscription_usage: config
+            sandbox_subscription_usage: config
                 .feature_flags
-                .get(crate::subscription_usage::REFRESH_SUBSCRIPTION_USAGE_FEATURE_FLAG)
+                .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
                 .copied()
                 == Some(true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
@@ -478,7 +478,7 @@ impl<'a> CliRuntimeConfig<'a> {
 
     pub(super) fn should_trigger_codex_subscription_usage(&self) -> bool {
         self.codex_oauth_mode
-            && self.refresh_subscription_usage
+            && self.sandbox_subscription_usage
             && (!self.use_mock_codex || crate::subscription_usage::has_test_codex_binary_override())
     }
 

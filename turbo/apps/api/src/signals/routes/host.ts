@@ -209,19 +209,15 @@ const deliveryAuthorization$ = command(
       viewer?.userId,
       signal,
     );
-    if (body.allowed && args.presentation === "banner") {
-      const presentation = await set(
-        hostedSitePresentation$,
-        args.siteId,
-        signal,
-      );
+    if (body.allowed && policy && args.presentation === "banner") {
+      const presentation = await set(hostedSitePresentation$, policy, signal);
       if (!presentation) {
         return { status: 200 as const, body };
       }
       // Anonymous visitors have no collection, so only a verified site
       // session can favorite in place.
       const favorite =
-        presentation.showBanner && viewer && policy
+        presentation.showBanner && viewer
           ? await set(hostedSiteFavoriteState$, { viewer, policy }, signal)
           : null;
       return {

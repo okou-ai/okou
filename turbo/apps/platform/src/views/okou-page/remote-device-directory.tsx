@@ -29,7 +29,6 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
-  Badge,
   IconButton,
   Button,
   Dialog,
@@ -65,9 +64,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import {
   type LucideIcon,
   MessageCircle,
-  CheckCircle2,
   History,
-  Info,
   MoreHorizontal,
   ChevronRight,
   Laptop,
@@ -99,7 +96,6 @@ import {
   closeDeviceDetails$,
   deviceAccessAllowed,
   inlineDeviceRenameDraft$,
-  lastAddedDeviceConnection$,
   closeRemoteDeviceRename$,
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
@@ -328,10 +324,8 @@ function RemoteDeviceNameField({
 
 function RemoteDeviceConnectionRow({
   connection,
-  highlighted = false,
 }: {
   readonly connection: RemoteDeviceConnection;
-  readonly highlighted?: boolean;
 }) {
   const directoryPath =
     useLastResolved(computerDirectoryPath$) ?? "/connectors";
@@ -378,14 +372,6 @@ function RemoteDeviceConnectionRow({
           )}
         </span>
       </span>
-      {highlighted && (
-        <Badge className="shrink-0 text-xs font-medium text-muted-foreground">
-          <CheckCircle2 aria-hidden />
-          {t(($) => {
-            return $.remoteDevices.connectionAddedBadge;
-          })}
-        </Badge>
-      )}
       <ChevronRight
         size={14}
         aria-hidden
@@ -1015,9 +1001,7 @@ function RemoteDeviceDetails({
   const close = useSet(closeDeviceDetails$);
   const links = useDeviceLinks(device);
 
-  const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
-  const addedHere = lastAdded?.deviceId === device.id ? lastAdded : null;
   return (
     <DialogStep
       maxWidth="lg"
@@ -1065,24 +1049,6 @@ function RemoteDeviceDetails({
             </p>
           </div>
           {links}
-          {addedHere && !allowed && (
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground"
-            >
-              <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-              <span>
-                {t(
-                  ($) => {
-                    return $.remoteDevices.connectionAddedAccessNudge;
-                  },
-                  {
-                    connection: addedHere.displayName,
-                  },
-                )}
-              </span>
-            </div>
-          )}
         </div>
         <section className="grid gap-3 border-t border-divider pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1099,10 +1065,6 @@ function RemoteDeviceDetails({
                   <RemoteDeviceConnectionRow
                     key={`${connection.kind}:${connection.id}`}
                     connection={connection}
-                    highlighted={
-                      addedHere?.kind === connection.kind &&
-                      addedHere.id === connection.id
-                    }
                   />
                 );
               })}

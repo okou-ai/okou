@@ -230,10 +230,16 @@ const generateSummary$ = command(
       readonly runnerTarget: RunnerControlTarget | null;
     },
     signal: AbortSignal,
-  ): Promise<ActivitySummaryResponse> => {
+  ): Promise<{
+    readonly response: ActivitySummaryResponse;
+    readonly performedExternalIo: boolean;
+  }> => {
     const { identity, runnerTarget } = args;
     if (runnerTarget === null) {
-      return storedOrUnavailable(identity.runId, args.summary);
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: false,
+      };
     }
     const db = set(writeDb$);
     const active = and(
@@ -266,7 +272,10 @@ const generateSummary$ = command(
     if (!claimed) {
       // Another viewer holds the attempt, or it is cooling down. Show whatever
       // batch exists; the next poll picks up a fresh one.
-      return storedOrUnavailable(identity.runId, args.summary);
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: false,
+      };
     }
 
     const snapshot = await fetchRunnerActivitySnapshot(
@@ -276,12 +285,18 @@ const generateSummary$ = command(
     );
     if (!snapshot) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedOrUnavailable(identity.runId, args.summary);
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: true,
+      };
     }
 
     if (snapshot.revision === args.summaryRevision) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedResponse(identity.runId, args.summary);
+      return {
+        response: storedResponse(identity.runId, args.summary),
+        performedExternalIo: true,
+      };
     }
 
     const trimmed = args.prompt.trim();
@@ -321,13 +336,23 @@ const generateSummary$ = command(
         .where(active);
       signal.throwIfAborted();
       if (!current) {
-        return emptyResponse(identity.runId, "ineligible");
+        return {
+          response: emptyResponse(identity.runId, "ineligible"),
+          performedExternalIo: true,
+        };
       }
-      return current.summary === null
-        ? emptyResponse(identity.runId, "unavailable")
-        : storedResponse(identity.runId, current.summary);
+      return {
+        response:
+          current.summary === null
+            ? emptyResponse(identity.runId, "unavailable")
+            : storedResponse(identity.runId, current.summary),
+        performedExternalIo: true,
+      };
     }
-    return storedResponse(identity.runId, completed.summary);
+    return {
+      response: storedResponse(identity.runId, completed.summary),
+      performedExternalIo: true,
+    };
   },
 );
 
@@ -391,7 +416,7 @@ export const requestActivitySummary$ = command(
             heartbeatGeneration: row.runnerHeartbeatGeneration,
           })
         : null;
-    const response = await set(
+    const { response, performedExternalIo } = await set(
       generateSummary$,
       {
         identity,
@@ -404,7 +429,7 @@ export const requestActivitySummary$ = command(
       },
       signal,
     );
-    if (response.status === "ineligible") {
+    if (response.status === "ineligible" || !performedExternalIo) {
       return { kind: "summary" as const, response };
     }
     // A run that turned terminal while this request ran keeps its active row
