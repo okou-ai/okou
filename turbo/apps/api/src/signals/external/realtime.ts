@@ -435,12 +435,12 @@ export function publishComputerUseAccessRevokedSafely(
   );
 }
 
-// Each peer can write only its own SDP and read only its counterpart.
+// Each peer can publish only to the other peer's realtime channel.
 // No access to wake channels, other grants, or subsequent connections.
 export async function createNodeWebRtcTokens(
   pipeId: string,
   exp: number,
-  realtime?: {
+  realtime: {
     hostId: string;
     generation: number;
     orgId: string;
@@ -451,11 +451,10 @@ export async function createNodeWebRtcTokens(
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const key = new TextEncoder().encode(keySecret);
-  const sign = (publish: string, read: string) => {
+  const sign = (publish: string) => {
     return new SignJWT({
       "x-ably-capability": JSON.stringify({
         [publish]: ["publish"],
-        ...(realtime ? {} : { [read]: ["history"] }),
       }),
     })
       .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
@@ -463,21 +462,10 @@ export async function createNodeWebRtcTokens(
       .setExpirationTime(Math.min(exp, issuedAt + 30))
       .sign(key);
   };
-  const offer = realtime
-    ? `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`
-    : `okou-rtc-${pipeId}-offer`;
-  const answer = realtime
-    ? `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`
-    : `okou-rtc-${pipeId}-answer`;
-  const [client, host] = await Promise.all([
-    sign(offer, answer),
-    sign(answer, offer),
-  ]);
-  return {
-    client,
-    host,
-    ...(realtime ? { rtcChannels: { offer, answer } } : {}),
-  };
+  const offer = `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`;
+  const answer = `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`;
+  const [client, host] = await Promise.all([sign(offer), sign(answer)]);
+  return { client, host, rtcChannels: { offer, answer } };
 }
 
 export interface ComputerUsePipeWakePayload {

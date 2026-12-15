@@ -6,8 +6,6 @@
  */
 import {
   openWebRtcLink,
-  nativePeer,
-  type PeerFactory,
   type PreparedRtc,
   type RtcChannels,
   type WebRtcStage,
@@ -67,7 +65,6 @@ interface RelayTunnelOptions {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
-  readonly createPeer?: PeerFactory;
   readonly onStage?: (stage: TunnelStage) => void;
 }
 
@@ -84,21 +81,26 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
-  const { pipeId, webRtcToken, port } = options.grant;
-  if (!options.grant.rtcChannels) options.rtc?.[Symbol.dispose]();
-  const createPeer = options.createPeer ?? nativePeer();
-  if (!webRtcToken || !createPeer || port === DELEGATED_PORT) return;
+  const { webRtcToken, rtcChannels, port } = options.grant;
+  const { rtc } = options;
+  if (!rtc) return;
+  if (!webRtcToken || !rtcChannels || port === DELEGATED_PORT) {
+    rtc[Symbol.dispose]();
+    return;
+  }
 
   const signal = AbortSignal.any([
     options.signal,
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(createPeer, pipeId, webRtcToken, signal, {
-      onStage: options.onStage,
-      channels: options.grant.rtcChannels,
-      rtc: options.rtc,
-    });
+    const link = await openWebRtcLink(
+      rtc,
+      rtcChannels,
+      webRtcToken,
+      signal,
+      options.onStage,
+    );
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
@@ -184,7 +186,6 @@ export async function openWokenRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
-  readonly createPeer?: PeerFactory;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;
