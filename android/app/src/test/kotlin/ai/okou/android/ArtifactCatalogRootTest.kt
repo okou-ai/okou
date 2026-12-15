@@ -110,6 +110,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.TrustManagerFactory
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
@@ -3655,7 +3656,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     fun mediaStartsOnlyAfterPlayAndKeepsItsFrameWhenPlaybackFails() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
-        val video = openVideoPreview()
+        val server = app.fixture.server
+        val initialUrl = server.url("/artifact-bytes/video?grant=1").toString()
+        val refreshedUrl = server.url("/artifact-bytes/video?grant=2").toString()
+        val grant = AtomicReference(initialUrl)
+        val video = openVideoPreview(installVideoGrantFixture(grant::get))
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
         val frame = surface.getUnclippedBoundsInRoot()
@@ -3663,24 +3668,27 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(players.current)
         assertToolbarButtonSize("Play")
         compose.onNodeWithContentDescription("Play").performClick()
-        val player = checkNotNull(compose.runOnIdle { players.current })
-        assertTrue(compose.runOnIdle { player.isPlaying })
+        val player = compose.runOnIdle {
+            checkNotNull(players.current).also {
+                assertEquals(initialUrl, it.currentUriString)
+                assertTrue(it.isPlaying)
+            }
+        }
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
-        val preview = artifactModel.observePreview(video.id)
-        val beforePause = checkNotNull(preview.value?.content)
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         assertTrue(compose.runOnUiThread { !player.isPlaying })
+        grant.set(refreshedUrl)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
-        // Resume refreshes the preview. Even a same-URL refresh clears the previous read's error.
-        waitUntilMainIdle("video preview refreshed after resume", 10_000) {
-            val content = preview.value?.content
-            content is ArtifactContent.Media && content !== beforePause
+        // A refresh can clear a failure reported against the previous grant.
+        compose.waitUntil("player loaded the refreshed video grant", 10_000) {
+            compose.runOnIdle { players.current?.currentUriString == refreshedUrl }
         }
         compose.runOnIdle {
             val current = checkNotNull(players.current)
+            assertEquals(refreshedUrl, current.currentUriString)
             assertTrue(!current.isPlaying && !current.playWhenReady)
             current.emitGenericError()
         }
