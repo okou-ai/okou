@@ -531,29 +531,29 @@ mod tests {
     #[test]
     fn tool_result_parts_match_the_same_text_at_the_excerpt_limit() {
         let snapshot = |content: Value| {
+            let result = Value::from_iter([
+                ("type", Value::from("tool_result")),
+                ("tool_use_id", Value::from("call-1")),
+                ("content", content),
+            ]);
+            let message = Value::from_iter([("content", Value::Array(vec![result]))]);
+            let event = Value::from_iter([("type", Value::from("user")), ("message", message)]);
             let mut store = ActivitySnapshotStore::new(None);
-            store.record_event(
-                7,
-                &json!({
-                    "type": "user",
-                    "message": { "content": [{
-                        "type": "tool_result",
-                        "tool_use_id": "call-1",
-                        "content": content
-                    }] }
-                }),
-            );
+            store.record_event(7, &event);
             store.snapshot()
         };
+        let text = |value: String| Value::from_iter([("type", "text".to_owned()), ("text", value)]);
         let prefix = "界".repeat(ACTIVITY_EXCERPT_LIMIT - 3);
-        let parts = snapshot(json!([
-            { "type": "text", "text": prefix },
-            { "type": "image", "text": "ignored" },
-            { "type": "text", "text": "" },
-            { "type": "text", "text": "\0🦀tail" },
-            { "type": "text", "text": "x".repeat(1024 * 1024) }
+        let expected = format!("{prefix}\n\n🦀");
+        let string = snapshot(Value::String(format!("{prefix}\n\n\0🦀tail")));
+        let parts = snapshot(Value::Array(vec![
+            text(prefix),
+            json!({ "type": "image", "text": "ignored" }),
+            text(String::new()),
+            text("\0🦀tail".to_owned()),
+            text("x".repeat(1024 * 1024)),
         ]));
-        assert_eq!(parts.entries[0].excerpt, format!("{prefix}\n\n🦀"));
-        assert_eq!(parts, snapshot(json!(format!("{prefix}\n\n\0🦀tail"))));
+        assert_eq!(parts.entries[0].excerpt, expected);
+        assert_eq!(parts, string);
     }
 }
