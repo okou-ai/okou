@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -36,7 +34,7 @@ internal constructor(
         Ready,
         ReadFailed,
         Applying,
-        RetryApply,
+        ApplyFailed,
         Authorized,
         Canceled,
         Unavailable,
@@ -77,7 +75,9 @@ internal constructor(
 
     internal fun cancel(request: BrowserRequest) {
         val entry = mutable.value[request] ?: return
-        if (entry.approval != ApprovalState.Ready) return
+        if (entry.approval != ApprovalState.Ready && entry.approval != ApprovalState.ApplyFailed) {
+            return
+        }
         put(request, entry.copy(approval = ApprovalState.Canceled))
         pruneInactive(request)
     }
@@ -85,66 +85,51 @@ internal constructor(
     internal fun allow(request: BrowserRequest) {
         val entry = mutable.value[request] ?: return
         val id = entry.browserId ?: return
-        val alreadyAuthorized =
-            entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
+        val continuing =
+            entry.approval == ApprovalState.Authorized &&
+                request.prompt != null &&
+                entry.followup.canSend
         if (
-            !alreadyAuthorized &&
+            !continuing &&
                 entry.approval != ApprovalState.Ready &&
-                entry.approval != ApprovalState.RetryApply
-        )
+                entry.approval != ApprovalState.ApplyFailed
+        ) {
             return
+        }
         if (inFlight.putIfAbsent(request.token, request) != null) return
-        val retrying = entry.approval == ApprovalState.RetryApply
-        put(request, entry.copy(approval = ApprovalState.Applying))
+        if (continuing) {
+            put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
+        } else {
+            put(request, entry.copy(approval = ApprovalState.Applying))
+        }
         scope.launch {
             try {
-                val before =
-                    try {
-                        readBrowser(request, id)
-                    } catch (error: ApiFailure) {
-                        val fallback =
-                            if (retrying) ApprovalState.RetryApply else ApprovalState.ReadFailed
-                        fail(request, entry, error, fallback)
+                if (!continuing) {
+                    val before = readBrowser(request, id)
+                    if (
+                        before == null || before.completedAt != null && !before.cloudBrowserEnabled
+                    ) {
+                        put(request, Entry(ApprovalState.Unavailable, id))
                         return@launch
                     }
-                if (
-                    before == null ||
-                        before.completedAt == null && alreadyAuthorized ||
-                        before.completedAt != null && !before.cloudBrowserEnabled
-                ) {
-                    put(request, Entry(ApprovalState.Unavailable, id))
-                    return@launch
-                }
-                if (before.completedAt == null) {
-                    try {
+                    if (before.completedAt == null) {
                         service.allowBrowser(request.token)
-                    } catch (error: ApiFailure) {
-                        if (error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite())
-                            throw error
-                        val after =
-                            try {
-                                readBrowser(request, id)
-                            } catch (readError: ApiFailure) {
-                                fail(request, entry, readError, ApprovalState.RetryApply)
-                                return@launch
-                            }
-                        if (
-                            after == null || after.completedAt != null && !after.cloudBrowserEnabled
-                        ) {
-                            put(request, Entry(ApprovalState.Unavailable, id))
-                            return@launch
-                        }
-                        if (after.completedAt == null) throw error
                     }
                 }
                 val prompt = request.prompt
-                if (prompt == null) put(request, Entry(ApprovalState.Authorized, id))
-                else {
+                if (prompt == null) {
+                    put(request, Entry(ApprovalState.Authorized, id))
+                } else {
                     put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
-                    sendFollowup(request, id, prompt, recheck = false)
+                    sendFollowup(request, id, prompt)
                 }
             } catch (error: ApiFailure) {
-                fail(request, entry, error, ApprovalState.RetryApply)
+                if (continuing) {
+                    put(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed))
+                    if (error.isWorkspaceSessionFailure()) onFailure(error)
+                } else {
+                    fail(request, entry, error, ApprovalState.ApplyFailed)
+                }
             } finally {
                 inFlight.remove(request.token)
                 drainRefresh(request)
@@ -154,13 +139,15 @@ internal constructor(
 
     private fun refresh(request: BrowserRequest) {
         val entry = mutable.value[request]
-        when {
+        if (
             entry?.approval == ApprovalState.Reading ||
                 entry?.approval == ApprovalState.Applying ||
-                entry?.followup == FollowupState.Sending -> cards.requestPending(request)
-            entry?.followup == FollowupState.Unconfirmed -> resumeFollowup(request, entry)
-            else -> read(request)
+                entry?.followup == FollowupState.Sending
+        ) {
+            cards.requestPending(request)
+            return
         }
+        read(request)
     }
 
     private fun read(request: BrowserRequest) {
@@ -169,11 +156,11 @@ internal constructor(
             previous == null ||
                 previous.approval == ApprovalState.Ready ||
                 previous.approval == ApprovalState.ReadFailed ||
-                previous.approval == ApprovalState.RetryApply ||
+                previous.approval == ApprovalState.ApplyFailed ||
                 previous.approval == ApprovalState.Authorized &&
-                    previous.followup == FollowupState.Ready
+                    request.prompt != null &&
+                    previous.followup.canSend
         if (!canRead) return
-        val retrying = previous?.approval == ApprovalState.RetryApply
         put(
             request,
             (previous ?: Entry(ApprovalState.Reading)).copy(approval = ApprovalState.Reading),
@@ -186,12 +173,10 @@ internal constructor(
                     }
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
             } catch (error: ApiFailure) {
-                fail(
-                    request,
-                    previous ?: Entry(ApprovalState.Reading),
-                    error,
-                    if (retrying) ApprovalState.RetryApply else ApprovalState.ReadFailed,
-                )
+                val fallback =
+                    if (previous?.approval == ApprovalState.ApplyFailed) ApprovalState.ApplyFailed
+                    else ApprovalState.ReadFailed
+                fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
             } finally {
                 drainRefresh(request)
             }
@@ -203,54 +188,14 @@ internal constructor(
         pruneInactive(request)
     }
 
-    private fun resumeFollowup(request: BrowserRequest, entry: Entry) {
-        val id = entry.browserId ?: return
-        val prompt = request.prompt ?: return
-        if (inFlight.putIfAbsent(request.token, request) != null) return
-        put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
-        scope.launch {
-            try {
-                sendFollowup(request, id, prompt, recheck = true)
-            } finally {
-                inFlight.remove(request.token)
-                drainRefresh(request)
-            }
-        }
-    }
-
-    private suspend fun sendFollowup(
-        request: BrowserRequest,
-        id: String,
-        prompt: String,
-        recheck: Boolean,
-    ) {
+    private suspend fun sendFollowup(request: BrowserRequest, id: String, prompt: String) {
         try {
-            val delivery =
-                continuation.sendAutomatically(
-                    request.threadId,
-                    id,
-                    prompt,
-                    cards.visible,
-                    request,
-                    recheck,
-                ) {
-                    readBrowser(request, id)?.let {
-                        it.completedAt != null && it.cloudBrowserEnabled
-                    } == true
-                }
-            if (delivery == FollowupDelivery.PrerequisiteLost) {
-                put(request, Entry(ApprovalState.Unavailable, id))
-            } else {
-                put(request, Entry(ApprovalState.Authorized, id, delivery.toFollowupState()))
-                if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
-            }
+            val delivery = continuation.send(request.threadId, id, prompt)
+            put(request, Entry(ApprovalState.Authorized, id, delivery.toFollowupState()))
+            if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
-            fail(
-                request,
-                Entry(ApprovalState.Authorized, id, FollowupState.Unconfirmed),
-                error,
-                ApprovalState.Authorized,
-            )
+            put(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed))
+            if (error.isWorkspaceSessionFailure()) onFailure(error)
         }
     }
 
@@ -263,23 +208,19 @@ internal constructor(
     private suspend fun readBrowserEntry(request: BrowserRequest, previous: Entry?): Entry? {
         val current = readBrowser(request, previous?.browserId) ?: return null
         if (current.completedAt == null) return Entry(ApprovalState.Ready, current.id)
-        val receipt = request.prompt?.let { continuation.receipt(request.threadId, current.id) }
-        if (receipt != null) {
-            return Entry(ApprovalState.Authorized, current.id, receipt.toFollowupState())
+        val recorded = request.prompt?.let { continuation.recorded(request.threadId, current.id) }
+        if (recorded != null) {
+            return Entry(ApprovalState.Authorized, current.id, recorded.toFollowupState())
         }
         if (!current.cloudBrowserEnabled) return null
-        val followup = if (request.prompt == null) FollowupState.Idle else FollowupState.Ready
+        val followup =
+            previous?.followup?.takeIf { it == FollowupState.Failed } ?: FollowupState.Idle
         return Entry(ApprovalState.Authorized, current.id, followup)
     }
 
     private fun reconcile(request: BrowserRequest, entry: Entry, ui: ConversationUiState?): Entry {
         val id = entry.browserId ?: return entry
-        if (
-            request.prompt == null ||
-                entry.approval == ApprovalState.Unavailable ||
-                entry.followup == FollowupState.Idle
-        )
-            return entry
+        if (request.prompt == null || entry.approval == ApprovalState.Unavailable) return entry
         val next = entry.followup.reconcile(continuation.recorded(request.threadId, id, ui))
         return if (next == entry.followup) entry
         else entry.copy(approval = ApprovalState.Authorized, followup = next)
@@ -310,17 +251,18 @@ internal constructor(
             cards.isVisible(request) ||
                 cards.hasPending(request) ||
                 inFlight[request.token] == request ||
-                entry.followup.isPending
-        )
+                entry.followup == FollowupState.Sending
+        ) {
             return
+        }
         val retain =
             when (entry.approval) {
                 ApprovalState.Authorized,
                 ApprovalState.Canceled,
                 ApprovalState.Unavailable -> true
-                // Reentry needs the browser ID for readback.
                 ApprovalState.Ready,
-                ApprovalState.ReadFailed -> entry.browserId != null
+                ApprovalState.ReadFailed,
+                ApprovalState.ApplyFailed -> entry.browserId != null
                 else -> return
             }
         val evicted = cards.keyToEvict(request, retain) ?: return

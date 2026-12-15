@@ -18,9 +18,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
@@ -60,7 +58,7 @@ class BankingActionConcurrencyTest {
         BankingCardKey.forCard(bankingRequest, "other-message", bankingBlock.originalUrl)
 
     @Test
-    fun visibleExpiryTracksReplacementAndRechecksHiddenTimeOnReturn() = runTest {
+    fun expiryRechecksOnInteractionAndOnReturn() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         var now = Instant.parse("2026-12-01T00:00:00Z")
@@ -82,27 +80,22 @@ class BankingActionConcurrencyTest {
                 }
                 renew(5)
                 val model = createModel(store, api, clock = clock)
-                model.startObservingExpiry()
                 model.activate(key, bankingRequest)
                 val original =
                     checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
                 renew(15)
                 model.refresh()
-                model.state.first { it.status == api.status }
-                // A second card leaves while the first still needs the renewed deadline.
-                model.startObservingExpiry()
-                model.stopObservingExpiry()
+                val renewed =
+                    checkNotNull(model.state.first { it.status == api.status }.activeGrant)
                 now += 6.seconds
-                advanceTimeBy(6_000)
-                runCurrent()
+                assertTrue(model.recheckGrant(renewed))
                 assertTrue(model.state.value.matches(bankingRequest))
                 // An old confirmation must not revoke the renewed grant.
                 model.revokeGrant(original)
                 model.state.first { !it.busy }
                 assertTrue(api.requests.none { it.method == "POST" })
                 now += 9.seconds
-                advanceTimeBy(9_000)
-                runCurrent()
+                assertFalse(model.recheckGrant(renewed))
                 assertTrue(model.state.value.grantExpired)
                 assertFalse(model.state.value.matches(bankingRequest))
                 assertEquals(2, api.requests.size)
@@ -112,46 +105,12 @@ class BankingActionConcurrencyTest {
                 model.refresh()
                 model.state.first { it.matches(bankingRequest) }
                 model.deactivate(key)
-                model.stopObservingExpiry()
                 now += 6.seconds
-                advanceTimeBy(6_000)
                 api.readStatus = 400
-                model.startObservingExpiry()
                 model.activate(key, bankingRequest)
                 assertFalse(model.state.value.matches(bankingRequest))
                 model.state.first { it.failed }
                 assertTrue(model.state.value.grantExpired)
-                model.stopObservingExpiry()
-            }
-        } finally {
-            store.clear()
-            jobs.forEach { it.join() }
-            Dispatchers.resetMain()
-        }
-    }
-
-    @Test
-    fun aStaleConfirmationCannotSubmitAnAccountThatLeftAndReturned() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            BankingApiFixture().use { api ->
-                val model = createModel(store, api)
-                model.activate(key, bankingRequest)
-                val reviewed = model.state.first { !it.reading }.choices.getValue(BANK_ACCOUNT)
-                api.status = bankingStatusFixture(connected = false)
-                model.refresh()
-                model.state.first { !it.reading && !it.hasManageableAccounts }
-                api.status = bankingStatusFixture()
-                model.refresh()
-                model.state.first { !it.reading && it.hasManageableAccounts }
-                model.saveGrant(
-                    bankingRequest,
-                    setOf(reviewed),
-                    SaveBankingGrantRequestDuration.VALUE_7D,
-                )
-                model.state.first { !it.busy }
-                assertTrue(api.requests.none { it.method == "POST" })
             }
         } finally {
             store.clear()
@@ -232,7 +191,7 @@ class BankingActionConcurrencyTest {
                     val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                     model.saveGrant(
                         bankingRequest,
-                        setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
+                        setOf(BANK_ACCOUNT),
                         SaveBankingGrantRequestDuration.VALUE_7D,
                     )
                     entered.await()

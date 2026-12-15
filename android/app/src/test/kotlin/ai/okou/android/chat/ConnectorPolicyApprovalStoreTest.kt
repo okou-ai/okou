@@ -16,13 +16,6 @@ import org.junit.Test
 class ConnectorPolicyApprovalStoreTest {
     @Test
     fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() =
-        checkBatchExpiry(duringWrite = true)
-
-    @Test
-    fun grantExpiringDuringReceiptCheckRequiresConfirmationBeforeFollowup() =
-        checkBatchExpiry(duringWrite = false)
-
-    private fun checkBatchExpiry(duringWrite: Boolean) =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
                 ComposerApiFixture().use { composer ->
@@ -37,15 +30,9 @@ class ConnectorPolicyApprovalStoreTest {
                     val expiry = clock.now() + 60.seconds
                     fixture.authorizeGmail()
                     fixture.setFirewallGrant(calendar.slug, calendar.name, "allow", expiry)
-                    if (duringWrite) {
-                        fixture.firewallWriteStatusForSlug = {
-                            clock.instant = expiry
-                            null
-                        }
-                    } else {
-                        composer.beforeInputStatusReturn = {
-                            if (fixture.firewallWrites.isNotEmpty()) clock.instant = expiry
-                        }
+                    fixture.firewallWriteStatusForSlug = {
+                        clock.instant = expiry
+                        null
                     }
 
                     val id = "30000000-0000-4000-8000-000000000021"
@@ -60,16 +47,15 @@ class ConnectorPolicyApprovalStoreTest {
                                 batch = true,
                             ),
                         )
-                    lateinit var policy: ConnectorPolicyApprovalStore
-                    val session =
-                        ConnectorCardSession(
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
                             composer.service,
                             {},
                             { throw it },
                             backgroundScope,
-                            { policy },
+                            clock = clock,
                         )
-                    policy = ConnectorPolicyApprovalStore(fixture.service, session, clock = clock)
                     policy.activate(id, request)
                     val ready = policy.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
                     assertEquals(setOf(gmail), ready.permissionsNeedingChange)
@@ -78,7 +64,7 @@ class ConnectorPolicyApprovalStoreTest {
                     val updated =
                         policy.entries
                             .first {
-                                it[id]?.phase == Phase.Ready || it[id]?.followup?.isSettled == true
+                                it[id]?.phase == Phase.Ready || it[id]?.followup?.isReceipt == true
                             }
                             .getValue(id)
                     assertEquals(setOf(calendar), updated.permissionsNeedingChange)

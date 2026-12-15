@@ -181,7 +181,6 @@
     <string name="banking_connect">Hubungkan bank</string>
     <string name="banking_review">Pilih rekening</string>
     <string name="banking_manage">Kelola</string>
-    <string name="banking_followup_unconfirmed">Pesan lanjutan belum dapat dikonfirmasi. Periksa status sebelum melanjutkan.</string>
     <string name="banking_write_failed">Akses tidak dapat diperbarui. Pilihan Anda tetap tersimpan.</string>
     <string name="banking_read_failed">Akses bank tidak dapat dimuat.</string>
     <string name="banking_pending">Menunggu koneksi bank…</string>
@@ -210,7 +209,6 @@
     <string name="browser_input_write_failed">Permintaan tidak dapat diperbarui. Coba lagi.</string>
     <string name="browser_input_applying">Menerapkan input…</string>
     <string name="browser_input_cancelling">Membatalkan permintaan…</string>
-    <string name="browser_input_followup_unconfirmed">Pesan tindak lanjut tidak dapat dikonfirmasi. Periksa status sebelum melanjutkan.</string>
     <string name="browser_input_succeeded">Input diterapkan</string>
     <string name="browser_input_stale">Situs web telah berubah. Minta permintaan input baru.</string>
     <string name="browser_input_uncertain">Input mungkin sudah diterapkan. Minta Okou memeriksa situs web.</string>
@@ -250,7 +248,6 @@
     <string name="elicitation_submitting">Mengirim…</string>
     <string name="elicitation_select">Pilih opsi</string>
     <string name="elicitation_write_failed">Tidak dapat mengirim respons Anda. Silakan coba lagi.</string>
-    <string name="elicitation_unconfirmed">Jawaban Anda tidak dapat dikonfirmasi. Periksa status sebelum mencoba lagi.</string>
     <string name="elicitation_required">Kolom ini wajib diisi.</string>
     <string name="elicitation_invalid_value">Masukkan nilai yang valid.</string>
     <string name="elicitation_invalid_date">Harus berupa tanggal yang valid.</string>

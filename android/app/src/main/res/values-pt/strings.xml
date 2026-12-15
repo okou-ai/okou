@@ -183,7 +183,6 @@
     <string name="banking_connect">Conectar banco</string>
     <string name="banking_review">Selecionar contas</string>
     <string name="banking_manage">Gerenciar</string>
-    <string name="banking_followup_unconfirmed">Não foi possível confirmar a mensagem. Verifique o status antes de continuar.</string>
     <string name="banking_write_failed">Não foi possível atualizar o acesso. Sua seleção foi mantida.</string>
     <string name="banking_read_failed">Não foi possível carregar o acesso bancário.</string>
     <string name="banking_pending">Aguardando conexão bancária…</string>
@@ -212,7 +211,6 @@
     <string name="browser_input_write_failed">Não foi possível atualizar o pedido. Tente novamente.</string>
     <string name="browser_input_applying">A aplicar os dados…</string>
     <string name="browser_input_cancelling">A cancelar o pedido…</string>
-    <string name="browser_input_followup_unconfirmed">Não foi possível confirmar a mensagem de seguimento. Verifique o estado antes de continuar.</string>
     <string name="browser_input_succeeded">Dados aplicados</string>
     <string name="browser_input_stale">O site mudou. Peça um novo pedido de dados.</string>
     <string name="browser_input_uncertain">Os dados poderão ter sido aplicados. Peça ao Okou para verificar o site.</string>
@@ -252,7 +250,6 @@
     <string name="elicitation_submitting">Enviando…</string>
     <string name="elicitation_select">Selecione uma opção</string>
     <string name="elicitation_write_failed">Não foi possível enviar sua resposta. Tente novamente.</string>
-    <string name="elicitation_unconfirmed">Não foi possível confirmar sua resposta. Verifique o status antes de tentar novamente.</string>
     <string name="elicitation_required">Este campo é obrigatório.</string>
     <string name="elicitation_invalid_value">Insira um valor válido.</string>
     <string name="elicitation_invalid_date">Deve ser uma data válida.</string>

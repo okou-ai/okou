@@ -8,13 +8,21 @@ import androidx.annotation.StringRes
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.LifecycleResumeEffect
+
+internal enum class ConnectorCardPhase {
+    Initial,
+    Reading,
+    Ready,
+    CheckingPolicy,
+    Applying,
+    Applied,
+    ReadFailed,
+    ApplyFailed,
+    Unavailable,
+}
 
 @Composable
 internal fun ConnectorConversationCard(
@@ -46,20 +54,6 @@ internal fun ConnectorConversationCard(
 }
 
 @Composable
-internal fun rememberConnectorCardRegistration(
-    id: String,
-    request: ConnectorConversationRequest,
-    model: ConnectorCardStore<*>,
-): Boolean {
-    var accepted by remember(id, model, request) { mutableStateOf(true) }
-    LifecycleResumeEffect(id, model, request) {
-        accepted = model.activate(id, request)
-        onPauseOrDispose { model.deactivate(id) }
-    }
-    return accepted
-}
-
-@Composable
 internal fun ConnectorCardFooter(
     id: String,
     phase: Phase,
@@ -74,7 +68,7 @@ internal fun ConnectorCardFooter(
         followupStatusCopy(
             followup,
             sendingRes = R.string.chat_connector_sending,
-            unconfirmedRes = R.string.chat_connector_followup_failed,
+            failedRes = R.string.chat_connector_followup_failed,
         )
             ?: when (phase) {
                 Phase.Reading ->
@@ -96,16 +90,22 @@ internal fun ConnectorCardFooter(
         ConversationActionSkeleton(id, "connector-conversation-skeleton")
     }
 
-    if (
-        button != null &&
-            followup == FollowupState.Idle &&
-            (phase == Phase.Ready ||
-                phase == Phase.ApplyFailed ||
-                phase == Phase.Reading && hasDetails)
-    ) {
+    val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
+    val actionLabel = if (retryFollowup) R.string.conversation_action_continue else button
+    val showButton =
+        actionLabel != null &&
+            (retryFollowup ||
+                followup == FollowupState.Idle &&
+                    (phase == Phase.Ready ||
+                        phase == Phase.ApplyFailed ||
+                        phase == Phase.Reading && hasDetails))
+    if (showButton) {
         ConversationActionButtons {
-            Button(onClick = onClick, enabled = phase != Phase.Reading && enabled) {
-                Text(stringResource(button))
+            Button(
+                onClick = onClick,
+                enabled = retryFollowup || phase != Phase.Reading && enabled,
+            ) {
+                Text(stringResource(actionLabel))
             }
         }
     }

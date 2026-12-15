@@ -615,7 +615,7 @@ class CustomConnectorConversationModelTest {
                                 ),
                             ),
                     )
-                model.entries.first { it[id]?.followup == FollowupState.Revoked }
+                model.observeEntry(id).first { it?.followup == FollowupState.Revoked }
             }
         }
 
@@ -1033,9 +1033,6 @@ class CustomConnectorConversationModelTest {
                     val overlay = ConversationConnectorAuthorization(auth)
                     val composer =
                         object : ChatComposerService by TestChatComposerService() {
-                            override suspend fun observeInput(threadId: String, eventId: String) =
-                                InputObservation(threadId, eventId, null)
-
                             override suspend fun sendInput(request: SendRequestVariant1) =
                                 send(request)
                         }

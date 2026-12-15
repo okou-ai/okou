@@ -181,7 +181,6 @@
     <string name="banking_connect">銀行を接続</string>
     <string name="banking_review">口座を選択</string>
     <string name="banking_manage">管理</string>
-    <string name="banking_followup_unconfirmed">フォローアップを確認できませんでした。続行前に状態を確認してください。</string>
     <string name="banking_write_failed">アクセスを更新できませんでした。選択は保持されています。</string>
     <string name="banking_read_failed">銀行アクセスを読み込めませんでした。</string>
     <string name="banking_pending">銀行接続を待機中…</string>
@@ -210,7 +209,6 @@
     <string name="browser_input_write_failed">リクエストを更新できませんでした。もう一度お試しください。</string>
     <string name="browser_input_applying">入力を反映しています…</string>
     <string name="browser_input_cancelling">リクエストをキャンセルしています…</string>
-    <string name="browser_input_followup_unconfirmed">続きのメッセージを確認できませんでした。続行する前に状態を確認してください。</string>
     <string name="browser_input_succeeded">入力を反映しました</string>
     <string name="browser_input_stale">ウェブサイトが変更されました。新しい入力リクエストを依頼してください。</string>
     <string name="browser_input_uncertain">入力が反映された可能性があります。Okou にウェブサイトの確認を依頼してください。</string>
@@ -250,7 +248,6 @@
     <string name="elicitation_submitting">送信中…</string>
     <string name="elicitation_select">オプションを選択</string>
     <string name="elicitation_write_failed">回答を送信できませんでした。もう一度お試しください。</string>
-    <string name="elicitation_unconfirmed">回答を確認できませんでした。再試行する前にステータスを確認してください。</string>
     <string name="elicitation_required">この項目は必須です。</string>
     <string name="elicitation_invalid_value">有効な値を入力してください。</string>
     <string name="elicitation_invalid_date">有効な日付を入力してください。</string>

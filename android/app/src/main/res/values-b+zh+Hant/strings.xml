@@ -181,7 +181,6 @@
     <string name="banking_connect">連接銀行</string>
     <string name="banking_review">選擇帳戶</string>
     <string name="banking_manage">管理</string>
-    <string name="banking_followup_unconfirmed">無法確認後續訊息。請先檢查狀態再繼續。</string>
     <string name="banking_write_failed">無法更新存取權限。已保留你的選擇。</string>
     <string name="banking_read_failed">無法載入銀行存取權限。</string>
     <string name="banking_pending">正在等待銀行連接…</string>
@@ -210,7 +209,6 @@
     <string name="browser_input_write_failed">無法更新請求。請重試。</string>
     <string name="browser_input_applying">正在套用輸入…</string>
     <string name="browser_input_cancelling">正在取消請求…</string>
-    <string name="browser_input_followup_unconfirmed">無法確認後續訊息是否已傳送。請先查看狀態，再繼續。</string>
     <string name="browser_input_succeeded">輸入已套用</string>
     <string name="browser_input_stale">網站上的表單已變更。請讓 Okou 發出新的輸入請求。</string>
     <string name="browser_input_uncertain">輸入可能已套用。請讓 Okou 檢查網站。</string>
@@ -250,7 +248,6 @@
     <string name="elicitation_submitting">正在提交…</string>
     <string name="elicitation_select">請選擇一項</string>
     <string name="elicitation_write_failed">無法提交你的回覆，請重試。</string>
-    <string name="elicitation_unconfirmed">無法確認你的回答。請先檢查狀態，再試一次。</string>
     <string name="elicitation_required">此欄位為必填。</string>
     <string name="elicitation_invalid_value">請輸入有效值。</string>
     <string name="elicitation_invalid_date">請輸入有效日期。</string>

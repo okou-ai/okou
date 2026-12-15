@@ -299,11 +299,7 @@ class ConversationConnectorAuthorizationTest {
                                 sessionFailure = { throw it },
                             ),
                         )
-                    val composer =
-                        object : ChatComposerService by TestChatComposerService() {
-                            override suspend fun observeInput(threadId: String, eventId: String) =
-                                InputObservation(threadId, eventId, null)
-                        }
+                    val composer = TestChatComposerService()
                     val history = MutableStateFlow(ConversationUiState())
                     val model =
                         checkNotNull(
@@ -492,12 +488,6 @@ class ConversationConnectorAuthorizationTest {
                         browserInputResponse(state = ActionState.SUCCEEDED)
                             .copy(callbackDelivered = true)
                     api.response = action
-                    val handler = api.composer.chats.commandResponse
-                    api.composer.chats.commandResponse = { call ->
-                        if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
-                            MockResponse().setResponseCode(503)
-                        else handler(call)
-                    }
                     val history = MutableStateFlow(ConversationUiState())
                     val model =
                         checkNotNull(
@@ -520,6 +510,12 @@ class ConversationConnectorAuthorizationTest {
                     val requestA = browserInputRequest
                     val requestB = browserInputRequest.copy(token = "other-token")
                     model.activate(requestA)
+                    model.observe(requestA).first {
+                        it != null && it.operation == null && it.action != null
+                    }
+
+                    api.readFailure = MockResponse().setResponseCode(422)
+                    model.onChatChanges(ChatChanges(resync = true))
                     val failed =
                         model.observe(requestA).first {
                             it != null &&
@@ -527,6 +523,7 @@ class ConversationConnectorAuthorizationTest {
                                 it.problem == BrowserActionProblem.ReadFailed
                         }
                     assertNotNull(failed)
+                    api.readFailure = null
 
                     val emissions = mutableListOf<BrowserActionEntry?>()
                     val collector = launch { model.observe(requestA).collect { emissions += it } }

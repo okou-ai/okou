@@ -57,8 +57,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,7 +133,7 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun builtinContinueAndAutomaticFollowupWaitForConfirmationWhenTheDefaultChanges() {
+    fun builtinContinueWaitsWhenDefaultChangesAndFailedFollowupRetriesSameId() {
         ConnectorApiFixture().use { fixture ->
             fixture.connectCalendarSecondary()
             val sent =
@@ -149,17 +149,14 @@ class ConnectorConversationCardTest {
             compose.waitUntilAtLeastOneExists(hasText("协作日历"), 10_000)
             assertEquals(0, sent.size)
             compose.onNode(continueButton).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t confirm the follow-up."), 10_000)
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
-                .onNodeWithText(
-                    "The authorized account isn’t the default. Review the current default account before continuing.",
-                    useUnmergedTree = true,
-                )
+                .onNodeWithText("Couldn’t confirm the follow-up.", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertTextColor(colors.error)
             assertEquals(1, sent.size)
-            compose.onNode(continueButton).performClick()
+            compose.onNode(continueButton).assertIsEnabled().performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
             assertEquals(2, sent.size)
@@ -533,16 +530,10 @@ class ConnectorConversationCardTest {
             val block = memberApprovalBlock(requestId)
             val chat = memberApprovalChat()
             val history = MutableStateFlow(ConversationUiState(thread = chat))
-            val releaseConfirmation = CompletableDeferred<Unit>()
-            val observations = AtomicInteger()
             renderConversation(
                 fixture.service,
                 send = { error("A recorded continuation must not be sent again") },
                 history = history,
-                observeInput = { thread, event ->
-                    if (observations.incrementAndGet() > 1) releaseConfirmation.await()
-                    InputObservation(thread, event, null)
-                },
             ) {
                 ConnectorConversationCard(block, "assistant-message", Modifier)
             }
@@ -556,16 +547,23 @@ class ConnectorConversationCardTest {
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
             }
-            compose.onNode(continueButton).performClick()
-            compose.waitUntil(5_000) { observations.get() == 2 }
-            compose.runOnIdle {
-                history.value =
-                    ConversationUiState(
-                        thread = chat,
-                        transcript = memberApprovalTranscript(requestId),
-                    )
+            val releaseConfirmation = CountDownLatch(1)
+            fixture.policyReadReplyGate = releaseConfirmation
+            try {
+                compose.onNode(continueButton).performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(continueButton).fetchSemanticsNodes().isEmpty()
+                }
+                compose.runOnIdle {
+                    history.value =
+                        ConversationUiState(
+                            thread = chat,
+                            transcript = memberApprovalTranscript(requestId),
+                        )
+                }
+            } finally {
+                releaseConfirmation.countDown()
             }
-            compose.runOnIdle { releaseConfirmation.complete(Unit) }
 
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
             compose.onNode(hasText("Allow for 1 hour") and hasClickAction()).assertDoesNotExist()
@@ -754,7 +752,7 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun batchResubmissionKeepsPriorGrantsAndAutomaticFollowupOnlyResendsTheMessage() {
+    fun batchResubmissionKeepsPriorGrantsAndFailedFollowupOnlyResendsTheMessage() {
         val apiFixture = PermissionApi(failFirstSlackWrite = true)
         val sent = CopyOnWriteArrayList<String>()
         withPermissions(apiFixture) { service ->
@@ -777,6 +775,11 @@ class ConnectorConversationCardTest {
             duration.assertIsNotEnabled().assertTextContains("24 hours")
             assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
             compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t confirm the follow-up."), 10_000)
+            compose
+                .onNode(hasText("Continue") and hasClickAction())
+                .assertIsEnabled()
+                .performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
             assertEquals(
                 listOf("github:24h", "slack:24h", "slack:24h"),
@@ -976,16 +979,10 @@ class ConnectorConversationCardTest {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         lifecycleOwner: LifecycleOwner = compose.activity,
-        observeInput: suspend (String, String) -> InputObservation = { thread, event ->
-            InputObservation(thread, event, null)
-        },
         content: @Composable () -> Unit,
     ) {
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    observeInput.invoke(threadId, eventId)
-
                 override suspend fun sendInput(request: SendRequestVariant1) = send(request)
             }
         compose.setContent {

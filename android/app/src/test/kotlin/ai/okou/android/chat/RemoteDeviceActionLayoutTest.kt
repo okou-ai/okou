@@ -82,13 +82,10 @@ class RemoteDeviceActionLayoutTest {
     @Test
     fun externalGrantAndReceiptReplaceTheApprovalControlsWithoutATap() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val history = MutableStateFlow(ConversationUiState())
         var granted = false
-        var recorded = false
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    InputObservation(threadId, eventId, TextDisposition.Queued.takeIf { recorded })
-
                 override suspend fun sendInput(request: SendRequestVariant1): Nothing =
                     error("Passive refresh must not send")
             }
@@ -125,7 +122,14 @@ class RemoteDeviceActionLayoutTest {
                 ) { scope ->
                     ConversationActionCardStores(
                         remoteDeviceActions =
-                            RemoteDeviceActionModel(service, composer, scope, {}, {}),
+                            RemoteDeviceActionModel(
+                                service,
+                                composer,
+                                scope,
+                                {},
+                                {},
+                                history = history,
+                            ),
                     )
                 }
             }
@@ -149,34 +153,28 @@ class RemoteDeviceActionLayoutTest {
             check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText("Continue").assertIsDisplayed()
-        compose.runOnIdle {
-            recorded = true
-            check(changes.tryEmit(Unit))
-        }
+        compose.runOnIdle { history.value = historyWithInput(threadId, actionId) }
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
         compose.onNodeWithText("Continue").assertDoesNotExist()
     }
 
     @Test
     fun existingAccessOffersContinueAndSendsTheOriginalInput() {
-        checkExistingAccess(refused = false)
+        checkExistingAccess(failed = false)
     }
 
     @Test
-    fun laterReceiptReplacesLocalRefusalWithoutResending() {
-        checkExistingAccess(refused = true)
+    fun laterReceiptReplacesFailedFollowupWithoutResending() {
+        checkExistingAccess(failed = true)
     }
 
-    private fun checkExistingAccess(refused: Boolean) {
+    private fun checkExistingAccess(failed: Boolean) {
         val sent = mutableListOf<SendRequestVariant1>()
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    InputObservation(threadId, eventId, null)
-
                 override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
                     sent += request
-                    if (refused) throw ApiFailure.Http(403, null, null, null)
+                    if (failed) throw ApiFailure.Http(403, null, null, null)
                     return AcceptedInput(threadId)
                 }
             }
@@ -232,9 +230,14 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
         compose.onNodeWithText("Continue").performClick()
-        val initial = if (refused) "Follow-up rejected" else "Follow-up sent"
+        val initial =
+            if (failed) "Access allowed. Couldn’t confirm the follow-up." else "Follow-up sent"
         compose.onNodeWithText(initial).assertIsDisplayed()
-        compose.onNodeWithText("Continue").assertDoesNotExist()
+        if (failed) {
+            compose.onNodeWithText("Continue").assertIsDisplayed()
+        } else {
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+        }
         compose.runOnIdle {
             history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
         }
@@ -243,6 +246,7 @@ class RemoteDeviceActionLayoutTest {
             history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
         }
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
         compose.runOnIdle {
             history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
         }
@@ -480,13 +484,17 @@ class RemoteDeviceActionLayoutTest {
     }
 
     @Test
-    fun removingDeviceAfterReceiptCheckFailsMakesTheApprovalUnavailable() {
+    fun removingDeviceAfterDirectoryCheckFailsMakesTheApprovalUnavailable() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var failDirectory = true
         var devices =
             listOf(RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()))
         val service =
             object : RemoteDeviceActionService {
-                override suspend fun remoteDeviceDirectory() = RemoteDeviceDirectory(devices)
+                override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory {
+                    if (failDirectory) throw ApiFailure.IncompatibleResponse()
+                    return RemoteDeviceDirectory(devices)
+                }
 
                 override suspend fun approveRemoteConnection(
                     threadId: String,
@@ -499,15 +507,6 @@ class RemoteDeviceActionLayoutTest {
                     threadId: String,
                 ): Nothing = error("The grant must stay disabled")
             }
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(
-                    threadId: String,
-                    eventId: String,
-                ): InputObservation {
-                    throw ApiFailure.IncompatibleResponse()
-                }
-            }
         compose.setContent {
             val cards = viewModel {
                 ConversationActionCards.forTesting(
@@ -515,7 +514,13 @@ class RemoteDeviceActionLayoutTest {
                 ) { scope ->
                     ConversationActionCardStores(
                         remoteDeviceActions =
-                            RemoteDeviceActionModel(service, composer, scope, {}, {}),
+                            RemoteDeviceActionModel(
+                                service,
+                                TestChatComposerService(),
+                                scope,
+                                {},
+                                {},
+                            ),
                     )
                 }
             }
@@ -539,6 +544,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Try again").assertDoesNotExist()
 
         compose.runOnIdle {
+            failDirectory = false
             devices = emptyList()
             check(changes.tryEmit(Unit))
         }

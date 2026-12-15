@@ -183,7 +183,6 @@
     <string name="banking_connect">Connect bank</string>
     <string name="banking_review">Select accounts</string>
     <string name="banking_manage">Manage</string>
-    <string name="banking_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
     <string name="banking_write_failed">Couldn’t update access. Your selection is kept.</string>
     <string name="banking_read_failed">Couldn’t load banking access.</string>
     <string name="banking_pending">Waiting for bank connection…</string>
@@ -212,7 +211,6 @@
     <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
     <string name="browser_input_applying">Applying input…</string>
     <string name="browser_input_cancelling">Cancelling request…</string>
-    <string name="browser_input_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
     <string name="browser_input_succeeded">Input applied</string>
     <string name="browser_input_stale">The website changed. Ask for a new input request.</string>
     <string name="browser_input_uncertain">The input may have been applied. Ask Okou to check the website.</string>
@@ -256,7 +254,6 @@
     <string name="elicitation_submitting">Submitting…</string>
     <string name="elicitation_select">Select an option</string>
     <string name="elicitation_write_failed">Couldn’t submit your response. Try again.</string>
-    <string name="elicitation_unconfirmed">Couldn’t confirm your response. Check status before trying again.</string>
     <string name="elicitation_date_time_format" translatable="false">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">This field is required.</string>
     <string name="elicitation_invalid_value">Enter a valid value.</string>

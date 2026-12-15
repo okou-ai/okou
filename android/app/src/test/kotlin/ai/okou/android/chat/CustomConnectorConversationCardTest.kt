@@ -502,9 +502,6 @@ class CustomConnectorConversationCardTest {
     ) {
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    InputObservation(threadId, eventId, null)
-
                 override suspend fun sendInput(request: SendRequestVariant1) = send(request)
             }
         compose.setContent {

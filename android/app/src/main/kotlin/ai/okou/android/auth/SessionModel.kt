@@ -15,6 +15,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorPermissionInvalidation
 import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.ConversationCardOverlaySlot
 import ai.okou.android.chat.ConversationConnectorAuthorization
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -970,6 +971,7 @@ class SessionModel(
                     cached?.entries
                         ?: store.entryModels(owner, identity, role, chats, ticket, snapshot)
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
+                val cardOverlays = ConversationCardOverlaySlot()
                 val conversationConnectorAuthorization =
                     owner.connectors?.let { service ->
                         ConversationConnectorAuthorization(
@@ -986,6 +988,7 @@ class SessionModel(
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
                                 )
                             },
+                            overlays = cardOverlays,
                         )
                     }
                 val actionCards = store.workspaceModel {
@@ -994,6 +997,7 @@ class SessionModel(
                         chats = chats,
                         featureSwitches = featureSwitches,
                         overlayAuthorization = conversationConnectorAuthorization,
+                        overlays = cardOverlays,
                         onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
                         onPlanChanged = {
                             recovery.refresh()

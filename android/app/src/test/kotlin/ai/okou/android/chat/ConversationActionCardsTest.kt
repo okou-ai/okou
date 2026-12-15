@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
@@ -22,7 +21,6 @@ import ai.okou.android.connectors.ConnectorModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.File
-import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -38,7 +36,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -66,10 +63,13 @@ class ConversationActionCardsTest {
         try {
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
             val history = MutableStateFlow(ConversationUiState())
+            var featureSwitchReads = 0
             val switches =
-                WorkspaceFeatureSwitches({ setOf("mailBatchSend", "mcpFormElicitation") }).also {
-                    store.put("switches", it)
-                }
+                WorkspaceFeatureSwitches({
+                        featureSwitchReads++
+                        setOf("mailBatchSend", "mcpFormElicitation")
+                    })
+                    .also { store.put("switches", it) }
 
             var remoteReads = 0
             var codexReads = 0
@@ -249,7 +249,7 @@ class ConversationActionCardsTest {
                     browserAuthReads,
                     handoffReads,
                     mailReads,
-                    elicitationComposer.reads,
+                    featureSwitchReads,
                 )
 
             assertEquals(listOf(1, 1, 1, 1, 1, 1), readCounts())
@@ -274,19 +274,10 @@ class ConversationActionCardsTest {
             runCurrent()
             assertEquals(listOf(2, 2, 1, 2, 2, 1), readCounts())
 
-            // Unconfirmed elicitation submission refreshes on messageThreads for its thread only.
-            elicitationComposer.send = { throw ApiFailure.Network(IOException("lost receipt")) }
-            checkNotNull(cards.elicitationActions).submit(elicitationReq)
-            advanceUntilIdle()
-            val readsAfterUnconfirmed = elicitationComposer.reads
-            changes.emit(ChatChanges(messageThreads = setOf(elicitationReq.threadId)))
-            runCurrent()
-            assertEquals(listOf(2, 2, 1, 2, 2, readsAfterUnconfirmed + 1), readCounts())
-
             // Resync fans out to all visible card stores, including browser authorizations.
             changes.emit(ChatChanges(resync = true))
             runCurrent()
-            assertEquals(listOf(3, 3, 2, 3, 3, readsAfterUnconfirmed + 2), readCounts())
+            assertEquals(listOf(3, 3, 2, 3, 3, 2), readCounts())
         } finally {
             store.clear()
             runCurrent()
@@ -550,18 +541,14 @@ class ConversationActionCardsTest {
                                 ),
                         )
                     val holdRead = CompletableDeferred<Unit>()
-                    val composer =
-                        ElicitationTestComposer().apply {
-                            read = {
-                                holdRead.await()
-                                null
-                            }
-                        }
+                    val composer = ElicitationTestComposer()
                     val history = MutableStateFlow(ConversationUiState())
                     val switches =
-                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
-                            store.put("switches", it)
-                        }
+                        WorkspaceFeatureSwitches({
+                                holdRead.await()
+                                setOf("mcpFormElicitation")
+                            })
+                            .also { store.put("switches", it) }
                     val cards = ConversationActionCards.forTesting { scope ->
                         ConversationActionCardStores(
                             browserUserActions =

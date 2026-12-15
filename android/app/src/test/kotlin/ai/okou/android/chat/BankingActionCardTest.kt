@@ -7,7 +7,6 @@ import ai.okou.android.api.generated.SaveBankingGrantRequest
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,7 +40,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -177,11 +175,6 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             instant += lifetime
         }
 
-        fun expire() {
-            reachDeadline()
-            shadowOf(Looper.getMainLooper()).idleFor(lifetime.inWholeSeconds, TimeUnit.SECONDS)
-        }
-
         fun checkingGrant() =
             bankingStatusFixture(granted = true).let { initial ->
                 val connection = checkNotNull(initial.connection)
@@ -225,37 +218,21 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun deadlineClosesRevokeAndRejectsConfirmationBeforeTheNextFrame() {
+    fun deadlineClosesRevokeAndRejectsConfirmation() {
         BankingApiFixture().use { api ->
             val clock = GrantClock()
             val initial = bankingStatusFixture(granted = true)
             val grant = checkNotNull(initial.grant)
             val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-            fun openRevoke() {
-                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
-                compose.onNodeWithText("Manage").performClick()
-                compose.onNodeWithText("Revoke").performClick()
-                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
-            }
             api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
             val store = ViewModelStore()
             try {
                 render(api, store, changes, clock = clock)
-                openRevoke()
-                clock.expire()
-                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
-                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
-                compose.onNodeWithText("Continue").assertDoesNotExist()
-                compose.onNodeWithText("Allow access").assertIsNotEnabled()
-                compose.onNodeWithText("Business checking").assertIsOff()
-                compose.onNodeWithText("Cancel").performClick()
-                compose.onNodeWithText("Select accounts").assertIsEnabled()
-                assertEquals(1, api.requests.size)
-
-                api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
-                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
-                openRevoke()
-                // The server has replaced the grant. Confirm at the deadline before the timer runs.
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Revoke").performClick()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+                // The server has replaced the grant. Confirm at the deadline.
                 val newer = grant.copy(purpose = "Review tax records")
                 api.status = initial.copy(grant = newer)
                 compose
@@ -266,64 +243,13 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
                         clock.reachDeadline()
                         assertTrue(it())
                     }
-                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
                 compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
                 compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff()
                 assertEquals(newer, api.status.grant)
                 assertTrue(api.requests.none { it.method == "POST" })
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
-        }
-    }
-
-    @Test
-    fun expiryWhileVisibleButPausedKeepsTheReviewedDraftUntilResume() {
-        BankingApiFixture().use { api ->
-            val clock = GrantClock()
-            api.status = clock.checkingGrant()
-            val store = ViewModelStore()
-            val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
-            try {
-                render(api, store, clock = clock, lifecycleOwner = lifecycle)
-                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
-                compose.onNodeWithText("Manage").performClick()
-                compose.onNodeWithText("Change").performClick()
-                compose.onNodeWithText("Business checking").assertIsOn().performClick()
-                compose.onNodeWithText("Savings").assertIsOff().performClick()
-                compose.onNodeWithText("7 days").performClick()
-                compose.onNodeWithText("24 hours").performClick()
-                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-                compose.onNodeWithText("Revoke").assertIsDisplayed()
-                clock.expire()
-                compose.waitForIdle()
-                compose.onNodeWithText("Revoke").assertDoesNotExist()
-                compose.onNodeWithText("Continue").assertDoesNotExist()
-                compose.onAllNodesWithText("Access expired").onLast().assertIsDisplayed()
-                compose.onNodeWithText("Business checking").assertIsOff()
-                compose.onNodeWithText("Savings").assertIsOn()
-                assertEquals(1, api.requests.size)
-
-                api.status =
-                    api.status.copy(
-                        grant =
-                            api.status.grant!!.copy(
-                                status = BankingWorkspaceStatusGrantStatus.REVOKED,
-                            ),
-                    )
-                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-                compose.waitUntilDoesNotExist(hasText("Access expired"), 5_000)
-                compose.onNodeWithText("Allow access").assertIsEnabled().performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
-                assertEquals(
-                    SaveBankingGrantRequest(
-                        listOf(BANK_REPAIR_ACCOUNT),
-                        SaveBankingGrantRequestDuration.VALUE_24H,
-                        BANK_REASON,
-                    ),
-                    api.savedGrant(),
-                )
-                assertTrue(api.composer.inputs.isEmpty())
             } finally {
                 compose.runOnIdle { store.clear() }
             }
@@ -774,31 +700,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun refusedFollowupLeavesAccessManagementAvailableWithoutAnotherContinue() {
-        BankingApiFixture().use { api ->
-            api.status = bankingStatusFixture(granted = true)
-            api.composer.rejectSend = true
-            val store = ViewModelStore()
-            try {
-                render(api, store)
-                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
-                compose.onNodeWithText("Continue").performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Follow-up rejected"), 5_000)
-                compose.onNodeWithText("Manage").performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
-                compose.onAllNodesWithText("Follow-up rejected").onLast().assertIsDisplayed()
-                compose.onNodeWithText("Continue").assertDoesNotExist()
-                compose.onNodeWithText("Check status").assertDoesNotExist()
-                assertEquals(1, api.composer.requests.count { it.method == "POST" })
-                assertTrue(api.requests.all { it.method == "GET" })
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
-        }
-    }
-
-    @Test
-    fun transcriptRejectionSettlesUnconfirmedSendInCardAndOpenSheet() {
+    fun transcriptRejectionSettlesFailedSendInCardAndOpenSheet() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(granted = true)
             api.failFollowupWithUnavailable()
@@ -809,7 +711,12 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 render(api, store, history = history)
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Check status"), 5_000)
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t confirm the follow-up."),
+                    5_000,
+                )
+                compose.onNodeWithText("Continue").assertIsEnabled()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
                 compose.onNodeWithText("Manage").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
                 compose.runOnIdle {
@@ -835,9 +742,10 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun unconfirmedFollowupShowsCheckStatusInSheetAndFailedRevokeStaysOnSummary() {
+    fun failedFollowupRemainsRetryableInSheetAndFailedRevokeStaysOnSummary() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(granted = true)
+            val originalHandler = api.composer.chats.commandResponse
             api.failFollowupWithUnavailable()
             val store = ViewModelStore()
             try {
@@ -860,16 +768,19 @@ class BankingActionCardTest : BankingActionCardFixture() {
 
                 compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the follow-up. Check status before continuing."),
+                    hasText("Couldn’t confirm the follow-up."),
                     5_000,
                 )
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText("Check status").fetchSemanticsNodes().size == 2
-                }
-                compose.onAllNodesWithText("Check status").onLast().assertIsEnabled().performClick()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
                 }
+                api.composer.chats.commandResponse = originalHandler
+                compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Follow-up sent").fetchSemanticsNodes().size == 2
+                }
+                compose.onNodeWithText("Continue").assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }
             }
@@ -996,52 +907,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun unconfirmedFollowupOffersCheckStatusWhenSubsequentReadFails() {
-        BankingApiFixture().use { api ->
-            api.status = bankingStatusFixture(granted = true)
-            api.failFollowupWithUnavailable()
-            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-            val store = ViewModelStore()
-            var model: BankingActionModel? = null
-            try {
-                render(api, store, changes, onModel = { model = it })
-                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
-                compose.onNodeWithText("Continue").performClick()
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the follow-up. Check status before continuing."),
-                    5_000,
-                )
-                api.readStatus = 400
-                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        val state = model?.state?.value
-                        state != null && !state.reading && state.failed
-                    }
-                }
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-                compose
-                    .onNode(
-                        hasText(
-                            "Couldn’t confirm the follow-up. Check status before continuing.",
-                        ) and hasAnyAncestor(hasTestTag("banking-action-card")),
-                        useUnmergedTree = true,
-                    )
-                    .assertTextColor(colors.onSurfaceVariant)
-                compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
-                api.readStatus = 200
-                compose.onNodeWithText("Check status").performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
-                compose.onNodeWithText("Continue").assertIsEnabled()
-                compose.onNodeWithText("Check status").assertDoesNotExist()
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
-        }
-    }
-
-    @Test
-    fun savedSelectionClearsStaleDraftAndReconciledSaveReturnsToSummary() {
+    fun savedSelectionClearsStaleDraftAndReturnsToSummary() {
         BankingApiFixture().use { api ->
             val initial = api.status.connection!!
             api.status =
@@ -1085,8 +951,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithText("Second checking").assertIsOn()
                 compose.onNodeWithText("Second checking").performClick()
                 compose.onNodeWithText("Second checking").assertIsOff()
-                api.mutationStatus = 502
-                api.applyBeforeFailure = true
                 compose.onNodeWithText("Allow access").performClick()
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2

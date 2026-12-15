@@ -181,7 +181,6 @@
     <string name="banking_connect">은행 연결</string>
     <string name="banking_review">계좌 선택</string>
     <string name="banking_manage">관리</string>
-    <string name="banking_followup_unconfirmed">후속 메시지를 확인하지 못했습니다. 계속하기 전에 상태를 확인하세요.</string>
     <string name="banking_write_failed">접근 권한을 업데이트하지 못했습니다. 선택은 유지됩니다.</string>
     <string name="banking_read_failed">은행 접근 권한을 불러오지 못했습니다.</string>
     <string name="banking_pending">은행 연결 대기 중…</string>
@@ -210,7 +209,6 @@
     <string name="browser_input_write_failed">요청을 업데이트하지 못했습니다. 다시 시도하세요.</string>
     <string name="browser_input_applying">입력 적용 중…</string>
     <string name="browser_input_cancelling">요청 취소 중…</string>
-    <string name="browser_input_followup_unconfirmed">후속 메시지를 확인하지 못했습니다. 계속하기 전에 상태를 확인하세요.</string>
     <string name="browser_input_succeeded">입력이 적용되었습니다</string>
     <string name="browser_input_stale">웹사이트가 변경되었습니다. 새 입력 요청을 요청하세요.</string>
     <string name="browser_input_uncertain">입력이 적용되었을 수 있습니다. Okou에 웹사이트 확인을 요청하세요.</string>
@@ -250,7 +248,6 @@
     <string name="elicitation_submitting">제출 중…</string>
     <string name="elicitation_select">옵션 선택</string>
     <string name="elicitation_write_failed">응답을 제출할 수 없습니다. 다시 시도해 주세요.</string>
-    <string name="elicitation_unconfirmed">응답을 확인하지 못했습니다. 다시 시도하기 전에 상태를 확인하세요.</string>
     <string name="elicitation_required">필수 입력 항목입니다.</string>
     <string name="elicitation_invalid_value">유효한 값을 입력하세요.</string>
     <string name="elicitation_invalid_date">유효한 날짜를 입력하세요.</string>

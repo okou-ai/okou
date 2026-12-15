@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
@@ -18,20 +20,29 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorDefinition
 import java.util.Locale
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal class ConnectorAuthorizationCardStore(
     private val service: ConnectorService,
+    composer: ChatComposerService,
     private val overlayAuthorization: ConversationConnectorAuthorization,
-    session: ConnectorCardSession,
-    private val onCustomAuthorized: (String) -> Unit,
+    private val onAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
+    private val onCustomAuthorized: (String) -> Unit = {},
+    private val history: StateFlow<ConversationUiState>? = null,
     monotonicClock: TimeSource = TimeSource.Monotonic,
-) : ConnectorCardStore<ConnectorAuthorizationCardStore.Entry>(session) {
+    private val claims: ConnectorCardClaims = ConnectorCardClaims(),
+) {
     internal val authorization: ConnectorModel
         get() = overlayAuthorization.connector
 
@@ -57,13 +68,13 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     data class Entry(
-        override val request: ConnectorConversationRequest,
-        override val phase: Phase = Phase.Initial,
-        override val followup: FollowupState = FollowupState.Idle,
+        val request: ConnectorConversationRequest,
+        val phase: Phase = Phase.Initial,
+        val followup: FollowupState = FollowupState.Idle,
         val review: Review? = null,
         val connectedAccountId: String? = null,
         val defaultAccountMismatch: Boolean = false,
-    ) : ConnectorCardEntry {
+    ) {
         val action = request.action as Authorization
         val account
             get() = (review as? Review.Builtin)?.account
@@ -81,9 +92,6 @@ internal class ConnectorAuthorizationCardStore(
                     is CustomConnect -> (review as? Review.Custom)?.connected == true
                     is CustomReconnect -> false
                 }
-
-        override val retainWhenHidden
-            get() = defaultAccountMismatch
 
         fun withAccount(account: ConnectorConnectionReview?) =
             copy(review = (review as Review.Builtin).copy(account = account))
@@ -106,16 +114,21 @@ internal class ConnectorAuthorizationCardStore(
         fun canReopen(id: String): Boolean = !presented && entryId == id
     }
 
+    private val continuation = ChatActionContinuation(composer, history)
+    private val cards = ConversationCardTracker<String>(scope)
+    private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
+    val entries = mutable.asStateFlow()
+    private val activeReads = mutableSetOf<String>()
     private val panel = MutableStateFlow<AuthorizationPanel?>(null)
     val authorizing = panel.asStateFlow()
     private var authorizationNavigationEpoch = 0
 
-    override fun initial(request: ConnectorConversationRequest) = Entry(request)
+    fun currentEntry(id: String): Entry? = entries.value[id]?.let { reconcileEntry(id, it) }
 
-    override fun Entry.withStatus(phase: Phase, followup: FollowupState) =
-        copy(phase = phase, followup = followup)
-
-    override fun hasOpenPanel(id: String) = panel.value?.entryId == id
+    fun observeEntry(id: String): Flow<Entry?> =
+        mutable.observeEntry(id, null, history) { entry, ui ->
+            entry?.let { reconcileEntry(id, it, ui) }
+        }
 
     fun currentCard(id: String) =
         projectCard(id, currentEntry(id), panel.value, overlayAuthorization.owner.value)
@@ -158,11 +171,12 @@ internal class ConnectorAuthorizationCardStore(
                 ) {
                     clearAuthorizationPanel()
                     val confirmed = entry.copy(connectedAccountId = connectionId)
-                    if (requested.connectionId == null && entry.request.prompt != null) {
-                        complete(id, confirmed, recheck = true)
-                    } else {
-                        complete(id, confirmed)
-                    }
+                    completeAfterAuthorization(
+                        id,
+                        confirmed,
+                        verifyDefault =
+                            requested.connectionId == null && entry.request.prompt != null,
+                    )
                     pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization()
@@ -187,11 +201,11 @@ internal class ConnectorAuthorizationCardStore(
                 ) {
                     clearAuthorizationPanel()
                     val confirmed = entry.copy(connectedAccountId = connectionId)
-                    if (action is CustomConnect && entry.request.prompt != null) {
-                        complete(id, confirmed, recheck = true)
-                    } else {
-                        complete(id, confirmed)
-                    }
+                    completeAfterAuthorization(
+                        id,
+                        confirmed,
+                        verifyDefault = action is CustomConnect && entry.request.prompt != null,
+                    )
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -205,6 +219,15 @@ internal class ConnectorAuthorizationCardStore(
                 }
             }
         }
+    }
+
+    internal fun activate(id: String, request: ConnectorConversationRequest) {
+        if (!cards.activate(id)) return
+        prepare(id, request)
+    }
+
+    fun deactivate(id: String) {
+        if (cards.deactivate(id)) pruneInactive(id)
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -229,7 +252,69 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    override suspend fun load(entry: Entry): Entry =
+    private fun refreshVisible(matches: (String, Entry) -> Boolean) {
+        for (id in cards.visibleKeys) {
+            val entry = entries.value[id] ?: continue
+            if (matches(id, entry)) prepare(id, entry.request)
+        }
+    }
+
+    private fun prepare(id: String, request: ConnectorConversationRequest) {
+        val existing = currentEntry(id)
+        if (existing != null && existing.request != request) return
+        if (!claims.claim(id, request)) {
+            if (existing == null) put(id, Entry(request, phase = Phase.Unavailable))
+            return
+        }
+        val entry = existing ?: Entry(request)
+        if (publishRecorded(id, entry)) return
+        if (entry.followup == FollowupState.Sending) {
+            cards.requestPending(id)
+            return
+        }
+        if (entry.followup.isReceipt || entry.followup == FollowupState.Failed) return
+        when (entry.phase) {
+            Phase.Reading,
+            Phase.Applying -> {
+                cards.requestPending(id)
+                return
+            }
+            Phase.Applied,
+            Phase.Unavailable -> return
+            else -> Unit
+        }
+        startRead(id, entry)
+        scope.launch {
+            try {
+                val loaded =
+                    readWithBoundedRetry({ scope.isActive }) {
+                        if (!cards.isVisible(id)) return@readWithBoundedRetry entry
+                        load(entry)
+                    }
+                val current = entries.value[id] ?: return@launch
+                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                    put(id, loaded)
+                }
+            } catch (error: ApiFailure) {
+                val current = entries.value[id]
+                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle)
+                    return@launch
+                put(
+                    id,
+                    entry.copy(
+                        phase =
+                            if (error.isConnectorUnavailable()) Phase.Unavailable
+                            else Phase.ReadFailed,
+                    ),
+                )
+                report(error)
+            } finally {
+                finishRead(id, request)
+            }
+        }
+    }
+
+    private suspend fun load(entry: Entry): Entry =
         when (val action = entry.action) {
             is Authorize -> {
                 val detail = service.detail(action.slug)
@@ -279,7 +364,7 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     internal fun openAuthorization(id: String, reviewedAccount: ConnectorConnectionReview?) {
-        val entry = entries.value[id] ?: return
+        val entry = currentEntry(id) ?: return
         val action = entry.action as? Authorize ?: return
         if (
             entry.phase != Phase.Ready ||
@@ -288,16 +373,16 @@ internal class ConnectorAuthorizationCardStore(
                 entry.reuseAccount && entry.request.prompt == null
         )
             return
-        preflight(id, entry) { input, navigationEpoch ->
+        preflight(id, entry) { navigationEpoch ->
             val account = service.connection(action.slug, action.connectionId)
             val updated = entry.withAccount(account).copy(defaultAccountMismatch = false)
-            if (publishReceipt(id, updated, input?.capture())) return@preflight
+            if (publishRecorded(id, updated)) return@preflight
             if (action.connectionId == null && reviewedAccount != account) {
                 put(id, updated)
                 return@preflight
             }
             if (action.connectionId == null && account?.connected == true) {
-                complete(id, updated.copy(connectedAccountId = account.id))
+                completeInline(id, updated.copy(connectedAccountId = account.id))
                 return@preflight
             }
             put(id, updated)
@@ -325,7 +410,7 @@ internal class ConnectorAuthorizationCardStore(
         reviewedConnector: CustomConnectorDefinition?,
         reviewedAccount: CustomConnectorAccountReview?,
     ) {
-        val entry = entries.value[id] ?: return
+        val entry = currentEntry(id) ?: return
         val action = entry.action
         if (action !is CustomAuthorization) return
         if (
@@ -337,10 +422,10 @@ internal class ConnectorAuthorizationCardStore(
             return
         }
         if (entry.reuseAccount && entry.request.prompt == null) return
-        preflight(id, entry) { input, navigationEpoch ->
+        preflight(id, entry) { navigationEpoch ->
             val review = readCustom(action)
             val updated = entry.copy(review = review, defaultAccountMismatch = false)
-            if (publishReceipt(id, updated, input?.capture())) return@preflight
+            if (publishRecorded(id, updated)) return@preflight
             if (review == null) {
                 put(id, entry.copy(phase = Phase.Unavailable))
                 return@preflight
@@ -364,7 +449,7 @@ internal class ConnectorAuthorizationCardStore(
                     val confirmedId =
                         if (connector.integrationManaged) managedStatus?.connectedAccountId
                         else account?.id
-                    complete(id, updated.copy(connectedAccountId = confirmedId))
+                    completeInline(id, updated.copy(connectedAccountId = confirmedId))
                     return@preflight
                 }
             }
@@ -396,32 +481,58 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
+    internal fun retryFollowup(id: String) {
+        val entry = currentEntry(id) ?: return
+        if (entry.phase != Phase.Applied || entry.followup != FollowupState.Failed) return
+        val prompt = entry.request.prompt ?: return
+        if (publishRecorded(id, entry)) return
+        put(id, entry.copy(followup = FollowupState.Sending))
+        scope.launch {
+            try {
+                sendFollowup(id, entry, prompt)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
     private fun preflight(
         id: String,
         entry: Entry,
-        checkAccount: suspend (ChatActionContinuation.Input?, Int) -> Unit,
+        checkAccount: suspend (Int) -> Unit,
     ) {
         val current = panel.value
         if (current != null) {
             if (
                 current.canReopen(id) &&
                     overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
-            )
+            ) {
                 panel.value = current.copy(presented = true)
+            }
             return
         }
         if (!overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)) {
             return
         }
+        if (publishRecorded(id, entry)) return
         val navigationEpoch = authorizationNavigationEpoch
         startRead(id, entry)
-        val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
+        scope.launch {
             try {
-                if (publishReceipt(id, entry, input?.receipt())) return@launchWithReceipt
-                checkAccount(input, navigationEpoch)
+                checkAccount(navigationEpoch)
             } catch (error: ApiFailure) {
-                failAction(id, input, error)
+                val latest = entries.value.getValue(id)
+                if (!publishRecorded(id, latest)) {
+                    put(
+                        id,
+                        latest.copy(
+                            phase =
+                                if (error.isConnectorUnavailable()) Phase.Unavailable
+                                else Phase.ReadFailed,
+                        ),
+                    )
+                }
+                report(error)
             } finally {
                 finishRead(id, entry.request)
             }
@@ -459,9 +570,64 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    override suspend fun verifyFollowup(entry: Entry): Entry =
+    private suspend fun completeInline(id: String, entry: Entry) {
+        val prompt = entry.request.prompt
+        if (prompt == null) {
+            put(id, entry.copy(phase = Phase.Applied))
+            return
+        }
+        if (publishRecorded(id, entry)) return
+        put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Sending))
+        sendFollowup(id, entry, prompt)
+    }
+
+    private fun completeAfterAuthorization(id: String, entry: Entry, verifyDefault: Boolean) {
+        val prompt = entry.request.prompt
+        if (prompt == null) {
+            put(id, entry.copy(phase = Phase.Applied))
+            return
+        }
+        if (publishRecorded(id, entry)) return
+        put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Sending))
+        scope.launch {
+            try {
+                val target = if (verifyDefault) verifyDefaultAccount(entry) else entry
+                if (target.followup != FollowupState.Sending && target !== entry) {
+                    put(id, target)
+                    return@launch
+                }
+                sendFollowup(id, target, prompt)
+            } catch (error: ApiFailure) {
+                put(
+                    id,
+                    if (error.isConnectorUnavailable()) {
+                        entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+                    } else {
+                        entry.copy(phase = Phase.ReadFailed, followup = FollowupState.Idle)
+                    },
+                )
+                report(error)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
+    private suspend fun sendFollowup(id: String, entry: Entry, prompt: String) {
+        try {
+            val delivery = continuation.send(entry.request.threadId, id, prompt)
+            val published =
+                put(id, entry.copy(phase = Phase.Applied, followup = delivery.toFollowupState()))
+            if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
+        } catch (error: ApiFailure) {
+            put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Failed))
+            report(error)
+        }
+    }
+
+    private suspend fun verifyDefaultAccount(entry: Entry): Entry =
         when (val action = entry.action) {
-            is CustomAuthorization -> verifyCustomFollowup(entry, action)
+            is CustomAuthorization -> verifyCustomDefaultAccount(entry, action)
             is Authorize -> {
                 val account = service.connection(action.slug, action.connectionId)
                 when {
@@ -489,7 +655,10 @@ internal class ConnectorAuthorizationCardStore(
             }
         }
 
-    private suspend fun verifyCustomFollowup(entry: Entry, action: CustomAuthorization): Entry {
+    private suspend fun verifyCustomDefaultAccount(
+        entry: Entry,
+        action: CustomAuthorization,
+    ): Entry {
         val review =
             readCustom(action)
                 ?: return entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
@@ -567,6 +736,85 @@ internal class ConnectorAuthorizationCardStore(
                 }
         }
         connectorId?.let(onCustomAuthorized)
+    }
+
+    private fun startRead(id: String, entry: Entry) {
+        activeReads.add(id)
+        put(id, entry.copy(phase = Phase.Reading))
+    }
+
+    private fun finishRead(id: String, request: ConnectorConversationRequest) {
+        activeReads.remove(id)
+        drainRefresh(id, request)
+    }
+
+    private fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (cards.takePending(id) && cards.isVisible(id)) prepare(id, request)
+        pruneInactive(id)
+    }
+
+    private fun publishRecorded(id: String, entry: Entry): Boolean {
+        if (entry.request.prompt == null) return false
+        val recorded = continuation.recorded(entry.request.threadId, id) ?: return false
+        put(id, entry.copy(phase = Phase.Applied, followup = entry.followup.reconcile(recorded)))
+        return true
+    }
+
+    private fun reconcileEntry(
+        id: String,
+        entry: Entry,
+        ui: ConversationUiState? = history?.value,
+    ): Entry {
+        if (
+            entry.request.prompt == null ||
+                entry.phase == Phase.Applying ||
+                entry.phase == Phase.Unavailable
+        ) {
+            return entry
+        }
+        val next = entry.followup.reconcile(continuation.recorded(entry.request.threadId, id, ui))
+        if (next == entry.followup) return entry
+        return entry.copy(phase = Phase.Applied, followup = next)
+    }
+
+    private fun put(id: String, entry: Entry): Entry {
+        val settled = reconcileEntry(id, entry)
+        mutable.update { if (it[id] == settled) it else it + (id to settled) }
+        cards.markActive(id)
+        return settled
+    }
+
+    private fun pruneInactive(id: String) {
+        val entry = currentEntry(id) ?: return
+        if (
+            cards.isVisible(id) ||
+                panel.value?.entryId == id ||
+                id in activeReads ||
+                cards.hasPending(id) ||
+                entry.followup == FollowupState.Sending
+        ) {
+            return
+        }
+        val retain =
+            when {
+                entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
+                entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
+                else -> entry.defaultAccountMismatch
+            }
+        val evicted = cards.keyToEvict(id, retain) ?: return
+        var removed: Entry? = null
+        mutable.update { current ->
+            removed = current[evicted]
+            current - evicted
+        }
+        removed?.let { claims.release(evicted, it.request) }
+    }
+
+    private fun ApiFailure.isConnectorUnavailable(): Boolean =
+        this is ApiFailure.Http && status in setOf(403, 404)
+
+    private fun report(error: ApiFailure) {
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
 

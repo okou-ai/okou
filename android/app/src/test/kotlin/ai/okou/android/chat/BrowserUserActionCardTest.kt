@@ -445,24 +445,20 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun transcriptRevocationSettlesBrowserFollowupWhenStatusReadFails() {
+    fun transcriptRevocationSettlesFailedBrowserFollowup() {
         BrowserUserActionFixture().use { api ->
-            val action =
-                browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
-                    .copy(callbackDelivered = true)
+            val action = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
             api.response = action
-            val handler = api.composer.chats.commandResponse
-            api.composer.chats.commandResponse = { call ->
-                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
+            api.composer.disconnectSend = true
             val history = MutableStateFlow(ConversationUiState())
             render(api, history = history) {
                 BrowserUserActionCard(browserInputRequest)
             }
-            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
-            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
+            compose.onNodeWithText("Continue").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t confirm the follow-up."), 5_000)
+            compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.runOnIdle {
                 history.value =
                     historyWithInput(
@@ -471,7 +467,7 @@ class BrowserUserActionCardTest {
                         FollowupDelivery.Revoked,
                     )
             }
-            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.onNodeWithText("Continue").assertIsDisplayed()
             compose.runOnIdle {
                 history.value =
                     historyWithInput(
@@ -483,7 +479,7 @@ class BrowserUserActionCardTest {
             compose.waitUntilAtLeastOneExists(hasText("Follow-up revoked"), 5_000)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertDoesNotExist()
-            assertTrue(api.composer.requests.none { it.method == "POST" })
+            assertEquals(1, api.composer.requests.count { it.method == "POST" })
             assertTrue(api.requests.all { it.method == "GET" })
         }
     }
@@ -577,8 +573,7 @@ class BrowserUserActionCardTest {
             compose.onNodeWithText("Cancel").performClick()
             verify("Couldn’t update this request. Try again.") { it.error }
 
-            api.readFailure = MockResponse().setResponseCode(410)
-            api.cancel = { MockResponse().setResponseCode(503) }
+            api.cancel = { MockResponse().setResponseCode(410) }
             compose.onNodeWithText("Cancel").performClick()
             verify("This browser input request expired.") { it.onSurfaceVariant }
             compose.onNodeWithText("Check status").assertDoesNotExist()

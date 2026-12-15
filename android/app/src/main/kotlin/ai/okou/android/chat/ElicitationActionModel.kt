@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -39,7 +37,6 @@ internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitation
 internal enum class ElicitationReceipt {
     Loading,
     Pending,
-    Unconfirmed,
     Answered,
     Unavailable,
 }
@@ -94,8 +91,7 @@ internal constructor(
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
-    private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
-    private val potentiallySent = mutableSetOf<ElicitationReceiptKey>()
+    private val queuedReads = mutableSetOf<ElicitationReceiptKey>()
     private var retired = false
 
     init {
@@ -110,8 +106,7 @@ internal constructor(
                     for ((key, entry) in state.value.entries) {
                         if (continuation.recorded(key.threadId, key.requestId, ui) != null) {
                             when (entry.receipt) {
-                                ElicitationReceipt.Pending,
-                                ElicitationReceipt.Unconfirmed ->
+                                ElicitationReceipt.Pending ->
                                     settle(key, ElicitationReceipt.Answered)
                                 ElicitationReceipt.Loading ->
                                     if (entry.operation == null && cards.isVisible(key)) {
@@ -126,15 +121,8 @@ internal constructor(
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
-        if (retired || (!changes.resync && changes.messageThreads.isEmpty())) return
-        for (key in cards.visibleKeys) {
-            val messageUpdate =
-                key in potentiallySent &&
-                    changes.messageThreads.any { it.equals(key.threadId, ignoreCase = true) }
-            if (changes.resync || messageUpdate) {
-                refresh(key, forceIfAnswered = changes.resync)
-            }
-        }
+        if (retired || !changes.resync) return
+        for (key in cards.visibleKeys) refresh(key)
     }
 
     private fun State.card(request: ElicitationActionRequest) =
@@ -167,8 +155,9 @@ internal constructor(
     }
 
     internal fun open(request: ElicitationActionRequest): Boolean {
-        if (retired || state.value.editor != null || !entry(request.receiptKey).canRespond)
+        if (retired || state.value.editor != null || !entry(request.receiptKey).canRespond) {
             return false
+        }
         val schema = request.payload.schema
         if (schema.fields.isEmpty() || schema.inlineChoice != null) return false
         mutable.update {
@@ -257,14 +246,6 @@ internal constructor(
         respond(request, ElicitationResponse.Cancel)
     }
 
-    internal fun check(request: ElicitationActionRequest) {
-        if (retired) return
-        val entry = entry(request.receiptKey)
-        if (entry.receipt == ElicitationReceipt.Unconfirmed && entry.operation == null) {
-            refresh(request.receiptKey, explicit = true)
-        }
-    }
-
     private fun updateEditorDraft(
         request: ElicitationActionRequest,
         transform: (Map<String, JsonElement>) -> Map<String, JsonElement>,
@@ -297,8 +278,9 @@ internal constructor(
             cards.isVisible(key) ||
                 cards.hasJob(key) ||
                 state.value.editor?.request?.receiptKey == key
-        )
+        ) {
             return
+        }
         val evicted =
             cards.keyToEvict(key, retain = entry(key).receipt != ElicitationReceipt.Loading)
                 ?: return
@@ -311,12 +293,7 @@ internal constructor(
         }
     }
 
-    private fun settle(
-        key: ElicitationReceiptKey,
-        receipt: ElicitationReceipt,
-        forgetWrite: Boolean = true,
-    ) {
-        if (forgetWrite) potentiallySent.remove(key)
+    private fun settle(key: ElicitationReceiptKey, receipt: ElicitationReceipt) {
         mutable.update {
             val entry = it.entries[key] ?: ElicitationEntry()
             it.copy(
@@ -339,14 +316,7 @@ internal constructor(
                 if (!retired) {
                     update(key) { it.copy(operation = null) }
                     prune(key)
-                    val forceIfAnswered = queuedReads.remove(key)
-                    if (
-                        forceIfAnswered != null &&
-                            cards.isVisible(key) &&
-                            (forceIfAnswered || entry(key).receipt != ElicitationReceipt.Answered)
-                    ) {
-                        refresh(key)
-                    }
+                    if (queuedReads.remove(key) && cards.isVisible(key)) refresh(key)
                 }
             },
             work = work,
@@ -355,13 +325,9 @@ internal constructor(
 
     private suspend fun isEnabled(): Boolean = "mcpFormElicitation" in featureSwitches.read()
 
-    private fun refresh(
-        key: ElicitationReceiptKey,
-        explicit: Boolean = false,
-        forceIfAnswered: Boolean = true,
-    ) {
+    private fun refresh(key: ElicitationReceiptKey) {
         if (cards.hasJob(key)) {
-            queuedReads[key] = (queuedReads[key] == true) || forceIfAnswered
+            queuedReads.add(key)
             return
         }
         launchOperation(key, ElicitationOperation.Reading) {
@@ -369,23 +335,14 @@ internal constructor(
                 val enabled = readWithBoundedRetry({ cards.isVisible(key) }) { isEnabled() }
                 currentCoroutineContext().ensureActive()
                 if (!enabled) {
-                    settle(key, ElicitationReceipt.Unavailable, forgetWrite = false)
+                    settle(key, ElicitationReceipt.Unavailable)
                 } else if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
-                        continuation.recorded(key.threadId, key.requestId) != null ||
-                        readWithBoundedRetry({ cards.isVisible(key) }) {
-                            continuation.receipt(key.threadId, key.requestId) != null
-                        }
+                        continuation.recorded(key.threadId, key.requestId) != null
                 ) {
-                    currentCoroutineContext().ensureActive()
-                    markAnswered(key, notify = key in potentiallySent)
-                } else if (entry(key).receipt != ElicitationReceipt.Answered) {
-                    currentCoroutineContext().ensureActive()
-                    if (explicit) potentiallySent.remove(key)
-                    val receipt =
-                        if (key in potentiallySent) ElicitationReceipt.Unconfirmed
-                        else ElicitationReceipt.Pending
-                    update(key) { it.copy(receipt = receipt) }
+                    settle(key, ElicitationReceipt.Answered)
+                } else {
+                    update(key) { it.copy(receipt = ElicitationReceipt.Pending) }
                 }
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
@@ -400,15 +357,14 @@ internal constructor(
         launchOperation(key, ElicitationOperation.Responding) {
             try {
                 if (!isEnabled()) {
-                    settle(key, ElicitationReceipt.Unavailable, forgetWrite = false)
+                    settle(key, ElicitationReceipt.Unavailable)
                     return@launchOperation
                 }
                 if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
-                        continuation.recorded(key.threadId, key.requestId) != null ||
-                        continuation.receipt(key.threadId, key.requestId) != null
+                        continuation.recorded(key.threadId, key.requestId) != null
                 ) {
-                    markAnswered(key, notify = false)
+                    settle(key, ElicitationReceipt.Answered)
                     return@launchOperation
                 }
             } catch (error: ApiFailure) {
@@ -416,46 +372,23 @@ internal constructor(
                 readFailed(key, error)
                 return@launchOperation
             }
-            // A realtime receipt can settle the request while the pre-send read is suspended.
             if (entry(key).receipt != ElicitationReceipt.Pending) return@launchOperation
             currentCoroutineContext().ensureActive()
             val prompt = formatElicitationIntentMessage(request, response)
-            potentiallySent.add(key)
             try {
                 continuation.sendOnce(key.threadId, key.requestId, prompt)
-                markAnswered(key, notify = true)
+                settle(key, ElicitationReceipt.Answered)
+                onAccepted(key.threadId)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 if (entry(key).receipt == ElicitationReceipt.Answered) return@launchOperation
-                when {
-                    error.isWorkspaceSessionFailure() -> {
-                        potentiallySent.remove(key)
-                        onSessionFailure(error)
-                    }
-                    error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite() -> {
-                        potentiallySent.remove(key)
-                        update(key) { it.copy(problem = ElicitationProblem.WriteFailed) }
-                    }
-                    else -> reconcileWrite(key)
+                if (error.isWorkspaceSessionFailure()) {
+                    onSessionFailure(error)
+                } else {
+                    update(key) { it.copy(problem = ElicitationProblem.WriteFailed) }
                 }
             }
         }
-    }
-
-    private suspend fun reconcileWrite(key: ElicitationReceiptKey) {
-        update(key) { it.copy(receipt = ElicitationReceipt.Unconfirmed) }
-        try {
-            if (continuation.receipt(key.threadId, key.requestId) != null)
-                markAnswered(key, notify = true)
-        } catch (error: ApiFailure) {
-            currentCoroutineContext().ensureActive()
-            readFailed(key, error)
-        }
-    }
-
-    private fun markAnswered(key: ElicitationReceiptKey, notify: Boolean) {
-        settle(key, ElicitationReceipt.Answered)
-        if (notify) onAccepted(key.threadId)
     }
 
     private fun readFailed(key: ElicitationReceiptKey, error: ApiFailure) {
@@ -465,14 +398,7 @@ internal constructor(
             if (error is ApiFailure.Http && error.status in setOf(400, 403, 404)) {
                 settle(key, ElicitationReceipt.Unavailable)
             } else {
-                update(key) {
-                    it.copy(
-                        receipt =
-                            if (key in potentiallySent) ElicitationReceipt.Unconfirmed
-                            else it.receipt,
-                        problem = ElicitationProblem.ReadFailed,
-                    )
-                }
+                update(key) { it.copy(problem = ElicitationProblem.ReadFailed) }
             }
         }
     }
@@ -482,6 +408,5 @@ internal constructor(
         mutable.value = State()
         cards.clear()
         queuedReads.clear()
-        potentiallySent.clear()
     }
 }

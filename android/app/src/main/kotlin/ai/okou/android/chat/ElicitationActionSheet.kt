@@ -74,10 +74,8 @@ internal fun ElicitationActionSheet(
             validateElicitationDraft(schema, editor.draft + currentText()).issues
         else emptyMap()
     val locked = entry.operation == ElicitationOperation.Responding
-    val unconfirmed = entry.receipt == ElicitationReceipt.Unconfirmed
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
-    val check = stringResource(R.string.conversation_action_check_status)
     val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = request.payload.title ?: stringResource(R.string.elicitation_title),
@@ -90,24 +88,16 @@ internal fun ElicitationActionSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = elicitationFormStatusLabels,
-                status = { if (!locked || unconfirmed) ElicitationStatus(entry) },
+                status = { if (!locked) ElicitationStatus(entry) },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
-                    confirmLabel =
-                        when {
-                            unconfirmed -> check
-                            locked -> submitting
-                            else -> submit
-                        },
-                    confirm = {
-                        if (unconfirmed) model.check(request)
-                        else model.submit(request, currentText())
-                    },
+                    confirmLabel = if (locked) submitting else submit,
+                    confirm = { model.submit(request, currentText()) },
                     cancel = dismiss,
-                    confirmEnabled = entry.canRespond || unconfirmed && entry.operation == null,
+                    confirmEnabled = entry.canRespond,
                     cancelEnabled = !locked,
-                    confirmLayoutLabels = listOf(submit, submitting, check),
+                    confirmLayoutLabels = listOf(submit, submitting),
                     keepConfirmFocusWhilePending = entry.operation != null,
                 )
             }
@@ -138,7 +128,6 @@ internal fun ElicitationActionSheet(
 private val elicitationFormStatusLabels =
     listOf(
         R.string.elicitation_submitted,
-        R.string.elicitation_unconfirmed,
         R.string.conversation_action_check_failed,
         R.string.elicitation_write_failed,
     )

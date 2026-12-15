@@ -182,7 +182,6 @@
     <string name="banking_connect">Bank verbinden</string>
     <string name="banking_review">Konten auswählen</string>
     <string name="banking_manage">Verwalten</string>
-    <string name="banking_followup_unconfirmed">Folgenachricht nicht bestätigt. Vor dem Fortfahren Status prüfen.</string>
     <string name="banking_write_failed">Zugriff konnte nicht aktualisiert werden. Ihre Auswahl bleibt erhalten.</string>
     <string name="banking_read_failed">Bankzugriff konnte nicht geladen werden.</string>
     <string name="banking_pending">Warten auf Bankverbindung…</string>
@@ -211,7 +210,6 @@
     <string name="browser_input_write_failed">Die Anfrage konnte nicht aktualisiert werden. Versuche es erneut.</string>
     <string name="browser_input_applying">Eingaben werden übernommen…</string>
     <string name="browser_input_cancelling">Anfrage wird abgebrochen…</string>
-    <string name="browser_input_followup_unconfirmed">Die Folgenachricht konnte nicht bestätigt werden. Prüfe den Status, bevor du fortfährst.</string>
     <string name="browser_input_succeeded">Eingaben übernommen</string>
     <string name="browser_input_stale">Die Website hat sich geändert. Bitte um eine neue Eingabeanfrage.</string>
     <string name="browser_input_uncertain">Die Eingaben wurden möglicherweise übernommen. Bitte Okou, die Website zu prüfen.</string>
@@ -251,7 +249,6 @@
     <string name="elicitation_submitting">Wird gesendet…</string>
     <string name="elicitation_select">Option auswählen</string>
     <string name="elicitation_write_failed">Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
-    <string name="elicitation_unconfirmed">Deine Antwort konnte nicht bestätigt werden. Prüfe den Status, bevor du es erneut versuchst.</string>
     <string name="elicitation_required">Dieses Feld ist erforderlich.</string>
     <string name="elicitation_invalid_value">Geben Sie einen gültigen Wert ein.</string>
     <string name="elicitation_invalid_date">Muss ein gültiges Datum sein.</string>

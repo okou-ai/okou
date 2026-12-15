@@ -3,8 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RemoteDeviceService
-import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem as DirectoryDevice
@@ -16,8 +14,6 @@ import ai.okou.android.api.readWithBoundedRetry
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,26 +69,19 @@ internal constructor(
 
     internal enum class ApprovalState {
         Idle,
-        Preflight,
-        Writing,
+        Submitting,
         Failed,
         Cancelled,
-        Unavailable;
-
-        val isSubmitting: Boolean
-            get() = this == Preflight || this == Writing
+        Unavailable,
     }
 
     internal enum class Status {
-        Checking,
-        CheckFailed,
         Ready,
         Approving,
         ApprovalFailed,
         Allowed,
         Continuing,
-        FollowupUnconfirmed,
-        FollowupRefused,
+        FollowupFailed,
         FollowupRejected,
         FollowupRevoked,
         Continued,
@@ -112,17 +101,20 @@ internal constructor(
     ) {
         val directoryFailed: Boolean
             get() =
-                (status.canRequestGrant || status == Status.Allowed) &&
-                    directoryStatus == DirectoryStatus.Failed
+                (status.canRequestGrant ||
+                    status == Status.Allowed ||
+                    status == Status.FollowupFailed) && directoryStatus == DirectoryStatus.Failed
 
         val canAllow: Boolean
             get() = available && status.canRequestGrant && directoryStatus == DirectoryStatus.Ready
 
         val canCancel: Boolean
-            get() = status == Status.CheckFailed || status.canRequestGrant
+            get() = status.canRequestGrant
 
         val canContinue: Boolean
-            get() = status == Status.Allowed && directoryStatus == DirectoryStatus.Ready
+            get() =
+                (status == Status.Allowed || status == Status.FollowupFailed) &&
+                    directoryStatus == DirectoryStatus.Ready
     }
 
     internal data class Entry(
@@ -149,11 +141,8 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(Snapshot(evaluatedAt = clock.now()))
     private var directoryInvalidated = false
-    private var refreshReceipts = false
-    private val checkAgain = mutableSetOf<RemoteDeviceRequest>()
     private var directoryEpoch = 0L
     private var lastPublishedEpoch = 0L
-    private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
     private val retention = ConversationCardTracker<Pair<String, String>>(scope)
     internal val state = mutable.asStateFlow()
@@ -182,36 +171,10 @@ internal constructor(
             .distinctUntilChanged()
     }
 
-    init {
-        scope.launch {
-            // A callback can be persisted after the grant's only directory notification.
-            var matches = emptySet<RemoteDeviceRequest>()
-            history?.collect { ui ->
-                val next =
-                    if (visible.keys.isEmpty()) emptySet()
-                    else
-                        visible.keys.filterTo(mutableSetOf()) {
-                            it.callbackPrompt != null &&
-                                it.threadId == ui.thread?.id &&
-                                ui.transcript?.persistedIds?.contains(it.actionId) == true
-                        }
-                for (request in next) if (request !in matches) checkReceipt(request)
-                matches = next
-            }
-        }
-    }
-
     internal fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && !changes.remoteDevices) return
         if (!hasVisibleRequest()) return
-        refreshReceipts = true
         invalidateDirectory()
-        val snapshot = mutable.value
-        for (request in visible.keys) {
-            if (snapshot.entryFor(request)?.followup == FollowupState.Unconfirmed) {
-                prepare(request)
-            }
-        }
     }
 
     internal fun activate(request: RemoteDeviceRequest) {
@@ -220,75 +183,23 @@ internal constructor(
         retention.markActive(request.key)
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
-        if (firstVisibleCard) invalidateDirectory()
-        updateExpiry()
-        prepare(request)
+        if (firstVisibleCard || snapshot.directoryStatus == DirectoryStatus.Initial) {
+            invalidateDirectory()
+        }
+        if (snapshot.entryFor(request) == null) updateEntry(request) { it }
     }
 
     internal fun deactivate(request: RemoteDeviceRequest) {
         visible.leave(request)
-        updateExpiry()
         pruneInactive(request.key)
     }
 
     private fun hasVisibleRequest(): Boolean =
         visible.keys.any { !mutable.value.isPermanentlyUnavailable(it) }
 
-    // An explicit Allow can still be waiting for the directory after the card leaves.
     private fun needsDirectory(): Boolean =
-        hasVisibleRequest() || mutable.value.entries.values.any { it.approval.isSubmitting }
-
-    private fun prepare(request: RemoteDeviceRequest) {
-        val snapshot = mutable.value
-        if (snapshot.isPermanentlyUnavailable(request)) return
-        if (snapshot.directoryStatus == DirectoryStatus.Initial) refreshDirectory()
-        val entry = snapshot.entryFor(request)
-        val prompt = request.callbackPrompt
-        when {
-            entry?.followup == FollowupState.Unconfirmed && prompt != null ->
-                startFollowup(request, prompt, recheckGrant = true)
-            prompt == null -> if (entry == null) updateEntry(request) { it }
-            else -> checkReceipt(request)
-        }
-    }
-
-    private fun checkReceipt(request: RemoteDeviceRequest) {
-        val snapshot = mutable.value
-        if (request.callbackPrompt == null || snapshot.isPermanentlyUnavailable(request)) return
-        val entry = snapshot.entryFor(request)
-        val approval = entry?.approval ?: ApprovalState.Idle
-        if (approval != ApprovalState.Idle && approval != ApprovalState.Failed) return
-        val followup = entry?.followup ?: FollowupState.Idle
-        if (followup == FollowupState.Checking) {
-            checkAgain.add(request)
-            return
-        }
-        if (!followup.canCheckReceipt) return
-        updateEntry(request) { it.copy(followup = FollowupState.Checking) }
-        scope.launch {
-            var resolved: FollowupState
-            do {
-                resolved =
-                    try {
-                        readWithBoundedRetry({ scope.isActive }) {
-                            if (request !in visible.keys) return@readWithBoundedRetry followup
-                            continuation
-                                .receipt(request.threadId, request.actionId)
-                                ?.toFollowupState() ?: FollowupState.Ready
-                        }
-                    } catch (failure: ApiFailure) {
-                        reportSessionFailure(failure)
-                        FollowupState.CheckFailed
-                    }
-            } while (
-                checkAgain.remove(request) &&
-                    resolved != FollowupState.Sent &&
-                    !resolved.isFinalReceipt &&
-                    request in visible.keys
-            )
-            updateEntry(request) { it.copy(followup = resolved) }
-        }
-    }
+        hasVisibleRequest() ||
+            mutable.value.entries.values.any { it.approval == ApprovalState.Submitting }
 
     private fun invalidateDirectory() {
         if (mutable.value.directoryStatus == DirectoryStatus.Loading) directoryInvalidated = true
@@ -332,7 +243,6 @@ internal constructor(
                         else -> DirectoryStatus.Ready
                     }
                 publishDirectory(devices, status)
-                if (!readAgain && refreshReceipts) refreshVisibleReceipts()
             } while (readAgain && scope.isActive)
         }
     }
@@ -351,22 +261,6 @@ internal constructor(
         return devices
     }
 
-    private fun refreshVisibleReceipts() {
-        refreshReceipts = false
-        val snapshot = mutable.value
-        val now = clock.now()
-        for (request in visible.keys) {
-            if (
-                snapshot.entryFor(request)?.followup == FollowupState.CheckFailed ||
-                    snapshot.directoryStatus == DirectoryStatus.Failed ||
-                    snapshot.devices[request.deviceId]?.hasActiveAccess(request.service, now) ==
-                        true
-            ) {
-                checkReceipt(request)
-            }
-        }
-    }
-
     private fun publishDirectory(devices: Map<String, DirectoryDevice>, status: DirectoryStatus) {
         val now = clock.now()
         val snapshot = mutable.value
@@ -376,80 +270,36 @@ internal constructor(
                 directoryStatus = status,
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
             )
-        updateExpiry()
-    }
-
-    private fun updateExpiry() {
-        expiry?.cancel()
-        expiry = null
-        val now = clock.now()
-        if (now > mutable.value.evaluatedAt) mutable.update { it.copy(evaluatedAt = now) }
-        val snapshot = mutable.value
-        val deadline =
-            visible.keys
-                .asSequence()
-                .filter { !snapshot.isPermanentlyUnavailable(it) }
-                .mapNotNull { req ->
-                    snapshot.devices[req.deviceId]
-                        ?.policyStatus(req.service)
-                        ?.takeIf { it.isActiveAt(now) }
-                        ?.expiresAt
-                }
-                .filter { it > now }
-                .minOrNull() ?: return
-        expiry = scope.launch {
-            delay(deadline - now)
-            expiry = null
-            updateExpiry()
-        }
     }
 
     internal fun continueAccess(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt ?: return
         if (currentState(request, clock.now()).canContinue) {
-            startFollowup(request, prompt, recheckGrant = true)
+            startFollowup(request, prompt)
         }
     }
 
     internal fun allow(request: RemoteDeviceRequest) {
         val current = currentState(request, clock.now())
-        if (current.status == Status.Allowed) {
+        if (current.status == Status.Allowed || current.status == Status.FollowupFailed) {
             continueAccess(request)
             return
         }
         if (!current.canAllow) return
         val previousApproval = mutable.value.entryFor(request)?.approval ?: ApprovalState.Idle
-        updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
-        continuation.launchWithReceipt(
-            scope,
-            request.threadId,
-            request.actionId.takeIf { request.callbackPrompt != null },
-        ) { input ->
-            val receipt =
-                try {
-                    input?.receipt()
-                } catch (failure: ApiFailure) {
-                    updateEntry(request) {
-                        it.copy(approval = ApprovalState.Idle, followup = FollowupState.CheckFailed)
-                    }
-                    reportSessionFailure(failure)
-                    return@launchWithReceipt
+        updateEntry(request) { it.copy(approval = ApprovalState.Submitting) }
+        scope.launch {
+            val recorded =
+                request.callbackPrompt?.let {
+                    continuation.recorded(request.threadId, request.actionId)
                 }
-            val beforeGrant =
-                if (receipt == null) mutable.first { it.directoryStatus != DirectoryStatus.Loading }
-                else null
-            val recorded = receipt ?: input?.capture()
-            if (recorded != null || beforeGrant == null) {
-                if (recorded != null) {
-                    updateEntry(request) {
-                        it.copy(
-                            approval = ApprovalState.Idle,
-                            followup = recorded.toFollowupState(),
-                        )
-                    }
+            if (recorded != null) {
+                updateEntry(request) {
+                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
                 }
-                return@launchWithReceipt
+                return@launch
             }
+            val beforeGrant = mutable.first { it.directoryStatus != DirectoryStatus.Loading }
             val device = beforeGrant.devices[request.deviceId]
             val policy =
                 if (beforeGrant.directoryStatus == DirectoryStatus.Ready) {
@@ -457,14 +307,13 @@ internal constructor(
                 } else null
             if (device == null || policy == null) {
                 updateEntry(request) { it.copy(approval = previousApproval) }
-                return@launchWithReceipt
+                return@launch
             }
             if (policy.isActiveAt(clock.now())) {
-                settleGrant(request, input, recheckGrant = true)
-                return@launchWithReceipt
+                settleGrant(request)
+                return@launch
             }
             val target = device.approvalTarget(request.service)
-            updateEntry(request) { it.copy(approval = ApprovalState.Writing) }
             try {
                 if (target != null) {
                     remoteDevices.approveRemoteDeviceService(
@@ -472,8 +321,30 @@ internal constructor(
                         target,
                         request.threadId,
                     )
-                    reconcileServiceApproval(request, input, notFound = false)
-                    return@launchWithReceipt
+                    val freshDevices =
+                        try {
+                            refreshDirectoryNow()
+                        } catch (readFailure: ApiFailure) {
+                            if (mutable.value.directoryStatus == DirectoryStatus.Loading) {
+                                if (hasVisibleRequest()) directoryInvalidated = true
+                            } else {
+                                mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
+                            }
+                            updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                            reportSessionFailure(readFailure)
+                            return@launch
+                        }
+                    if (
+                        freshDevices[request.deviceId]?.hasActiveAccess(
+                            request.service,
+                            clock.now(),
+                        ) == true
+                    ) {
+                        settleGrant(request)
+                    } else {
+                        updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                    }
+                    return@launch
                 }
                 val confirmed =
                     remoteDevices.approveRemoteConnection(request.threadId, request.deviceId)
@@ -494,151 +365,31 @@ internal constructor(
                         snapshot.directoryStatus,
                     )
                 }
-                if (
-                    hasVisibleRequest() &&
-                        (snapshot.directoryStatus != DirectoryStatus.Ready ||
-                            snapshot.devices !== beforeGrant.devices)
-                ) {
-                    invalidateDirectory()
-                }
+                settleGrant(request)
             } catch (failure: ApiFailure) {
-                if (target != null && failure is ApiFailure.Http && failure.status == 404) {
-                    reconcileServiceApproval(request, input, notFound = true)
-                    return@launchWithReceipt
-                }
                 val httpStatus = (failure as? ApiFailure.Http)?.status
-                val active =
-                    mutable.value.devices[request.deviceId]?.hasActiveAccess(
-                        request.service,
-                        clock.now(),
-                    ) == true
-                when {
-                    httpStatus == 400 || httpStatus == 403 || httpStatus == 404 -> {
-                        updateEntry(request) { it.copy(approval = ApprovalState.Unavailable) }
-                        reportSessionFailure(failure)
-                    }
-                    failure.canRetryUnexecutedWrite() ||
-                        failure.definitivelyRejectedWrite() ||
-                        failure.isWorkspaceSessionFailure() -> {
-                        updateEntry(request) { it.copy(approval = ApprovalState.Failed) }
-                        reportSessionFailure(failure)
-                    }
-                    active -> {
-                        updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
-                        if (!refreshReceipts && request in visible.keys) checkReceipt(request)
-                    }
-                    else -> reconcileAmbiguousApproval(request, input)
-                }
-                return@launchWithReceipt
-            }
-            settleGrant(request, input, recheckGrant = false)
-        }
-    }
-
-    private suspend fun reconcileAmbiguousApproval(
-        request: RemoteDeviceRequest,
-        input: ChatActionContinuation.Input?,
-    ) {
-        updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
-        val freshDevices =
-            try {
-                refreshDirectoryNow()
-            } catch (readFailure: ApiFailure) {
-                val recorded = input?.capture()
-                updateEntry(request) {
-                    if (recorded != null) {
-                        it.copy(
-                            approval = ApprovalState.Idle,
-                            followup = recorded.toFollowupState(),
-                        )
-                    } else {
-                        it.copy(approval = ApprovalState.Failed)
-                    }
-                }
-                reportSessionFailure(readFailure)
-                return
-            }
-        val recorded = input?.capture()
-        when {
-            recorded != null ->
-                updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
-                }
-            freshDevices[request.deviceId]?.hasActiveAccess(request.service, clock.now()) == true ->
-                settleGrant(request, input, recheckGrant = false)
-            else -> updateEntry(request) { it.copy(approval = ApprovalState.Failed) }
-        }
-    }
-
-    private suspend fun reconcileServiceApproval(
-        request: RemoteDeviceRequest,
-        input: ChatActionContinuation.Input?,
-        notFound: Boolean,
-    ) {
-        updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
-        val freshDevices =
-            try {
-                refreshDirectoryNow()
-            } catch (readFailure: ApiFailure) {
-                if (!notFound) {
-                    if (mutable.value.directoryStatus == DirectoryStatus.Loading) {
-                        if (hasVisibleRequest()) directoryInvalidated = true
-                    } else {
-                        mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
-                    }
-                }
-                val recorded = input?.capture()
-                updateEntry(request) {
-                    if (recorded != null) {
-                        it.copy(
-                            approval = ApprovalState.Idle,
-                            followup = recorded.toFollowupState(),
-                        )
-                    } else {
-                        it.copy(
-                            approval = if (notFound) ApprovalState.Failed else ApprovalState.Idle,
-                            followup =
-                                if (!notFound && request.callbackPrompt != null) {
-                                    FollowupState.Unconfirmed
-                                } else it.followup,
-                        )
-                    }
-                }
-                reportSessionFailure(readFailure)
-                return
-            }
-        val policy = freshDevices[request.deviceId]?.policyStatus(request.service)
-        val recorded = input?.capture()
-        when {
-            recorded != null ->
-                updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
-                }
-            policy?.isActiveAt(clock.now()) == true ->
-                settleGrant(request, input, recheckGrant = notFound)
-            else -> {
                 val next =
-                    if (notFound && policy != null) ApprovalState.Unavailable
-                    else ApprovalState.Idle
+                    if (httpStatus == 400 || httpStatus == 403 || httpStatus == 404) {
+                        ApprovalState.Unavailable
+                    } else {
+                        ApprovalState.Failed
+                    }
                 updateEntry(request) { it.copy(approval = next) }
+                reportSessionFailure(failure)
             }
         }
     }
 
-    private fun settleGrant(
-        request: RemoteDeviceRequest,
-        input: ChatActionContinuation.Input?,
-        recheckGrant: Boolean,
-    ) {
+    private fun settleGrant(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt
-        val recorded = input?.capture()
+        val recorded = prompt?.let { continuation.recorded(request.threadId, request.actionId) }
         when {
             prompt == null -> updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
             recorded != null ->
                 updateEntry(request) {
                     it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
                 }
-            else -> startFollowup(request, prompt, recheckGrant)
+            else -> startFollowup(request, prompt)
         }
     }
 
@@ -648,42 +399,19 @@ internal constructor(
         }
     }
 
-    private fun startFollowup(request: RemoteDeviceRequest, prompt: String, recheckGrant: Boolean) {
+    private fun startFollowup(request: RemoteDeviceRequest, prompt: String) {
         updateEntry(request) {
             it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
         }
-        scope.launch { continueChat(request, prompt, recheckGrant) }
-    }
-
-    private suspend fun continueChat(
-        request: RemoteDeviceRequest,
-        prompt: String,
-        recheckGrant: Boolean,
-    ) {
-        val delivery =
+        scope.launch {
             try {
-                continuation.sendAutomatically(
-                    request.threadId,
-                    request.actionId,
-                    prompt,
-                    visible,
-                    request,
-                    recheck = recheckGrant,
-                ) {
-                    remoteDevices.remoteDeviceDirectory().devices.any {
-                        it.id == request.deviceId &&
-                            it.hasActiveAccess(request.service, clock.now())
-                    }
-                }
+                val delivery = continuation.send(request.threadId, request.actionId, prompt)
+                updateEntry(request) { it.copy(followup = delivery.toFollowupState()) }
+                if (delivery == FollowupDelivery.Sent) onContinuationAccepted(request.threadId)
             } catch (failure: ApiFailure) {
-                updateEntry(request) { it.copy(followup = FollowupState.Unconfirmed) }
+                updateEntry(request) { it.copy(followup = FollowupState.Failed) }
                 reportSessionFailure(failure)
-                return
             }
-        updateEntry(request) { it.copy(followup = delivery.toFollowupState()) }
-        if (delivery == FollowupDelivery.Sent) onContinuationAccepted(request.threadId)
-        if (delivery == FollowupDelivery.PrerequisiteLost && request in visible.keys) {
-            invalidateDirectory()
         }
     }
 
@@ -702,14 +430,14 @@ internal constructor(
         val snapshot = mutable.value
         val entry = snapshot.entries[key] ?: return
         if (visible.keys.any { it.key == key }) return
-        if (entry.approval.isSubmitting || entry.followup.isPending) {
+        if (entry.approval == ApprovalState.Submitting || entry.followup == FollowupState.Sending) {
             retention.markActive(key)
             return
         }
         val retain =
             entry.approval == ApprovalState.Cancelled ||
                 entry.approval == ApprovalState.Unavailable ||
-                entry.followup.isSettled
+                entry.followup.isReceipt
         val evicted = retention.keyToEvict(key, retain) ?: return
         mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
@@ -739,20 +467,15 @@ internal constructor(
         val status =
             when {
                 conflicting || approval == ApprovalState.Unavailable -> Status.Unavailable
-                approval.isSubmitting -> Status.Approving
+                approval == ApprovalState.Submitting -> Status.Approving
                 followup == FollowupState.Sending -> Status.Continuing
-                followup == FollowupState.Unconfirmed -> Status.FollowupUnconfirmed
                 followup == FollowupState.Sent -> Status.Continued
-                followup == FollowupState.Refused -> Status.FollowupRefused
                 followup == FollowupState.Rejected -> Status.FollowupRejected
                 followup == FollowupState.Revoked -> Status.FollowupRevoked
                 approval == ApprovalState.Cancelled -> Status.Cancelled
-                followup == FollowupState.Checking ||
-                    request.callbackPrompt != null && followup == FollowupState.Idle ->
-                    Status.Checking
                 snapshot.directoryStatus == DirectoryStatus.Ready && !available ->
                     Status.Unavailable
-                followup == FollowupState.CheckFailed -> Status.CheckFailed
+                activeAccess && followup == FollowupState.Failed -> Status.FollowupFailed
                 activeAccess -> Status.Allowed
                 approval == ApprovalState.Failed -> Status.ApprovalFailed
                 else -> Status.Ready

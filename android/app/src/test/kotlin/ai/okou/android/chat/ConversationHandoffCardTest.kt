@@ -177,19 +177,15 @@ class ConversationHandoffCardTest {
     }
 
     @Test
-    fun walletConsentKeepsContinueAfterAnUnconfirmedSendAndDoesNotSendOnResume() {
+    fun walletConsentKeepsContinueAfterAFailedSendAndDoesNotAutoSendOnResume() {
         ChatListApiFixture().use { fixture ->
             val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-            val releaseVerification = CountDownLatch(1)
             val releaseSend = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
             val composer =
                 object : ChatComposerService by TestChatComposerService() {
                     val sent = mutableListOf<String?>()
-
-                    override suspend fun observeInput(threadId: String, eventId: String) =
-                        InputObservation(threadId, eventId, null)
 
                     override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                         sent += request.clientEventId
@@ -199,8 +195,7 @@ class ConversationHandoffCardTest {
                 }
             fixture.commandResponse = { request ->
                 if (request.path == "/api/wallet/connect/status") {
-                    if (reads.incrementAndGet() == 2)
-                        check(releaseVerification.await(10, TimeUnit.SECONDS))
+                    reads.incrementAndGet()
                     jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
                 } else null
             }
@@ -213,28 +208,23 @@ class ConversationHandoffCardTest {
                 render(fixture, "[Authorize Link Wallet]($url)", composer)
                 waitFor("Authorized")
                 tap("Continue")
-                compose.waitUntil(10_000) { reads.get() == 2 }
-                assertChecking()
-
-                releaseVerification.countDown()
                 compose.waitUntil(timeoutMillis = 10_000) {
                     compose.runOnIdle { composer.sent.isNotEmpty() }
                 }
                 assertChecking()
             } finally {
-                releaseVerification.countDown()
                 releaseSend.complete(Unit)
             }
-            val unconfirmed = "Access allowed. Couldn’t confirm the follow-up."
-            waitFor(unconfirmed)
-            assertStatusColor(unconfirmed, colors.onSurfaceVariant)
+            val failed = "Access allowed. Couldn’t confirm the follow-up."
+            waitFor(failed)
+            assertStatusColor(failed, colors.error)
             compose.onNodeWithText("Continue").assertIsEnabled()
             val beforeResume = reads.get()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitUntil(timeoutMillis = 10_000) { reads.get() > beforeResume }
-            waitFor(unconfirmed)
+            waitFor(failed)
             compose.onNodeWithText("Continue").assertIsEnabled()
             assertEquals(listOf(authorizationId), composer.sent)
         }
@@ -337,12 +327,12 @@ class ConversationHandoffCardTest {
                     jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
                 } else null
             }
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun observeInput(threadId: String, eventId: String) =
-                        InputObservation(threadId, eventId, null)
-                }
-            render(fixture, "[Authorize Link Wallet]($url)", composer, history = history)
+            render(
+                fixture,
+                "[Authorize Link Wallet]($url)",
+                TestChatComposerService(),
+                history = history,
+            )
             waitFor("Authorized")
             compose.onNodeWithText("Continue").assertIsEnabled()
 

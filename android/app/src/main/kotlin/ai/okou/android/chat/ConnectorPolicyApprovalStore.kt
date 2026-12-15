@@ -3,7 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
@@ -14,25 +16,37 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberApprovalReview
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 internal class ConnectorPolicyApprovalStore(
     private val service: ConnectorService,
-    session: ConnectorCardSession,
+    composer: ChatComposerService,
+    private val onAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
+    private val overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
     private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    private val history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsChanged: (String) -> Unit = {},
-) : ConnectorCardStore<ConnectorPolicyApprovalStore.Entry>(session) {
+    private val claims: ConnectorCardClaims = ConnectorCardClaims(),
+) {
     internal data class PermissionRow(
         val permission: Permission,
         val connectorLabel: String,
@@ -58,11 +72,11 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     data class Entry(
-        override val request: ConnectorConversationRequest,
-        override val phase: Phase = Phase.Initial,
-        override val followup: FollowupState = FollowupState.Idle,
+        val request: ConnectorConversationRequest,
+        val phase: Phase = Phase.Initial,
+        val followup: FollowupState = FollowupState.Idle,
         val review: Review? = null,
-    ) : ConnectorCardEntry {
+    ) {
         val action = request.action as Policy
         val member
             get() = (review as? Review.Member)?.account
@@ -76,10 +90,7 @@ internal class ConnectorPolicyApprovalStore(
         val selectedDuration
             get() = (review as? Review.Rules)?.duration
 
-        override val retainWhenHidden
-            get() = selectedDuration != null
-
-        override val followupPrompt: String?
+        val followupPrompt: String?
             get() {
                 val prompt = request.prompt ?: return null
                 if (action !is MemberApproval) return prompt
@@ -112,6 +123,11 @@ internal class ConnectorPolicyApprovalStore(
                 }
     }
 
+    private val continuation = ChatActionContinuation(composer, history)
+    private val cards = ConversationCardTracker<String>(scope)
+    private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
+    val entries = mutable.asStateFlow()
+    private val activeReads = mutableSetOf<String>()
     private val actions = service.conversation
     private val permissionExpiries = mutableMapOf<String, Job>()
 
@@ -122,6 +138,25 @@ internal class ConnectorPolicyApprovalStore(
                 val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
                 refreshVisible { id, entry -> id != sourceCardId && entry.action is Permissions }
             }
+        }
+    }
+
+    fun currentEntry(id: String): Entry? = entries.value[id]?.let { reconcileEntry(id, it) }
+
+    fun observeEntry(id: String): Flow<Entry?> =
+        mutable.observeEntry(id, null, history) { entry, ui ->
+            entry?.let { reconcileEntry(id, it, ui) }
+        }
+
+    internal fun activate(id: String, request: ConnectorConversationRequest) {
+        if (!cards.activate(id)) return
+        prepare(id, request)
+    }
+
+    fun deactivate(id: String) {
+        if (cards.deactivate(id)) {
+            permissionExpiries.remove(id)?.cancel()
+            pruneInactive(id)
         }
     }
 
@@ -158,17 +193,79 @@ internal class ConnectorPolicyApprovalStore(
         }
     }
 
-    override fun onHidden(id: String) {
-        permissionExpiries.remove(id)?.cancel()
-        super.onHidden(id)
+    private fun refreshVisible(matches: (String, Entry) -> Boolean) {
+        for (id in cards.visibleKeys) {
+            val entry = entries.value[id] ?: continue
+            if (matches(id, entry)) prepare(id, entry.request)
+        }
     }
 
-    override fun initial(request: ConnectorConversationRequest) = Entry(request)
+    private fun prepare(id: String, request: ConnectorConversationRequest) {
+        val existing = currentEntry(id)
+        if (existing != null && existing.request != request) return
+        if (!claims.claim(id, request)) {
+            if (existing == null) put(id, Entry(request, phase = Phase.Unavailable))
+            return
+        }
+        val entry = existing ?: Entry(request)
+        if (publishRecorded(id, entry)) return
+        if (entry.followup == FollowupState.Sending) {
+            cards.requestPending(id)
+            return
+        }
+        if (entry.followup.isReceipt || entry.followup == FollowupState.Failed) return
+        when (entry.phase) {
+            Phase.Reading,
+            Phase.CheckingPolicy,
+            Phase.Applying -> {
+                cards.requestPending(id)
+                return
+            }
+            Phase.Initial,
+            Phase.ReadFailed,
+            Phase.Ready,
+            Phase.ApplyFailed -> Unit
+            Phase.Applied,
+            Phase.Unavailable -> if (request.action !is Permissions) return
+        }
+        activeReads.add(id)
+        put(id, entry.copy(phase = Phase.Reading))
+        scope.launch {
+            try {
+                val loaded =
+                    readWithBoundedRetry({ scope.isActive }) {
+                        if (!cards.isVisible(id)) return@readWithBoundedRetry entry
+                        load(entry)
+                    }
+                val current = entries.value[id] ?: return@launch
+                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                    put(id, loaded)
+                }
+            } catch (error: ApiFailure) {
+                val current = entries.value[id]
+                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle)
+                    return@launch
+                put(
+                    id,
+                    entry.copy(
+                        phase =
+                            when {
+                                error.isConnectorUnavailable() -> Phase.Unavailable
+                                entry.phase == Phase.ApplyFailed && error.isTransientApiFailure() ->
+                                    Phase.ApplyFailed
+                                else -> Phase.ReadFailed
+                            },
+                    ),
+                )
+                report(error)
+            } finally {
+                activeReads.remove(id)
+                drainRefresh(id, request)
+            }
+        }
+    }
 
-    override fun Entry.withStatus(phase: Phase, followup: FollowupState) =
-        copy(phase = phase, followup = followup)
-
-    override suspend fun load(entry: Entry): Entry =
+    private suspend fun load(entry: Entry): Entry =
         readPolicyReview(entry, loadBranding = true)?.let { review ->
             review.copy(
                 phase =
@@ -254,7 +351,7 @@ internal class ConnectorPolicyApprovalStore(
         reviewed: Entry,
         duration: PermissionDuration? = null,
     ) {
-        val entry = entries.value[id] ?: return
+        val entry = currentEntry(id) ?: return
         if (
             entry != reviewed ||
                 entry.followup != FollowupState.Idle ||
@@ -264,19 +361,17 @@ internal class ConnectorPolicyApprovalStore(
         val action = entry.action
         val changesConfirmed = reviewed.needsPolicyChange
         if (!changesConfirmed && entry.request.prompt == null) return
+        if (publishRecorded(id, entry)) return
         val reviewedPermissions = reviewed.permissionsNeedingChange
         val pending = entry.copy(phase = Phase.CheckingPolicy)
         put(id, pending)
-        val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
+        scope.launch {
             try {
-                if (publishReceipt(id, pending, input?.receipt())) return@launchWithReceipt
                 val review = readPolicyReview(pending)
-                if (publishReceipt(id, review ?: pending, input?.capture()))
-                    return@launchWithReceipt
+                if (publishRecorded(id, review ?: pending)) return@launch
                 if (review == null) {
                     put(id, pending.copy(phase = Phase.Unavailable))
-                    return@launchWithReceipt
+                    return@launch
                 }
                 val pendingPermissions = review.permissionsNeedingChange
                 val needsNewConfirmation =
@@ -286,7 +381,7 @@ internal class ConnectorPolicyApprovalStore(
                     }
                 if (needsNewConfirmation) {
                     put(id, review.copy(phase = Phase.Ready))
-                    return@launchWithReceipt
+                    return@launch
                 }
                 put(id, review)
                 if (review.needsPolicyChange) {
@@ -311,7 +406,6 @@ internal class ConnectorPolicyApprovalStore(
                         is Permissions ->
                             applyPermissions(
                                 id,
-                                input,
                                 pendingPermissions,
                                 action.allow,
                                 review.selectedDuration ?: duration ?: action.duration,
@@ -319,28 +413,72 @@ internal class ConnectorPolicyApprovalStore(
                     }
                 }
                 val applied = entries.value.getValue(id)
-                if (!publishReceipt(id, applied, input?.capture())) {
-                    complete(
-                        id,
-                        if (applied.request.prompt == null) applied.withDuration(null) else applied,
-                    ) {
-                        action is Permissions &&
-                            applied.permissions.withActiveGrants(clock.now()).any {
-                                it.allowed != action.allow
-                            }
-                    }
+                if (publishRecorded(id, applied)) return@launch
+                if (
+                    action is Permissions &&
+                        applied.permissions.withActiveGrants(clock.now()).any {
+                            it.allowed != action.allow
+                        }
+                ) {
+                    put(id, applied.withDuration(null).copy(phase = Phase.Ready))
+                    return@launch
+                }
+                val target =
+                    if (applied.request.prompt == null) applied.withDuration(null) else applied
+                val prompt = target.followupPrompt
+                if (prompt == null) {
+                    put(id, target.copy(phase = Phase.Applied))
+                } else {
+                    put(id, target.copy(phase = Phase.Applied, followup = FollowupState.Sending))
+                    sendFollowup(id, target, prompt)
                 }
             } catch (error: ApiFailure) {
-                failAction(id, input, error)
+                val current = entries.value.getValue(id)
+                if (!publishRecorded(id, current)) {
+                    val phase =
+                        when {
+                            error.isConnectorUnavailable() -> Phase.Unavailable
+                            current.phase == Phase.Applying -> Phase.ApplyFailed
+                            else -> Phase.ReadFailed
+                        }
+                    put(id, current.copy(phase = phase))
+                }
+                report(error)
             } finally {
                 drainRefresh(id, entry.request)
             }
         }
     }
 
+    internal fun retryFollowup(id: String) {
+        val entry = currentEntry(id) ?: return
+        if (entry.phase != Phase.Applied || entry.followup != FollowupState.Failed) return
+        val prompt = entry.followupPrompt ?: return
+        if (publishRecorded(id, entry)) return
+        put(id, entry.copy(followup = FollowupState.Sending))
+        scope.launch {
+            try {
+                sendFollowup(id, entry, prompt)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
+    private suspend fun sendFollowup(id: String, entry: Entry, prompt: String) {
+        try {
+            val delivery = continuation.send(entry.request.threadId, id, prompt)
+            val published =
+                put(id, entry.copy(phase = Phase.Applied, followup = delivery.toFollowupState()))
+            if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
+        } catch (error: ApiFailure) {
+            put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Failed))
+            report(error)
+        }
+    }
+
     private suspend fun applyPermissions(
         id: String,
-        input: ChatActionContinuation.Input?,
         pending: Set<Permission>,
         allow: Boolean,
         duration: PermissionDuration,
@@ -349,7 +487,12 @@ internal class ConnectorPolicyApprovalStore(
         val applying = review.withDuration(duration.takeIf { allow }).copy(phase = Phase.Applying)
         put(id, applying)
         for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
-            if (input?.capture() != null) break
+            if (
+                review.request.prompt != null &&
+                    continuation.recorded(review.request.threadId, id) != null
+            ) {
+                break
+            }
             val (slug, items) = group
             val permissions = items.map { it.name }
             val rules =
@@ -388,42 +531,91 @@ internal class ConnectorPolicyApprovalStore(
         }
     }
 
-    override suspend fun verifyFollowup(entry: Entry): Entry {
-        val review = readPolicyReview(entry)
-        return when {
-            review == null -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
-            review.needsPolicyChange ->
-                review
-                    .withDuration(null)
-                    .copy(
-                        phase = Phase.Ready,
-                        followup = FollowupState.Idle,
-                    )
-            else -> review.copy(phase = Phase.Applied, followup = FollowupState.Sending)
-        }
+    private fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (cards.takePending(id) && cards.isVisible(id)) prepare(id, request)
+        pruneInactive(id)
     }
 
-    override fun put(id: String, entry: Entry): Entry {
-        if (entry.action !is Permissions) return super.put(id, entry)
-        val now = clock.now()
-        val current =
-            entry.withPermissions(
-                if (entry.phase == Phase.Unavailable) emptyList()
-                else entry.permissions.withActiveGrants(now),
-            )
-        val expired =
-            if (
-                current.phase == Phase.Applied &&
-                    current.followup == FollowupState.Idle &&
-                    current.needsPolicyChange
-            ) {
-                current.copy(phase = Phase.Ready)
+    private fun publishRecorded(id: String, entry: Entry): Boolean {
+        if (entry.request.prompt == null) return false
+        val recorded = continuation.recorded(entry.request.threadId, id) ?: return false
+        put(id, entry.copy(phase = Phase.Applied, followup = entry.followup.reconcile(recorded)))
+        return true
+    }
+
+    private fun reconcileEntry(
+        id: String,
+        entry: Entry,
+        ui: ConversationUiState? = history?.value,
+    ): Entry {
+        if (
+            entry.request.prompt == null ||
+                entry.phase == Phase.CheckingPolicy ||
+                entry.phase == Phase.Applying ||
+                entry.phase == Phase.Unavailable
+        ) {
+            return entry
+        }
+        val next = entry.followup.reconcile(continuation.recorded(entry.request.threadId, id, ui))
+        if (next == entry.followup) return entry
+        return entry.copy(phase = Phase.Applied, followup = next)
+    }
+
+    private fun put(id: String, entry: Entry): Entry {
+        val prepared =
+            if (entry.action is Permissions) {
+                val now = clock.now()
+                val current =
+                    entry.withPermissions(
+                        if (entry.phase == Phase.Unavailable) emptyList()
+                        else entry.permissions.withActiveGrants(now),
+                    )
+                if (
+                    current.phase == Phase.Applied &&
+                        current.followup == FollowupState.Idle &&
+                        current.needsPolicyChange
+                ) {
+                    current.copy(phase = Phase.Ready)
+                } else {
+                    current
+                }
             } else {
-                current
+                entry
             }
-        val settled = super.put(id, expired)
-        schedulePermissionExpiry(id, settled, now)
+        val settled = reconcileEntry(id, prepared)
+        mutable.update { if (it[id] == settled) it else it + (id to settled) }
+        cards.markActive(id)
+        if (settled.action is Permissions) schedulePermissionExpiry(id, settled, clock.now())
         return settled
+    }
+
+    private fun pruneInactive(id: String) {
+        val entry = currentEntry(id) ?: return
+        if (
+            cards.isVisible(id) ||
+                id in activeReads ||
+                cards.hasPending(id) ||
+                entry.followup == FollowupState.Sending
+        ) {
+            return
+        }
+        val review = overlays.active
+        val retain =
+            when {
+                entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
+                entry.phase in setOf(Phase.CheckingPolicy, Phase.Applying, Phase.ApplyFailed) ->
+                    return
+                entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
+                review is ConversationCardOverlay.Permissions && review.id == id -> true
+                else -> entry.selectedDuration != null
+            }
+        val evicted = cards.keyToEvict(id, retain) ?: return
+        var removed: Entry? = null
+        mutable.update { current ->
+            removed = current[evicted]
+            current - evicted
+        }
+        removed?.let { claims.release(evicted, it.request) }
     }
 
     private fun List<PermissionRow>.withActiveGrants(now: Instant): List<PermissionRow> {
@@ -436,7 +628,7 @@ internal class ConnectorPolicyApprovalStore(
     private fun schedulePermissionExpiry(id: String, entry: Entry, now: Instant) {
         permissionExpiries.remove(id)?.cancel()
         if (
-            !isVisible(id) ||
+            !cards.isVisible(id) ||
                 entry.followup != FollowupState.Idle ||
                 entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applied)
         )
@@ -447,5 +639,12 @@ internal class ConnectorPolicyApprovalStore(
             permissionExpiries.remove(id)
             put(id, entry)
         }
+    }
+
+    private fun ApiFailure.isConnectorUnavailable(): Boolean =
+        this is ApiFailure.Http && status in setOf(403, 404)
+
+    private fun report(error: ApiFailure) {
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
