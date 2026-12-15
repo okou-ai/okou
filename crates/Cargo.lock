@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.126.7"
+version = "0.126.8"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1877,7 +1877,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.8.12"
+version = "0.8.13"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.269.21"
+version = "0.269.22"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3897,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.32.14"
+version = "0.32.15"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3969,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.20.19"
+version = "0.20.20"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.9"
+version = "0.37.10"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4120,7 +4120,7 @@ dependencies = [
 
 [[package]]
 name = "runner-rpc-client"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "libc",
  "runner-rpc-proto",
@@ -4132,7 +4132,7 @@ dependencies = [
 
 [[package]]
 name = "runner-rpc-proto"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "proptest",
  "serde",
@@ -4187,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.33.23"
+version = "0.33.24"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4411,7 +4411,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.56.18"
+version = "0.56.19"
 dependencies = [
  "api-contracts",
  "async-trait",
