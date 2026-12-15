@@ -76,7 +76,7 @@ class ImageViewerFirstFrameTest {
                             zoom = rememberZoomState()
                             ImageViewerPage(
                                 source =
-                                    ViewerMediaSource.Remote(
+                                    ViewerMediaSource.Artifact(
                                         preview = preview.value,
                                         model = null,
                                         thumbnail = thumbnail,

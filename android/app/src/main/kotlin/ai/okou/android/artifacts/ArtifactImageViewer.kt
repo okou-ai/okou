@@ -197,10 +197,8 @@ internal fun ImageViewerPage(
 ) {
     val preview = source.preview
     val model = source.model
-    val localState = source.localState
     val thumbnail = source.thumbnail
-    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
-    val hybridReadability = rememberLocalFileReadability(hybridLocal)
+    val localFileState = source.rememberLocalFileState()
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
@@ -208,24 +206,20 @@ internal fun ImageViewerPage(
         rememberEntryFocusPredicate(enabled = true, adjacent, pagingFocus.preserveEntryFocus)
     val showEarlySkeleton = remember { adjacent }
     val unavailable =
-        localState is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
+        (source is ViewerMediaSource.Local && localFileState is LocalFileState.Unavailable) ||
+            preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val remoteOriginal =
         (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
-    val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
+    val useOpeningThumbnail =
+        preview == null || model?.previewStore?.canUseOpeningThumbnail(preview.id) != false
     val sourceFile = remoteOriginal?.source
     DisposableEffect(sourceFile) {
         val pin = sourceFile?.pin?.invoke()
         onDispose { pin?.close() }
     }
-    val localReady =
-        when (source) {
-            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
-            is ViewerMediaSource.Hybrid ->
-                source.localFile.takeIf { hybridReadability == LocalFileReadability.Readable }
-            is ViewerMediaSource.Remote -> null
-        }
+    val localReady = (localFileState as? LocalFileState.Ready)?.file
     val data = (sourceFile?.file ?: localReady).takeUnless { unavailable || originalUnavailable }
     val decoded =
         data
@@ -236,7 +230,7 @@ internal fun ImageViewerPage(
     val original = decoded as? AsyncImagePainter.State.Success
     if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null) {
         LaunchedWhenInteractive(sourceFile) {
-            model?.discardUnreadableImage(preview.id, sourceFile)
+            model?.previewStore?.discardUnreadableImage(preview.id, sourceFile)
         }
     }
     val independentThumbnail =
@@ -277,12 +271,14 @@ internal fun ImageViewerPage(
             zoom.setSubsamplingImage(tileSource.takeIf { original != null })
             val decodedBitmap = (original?.result?.image as? BitmapImage)?.bitmap
             if (preview != null && remoteOriginal != null && decodedBitmap != null)
-                model?.retainDecodedImage(
-                    preview.id,
-                    remoteOriginal,
-                    decodedBitmap,
-                    original.result.memoryCacheKey,
-                )
+                model
+                    ?.previewStore
+                    ?.retainDecodedImage(
+                        preview.id,
+                        remoteOriginal,
+                        decodedBitmap,
+                        original.result.memoryCacheKey,
+                    )
         }
     val problem =
         when {
@@ -312,7 +308,7 @@ internal fun ImageViewerPage(
     val loading =
         when {
             chrome.startupLoading != null -> waiting && chrome.startupLoading
-            model == null || hybridLocal != null ->
+            model == null || localFileState != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
         }
@@ -642,18 +638,6 @@ private fun ImageViewport(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
-}
-
-@Composable
-internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    ViewerStartupPlaceholder(
-        loading = loading,
-        ratio = 4f / 3f,
-        loadingLabel = R.string.artifact_image_loading,
-        tag = "artifact_image_loading_skeleton",
-        modifier = modifier,
-        announce = true,
-    )
 }
 
 @Composable

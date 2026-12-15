@@ -1073,7 +1073,7 @@ internal class OkouLiveTransitionEffectsTest {
                                 Text("Sibling")
                             }
                             VideoViewerPage(
-                                source = ViewerMediaSource.Remote(preview, model = null),
+                                source = ViewerMediaSource.Artifact(preview, model = null),
                                 description = "Clip",
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 active = true,

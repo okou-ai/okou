@@ -142,6 +142,52 @@ internal fun Modifier.viewportPagingFocus(
 }
 
 @Composable
+internal fun ArtifactStartupPlaceholder(
+    mode: ArtifactPreviewMode,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    when (mode) {
+        ArtifactPreviewMode.Image ->
+            ViewerStartupPlaceholder(
+                loading = loading,
+                ratio = 4f / 3f,
+                loadingLabel = R.string.artifact_image_loading,
+                tag = "artifact_image_loading_skeleton",
+                modifier = modifier,
+                announce = true,
+            )
+        ArtifactPreviewMode.Video ->
+            ViewerStartupPlaceholder(
+                loading = loading,
+                ratio = 16f / 9f,
+                loadingLabel = R.string.inline_video_loading,
+                tag = "artifact_video_loading_skeleton",
+                modifier = modifier,
+                announce = true,
+                bottomReservedHeight = VideoControlsBarHeight,
+            )
+        ArtifactPreviewMode.Pdf ->
+            ViewerStartupPlaceholder(
+                loading = loading,
+                ratio = PdfSkeletonAspectRatio,
+                loadingLabel = R.string.artifact_pdf_loading,
+                tag = "artifact_pdf_loading_skeleton",
+                modifier = modifier,
+            )
+        ArtifactPreviewMode.Presentation ->
+            ViewerStartupPlaceholder(
+                loading = loading,
+                ratio = PresentationSkeletonAspectRatio,
+                loadingLabel = R.string.artifact_preview_loading,
+                tag = "artifact_preview_loading",
+                modifier = modifier,
+            )
+        ArtifactPreviewMode.Standard -> Unit
+    }
+}
+
+@Composable
 internal fun ViewerStartupPlaceholder(
     loading: Boolean,
     ratio: Float,
@@ -153,26 +199,8 @@ internal fun ViewerStartupPlaceholder(
 ) {
     val animationScale = rememberSystemAnimationScale()
     val container = modifier.background(MaterialTheme.colorScheme.surface)
-    if (bottomReservedHeight != null) {
-        Column(container) {
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (loading) {
-                    ViewerLoadingSkeleton(
-                        ratio = ratio,
-                        animationScale = animationScale,
-                        announce = announce,
-                        loadingLabel = loadingLabel,
-                        tag = tag,
-                    )
-                }
-            }
-            Spacer(Modifier.fillMaxWidth().heightIn(min = bottomReservedHeight))
-        }
-    } else {
-        BoxWithConstraints(container, contentAlignment = Alignment.Center) {
+    val viewport: @Composable (Modifier) -> Unit = { boxModifier ->
+        BoxWithConstraints(boxModifier, contentAlignment = Alignment.Center) {
             if (loading) {
                 ViewerLoadingSkeleton(
                     ratio = ratio,
@@ -183,5 +211,13 @@ internal fun ViewerStartupPlaceholder(
                 )
             }
         }
+    }
+    if (bottomReservedHeight != null) {
+        Column(container) {
+            viewport(Modifier.weight(1f).fillMaxWidth().clipToBounds())
+            Spacer(Modifier.fillMaxWidth().heightIn(min = bottomReservedHeight))
+        }
+    } else {
+        viewport(container)
     }
 }

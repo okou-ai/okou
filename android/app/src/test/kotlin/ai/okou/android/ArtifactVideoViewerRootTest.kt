@@ -810,7 +810,7 @@ class ArtifactMediaNarrowLargeFontTest {
                             if (!showAudio.value) {
                                 VideoViewerPage(
                                     source =
-                                        ViewerMediaSource.Remote(
+                                        ViewerMediaSource.Artifact(
                                             ArtifactPreviewState(item.id, item, content = media),
                                             model = null,
                                         ),
@@ -826,7 +826,7 @@ class ArtifactMediaNarrowLargeFontTest {
                                 Column(Modifier.size(320.dp, 640.dp).padding(horizontal = 20.dp)) {
                                     AudioArtifactPreview(
                                         source =
-                                            ViewerMediaSource.Remote(
+                                            ViewerMediaSource.Artifact(
                                                 ArtifactPreviewState(
                                                     item.id,
                                                     item,

@@ -52,7 +52,7 @@ class ArtifactBrowserReturnTest {
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 MaterialTheme {
                     ArtifactPreview(
-                        source = ViewerMediaSource.Remote(preview.value, model = null),
+                        source = ViewerMediaSource.Artifact(preview.value, model = null),
                         position = rememberScrollState(),
                         wide = false,
                         sourceChat = null,

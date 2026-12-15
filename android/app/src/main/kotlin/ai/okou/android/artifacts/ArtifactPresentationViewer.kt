@@ -57,7 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 
-private const val PresentationSkeletonAspectRatio = 16f / 9f
+internal const val PresentationSkeletonAspectRatio = 16f / 9f
 
 @Stable
 internal class BrowserReturnFocus(private val restoreReturnState: MutableState<Boolean>) {
@@ -219,17 +219,6 @@ internal fun PresentationViewerPage(
             )
         }
     }
-}
-
-@Composable
-internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    ViewerStartupPlaceholder(
-        loading = loading,
-        ratio = PresentationSkeletonAspectRatio,
-        loadingLabel = R.string.artifact_preview_loading,
-        tag = "artifact_preview_loading",
-        modifier = modifier,
-    )
 }
 
 @Composable

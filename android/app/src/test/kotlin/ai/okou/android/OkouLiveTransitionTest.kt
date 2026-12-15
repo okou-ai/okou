@@ -576,7 +576,7 @@ internal class OkouLiveTransitionTest {
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
                 ArtifactPreview(
-                    source = ViewerMediaSource.Remote(preview, model = null),
+                    source = ViewerMediaSource.Artifact(preview, model = null),
                     position = rememberScrollState(),
                     wide = false,
                     sourceChat = source,
@@ -1601,7 +1601,7 @@ internal class OkouLiveTransitionTest {
                             ImageViewerPage(
                                 source =
                                     localFile?.let { ViewerMediaSource.Local(it) }
-                                        ?: ViewerMediaSource.Remote(preview, model = null),
+                                        ?: ViewerMediaSource.Artifact(preview, model = null),
                                 description = "Photo",
                                 zoom = null,
                                 viewer = null,

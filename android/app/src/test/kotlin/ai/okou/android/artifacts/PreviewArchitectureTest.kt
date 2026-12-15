@@ -1,24 +1,17 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import android.content.Intent
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -103,61 +96,36 @@ class PreviewArchitectureTest {
     }
 
     @Test
-    fun viewerMediaSourceAccessorsAndOffMainThreadLocalFileReadabilityWork() {
+    fun rememberReadableFileStateResolvesOffMainThreadAcrossLifecycles() {
         val existing = temporary.newFile("ready.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val missing = File(temporary.root, "missing.png")
-        val preview =
-            ArtifactPreviewState(
-                id = "img-1",
-                item = ArtifactItem("img-1", "Photo", ArtifactKind.Image, null),
-            )
-        val localSource = ViewerMediaSource.Local(LocalFileState.Ready(existing))
-        assertNull(localSource.preview)
-        assertNull(localSource.model)
-        assertEquals(LocalFileState.Ready(existing), localSource.localState)
-
-        var localFailedCalls = 0
-        val hybridSource =
-            ViewerMediaSource.Hybrid(
-                preview = preview,
-                model = null,
-                localFile = existing,
-                onLocalFileFailed = { localFailedCalls++ },
-            )
-        assertEquals(preview, hybridSource.preview)
-        assertNull(hybridSource.localState)
-        hybridSource.onLocalFileFailed?.invoke()
-        assertEquals(1, localFailedCalls)
-
         val fileState = mutableStateOf<File?>(null)
         val interactive = mutableStateOf(false)
         val lifecycle = TestLifecycleOwner(Lifecycle.State.STARTED)
-        var observed: LocalFileReadability? = null
+        var observed: LocalFileState? = LocalFileState.Unavailable
         compose.setContent {
             CompositionLocalProvider(
                 LocalDestinationInteractive provides interactive.value,
                 LocalLifecycleOwner provides lifecycle,
             ) {
-                OkouTheme(dark = false) {
-                    observed = rememberLocalFileReadability(fileState.value)
-                }
+                OkouTheme(dark = false) { observed = rememberReadableFileState(fileState.value) }
             }
         }
         compose.waitForIdle()
-        assertEquals(LocalFileReadability.Unreadable, observed)
+        assertNull(observed)
 
         // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
-        compose.waitUntil(5_000) { compose.runOnIdle { observed == LocalFileReadability.Readable } }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { observed == LocalFileState.Ready(existing) }
+        }
 
         compose.runOnIdle {
             interactive.value = true
             lifecycle.currentState = Lifecycle.State.RESUMED
             fileState.value = missing
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { observed == LocalFileReadability.Unreadable }
-        }
+        compose.waitUntil(5_000) { compose.runOnIdle { observed == LocalFileState.Unavailable } }
     }
 
     @Test
@@ -177,81 +145,6 @@ class PreviewArchitectureTest {
             copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },
         )
         assertEquals(ArtifactSaveResult.Failed, copyLocalFileToOutput(existing) { null })
-    }
-
-    @Test
-    fun previewSlotAndStoreIsolateRootAndOverlayLifecycle() {
-        val slot = PreviewSlot(isOverlay = false)
-        assertNull(slot.switchSelection("a", "chat-1", retainPrevious = true))
-        slot.adjacentIds.addAll(listOf("b", "c"))
-        assertTrue(slot.contains("a"))
-        assertTrue(slot.contains("b"))
-        assertFalse(slot.contains("d"))
-        assertEquals(setOf("a", "b", "c"), slot.allIds())
-        assertEquals("a", slot.switchSelection("b", "chat-2", retainPrevious = true))
-        assertEquals("b", slot.selectedId)
-        assertEquals("chat-2", slot.sourceChatId)
-        assertEquals(setOf("b", "c", "a"), slot.allIds())
-        assertEquals("b", slot.switchSelection("d", null, retainPrevious = false))
-        assertEquals(setOf("d"), slot.allIds())
-        slot.clear()
-        assertNull(slot.selectedId)
-        assertNull(slot.sourceChatId)
-        assertTrue(slot.allIds().isEmpty())
-
-        val viewModels = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
-                val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            viewModels,
-                            viewModelFactory {
-                                initializer {
-                                    ArtifactCatalogModel(api.service.artifacts) {
-                                        throw AssertionError(it)
-                                    }
-                                }
-                            },
-                        )[ArtifactCatalogModel::class]
-                        .apply { setActive(true, showCatalog = false) }
-                }
-                val doc =
-                    ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
-                val img =
-                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
-                val overlayVisit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = listOf(img.previewEntry()),
-                        start = 0,
-                    )
-
-                compose.runOnUiThread { model.select(doc.id, doc) }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    val preview = model.observePreview(doc.id).value
-                    (preview?.content as? ArtifactContent.Text)?.markdown != null
-                }
-                compose.runOnUiThread {
-                    assertTrue(model.openDocumentVisit(doc.id, "img-link", overlayVisit))
-                    model.selectForVisit(overlayVisit, img.id, img, overlay = true)
-                }
-                compose.runOnUiThread {
-                    assertEquals(doc.id, model.previewStore.rootSlot.selectedId)
-                    assertEquals(img.id, model.previewStore.overlaySlot.selectedId)
-                }
-
-                compose.runOnUiThread { model.closeDocumentOverlay() }
-                compose.runOnUiThread {
-                    assertEquals(doc.id, model.previewStore.rootSlot.selectedId)
-                    assertNull(model.previewStore.overlaySlot.selectedId)
-                    assertNull(model.documentOverlay)
-                }
-            }
-        } finally {
-            compose.runOnUiThread { viewModels.clear() }
-        }
     }
 
     @Test

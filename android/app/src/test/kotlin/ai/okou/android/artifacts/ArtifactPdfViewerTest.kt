@@ -362,7 +362,7 @@ internal class ArtifactPdfViewerTest {
                 PdfViewerPage(
                     source =
                         localFile.value?.let(ViewerMediaSource::Local)
-                            ?: ViewerMediaSource.Remote(previewState.value, model = null),
+                            ?: ViewerMediaSource.Artifact(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
@@ -673,9 +673,11 @@ internal class ArtifactPdfViewerTest {
                 OkouTheme {
                     PdfViewerPage(
                         source =
-                            localState.value?.let {
-                                ViewerMediaSource.Hybrid(previewState.value, model = null, it)
-                            } ?: ViewerMediaSource.Remote(previewState.value, model = null),
+                            ViewerMediaSource.Artifact(
+                                previewState.value,
+                                model = null,
+                                localFile = localState.value,
+                            ),
                         description = item.title,
                         modifier = Modifier.fillMaxSize(),
                         active = true,
@@ -753,7 +755,7 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    source = ViewerMediaSource.Remote(previewState.value, model = null),
+                    source = ViewerMediaSource.Artifact(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
@@ -860,9 +862,11 @@ internal class ArtifactPdfViewerTest {
                         OkouTheme {
                             PdfViewerPage(
                                 source =
-                                    localState.value?.let {
-                                        ViewerMediaSource.Hybrid(previewState.value, model, it)
-                                    } ?: ViewerMediaSource.Remote(previewState.value, model),
+                                    ViewerMediaSource.Artifact(
+                                        previewState.value,
+                                        model,
+                                        localFile = localState.value,
+                                    ),
                                 description = item.title,
                                 modifier = Modifier.fillMaxSize(),
                                 active = true,

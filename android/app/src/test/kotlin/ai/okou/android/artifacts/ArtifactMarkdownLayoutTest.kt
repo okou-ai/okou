@@ -51,7 +51,7 @@ class ArtifactMarkdownLayoutTest {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 OkouTheme(dark = true) {
                     ArtifactPreview(
-                        source = ViewerMediaSource.Remote(preview, model = null),
+                        source = ViewerMediaSource.Artifact(preview, model = null),
                         position = rememberScrollState(),
                         wide = false,
                         sourceChat = null,

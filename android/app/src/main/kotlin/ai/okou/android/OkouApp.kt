@@ -716,7 +716,7 @@ internal fun OkouApp(
     val findVisible = workspaceActive && showingFind
     val inlineArtifactLink =
         when (val link = navigation.chatArtifactLink) {
-            RetainedExternalImagePreview -> chatArtifacts?.retainedExternalImageId()
+            RetainedExternalImagePreview -> chatArtifacts?.previewStore?.retainedExternalImageId()
             MermaidChatImageSource ->
                 chatArtifacts?.previewVisit?.initialLink?.takeIf { it == link }
             else -> link
@@ -737,7 +737,8 @@ internal fun OkouApp(
     val lostInMemoryArtifactPreview =
         chatArtifacts != null &&
             when (navigation.chatArtifactLink) {
-                RetainedExternalImagePreview -> chatArtifacts.retainedExternalImageId() == null
+                RetainedExternalImagePreview ->
+                    chatArtifacts.previewStore.retainedExternalImageId() == null
                 MermaidChatImageSource ->
                     chatArtifacts.previewVisit?.initialLink != MermaidChatImageSource
                 else -> false
@@ -757,7 +758,7 @@ internal fun OkouApp(
     val showChatArtifactPane =
         workspaceActive && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
-        LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
+        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveConfirmation() }
     }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }
@@ -1190,7 +1191,7 @@ internal fun OkouApp(
             chatConnectorVisit = null
             hubArtifacts.takeConnectorSource()?.let { source ->
                 navigation = source
-                artifacts?.finishSourceDetour(restore = true)
+                artifacts?.previewStore?.finishSourceDetour(restore = true)
                 documentChatReturns.finishSuspendedHubDetour(restore = true)
             }
         } else {
@@ -1273,7 +1274,7 @@ internal fun OkouApp(
     fun finishWorkflowArtifactSource(restore: Boolean) {
         val selectedId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
         if (hubArtifacts.finishWorkflowDraft(selectedId, restore)) {
-            artifacts?.finishSourceDetour(restore)
+            artifacts?.previewStore?.finishSourceDetour(restore)
             documentChatReturns.finishSuspendedHubDetour(restore)
         }
     }
@@ -1507,7 +1508,7 @@ internal fun OkouApp(
                 keepCurrentVisit = keepCurrentArtifact,
             )
         ) {
-            artifacts?.finishSourceDetour(restore = false)
+            artifacts?.previewStore?.finishSourceDetour(restore = false)
             documentChatReturns.finishSuspendedHubDetour(restore = false)
         }
     }
@@ -2021,7 +2022,7 @@ internal fun OkouApp(
             ?.takeIf { it.sourceId != null }
             ?.let { source ->
                 (source.searchResultId ?: artifactPage.selectedId)?.let { id ->
-                    artifacts?.retainSourcePreview()
+                    artifacts?.previewStore?.retainSourcePreview()
                     documentChatReturns.suspendHubDetour()
                     hubArtifacts.suspendForWorkflowDraft(id)
                     artifacts?.showArtifactVisit(null)
@@ -2168,7 +2169,7 @@ internal fun OkouApp(
         dismissedComposerOptions = dismissedComposerOptions - origin.key
         if (account == null) {
             if (artifactSource != null) {
-                artifacts?.retainSourcePreview()
+                artifacts?.previewStore?.retainSourcePreview()
                 documentChatReturns.suspendHubDetour()
             }
             resetHubTransientState(preserveArtifactPage = artifactSource != null)

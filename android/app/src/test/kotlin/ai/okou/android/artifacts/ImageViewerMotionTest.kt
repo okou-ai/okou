@@ -98,8 +98,12 @@ class ImageViewerMotionTest {
                 LocalDensity provides Density(1f, fontScale = 2f),
             ) {
                 val viewport = Modifier.size(320.dp, 300.dp)
-                if (video.value) ArtifactVideoStartupPlaceholder(true, viewport)
-                else ArtifactImageStartupPlaceholder(true, viewport)
+                ArtifactStartupPlaceholder(
+                    mode =
+                        if (video.value) ArtifactPreviewMode.Video else ArtifactPreviewMode.Image,
+                    loading = true,
+                    modifier = viewport,
+                )
             }
         }
         assertLoading("Loading image…", visible = true)
@@ -127,7 +131,7 @@ class ImageViewerMotionTest {
                     if (open.value) {
                         Surface(Modifier.size(320.dp, 300.dp)) {
                             ImageViewerPage(
-                                source = ViewerMediaSource.Remote(preview = null, model = null),
+                                source = ViewerMediaSource.Artifact(preview = null, model = null),
                                 description = "Photo",
                                 zoom = rememberZoomState(),
                                 viewer = null,
@@ -180,7 +184,7 @@ class ImageViewerMotionTest {
                 MaterialTheme(colorScheme = colors) {
                     Surface(Modifier.size(320.dp, 300.dp)) {
                         VideoViewerPage(
-                            source = ViewerMediaSource.Remote(preview = null, model = null),
+                            source = ViewerMediaSource.Artifact(preview = null, model = null),
                             description = "Walkthrough",
                             modifier = Modifier,
                             active = active.value,

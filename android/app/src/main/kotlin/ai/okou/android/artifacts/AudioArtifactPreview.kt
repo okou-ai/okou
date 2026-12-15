@@ -26,8 +26,7 @@ internal fun AudioArtifactPreview(
     val readableLocal =
         when (source) {
             is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
-            is ViewerMediaSource.Hybrid -> source.localFile
-            is ViewerMediaSource.Remote -> null
+            is ViewerMediaSource.Artifact -> source.localFile
         }
     val controller =
         rememberArtifactMediaPlayer(

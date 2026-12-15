@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
-private const val PdfSkeletonAspectRatio = 3f / 4f
+internal const val PdfSkeletonAspectRatio = 3f / 4f
 private const val PdfZoomLockFactor = 1.02f
 private const val PdfMinZoom = 0.5f
 private const val PdfMaxZoom = 25.0f
@@ -225,17 +225,6 @@ private data class PdfOpenRequest(
     val passwordAttempt: Boolean,
 )
 
-@Composable
-internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    ViewerStartupPlaceholder(
-        loading = loading,
-        ratio = PdfSkeletonAspectRatio,
-        loadingLabel = R.string.artifact_pdf_loading,
-        tag = "artifact_pdf_loading_skeleton",
-        modifier = modifier,
-    )
-}
-
 @OptIn(ExperimentalPdfApi::class)
 @Composable
 internal fun PdfViewerPage(
@@ -250,7 +239,7 @@ internal fun PdfViewerPage(
 ) {
     val preview = source.preview
     val model = source.model
-    val localState = source.localState
+    val localState = (source as? ViewerMediaSource.Local)?.file
     val context = LocalContext.current
     val dark = LocalOkouDarkMode.current
     val scope = rememberCoroutineScope()
@@ -262,17 +251,14 @@ internal fun PdfViewerPage(
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
     val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
     val currentOnLocalFileFailed by
-        rememberUpdatedState((source as? ViewerMediaSource.Hybrid)?.onLocalFileFailed)
+        rememberUpdatedState((source as? ViewerMediaSource.Artifact)?.onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailableLocal = localState is LocalFileState.Unavailable
     val loadingLocal = localState is LocalFileState.Loading
     val localReady =
-        when (source) {
-            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
-            is ViewerMediaSource.Hybrid -> source.localFile
-            is ViewerMediaSource.Remote -> null
-        }
+        (localState as? LocalFileState.Ready)?.file
+            ?: (source as? ViewerMediaSource.Artifact)?.localFile
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val destinationActivated = rememberDestinationActivated()
     val shouldOpen = active && destinationActivated
@@ -325,15 +311,15 @@ internal fun PdfViewerPage(
             loadState = PdfDocumentLoadState.Loading
         }
         suspend fun handleOpenFailure(unreadableLocal: Boolean = false) {
-            if (usingLocal && source is ViewerMediaSource.Hybrid) {
+            if (usingLocal && source is ViewerMediaSource.Artifact) {
                 localFailed = true
                 currentOnLocalFileFailed?.invoke()
-                    ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
+                    ?: preview?.let { model?.previewStore?.fallbackFromLocalPdf(it.id) }
             } else if (unreadableLocal && source is ViewerMediaSource.Local) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {
                 if (pinnedSource != null && preview != null) {
-                    model?.discardUnreadablePdf(preview.id, pinnedSource)
+                    model?.previewStore?.discardUnreadablePdf(preview.id, pinnedSource)
                 }
                 loadState = PdfDocumentLoadState.OpenFailed
             }

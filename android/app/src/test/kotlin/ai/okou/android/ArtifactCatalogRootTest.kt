@@ -2730,7 +2730,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
         val saved = ByteArrayOutputStream()
         compose.runOnIdle {
-            model.expectSaveConfirmation(fixture.checklist.id)
+            model.previewStore.expectSaveConfirmation(fixture.checklist.id)
             model.save(fixture.checklist.id) { saved }
         }
         awaitSaveResult(ArtifactSaveResult.Saved)
@@ -2764,7 +2764,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val model = artifactModel
         try {
             compose.runOnIdle {
-                model.expectSaveConfirmation(fixture.checklist.id)
+                model.previewStore.expectSaveConfirmation(fixture.checklist.id)
                 model.save(fixture.checklist.id) { saved }
             }
             waitUntilMainIdle(10_000) { fixture.requestedDownloads.isNotEmpty() }
@@ -2817,7 +2817,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val destinationAttempts = AtomicInteger()
         compose.runOnIdle {
-            model.expectSaveConfirmation(fixture.checklist.id)
+            model.previewStore.expectSaveConfirmation(fixture.checklist.id)
             model.save(fixture.checklist.id) {
                 destinationAttempts.incrementAndGet()
                 saved

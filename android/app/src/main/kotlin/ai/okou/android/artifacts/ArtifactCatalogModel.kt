@@ -8,8 +8,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.isFreshMemorySnapshot
@@ -43,8 +41,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl
-import okio.ByteString
 
 internal const val ArtifactCatalogSearchDebounceMillis = 250L
 
@@ -144,7 +140,7 @@ internal data class ArtifactCatalogState(
 /** One authorized workspace owns catalog reads, recent document content and image cache keys. */
 class ArtifactCatalogModel
 internal constructor(
-    private val service: ArtifactService,
+    internal val service: ArtifactService,
     private val cache: ChatCacheStore.Lease? = null,
     catalogChanges: Flow<ChatChanges> = emptyFlow(),
     private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
@@ -196,63 +192,38 @@ internal constructor(
     internal var active by mutableStateOf(false)
         private set
 
-    private var foreground = true
+    internal val scope: CoroutineScope
+        get() = viewModelScope
+
+    internal var foreground = true
+        private set
+
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
     private val relatedRefresh = ResourceRefresh(viewModelScope)
     private val workflowRefresh = ResourceRefresh(viewModelScope)
     private var workflowReferences: Pair<String, Set<String>>? = null
-    private var historyUnavailableThreads: Set<String> = emptySet()
+    internal var historyUnavailableThreads: Set<String> = emptySet()
+        private set
+
     private val catalogMissingChats = mutableSetOf<String>()
-    private var workspaceCatalogDenied = false
+    internal var workspaceCatalogDenied = false
+        private set
+
     private var cleared = false
     private val catalogObservers = KeyedStateStore(::resolveCatalog)
 
-    internal val previewStore =
-        ArtifactPreviewStore(
-            service = service,
-            scope = viewModelScope,
-            inlineImages = inlineImages,
-            linkEditors = linkEditors,
-            isActive = { active },
-            isForeground = { foreground },
-            catalogContextChatId = {
-                activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
-            },
-            historyUnavailableThreads = { historyUnavailableThreads },
-            isWorkspaceCatalogDenied = { workspaceCatalogDenied },
-            chatFailure = ::chatFailure,
-            activeThumbnailVersionsFor = { id ->
-                synchronized(activeThumbnailVersions) {
-                    activeThumbnailVersions[id]?.toList().orEmpty()
-                }
-            },
-            evictThumbnailsFor = { id ->
-                for (key in thumbnails.snapshot().keys.filter { it.item == id }) {
-                    thumbnails.remove(key)
-                }
-                thumbnailRevision++
-            },
-            onCatalogEdgeFailure = { query, failure ->
-                if (failure == ArtifactProblem.Denied || activeCatalogState.query == query) {
-                    failCatalog(query, append = true, failure)
-                }
-            },
-            onSessionFailure = ::handleSessionFailure,
-        )
+    internal val catalogContextChatId: String?
+        get() = activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
+
+    internal val previewStore = ArtifactPreviewStore(this)
 
     internal val saveResult: StateFlow<Pair<String, ArtifactSaveResult>?>
         get() = previewStore.saveResult
 
     internal val previewVisit: ArtifactPreviewVisit?
         get() = previewStore.previewVisit
-
-    internal val documentOverlay: ArtifactDocumentOverlay?
-        get() = previewStore.documentOverlay
-
-    internal val documentReturn: ArtifactDocumentReturn?
-        get() = previewStore.documentReturn
 
     internal fun observeCatalog(query: ArtifactQuery): StateFlow<ArtifactCatalogState> =
         catalogObservers.observe(query)
@@ -346,13 +317,46 @@ internal constructor(
         }
     }
 
-    private fun chatFailure(threadId: String?): ArtifactCatalogFailure? =
+    internal fun chatFailure(threadId: String?): ArtifactCatalogFailure? =
         when {
             threadId == null -> null
             threadId in historyUnavailableThreads -> ArtifactCatalogFailure.ChatUnavailable
             threadId in catalogMissingChats -> ArtifactCatalogFailure.Missing
             else -> null
         }
+
+    internal fun activeThumbnailVersionsFor(id: String): List<String> =
+        synchronized(activeThumbnailVersions) { activeThumbnailVersions[id]?.toList().orEmpty() }
+
+    internal fun evictThumbnailsFor(id: String) {
+        for (key in thumbnails.snapshot().keys.filter { it.item == id }) {
+            thumbnails.remove(key)
+        }
+        thumbnailRevision++
+    }
+
+    internal fun onCatalogEdgeFailure(query: ArtifactQuery, failure: ArtifactProblem) {
+        if (failure == ArtifactProblem.Denied || activeCatalogState.query == query) {
+            failCatalog(query, append = true, failure)
+        }
+    }
+
+    private fun cachedResourceStates(
+        threadId: String?,
+        peek: Boolean,
+    ): Pair<RelatedChatResourcesState, WorkflowResourcesState> {
+        val related =
+            threadId
+                ?.let { if (peek) relatedChatsCache.peekKey(it) else relatedChatsCache[it] }
+                ?.let { RelatedChatResourcesState(confirmed = it) } ?: RelatedChatResourcesState()
+        val workflows =
+            threadId
+                ?.let { if (peek) workflowsCache.peekKey(it) else workflowsCache[it] }
+                ?.let { (ids, confirmed) ->
+                    WorkflowResourcesState(confirmed = confirmed, confirmedIds = ids)
+                } ?: WorkflowResourcesState()
+        return related to workflows
+    }
 
     private fun resolveCatalog(query: ArtifactQuery): ArtifactCatalogState {
         if (cleared) return ArtifactCatalogState(query = query)
@@ -363,17 +367,7 @@ internal constructor(
         chatFailure(query.chatThreadId)?.let { failure ->
             return ArtifactCatalogState(query = query, failedRead = failure)
         }
-        val threadId = query.chatThreadId
-        val related =
-            threadId
-                ?.let { relatedChatsCache.peekKey(it) }
-                ?.let { RelatedChatResourcesState(confirmed = it) } ?: RelatedChatResourcesState()
-        val workflows =
-            threadId
-                ?.let { workflowsCache.peekKey(it) }
-                ?.let { (ids, confirmed) ->
-                    WorkflowResourcesState(confirmed = confirmed, confirmedIds = ids)
-                } ?: WorkflowResourcesState()
+        val (related, workflows) = cachedResourceStates(query.chatThreadId, peek = true)
         return ArtifactCatalogState(
             query = query,
             catalog = peekFreshCatalog(query),
@@ -409,28 +403,17 @@ internal constructor(
         }
     }
 
-    private fun isPreviewRetainedQuery(query: ArtifactQuery): Boolean =
-        previewStore.isRetainedQuery(query)
+    private fun isExpiredWorkspaceCatalog(query: ArtifactQuery, cached: CachedCatalog): Boolean =
+        query.chatThreadId == null &&
+            !previewStore.isRetainedQuery(query) &&
+            !cached.cachedAt.isFreshMemorySnapshot()
 
-    private fun peekFreshCatalog(query: ArtifactQuery): ConfirmedArtifactCatalog? {
-        val cached = catalogs.peekKey(query) ?: return null
-        if (
-            query.chatThreadId == null &&
-                !isPreviewRetainedQuery(query) &&
-                !cached.cachedAt.isFreshMemorySnapshot()
-        ) {
-            return null
-        }
-        return cached.catalog
-    }
+    private fun peekFreshCatalog(query: ArtifactQuery): ConfirmedArtifactCatalog? =
+        catalogs.peekKey(query)?.takeUnless { isExpiredWorkspaceCatalog(query, it) }?.catalog
 
     private fun freshCatalog(query: ArtifactQuery): ConfirmedArtifactCatalog? {
         val cached = catalogs[query] ?: return null
-        if (
-            query.chatThreadId == null &&
-                !isPreviewRetainedQuery(query) &&
-                !cached.cachedAt.isFreshMemorySnapshot()
-        ) {
+        if (isExpiredWorkspaceCatalog(query, cached)) {
             catalogs.remove(query)
             return null
         }
@@ -442,11 +425,7 @@ internal constructor(
         val iterator = catalogs.entries.iterator()
         while (iterator.hasNext()) {
             val (query, cached) = iterator.next()
-            if (
-                query.chatThreadId == null &&
-                    !isPreviewRetainedQuery(query) &&
-                    !cached.cachedAt.isFreshMemorySnapshot()
-            ) {
+            if (isExpiredWorkspaceCatalog(query, cached)) {
                 iterator.remove()
                 expiredAny = true
             }
@@ -454,7 +433,7 @@ internal constructor(
         val current = activeCatalogState
         if (
             current.query.chatThreadId == null &&
-                !isPreviewRetainedQuery(current.query) &&
+                !previewStore.isRetainedQuery(current.query) &&
                 current.catalog != null &&
                 current.query !in catalogs
         ) {
@@ -545,19 +524,8 @@ internal constructor(
         workflowRefresh.cancel()
         val threadId = next.chatThreadId
         val chatProblem = chatFailure(threadId)
-        val unavailable = chatProblem != null
-        val cachedRelated =
-            threadId
-                ?.takeUnless { unavailable }
-                ?.let { relatedChatsCache[it] }
-                ?.let { RelatedChatResourcesState(confirmed = it) } ?: RelatedChatResourcesState()
-        val cachedWorkflows =
-            threadId
-                ?.takeUnless { unavailable }
-                ?.let { workflowsCache[it] }
-                ?.let { (ids, confirmed) ->
-                    WorkflowResourcesState(confirmed = confirmed, confirmedIds = ids)
-                } ?: WorkflowResourcesState()
+        val (cachedRelated, cachedWorkflows) =
+            cachedResourceStates(threadId.takeUnless { chatProblem != null }, peek = false)
         val initialFailure =
             if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied else chatProblem
         updateCatalog {
@@ -632,101 +600,11 @@ internal constructor(
     internal fun select(id: String?, item: ArtifactItem? = null, sourceChatId: String? = null) =
         previewStore.select(id, item, sourceChatId)
 
-    internal fun selectForVisit(
-        visit: ArtifactPreviewVisit,
-        id: String,
-        item: ArtifactItem? = null,
-        sourceChatId: String? = null,
-        overlay: Boolean = false,
-    ) = previewStore.selectForVisit(visit, id, item, sourceChatId, overlay)
-
-    internal fun retainSourcePreview() = previewStore.retainSourcePreview()
-
-    internal fun finishSourceDetour(restore: Boolean) = previewStore.finishSourceDetour(restore)
-
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) =
         previewStore.showArtifactVisit(visit)
 
-    internal fun previewVisitProblem(id: String): ArtifactProblem? =
-        previewStore.previewVisitProblem(id)
-
-    internal fun canUseOpeningThumbnail(id: String): Boolean =
-        previewStore.canUseOpeningThumbnail(id)
-
-    internal fun canUseLocalPdf(id: String): Boolean = previewStore.canUseLocalPdf(id)
-
-    internal fun fallbackFromLocalPdf(id: String) = previewStore.fallbackFromLocalPdf(id)
-
     internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
         service.independentThumbnailUrl(preview.info, preview.access?.url)
-
-    internal fun openDocumentImages(
-        id: String,
-        focus: String,
-        initiallyExpanded: Boolean = false,
-        autoPlay: Boolean = false,
-    ): Boolean = previewStore.openDocumentImages(id, focus, initiallyExpanded, autoPlay)
-
-    internal fun openDocumentVisit(
-        id: String,
-        focus: String,
-        visit: ArtifactPreviewVisit,
-        initiallyExpanded: Boolean = false,
-    ): Boolean = previewStore.openDocumentVisit(id, focus, visit, initiallyExpanded)
-
-    internal fun replaceDocumentOverlayVisit(
-        current: ArtifactDocumentOverlay.Visit,
-        visit: ArtifactPreviewVisit,
-        initiallyExpanded: Boolean = false,
-    ): Boolean = previewStore.replaceDocumentOverlayVisit(current, visit, initiallyExpanded)
-
-    internal fun openDocumentFullCode(
-        id: String,
-        target: ConversationCodeTarget,
-        previewOffsetPx: Int,
-        initiallyExpanded: Boolean = false,
-    ): Boolean = previewStore.openDocumentFullCode(id, target, previewOffsetPx, initiallyExpanded)
-
-    internal fun closeDocumentOverlay(opened: ArtifactDocumentOverlay? = documentOverlay) =
-        previewStore.closeDocumentOverlay(opened)
-
-    internal fun clearDocumentReturn() = previewStore.clearDocumentReturn()
-
-    internal fun hasPendingDocumentReturn(artifactId: String): Boolean =
-        previewStore.hasPendingDocumentReturn(artifactId)
-
-    internal fun finishDocumentReturn(returning: ArtifactDocumentReturn?) =
-        previewStore.finishDocumentReturn(returning)
-
-    internal fun finishDocumentCodeReturn(visit: ConversationCodeVisit) =
-        previewStore.finishDocumentCodeReturn(visit)
-
-    internal fun reconcileDocumentState(
-        artifactId: String,
-        markdownRevision: ByteString?,
-        hasContent: Boolean,
-        unavailable: Boolean,
-    ) = previewStore.reconcileDocumentState(artifactId, markdownRevision, hasContent, unavailable)
-
-    internal fun prepareNeighbors(visit: ArtifactPreviewVisit, index: Int, ready: Boolean) =
-        previewStore.prepareNeighbors(visit, index, ready)
-
-    internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) = previewStore.loadPreviewEdge(visit)
-
-    internal fun retainDecodedImage(
-        id: String,
-        source: ArtifactContent.OriginalImage,
-        bitmap: Bitmap,
-        key: MemoryCache.Key?,
-    ) = previewStore.retainDecodedImage(id, source, bitmap, key)
-
-    internal suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) =
-        previewStore.discardUnreadableImage(id, file)
-
-    internal suspend fun discardUnreadablePdf(id: String, file: ArtifactPdfFile) =
-        previewStore.discardUnreadablePdf(id, file)
-
-    internal fun retainedExternalImageId(): String? = previewStore.retainedExternalImageId()
 
     internal fun parseArtifact(value: String): MessageArtifact? = service.parseArtifact(value)
 
@@ -816,21 +694,8 @@ internal constructor(
         }
     }
 
-    internal fun expectSaveConfirmation(id: String) = previewStore.expectSaveConfirmation(id)
-
-    internal fun clearSaveConfirmation() = previewStore.clearSaveConfirmation()
-
     internal fun save(id: String, destination: () -> OutputStream) =
         previewStore.save(id, destination)
-
-    internal fun dismissSaveSuccess(receipt: Pair<String, ArtifactSaveResult>) =
-        previewStore.dismissSaveSuccess(receipt)
-
-    internal suspend fun prepareOriginalShare(
-        id: String,
-        original: ArtifactSave,
-        destination: () -> OutputStream,
-    ): ArtifactSaveResult = previewStore.prepareOriginalShare(id, original, destination)
 
     private fun refreshRelatedChats() {
         val threadId = activeCatalogState.query.chatThreadId ?: return
@@ -1057,7 +922,9 @@ internal constructor(
                         query,
                         CachedCatalog(base, snapshotClock.markNow()),
                         8,
-                        retain = { isPreviewRetainedQuery(it) || catalogObservers.isMounted(it) },
+                        retain = {
+                            previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it)
+                        },
                     )
                     updateCatalog {
                         it.copy(
@@ -1093,7 +960,7 @@ internal constructor(
                     query,
                     CachedCatalog(snapshot, cachedAt),
                     8,
-                    retain = { isPreviewRetainedQuery(it) || catalogObservers.isMounted(it) },
+                    retain = { previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it) },
                 )
                 val recoveredPolicy =
                     workspaceCatalogDenied ||
@@ -1288,14 +1155,12 @@ internal constructor(
         return ArtifactPage(items.values.toList(), next)
     }
 
-    internal suspend fun renewMediaAccess(id: String): HttpUrl? = previewStore.renewMediaAccess(id)
-
     private fun problem(error: Exception): ArtifactProblem {
         handleSessionFailure(error)
         return artifactProblem(error)
     }
 
-    private fun handleSessionFailure(error: Exception) {
+    internal fun handleSessionFailure(error: Exception) {
         if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 

@@ -742,7 +742,7 @@ internal class PdfEntrySurfacesTest {
                         OkouTheme {
                             if (mounted.value) {
                                 PdfViewerPage(
-                                    source = ViewerMediaSource.Remote(preview, model),
+                                    source = ViewerMediaSource.Artifact(preview, model),
                                     description = "Rotate.pdf",
                                     modifier = Modifier.fillMaxSize(),
                                     active = true,

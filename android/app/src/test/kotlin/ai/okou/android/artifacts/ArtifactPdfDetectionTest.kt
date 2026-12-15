@@ -262,7 +262,7 @@ class ArtifactPdfDetectionTest {
                 assertEquals("%PDF-1.7 spec", pdfContent.source.file.readText())
                 assertEquals(1, pdfDownloads.get())
 
-                model.prepareNeighbors(visit, index = 0, ready = true)
+                model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
                 val neighbor = model.observePreview(neighborId)
                 val prepared = neighbor.first { it?.content is ArtifactContent.PreparedPdf }
                 assertNull(prepared?.access?.save)
@@ -791,14 +791,14 @@ class ArtifactPdfDetectionTest {
                 visit.selectedIndex = 2
                 model.select(farId, itemFar)
                 model.observePreview(farId).first { it?.content is ArtifactContent.Text }
-                model.prepareNeighbors(visit, index = 2, ready = true)
+                model.previewStore.prepareNeighbors(visit, index = 2, ready = true)
                 runCurrent()
                 assertNull(reopened.pin())
 
                 visit.selectedIndex = 1
                 model.select(middleId, itemMid)
                 model.observePreview(middleId).first { it?.content is ArtifactContent.Text }
-                model.prepareNeighbors(visit, index = 1, ready = true)
+                model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
                 val neighborLoaded =
                     model.observePreview(pdfId).first { state ->
                         val content = state?.content
@@ -1069,7 +1069,7 @@ class ArtifactPdfDetectionTest {
 
                 // Neighbor stays PreparedPdf without downloading remote bytes or touching
                 // pdf_cache.
-                model.prepareNeighbors(visit, index = 0, ready = true)
+                model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
                 val neighborPrepared =
                     model.observePreview(pdfId).first {
                         it?.content is ArtifactContent.PreparedPdf
@@ -1237,12 +1237,12 @@ class ArtifactPdfDetectionTest {
                 model.observePreview(pdfId).first { it?.content == ArtifactContent.LocalPdf }
 
                 failRemoteDownload = true
-                model.fallbackFromLocalPdf(pdfId)
+                model.previewStore.fallbackFromLocalPdf(pdfId)
                 assertNull(model.observePreview(pdfId).value?.content)
                 val failed =
                     model.observePreview(pdfId).first { it?.problem == ArtifactProblem.Temporary }
                 assertNull(failed?.content)
-                assertFalse(model.canUseLocalPdf(pdfId))
+                assertFalse(model.previewStore.canUseLocalPdf(pdfId))
             }
         } finally {
             owners.clear()

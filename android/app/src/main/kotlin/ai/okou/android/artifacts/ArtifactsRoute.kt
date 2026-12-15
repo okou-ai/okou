@@ -183,41 +183,24 @@ internal fun ArtifactDetailPane(
                 )
                 if (previewRecovery != null) {
                     if (!wide) Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
+                } else if (openingMode == ArtifactPreviewMode.Standard) {
+                    ArtifactPreview(
+                        source = ViewerMediaSource.Artifact(preview = null, model = null),
+                        position = rememberScrollState(),
+                        wide = wide,
+                        sourceChat = null,
+                        restoreSourceFocus = false,
+                        onSourceFocusRestored = {},
+                        onSource = {},
+                        chrome = ViewerPageChrome(startupLoading = startupPreviewLoading),
+                        onBrowserLaunchFailure = null,
+                    )
                 } else {
-                    when (openingMode) {
-                        ArtifactPreviewMode.Image ->
-                            ArtifactImageStartupPlaceholder(
-                                startupPreviewLoading == true,
-                                Modifier.weight(1f).fillMaxSize(),
-                            )
-                        ArtifactPreviewMode.Video ->
-                            ArtifactVideoStartupPlaceholder(
-                                startupPreviewLoading == true,
-                                Modifier.weight(1f).fillMaxSize(),
-                            )
-                        ArtifactPreviewMode.Pdf ->
-                            ArtifactPdfStartupPlaceholder(
-                                startupPreviewLoading == true,
-                                Modifier.weight(1f).fillMaxSize(),
-                            )
-                        ArtifactPreviewMode.Presentation ->
-                            ArtifactPresentationStartupPlaceholder(
-                                startupPreviewLoading == true,
-                                Modifier.weight(1f).fillMaxSize(),
-                            )
-                        ArtifactPreviewMode.Standard ->
-                            ArtifactPreview(
-                                source = ViewerMediaSource.Remote(preview = null, model = null),
-                                position = rememberScrollState(),
-                                wide = wide,
-                                sourceChat = null,
-                                restoreSourceFocus = false,
-                                onSourceFocusRestored = {},
-                                onSource = {},
-                                chrome = ViewerPageChrome(startupLoading = startupPreviewLoading),
-                                onBrowserLaunchFailure = null,
-                            )
-                    }
+                    ArtifactStartupPlaceholder(
+                        mode = openingMode,
+                        loading = startupPreviewLoading == true,
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                    )
                 }
             }
         }
@@ -244,7 +227,7 @@ internal fun rememberArtifactSaveLauncher(
                     ?: throw IOException("Document provider did not open its destination")
             }
         } else {
-            model.clearSaveConfirmation()
+            model.previewStore.clearSaveConfirmation()
         }
     }
 }
@@ -501,7 +484,7 @@ internal fun rememberArtifactExportControls(
             failure = actionFailures.firstOrNull(),
             dismissFailure = { actionFailures.remove(it) },
             saveResult = effectiveSaveResult,
-            dismissSaved = model::dismissSaveSuccess,
+            dismissSaved = model.previewStore::dismissSaveSuccess,
             copyResult = copyResult,
             dismissCopied = { if (copyResult === it) copyResult = null },
         )
@@ -510,7 +493,7 @@ internal fun rememberArtifactExportControls(
             copyResult = null
             model.saveResult.value
                 ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
-                ?.let(model::dismissSaveSuccess)
+                ?.let(model.previewStore::dismissSaveSuccess)
             actionFailures.add(FeedbackReceipt(message))
         }
 
@@ -522,7 +505,7 @@ internal fun rememberArtifactExportControls(
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
                 if (!isBusyNow()) {
-                    model.clearSaveConfirmation()
+                    model.previewStore.clearSaveConfirmation()
                     launchFailed = false
                     sharing = true
                     scope.launch {
@@ -548,13 +531,13 @@ internal fun rememberArtifactExportControls(
             result = effectiveSaveResult?.second,
             save = { file ->
                 if (!isBusyNow()) {
-                    model.clearSaveConfirmation()
+                    model.previewStore.clearSaveConfirmation()
                     launchFailed = false
                     page.pickerArtifactId = id
-                    model.expectSaveConfirmation(id)
+                    model.previewStore.expectSaveConfirmation(id)
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        model.clearSaveConfirmation()
+                        model.previewStore.clearSaveConfirmation()
                         launchFailed = true
                     }
                 }
@@ -566,7 +549,7 @@ internal fun rememberArtifactExportControls(
             },
             onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
-                model.clearSaveConfirmation()
+                model.previewStore.clearSaveConfirmation()
                 launchFailed = false
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()

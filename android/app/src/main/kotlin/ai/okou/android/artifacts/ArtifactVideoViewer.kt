@@ -51,7 +51,7 @@ import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 
-private val VideoControlsBarHeight = 72.dp
+internal val VideoControlsBarHeight = 72.dp
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -70,27 +70,17 @@ internal fun VideoViewerPage(
 ) {
     val preview = source.preview
     val model = source.model
-    val localState = source.localState
     val thumbnail = source.thumbnail
-    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
-    val hybridReadability = rememberLocalFileReadability(hybridLocal)
+    val localFileState = source.rememberLocalFileState()
     val unavailable =
-        localState is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
+        (source is ViewerMediaSource.Local && localFileState is LocalFileState.Unavailable) ||
+            preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
-    val readableLocal =
-        when (source) {
-            is ViewerMediaSource.Local ->
-                (source.file as? LocalFileState.Ready)?.file?.takeUnless { unavailable }
-            is ViewerMediaSource.Hybrid ->
-                source.localFile.takeIf {
-                    !unavailable && hybridReadability == LocalFileReadability.Readable
-                }
-            is ViewerMediaSource.Remote -> null
-        }
+    val readableLocal = (localFileState as? LocalFileState.Ready)?.file?.takeUnless { unavailable }
     val checkingLocal =
-        source is ViewerMediaSource.Hybrid &&
+        source is ViewerMediaSource.Artifact &&
             !unavailable &&
-            hybridReadability == LocalFileReadability.Checking
+            localFileState is LocalFileState.Loading
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
@@ -128,7 +118,8 @@ internal fun VideoViewerPage(
         if (state is AsyncImagePainter.State.Success) painter else null
     }
 
-    val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
+    val useOpeningThumbnail =
+        preview == null || model?.previewStore?.canUseOpeningThumbnail(preview.id) != false
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url, content?.posterUrl) {
             content?.posterUrl ?: preview?.let { model?.independentThumbnailUrl(it) }
@@ -319,19 +310,6 @@ internal fun VideoViewerPage(
             }
         }
     }
-}
-
-@Composable
-internal fun ArtifactVideoStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    ViewerStartupPlaceholder(
-        loading = loading,
-        ratio = 16f / 9f,
-        loadingLabel = R.string.inline_video_loading,
-        tag = "artifact_video_loading_skeleton",
-        modifier = modifier,
-        announce = true,
-        bottomReservedHeight = VideoControlsBarHeight,
-    )
 }
 
 @StringRes

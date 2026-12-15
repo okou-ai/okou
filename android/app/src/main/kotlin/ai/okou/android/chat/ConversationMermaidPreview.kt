@@ -229,7 +229,7 @@ internal fun ChatDiagramViewer(
         },
     ) { _, zoom, viewer, _, modifier, animationScale ->
         ImageViewerPage(
-            source = ViewerMediaSource.Remote(preview = preview, model = null),
+            source = ViewerMediaSource.Artifact(preview = preview, model = null),
             description = description,
             zoom = zoom,
             viewer = viewer,

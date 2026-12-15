@@ -23,31 +23,18 @@ internal sealed interface ViewerMediaSource {
     val model: ArtifactCatalogModel?
         get() = null
 
-    val localState: LocalFileState?
-        get() = null
-
     val thumbnail: Bitmap?
         get() = null
 
     val onRenewMediaAccess: (suspend () -> HttpUrl?)?
         get() = null
 
-    data class Remote(
+    data class Local(val file: LocalFileState) : ViewerMediaSource
+
+    data class Artifact(
         override val preview: ArtifactPreviewState?,
         override val model: ArtifactCatalogModel?,
-        override val thumbnail: Bitmap? = null,
-        override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-    ) : ViewerMediaSource
-
-    data class Local(val file: LocalFileState) : ViewerMediaSource {
-        override val localState: LocalFileState
-            get() = file
-    }
-
-    data class Hybrid(
-        override val preview: ArtifactPreviewState?,
-        override val model: ArtifactCatalogModel?,
-        val localFile: File,
+        val localFile: File? = null,
         override val thumbnail: Bitmap? = null,
         override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
         val onLocalFileFailed: (() -> Unit)? = null,
@@ -70,28 +57,26 @@ internal data class ViewerPagingFocus(
     val onViewportFocusRestored: (() -> Unit)? = null,
 )
 
-internal enum class LocalFileReadability {
-    Checking,
-    Readable,
-    Unreadable,
-}
+@Composable
+internal fun ViewerMediaSource.rememberLocalFileState(): LocalFileState? =
+    when (this) {
+        is ViewerMediaSource.Local -> file
+        is ViewerMediaSource.Artifact -> rememberReadableFileState(localFile)
+    }
 
 @Composable
-internal fun rememberLocalFileReadability(file: File?): LocalFileReadability {
+internal fun rememberReadableFileState(file: File?): LocalFileState? {
     var state by
         remember(file) {
-            mutableStateOf(
-                if (file == null) LocalFileReadability.Unreadable
-                else LocalFileReadability.Checking,
-            )
+            mutableStateOf<LocalFileState?>(if (file == null) null else LocalFileState.Loading)
         }
     if (file != null) {
         LaunchedEffect(file) {
             state =
                 if (withContext(Dispatchers.IO) { file.isFile && file.canRead() }) {
-                    LocalFileReadability.Readable
+                    LocalFileState.Ready(file)
                 } else {
-                    LocalFileReadability.Unreadable
+                    LocalFileState.Unavailable
                 }
         }
     }

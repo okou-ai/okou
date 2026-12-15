@@ -457,18 +457,13 @@ private fun PreviewContent(
     val isAudioCandidate =
         preview?.item?.kind == ArtifactKind.Audio ||
             (content is ArtifactContent.Media && !content.video)
-    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile?.takeIf { isAudioCandidate }
-    val localReadability = rememberLocalFileReadability(hybridLocal)
-    val readableLocalAudio =
-        isAudioCandidate &&
-            hybridLocal != null &&
-            localReadability == LocalFileReadability.Readable &&
-            !problem.isImageUnavailable
+    val localAudioState =
+        rememberReadableFileState(
+            (source as? ViewerMediaSource.Artifact)?.localFile?.takeIf { isAudioCandidate },
+        )
+    val readableLocalAudio = localAudioState is LocalFileState.Ready && !problem.isImageUnavailable
     val checkingLocalAudio =
-        isAudioCandidate &&
-            hybridLocal != null &&
-            localReadability == LocalFileReadability.Checking &&
-            !problem.isImageUnavailable
+        localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting = problem == null && content == null && !readableLocalAudio
     val waited =
         startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
@@ -518,13 +513,12 @@ private fun PreviewContent(
         (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
             key(preview.id) {
                 val audioSource =
-                    if (source is ViewerMediaSource.Hybrid && !readableLocalAudio) {
-                        ViewerMediaSource.Remote(
-                            preview = source.preview,
-                            model = source.model,
-                            thumbnail = source.thumbnail,
-                            onRenewMediaAccess = source.onRenewMediaAccess,
-                        )
+                    if (
+                        source is ViewerMediaSource.Artifact &&
+                            !readableLocalAudio &&
+                            source.localFile != null
+                    ) {
+                        source.copy(localFile = null)
                     } else source
                 AudioMediaPreview(
                     source = audioSource,
