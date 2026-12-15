@@ -31,10 +31,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BrowserUserActionModelTest {
-    private val request = browserInputRequest
-    private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
-
+internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     @Test
     fun externalNavigationClosesTheEditorWhileItsSubmittedApplyFinishes() = runTest {
         withModel { api, model, _ ->
@@ -616,7 +613,9 @@ class BrowserUserActionModelTest {
             assertNull(stale.problem)
         }
     }
+}
 
+internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
     @Test
     fun dismissCancelsPreflightPauseCancelsReadAndQueuedCheckKeepsExplicitFlag() = runTest {
         withModel { api, model, _ ->
@@ -696,14 +695,36 @@ class BrowserUserActionModelTest {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                 readEntered.await()
                 model.deactivate(request)
-                assertNull(model.settled { it.operation == null }.operation)
+                assertNull(model.currentEntry(request))
             } finally {
                 releaseRead.countDown()
             }
         }
     }
 
-    private suspend fun TestScope.withModel(
+    @Test
+    fun pendingLinkCanBeReplacedOnlyAfterItsLastPresentationCloses() = runTest {
+        withModel { _, model, _ ->
+            val updated = request.copy(callbackPrompt = "Resume with the updated prompt")
+            model.activate(request)
+            model.deactivate(request)
+            assertEquals(BrowserActionProblem.Unavailable, model.currentEntry(updated)?.problem)
+
+            model.deactivate(request)
+            model.activate(updated)
+            val loaded = model.observe(updated).first { it != null && it.operation == null }
+            assertTrue(checkNotNull(loaded).canStart)
+            assertEquals(updated, loaded.request)
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal abstract class BrowserUserActionModelFixture {
+    protected val request = browserInputRequest
+    private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
+
+    protected suspend fun TestScope.withModel(
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
@@ -754,6 +775,6 @@ class BrowserUserActionModelTest {
         }
     }
 
-    private suspend fun BrowserUserActionModel.settled(test: (BrowserActionEntry) -> Boolean) =
+    protected suspend fun BrowserUserActionModel.settled(test: (BrowserActionEntry) -> Boolean) =
         checkNotNull(observe(request).first { it != null && it.operation == null && test(it) })
 }

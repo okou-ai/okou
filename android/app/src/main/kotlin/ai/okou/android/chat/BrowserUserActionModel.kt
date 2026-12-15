@@ -379,8 +379,10 @@ internal constructor(
     private fun prune(request: BrowserUserActionRequest) {
         val entry = current(request) ?: return
         if (jobs.isVisible(request) || jobs.hasJob(request) || entry.editor != null) return
-        // Retain receipt evidence across a pause, never a dismissed form.
-        val evicted = jobs.keyToEvict(request, retain = true) ?: return
+        // Keep delivery evidence across a pause. A pending link must not pin an old prompt
+        // to its token after the last card and the editor have both gone away.
+        val evicted =
+            jobs.keyToEvict(request, retain = entry.followup != FollowupState.Ready) ?: return
         entries.value = entries.value - evicted.token
     }
 
