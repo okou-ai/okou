@@ -200,7 +200,10 @@ async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
             "workspace must be an absolute path",
         );
     };
-    if !root.is_dir() {
+    if !tokio::fs::metadata(&root)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
@@ -224,6 +227,12 @@ fn absolute_path(raw: &str) -> Option<PathBuf> {
     (raw.starts_with('/') && !raw.contains('\0')).then(|| PathBuf::from(raw))
 }
 
+fn parse_range_u64(raw: &str) -> Option<u64> {
+    (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| raw.parse().ok())
+        .flatten()
+}
+
 fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let spec = header.trim().strip_prefix("bytes=")?;
     if spec.contains(',') {
@@ -232,13 +241,13 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let (start, end) = spec.split_once('-')?;
     let (start, end) = match (start.trim(), end.trim()) {
         ("", suffix) => {
-            let len: u64 = suffix.parse().ok()?;
+            let len = parse_range_u64(suffix)?;
             (size.saturating_sub(len), size.checked_sub(1)?)
         }
-        (start, "") => (start.parse().ok()?, size.checked_sub(1)?),
+        (start, "") => (parse_range_u64(start)?, size.checked_sub(1)?),
         (start, end) => (
-            start.parse().ok()?,
-            end.parse::<u64>().ok()?.min(size.checked_sub(1)?),
+            parse_range_u64(start)?,
+            parse_range_u64(end)?.min(size.checked_sub(1)?),
         ),
     };
     (start <= end && end < size).then_some((start, end))
@@ -342,7 +351,10 @@ async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
             "path must name a file",
         );
     };
-    if !parent.is_dir() {
+    if !tokio::fs::metadata(parent)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
@@ -383,6 +395,7 @@ async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
         tokio::fs::rename(&temp, &path)
             .await
             .map_err(WriteError::Fs)?;
+        let _ = temp.keep();
         Ok::<u64, WriteError>(written)
     }
     .await;
@@ -420,5 +433,9 @@ mod tests {
         assert_eq!(parse_range("bytes=95-200", 100), Some((95, 99)));
         assert_eq!(parse_range("bytes=100-", 100), None);
         assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
+        assert_eq!(parse_range("bytes=-0", 100), None);
+        assert_eq!(parse_range("bytes=+0-9", 100), None);
+        assert_eq!(parse_range("bytes=0-+9", 100), None);
+        assert_eq!(parse_range("bytes=-+10", 100), None);
     }
 }
