@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1299.0](https://github.com/okou-ai/okou/compare/app-v0.1298.0...app-v0.1299.0) (2026-12-15)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+
+
+### Refactoring
+
+* **api,platform:** eliminate dead connector timing, account selection, composer, callback, and hosted site logic ([#56749](https://github.com/okou-ai/okou/issues/56749)) ([862c1f3](https://github.com/okou-ai/okou/commit/862c1f3e6095cf0562199fd9d043173a21a76c5c))
+* eliminate redundant sql queries, banking polling fanout, and dead code ([#56788](https://github.com/okou-ai/okou/issues/56788)) ([44b8745](https://github.com/okou-ai/okou/commit/44b8745be0e7f417067a623c733daa4a1ccb5e19))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.49.0
+    * @okouai/connectors bumped to 3.32.6
+    * @okouai/core bumped to 8.973.0
+    * @okouai/ui bumped to 1.30.1
+
 ## [0.1298.0](https://github.com/okou-ai/okou/compare/app-v0.1297.0...app-v0.1298.0) (2026-12-15)
 
 

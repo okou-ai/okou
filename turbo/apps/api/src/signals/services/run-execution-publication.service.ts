@@ -107,12 +107,19 @@ export function buildExecutionContext(args: {
     (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
       args.subscriptionAccount?.providerType === "antigravity") &&
     args.subscriptionAccount.usageDue === true;
-  const runnerFeatureFlags = sandboxSubscriptionUsage
-    ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
-    : undefined;
+  const runnerFeatureFlags = {
+    ...(sandboxSubscriptionUsage
+      ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
+      : {}),
+    ...(preparedFeatureFlags[FeatureSwitchKey.CodexLiveProgress]
+      ? { [FeatureSwitchKey.CodexLiveProgress]: true }
+      : {}),
+  };
   return {
     ...runnerContext,
-    ...(runnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
+    ...(Object.keys(runnerFeatureFlags).length
+      ? { featureFlags: runnerFeatureFlags }
+      : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

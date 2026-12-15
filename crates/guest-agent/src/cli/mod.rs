@@ -11,6 +11,7 @@
 //! - `provider_event_normalization`: provider semantic arrays before sequencing.
 //! - `claude`: Claude Code tool tracking.
 //! - `claude_input`: Claude stream-json stdin and replay-aware input delivery.
+//! - `claude_live_progress`: Claude Code subagent snapshots for live diagnostics.
 //! - `jsonl_result`: shared terminal result parsing for JSONL CLI backends.
 //! - `termination`: process-group termination FSM.
 //!
@@ -26,6 +27,7 @@ mod child_env;
 pub(crate) mod child_exit_notifier;
 mod claude;
 mod claude_input;
+mod claude_live_progress;
 mod claude_stream_preview;
 #[doc(hidden)]
 pub mod codex_app_server;
@@ -329,6 +331,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
     sandbox_subscription_usage: bool,
+    claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
     reasoning_effort: Option<&'a str>,
@@ -430,6 +433,12 @@ impl<'a> CliRuntimeConfig<'a> {
                 .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
                 .copied()
                 == Some(true),
+            claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
+                && config
+                    .feature_flags
+                    .get(claude_live_progress::LIVE_PROGRESS_FEATURE_FLAG)
+                    .copied()
+                    == Some(true),
             codex_fast_mode: matches!(config.framework, env::Framework::Codex)
                 && user_env_value(&config.user_env, CODEX_SERVICE_TIER_CANONICAL_ENV) == "fast",
             codex_ultrafast_mode: matches!(config.framework, env::Framework::Codex)
@@ -1093,10 +1102,20 @@ async fn execute_cli_inner(
     }
     let mut child_env_values = child_env::values_for_runtime(runtime);
     match runtime.framework {
-        env::Framework::ClaudeCode => child_env_values.push((
-            "CLAUDE_CONFIG_DIR".to_string(),
-            runtime.claude_config_dir.to_string(),
-        )),
+        env::Framework::ClaudeCode => {
+            child_env_values.push((
+                "CLAUDE_CONFIG_DIR".to_string(),
+                runtime.claude_config_dir.to_string(),
+            ));
+            // Print mode loads no todo tool. TodoWrite sends the whole list on
+            // every call, which the live plan replaces as a single snapshot.
+            if runtime.claude_todo_list {
+                child_env_values.extend([
+                    ("CLAUDE_CODE_ENABLE_TODO_TOOLS".to_string(), "1".to_string()),
+                    ("CLAUDE_CODE_ENABLE_TASKS".to_string(), "0".to_string()),
+                ]);
+            }
+        }
         env::Framework::Pi => {
             child_env_values.extend(pi_child_env_values(runtime));
         }
@@ -1568,8 +1587,12 @@ async fn execute_cli_inner(
                                     runtime,
                                     workload_containment,
                                     &["publish-context", runtime.claude_config_dir.as_ref(), id, "--claude"],
-                                    Stdio::null(),
-                                );
+                                    Stdio::piped(),
+                                )
+                                .and_then(claude_live_progress::ClaudeLiveProgress::new);
+                            }
+                            if let Some(progress) = claude_publisher.as_mut() {
+                                progress.observe(&event);
                             }
                             if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {

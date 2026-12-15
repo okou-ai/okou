@@ -28,18 +28,6 @@ assert_no_connector_refresh_raw_secrets() {
     done
 }
 
-collect_connector_refresh_firewall_logs() {
-    local run_id="$1"
-    local expected_host="$2"
-    if runner_e2e_wait_for_firewall_log \
-        "$run_id" bentoml "$expected_host" '["BENTO_CLOUD_API_KEY"]'; then
-        return 0
-    fi
-
-    runner_e2e_run_context "$run_id" >&2 || true
-    return 1
-}
-
 @test "continued runner session refreshes replaced connector credentials" {
     local initial_secret="e2e-bentoml-initial-$(_runner_uuid)"
     local updated_secret="e2e-bentoml-updated-$(_runner_uuid)"
@@ -123,10 +111,10 @@ EOF
     assert_output --partial "BENTOML_ENDPOINT_SHA256=${initial_endpoint_digest}"
     refute_output --partial "BENTOML_ENDPOINT_SHA256=${updated_endpoint_digest}"
 
-    run collect_connector_refresh_firewall_logs "$first_run_id" "$initial_host"
+    run runner_e2e_wait_for_firewall_log \
+        "$first_run_id" bentoml "$initial_host" '["BENTO_CLOUD_API_KEY"]'
     public_surfaces+="$output"$'\n'
     assert_no_connector_refresh_raw_secrets "$public_surfaces" "$initial_secret" "$updated_secret"
-    echo "$output"
     assert_success
     run jq -e --arg unexpectedHost "$updated_host" '
         all(.[];
@@ -191,10 +179,10 @@ EOF
     assert_output --partial "BENTOML_ENDPOINT_SHA256=${updated_endpoint_digest}"
     refute_output --partial "BENTOML_ENDPOINT_SHA256=${initial_endpoint_digest}"
 
-    run collect_connector_refresh_firewall_logs "$RUN_ID" "$updated_host"
+    run runner_e2e_wait_for_firewall_log \
+        "$RUN_ID" bentoml "$updated_host" '["BENTO_CLOUD_API_KEY"]'
     public_surfaces+="$output"$'\n'
     assert_no_connector_refresh_raw_secrets "$public_surfaces" "$initial_secret" "$updated_secret"
-    echo "$output"
     assert_success
     run jq -e --arg unexpectedHost "$initial_host" '
         all(.[];

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.24.0](https://github.com/okou-ai/okou/compare/desktop-v1.23.0...desktop-v1.24.0) (2026-12-15)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.23.0](https://github.com/okou-ai/okou/compare/desktop-v1.22.1...desktop-v1.23.0) (2026-12-15)
 
 

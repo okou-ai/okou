@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.151.3](https://github.com/okou-ai/okou/compare/android-v0.151.2...android-v0.151.3) (2026-12-15)
+
+
+### CI
+
+* **android:** skip the r8 configuration analyzer report in release smoke builds ([#56765](https://github.com/okou-ai/okou/issues/56765)) ([987eadc](https://github.com/okou-ai/okou/commit/987eadc041e01ec5246aefd65eb4e496916719e3))
+
 ## [0.151.2](https://github.com/okou-ai/okou/compare/android-v0.151.1...android-v0.151.2) (2026-12-15)
 
 

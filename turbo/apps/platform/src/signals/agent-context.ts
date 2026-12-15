@@ -1,4 +1,4 @@
-import { CODEX_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { LIVE_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
@@ -40,7 +40,7 @@ async function readContext(
     const stream = await session.openStream("svc:agent", { signal });
     if (progress) {
       const writer = stream.writable.getWriter();
-      await writer.write(Uint8Array.of(CODEX_PROGRESS_REQUEST)).finally(() => {
+      await writer.write(Uint8Array.of(LIVE_PROGRESS_REQUEST)).finally(() => {
         writer.releaseLock();
       });
     }

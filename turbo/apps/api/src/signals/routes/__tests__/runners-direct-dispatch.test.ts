@@ -38,7 +38,6 @@ import {
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createRunnerDispatchTransport } from "../../../runner-dispatch-transport.node";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
@@ -632,15 +631,15 @@ describe("Direct Runner dispatch", () => {
     const completedAt = now();
     mockNow(completedAt);
     const warmed = new Set<string>();
-    const transport = createRunnerDispatchTransport({
-      warmOrigin(origin) {
+    const transport = {
+      request: fetch,
+      warmOrigin(origin: string) {
         warmed.add(origin);
         // The queued Run's context finishes after its routing window.
         mockNow(completedAt + 2100);
         return undefined;
       },
-      observe() {},
-    });
+    };
     await withRunnerDispatchTransport(transport, async () => {
       await accept(
         webhooksAgentCompleteApi.complete({
@@ -1534,6 +1533,81 @@ describe("Direct Runner dispatch", () => {
         followUpExecution.runId,
       );
       expect(followUpRun.status).toBe("running");
+    },
+  );
+
+  it(
+    "runners-direct-dispatch-027 gzips 24 KiB dispatches while leaving small payloads uncompressed",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupDispatchWorkspace();
+      const runner = await setup.registry.registerRunner({
+        heartbeatGeneration: 6,
+      });
+
+      const smallSent = await setup.sendPrompt({
+        prompt: "Small uncompressed prompt",
+      });
+      await flushWaitUntilForTest();
+
+      expect(runner.dispatches).toHaveLength(1);
+      const smallDispatch = runner.dispatches[0];
+      if (!smallDispatch) {
+        throw new Error("Expected small direct dispatch");
+      }
+      const smallExecution = smallDispatch.envelope.executionContext;
+      const smallTracked = setup.tracker.track(
+        setup.actor,
+        smallExecution.runId,
+        smallExecution.sandboxToken,
+      );
+      expect(Buffer.byteLength(smallDispatch.bytes, "utf8")).toBeLessThan(
+        16 * 1024,
+      );
+      expect(smallDispatch.encoding).toBeNull();
+
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: { authorization: `Bearer ${smallExecution.sandboxToken}` },
+          body: { runId: smallExecution.runId, exitCode: 0 },
+        }),
+        [200],
+      );
+      smallTracked.done = true;
+      await flushWaitUntilForTest();
+
+      const midSizePrompt = "Mid-size gzipped prompt payload. ".repeat(750);
+      await setup.sendPrompt({
+        threadId: smallSent.threadId,
+        prompt: midSizePrompt,
+      });
+      await flushWaitUntilForTest();
+
+      expect(runner.dispatches).toHaveLength(2);
+      const midDispatch = runner.dispatches[1];
+      if (!midDispatch) {
+        throw new Error("Expected 24 KiB gzipped direct dispatch");
+      }
+      const midExecution = midDispatch.envelope.executionContext;
+      setup.tracker.track(
+        setup.actor,
+        midExecution.runId,
+        midExecution.sandboxToken,
+      );
+      const midUncompressedBytes = Buffer.byteLength(midDispatch.bytes, "utf8");
+      expect(midUncompressedBytes).toBeGreaterThanOrEqual(16 * 1024);
+      expect(midUncompressedBytes).toBeLessThan(40 * 1024);
+      expect(midDispatch.encoding).toBe("gzip");
+      expect(midDispatch.rawBytes.byteLength).toBeLessThan(
+        midUncompressedBytes,
+      );
+      expect(midExecution.prompt).toContain(midSizePrompt);
+
+      const midRun = await setup.readRunOutcome(
+        smallSent.threadId,
+        midExecution.runId,
+      );
+      expect(midRun.status).toBe("running");
     },
   );
 });

@@ -68,7 +68,7 @@ const liveSubagentsSchema = array(
   }).strict(),
 ).max(32);
 
-export const liveCodexProgressSchema = object({
+export const liveProgressSchema = object({
   subagents: liveSubagentsSchema,
   plan: object({
     steps: array(
@@ -85,7 +85,7 @@ export const liveCodexProgressSchema = object({
 
 // Live data is never accepted by the completion webhook or persisted.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
-  ...liveCodexProgressSchema.partial().shape,
+  ...liveProgressSchema.partial().shape,
   liveRates: object({
     tps: array(number().nonnegative()).length(30),
     averageTtftMs: count.optional(),

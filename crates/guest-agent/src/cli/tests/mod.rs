@@ -110,6 +110,7 @@ pub(super) fn runtime_for_command_test<'a>(
         codex_runtime_config: None,
         codex_oauth_mode: false,
         sandbox_subscription_usage: false,
+        claude_todo_list: false,
         codex_fast_mode: false,
         codex_ultrafast_mode: false,
         reasoning_effort: None,

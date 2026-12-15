@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it, expect } from "vitest";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
@@ -249,77 +249,105 @@ it("passes the most recent ACP window to the local node and stops on malformed f
   input.destroy();
 });
 
-it("sends only the latest Codex subagents and plan to opted-in viewers and keeps them out of completion diagnostics", async ({
-  onTestFinished,
-}) => {
-  const home = await mkdtemp(join(tmpdir(), "codex-agents-"));
-  const input = new PassThrough();
-  const controller = new AbortController();
-  const thread = randomUUID();
-  const folder = join(home, "sessions", "2026", "12", "11");
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, `rollout-2026-12-11T01-02-03-${thread}.jsonl`),
-    JSON.stringify({ type: "compacted", payload: {} }) + "\n",
-  );
-  const context = contextService(home, thread, false, input);
-  onTestFinished(async () => {
-    controller.abort();
-    input.destroy();
-    await rm(home, { recursive: true, force: true });
-  });
-  context.start(controller.signal);
-  const agent = {
-    id: 0,
-    name: "Ada",
-    task: "review",
-    status: "completed",
-    elapsed: 42,
-    activity: null,
-  };
-  const plan = {
-    steps: [{ step: "Inspect", status: "inProgress" }],
-    truncated: false,
-  };
-  input.write(
-    JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
-  );
-  input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
-  let enabled = false;
-  const frames = new PassThrough({ objectMode: true });
-  const writing = context.stream(
-    controller.signal,
-    (chunk) => {
-      frames.write(chunk);
-      return Promise.resolve();
+it.for([
+  {
+    runtime: "Codex",
+    claude: false,
+    session: (home: string, thread: string) => {
+      return join(
+        home,
+        "sessions",
+        "2026",
+        "12",
+        "11",
+        `rollout-2026-12-11T01-02-03-${thread}.jsonl`,
+      );
     },
-    () => {
-      return enabled;
+    line: { type: "compacted", payload: {} },
+  },
+  {
+    runtime: "Claude Code",
+    claude: true,
+    session: (home: string, thread: string) => {
+      return join(
+        home,
+        "projects",
+        CANONICAL_WORKING_DIR.replaceAll("/", "-"),
+        thread + ".jsonl",
+      );
     },
-  );
-  try {
-    const iterator = frames[Symbol.asyncIterator]();
-    const read = async () => {
-      const frame: Buffer = (await iterator.next()).value;
-      return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
+    line: { type: "system", subtype: "compact_boundary" },
+  },
+])(
+  "sends only the latest $runtime subagents and plan to opted-in viewers and keeps them out of completion diagnostics",
+  async ({ claude, session, line }, { onTestFinished }) => {
+    const home = await mkdtemp(join(tmpdir(), "live-agents-"));
+    const input = new PassThrough();
+    const controller = new AbortController();
+    const thread = randomUUID();
+    const path = session(home, thread);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(line) + "\n");
+    const context = contextService(home, thread, claude, input);
+    onTestFinished(async () => {
+      controller.abort();
+      input.destroy();
+      await rm(home, { recursive: true, force: true });
+    });
+    context.start(controller.signal);
+    const agent = {
+      id: 0,
+      name: "Ada",
+      task: "review",
+      status: "completed",
+      elapsed: 42,
+      activity: null,
     };
-    const legacy = await read();
-    expect(legacy.subagents).toBeUndefined();
-    expect(legacy.plan).toBeUndefined();
-    enabled = true;
-    const current = await read();
-    expect(current.subagents).toEqual([agent]);
-    expect(current.plan).toEqual(plan);
-    expect(
-      runDiagnosticsSchema.safeParse({ subagents: current.subagents }).success,
-    ).toBe(false);
-    expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
-  } finally {
-    controller.abort();
-    frames.destroy();
-    await expect(writing).rejects.toMatchObject({ name: "AbortError" });
-  }
-});
+    const plan = {
+      steps: [{ step: "Inspect", status: "inProgress" }],
+      truncated: false,
+    };
+    input.write(
+      JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
+    );
+    input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
+    let enabled = false;
+    const frames = new PassThrough({ objectMode: true });
+    const writing = context.stream(
+      controller.signal,
+      (chunk) => {
+        frames.write(chunk);
+        return Promise.resolve();
+      },
+      () => {
+        return enabled;
+      },
+    );
+    try {
+      const iterator = frames[Symbol.asyncIterator]();
+      const read = async () => {
+        const frame: Buffer = (await iterator.next()).value;
+        return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
+      };
+      const legacy = await read();
+      expect(legacy.subagents).toBeUndefined();
+      expect(legacy.plan).toBeUndefined();
+      enabled = true;
+      const current = await read();
+      expect(current.subagents).toEqual([agent]);
+      expect(current.plan).toEqual(plan);
+      expect(
+        runDiagnosticsSchema.safeParse({ subagents: current.subagents })
+          .success,
+      ).toBe(false);
+      expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
+    } finally {
+      controller.abort();
+      frames.destroy();
+      await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+    }
+  },
+);
 
 it("streams Pi live subagents only to opted-in viewers and keeps them out of completion diagnostics", async ({
   onTestFinished,

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.1...guest-contracts-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
 ## [0.43.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.0...guest-contracts-v0.43.1) (2026-12-15)
 
 

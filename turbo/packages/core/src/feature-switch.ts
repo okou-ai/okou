@@ -80,8 +80,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Forward explicitly published TCP ports between your active Sandbox Runs.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.NodeTrickleIce]: {
     maintainer: "ethan@okou.ai",
@@ -103,8 +102,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.CodexLiveProgress]: {
     maintainer: "ethan@okou.ai",
-    description:
-      "Receive live Codex subagent and plan snapshots in Run diagnostics.",
+    description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
   },
   [FeatureSwitchKey.RunEstimate]: {

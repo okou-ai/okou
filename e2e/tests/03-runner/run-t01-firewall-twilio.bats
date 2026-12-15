@@ -72,7 +72,6 @@ EOF
         twilio \
         api.twilio.com \
         '["TWILIO_ACCOUNT_SID","TWILIO_AUTH_TOKEN"]'
-    echo "$output"
     assert_success
     public_surfaces+="$output"$'\n'
 

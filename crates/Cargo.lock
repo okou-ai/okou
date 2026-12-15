@@ -1035,7 +1035,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-mock"
-version = "0.23.23"
+version = "0.23.24"
 dependencies = [
  "api-contracts",
  "cli-test-support",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mock"
-version = "0.13.23"
+version = "0.13.24"
 dependencies = [
  "chrono",
  "clap",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.128.0"
+version = "0.129.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1877,7 +1877,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.8.15"
+version = "0.8.16"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "guest-contracts"
-version = "0.43.1"
+version = "0.44.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.24.53"
+version = "0.24.54"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -1938,7 +1938,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-proto"
-version = "0.23.44"
+version = "0.23.45"
 dependencies = [
  "guest-contracts",
  "proptest",
@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.47"
+version = "0.25.48"
 dependencies = [
  "bytes",
  "chrono",
@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.312"
+version = "0.12.313"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -1986,7 +1986,7 @@ dependencies = [
 
 [[package]]
 name = "guest-home-mount"
-version = "0.2.161"
+version = "0.2.162"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -1998,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.209"
+version = "0.20.210"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.112"
+version = "0.4.113"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2023,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.33.53"
+version = "0.33.54"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "guest-task-exec"
-version = "0.2.164"
+version = "0.2.165"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "guest-telemetry"
-version = "0.3.295"
+version = "0.3.296"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -2071,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "guest-tool-exec"
-version = "0.3.167"
+version = "0.3.168"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "guest-write-file"
-version = "0.1.390"
+version = "0.1.391"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.21.0"
+version = "1.22.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3327,7 +3327,7 @@ dependencies = [
 
 [[package]]
 name = "process-control-ipc"
-version = "0.5.163"
+version = "0.5.164"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.270.1"
+version = "0.271.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3897,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.33.1"
+version = "0.34.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.91"
+version = "0.12.92"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -3969,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.20.22"
+version = "0.20.23"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4001,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4034,7 +4034,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.28.15"
+version = "0.28.16"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.12"
+version = "0.37.13"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4142,7 +4142,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.13.40"
+version = "0.13.41"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4187,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.34.1"
+version = "0.34.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4239,7 +4239,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.25.10"
+version = "0.25.11"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -4394,7 +4394,7 @@ checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "sandbox"
-version = "0.30.20"
+version = "0.30.21"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -4411,7 +4411,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.56.21"
+version = "0.56.22"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4449,7 +4449,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.20"
+version = "0.18.21"
 dependencies = [
  "async-trait",
  "guest-contracts",

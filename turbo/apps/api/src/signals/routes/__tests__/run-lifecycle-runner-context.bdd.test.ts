@@ -1174,6 +1174,34 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
+    "run-lifecycle-runner-context.bdd-021 asks the runner for live progress only while the feature is enabled",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+
+      const firstRun = await setup.launchChatRun(setup.actor, {
+        prompt: "Plan the release checklist",
+        model: CLAUDE_MODEL,
+      });
+      expect(
+        firstRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+      ).toBeUndefined();
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.CodexLiveProgress]: true,
+      });
+
+      const secondRun = await setup.launchChatRun(setup.actor, {
+        prompt: "Plan the release checklist again",
+        model: CLAUDE_MODEL,
+      });
+      expect(
+        secondRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+      ).toBeTruthy();
+    },
+  );
+
+  it(
     "run-lifecycle-runner-context.bdd-010 advertises Node guidance and grants Run scopes for an ordinary organization",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
