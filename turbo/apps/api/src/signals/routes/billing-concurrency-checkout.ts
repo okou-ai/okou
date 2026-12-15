@@ -1,7 +1,4 @@
 import { object, string, number, literal } from "zod";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { resolvePurchasePromotion } from "../services/stripe-billing-helpers";
 import { settle } from "../utils";
 import { command } from "ccstate";
@@ -13,7 +10,6 @@ import {
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { badRequestMessage, conflict } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import {
@@ -230,8 +226,6 @@ const revalidateConcurrencyPaymentPreview$ = command(
   },
 );
 
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-
 // Wrap the saved-card proof so older servers reject a discounted checkout.
 // The original proof still binds org, customer, card, subscription, target and expiry.
 const quoteSchema = object({
@@ -378,7 +372,7 @@ const quoteConcurrency$ = command(
 
 const previewQuotedSlots$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly target: ReadyConcurrencyPurchaseTarget;
       readonly quantity: number;
@@ -388,14 +382,7 @@ const previewQuotedSlots$ = command(
     signal: AbortSignal,
   ) => {
     const { promotionCode, quantity, target, baseToken } = args;
-    if (
-      baseToken &&
-      !hasScheduledChange(target) &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(features$),
-      )
-    ) {
+    if (baseToken && !hasScheduledChange(target)) {
       const priced = await set(
         quoteConcurrency$,
         {
@@ -428,7 +415,7 @@ const concurrencyCheckoutRouteOptions = {
 
 const verifySlotPurchase$ = command(
   async (
-    { get, set },
+    { set },
     {
       orgId,
       target,
@@ -465,12 +452,7 @@ const verifySlotPurchase$ = command(
     }
 
     const priced =
-      signed &&
-      paymentMethod &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(features$),
-      )
+      signed && paymentMethod
         ? await set(
             quoteConcurrency$,
             {

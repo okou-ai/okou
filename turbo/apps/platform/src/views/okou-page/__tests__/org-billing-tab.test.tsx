@@ -324,7 +324,7 @@ test("org-billing-tab-054 The billing overview omits invoice details", async () 
       },
     });
   });
-  await openWorkspace(context, "/?settings=billing", true);
+  await openWorkspace(context);
   await action("Compare all plans");
   const summary = screen.getByText("Team plan").closest("section");
   expect(summary).not.toHaveTextContent("100% Free Forever");

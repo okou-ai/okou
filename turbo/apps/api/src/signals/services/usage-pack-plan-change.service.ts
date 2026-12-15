@@ -1749,7 +1749,7 @@ export const previewUsagePackSubscriptionChange$ = command(
     { set },
     args: {
       readonly orgId: string;
-      readonly promotionCodesEnabled?: boolean;
+      readonly supportsInAppPreview: boolean;
       readonly promotionCode?: string;
       readonly targetTier: UsagePackTier;
       readonly memberUsagePacks: readonly MemberUsagePack[];
@@ -1814,7 +1814,7 @@ export const previewUsagePackSubscriptionChange$ = command(
       preview: {
         ...display,
         nextBillingDate: new Date(prepared.period.end * 1000).toISOString(),
-        ...(args.promotionCodesEnabled &&
+        ...(args.supportsInAppPreview &&
         promotionAllowed(prepared) &&
         !display.appliedDiscounts?.length
           ? { promotionCodesEnabled: true as const }
@@ -2782,14 +2782,9 @@ type SubscriptionChangeConfirmationPreparation =
     };
 
 const subscriptionQuoteMatches$ = command(
-  async (
-    { set },
-    stored: StoredSubscriptionChange,
-    enabled: boolean,
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, stored: StoredSubscriptionChange, signal: AbortSignal) => {
     const root = stored.root;
-    if (root.stripePromotionCodeId && (!enabled || !root.promotionCode)) {
+    if (root.stripePromotionCodeId && !root.promotionCode) {
       return false;
     }
     const prepared = await set(
@@ -2840,7 +2835,6 @@ const prepareSubscriptionChangeConfirmation$ = command(
     args: {
       readonly orgId: string;
       readonly changeId: string;
-      readonly promotionsEnabled?: boolean;
     },
     signal: AbortSignal,
   ): Promise<SubscriptionChangeConfirmationPreparation> => {
@@ -2874,15 +2868,7 @@ const prepareSubscriptionChangeConfirmation$ = command(
         result: { status: "confirmed", response: existing },
       };
     }
-    if (
-      (stored.root.stripePromotionCodeId || args.promotionsEnabled) &&
-      !(await set(
-        subscriptionQuoteMatches$,
-        stored,
-        !!args.promotionsEnabled,
-        signal,
-      ))
-    ) {
+    if (!(await set(subscriptionQuoteMatches$, stored, signal))) {
       return { ready: false, result: { status: "conflict" } };
     }
     const applying = await set(
@@ -3833,7 +3819,6 @@ export const confirmUsagePackSubscriptionChange$ = command(
     args: {
       readonly orgId: string;
       readonly changeId: string;
-      readonly promotionsEnabled?: boolean;
       readonly paymentMethod?: BillingPurchasePaymentMethod;
     },
     signal: AbortSignal,

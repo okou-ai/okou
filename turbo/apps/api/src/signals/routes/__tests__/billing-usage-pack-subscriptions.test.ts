@@ -1,6 +1,4 @@
 import Stripe from "stripe";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -418,9 +416,6 @@ describe("usage pack subscription management", () => {
       { tier: "team" },
     );
     stripeConcurrencyPrice();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-    });
     context.mocks.stripe.invoices.createPreview.mockResolvedValue({
       currency: "usd",
       amount_due: 5000,
@@ -487,9 +482,6 @@ describe("usage pack subscription management", () => {
       [{ userId: owner.userId, usd: 20 }],
       { tier: "team" },
     );
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-    });
     context.mocks.stripe.invoices.createPreview.mockRejectedValue(
       new Error("Preview unavailable"),
     );
@@ -2627,9 +2619,6 @@ describe("existing subscription changes", () => {
       const plan = deferred
         ? await teamPlanWithHundredPack("member")
         : await proPlanWithMemberPack("2035-01-01T00:00:00.000Z");
-      await updateFeatureSwitchesForUser(context, plan.owner, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
       const stripe = context.mocks.stripe;
       const sub = {
         ...plan.subscription,
