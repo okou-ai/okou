@@ -77,7 +77,10 @@ const loadApprovalCard$ = command(
         payload: response.body.payload,
         encodedPayload: "",
         originalUrl: link.value,
-        confirmationToken: response.body.token,
+        confirmation: {
+          token: response.body.token,
+          source: response.body.source,
+        },
       });
       return createElement(ElicitationActionCard, {
         signals,

@@ -29,6 +29,7 @@ import {
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import { mcpElicitations as forms } from "@okouai/db/schema/mcp-elicitation";
+import { reverificationDenied$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
@@ -196,6 +197,7 @@ export const readToolForm$ = command(
     return {
       status: 200 as const,
       body: {
+        source: pending.state.prompt.kind,
         payload: pending.state.prompt.payload,
         token: pending.state.token,
       },
@@ -206,7 +208,7 @@ export const readToolForm$ = command(
 // Only a member session can obtain the token and submit this answer. Agents
 // receive a reference, never a bearer capability or the Google requestState.
 export const answerToolForm$ = command(
-  async ({ set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
+  async ({ get, set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
     const pending = await set(pendingForm$, owner, body.requestId, signal);
     if (
       !pending ||
@@ -218,6 +220,15 @@ export const answerToolForm$ = command(
     const { state } = pending;
     let answer: McpElicitationResult;
     if (body.answer.action === "accept") {
+      // Only this member-session write may authorize a new connector grant.
+      // A provider confirmation never changes the member's permission.
+      if (state.prompt.kind === "okou") {
+        const denied = await get(reverificationDenied$);
+        signal.throwIfAborted();
+        if (denied) {
+          return denied;
+        }
+      }
       const result = validateElicitationContent(
         state.prompt.payload.requestedSchema,
         body.answer.content,

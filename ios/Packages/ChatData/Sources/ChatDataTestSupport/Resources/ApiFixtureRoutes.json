@@ -502,7 +502,7 @@
     {"properties":{"permission":37,"action":298,"expiresIn":219},"required":["permission","action"],"types":["object"]},
     {"oneOf":[297,299]},
     {"items":300,"maxItems":1000,"types":["array"]},
-    {"additionalProperties":31,"properties":{"target":87,"mode":294,"grants":301},"required":["target","mode","grants"],"types":["object"]},
+    {"additionalProperties":31,"properties":{"target":87,"mode":294,"grants":301,"toolRevision":4},"required":["target","mode","grants"],"types":["object"]},
     {"additionalProperties":31,"properties":{"account":67},"required":["account"],"types":["object"]},
     {"literals":["secret","variable"],"types":["string"]},
     {"properties":{"key":240,"kind":304,"value":22},"required":["key","kind","value"],"types":["object"]},

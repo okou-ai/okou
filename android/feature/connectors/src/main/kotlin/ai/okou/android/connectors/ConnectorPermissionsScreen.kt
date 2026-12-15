@@ -85,7 +85,7 @@ internal fun ConnectorPermissionsScreen(
     onDismissPendingExit: () -> Unit = {},
 ) {
     val catalog = state.permissions.data
-    val grants = state.permissionGrants.data
+    val grants = state.permissionGrants.data?.rules
     val access = state.permissionAccess
     val readOnly = access != ConnectorPermissionAccess.Editable
     val saving = state.permissionSave == ConnectorPermissionSave.Saving

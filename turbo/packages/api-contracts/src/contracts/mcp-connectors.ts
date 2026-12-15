@@ -181,7 +181,11 @@ export const mcpConnectorsContract = c.router({
     headers: authHeadersSchema,
     query: strictObject(toolForm),
     responses: {
-      200: object({ payload: mcpElicitationPayloadSchema, token: uuid() }),
+      200: object({
+        payload: mcpElicitationPayloadSchema,
+        token: uuid(),
+        source: zEnum(["okou", "provider"]),
+      }),
       ...errors,
     },
     summary: "Read a pending tool confirmation as its owner",

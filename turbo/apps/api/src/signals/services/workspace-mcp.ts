@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonicalJsonString } from "../../lib/canonical-json";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -21,7 +22,8 @@ import {
 import { validServiceEndpoints, type ToolView } from "./connector-tool-route";
 
 export function digest(value: unknown) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  // JSON objects may arrive in a different key order on the next discovery.
+  return createHash("sha256").update(canonicalJsonString(value)).digest("hex");
 }
 
 function authenticatedFetch(

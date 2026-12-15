@@ -21,6 +21,11 @@ import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolic
 import ai.okou.android.api.generated.connectorPermissionGrants
 import kotlin.time.Instant
 
+internal data class ConnectorGrantSnapshot(
+    val rules: Map<String, ConnectorPermissionGrant>,
+    val toolRevision: String?,
+)
+
 internal class ConnectorPermissionService(private val api: ApiClient) {
     suspend fun catalog(slug: String): ConnectorPermissionCatalog {
         val result = api.read { connectorPermissions(it, slug) }.permissions
@@ -62,7 +67,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
         )
     }
 
-    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
+    suspend fun grants(slug: String): ConnectorGrantSnapshot =
         api.read {
                 connectorPermissionGrants(
                     it,
@@ -77,7 +82,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
     suspend fun save(
         slug: String,
         plan: ConnectorFirewallSavePlan,
-    ): Map<String, ConnectorPermissionGrant> {
+    ): ConnectorGrantSnapshot {
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
             api.reverify()
         }
@@ -115,11 +120,11 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
 
     private fun ConnectorPermissionGrants.activeGrants(
         slug: String,
-    ): Map<String, ConnectorPermissionGrant> {
+    ): ConnectorGrantSnapshot {
         if ((target as? ConnectorPermissionGrantsTargetVariant1)?.connectorSlug != slug) {
             throw ApiFailure.IncompatibleResponse()
         }
-        return grants.associate {
+        val rules = grants.associate {
             val expiration =
                 it.expiresAt?.let { value ->
                     try {
@@ -134,6 +139,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                 else ConnectorFirewallPolicy.Deny
             it.permission to ConnectorPermissionGrant(policy, expiration)
         }
+        return ConnectorGrantSnapshot(rules, toolRevision)
     }
 }
 

@@ -139,7 +139,7 @@ that connecting an account enables editing. Read only the catalog in this mode.
   control, using the shared [More symbol](../shared/components.md#icons)
   (`more_horiz`). For an uncategorized catalog, offer `All permissions`
   above the list when there is more than one rule to edit.
-- For tool permissions, display exact tool names. Only approved discoveries join the member’s list. Keep them denied after expiry or reset. Reset covers the entire connector even during search, including both Drive and Slides. Do not offer a wildcard. If the saved revision changed, keep edits visible on save failure and reload before applying a new draft.
+- For tool permissions, display exact tool names. Only approved discoveries join the member’s list. Keep them denied after expiry or reset. Reset covers the entire connector even during search, including both Drive and Slides. Do not offer a wildcard. Save only when the permission list and grants have the same revision. Refresh the list after a tool change so the next save uses the new revision. If the saved revision changed, keep edits visible on save failure and reload before applying a new draft.
 - For HTTP rules, show `Other endpoints` in its own section, including when it matches a
   search. Keep this rule outside named-permission batch actions. It has the
   same policy choices as a named rule.

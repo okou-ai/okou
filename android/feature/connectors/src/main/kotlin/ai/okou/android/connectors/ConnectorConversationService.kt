@@ -147,11 +147,16 @@ internal constructor(
         }
     }
 
-    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = firewall.grants(slug)
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
+        firewall.grants(slug).rules
 
     suspend fun permissionReview(slug: String): ConnectorPermissionReview? =
         try {
-            ConnectorPermissionReview(firewall.catalog(slug), grants(slug))
+            val catalog = firewall.catalog(slug)
+            val snapshot = firewall.grants(slug)
+            if (catalog.toolRevision != snapshot.toolRevision)
+                throw ApiFailure.IncompatibleResponse()
+            ConnectorPermissionReview(catalog, snapshot.rules)
         } catch (error: ApiFailure.Http) {
             // An empty grant list can still use catalog defaults. A missing target cannot.
             if (error.status != 404) throw error
@@ -168,13 +173,15 @@ internal constructor(
         val choice =
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
             else ConnectorFirewallChoice.Deny
-        return firewall.save(
-            slug,
-            ConnectorFirewallSavePlan(
-                replace = false,
-                grants = permissions.associateWith { choice },
-                toolRevision = toolRevision,
-            ),
-        )
+        return firewall
+            .save(
+                slug,
+                ConnectorFirewallSavePlan(
+                    replace = false,
+                    grants = permissions.associateWith { choice },
+                    toolRevision = toolRevision,
+                ),
+            )
+            .rules
     }
 }

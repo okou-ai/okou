@@ -15,6 +15,7 @@ import {
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
+import { reverify$ } from "../reverification.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   type CardInputReceipts,
@@ -33,7 +34,10 @@ import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor {
   readonly requestId: string;
-  readonly confirmationToken?: string;
+  readonly confirmation?: {
+    readonly token: string;
+    readonly source: "okou" | "provider";
+  };
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
   readonly encodedPayload: string;
@@ -204,12 +208,52 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
+const elicitationCallbackPrompt$ = command(
+  async (
+    { get, set },
+    descriptor: ElicitationActionDescriptor,
+    result: McpElicitationResult,
+    signal: AbortSignal,
+  ) => {
+    const { threadId, requestId, payload } = descriptor;
+    if (
+      descriptor.confirmation?.source === "okou" &&
+      result.action === "accept"
+    ) {
+      await set(reverify$, signal);
+      signal.throwIfAborted();
+    }
+    return descriptor.confirmation
+      ? (
+          await accept(
+            get(apiClient$)(mcpConnectorsContract).answerToolForm({
+              body: {
+                requestId,
+                threadId,
+                token: descriptor.confirmation.token,
+                answer: result,
+              },
+              fetchOptions: { signal },
+            }),
+            [200],
+            signal,
+          )
+        ).body.message
+      : formatElicitationIntentMessage({
+          elicitationId: requestId,
+          title: payload.title,
+          source: payload.source,
+          ...result,
+          requestedSchema: payload.requestedSchema,
+        });
+  },
+);
+
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
 ): ElicitationActionSignals {
   const { threadId, requestId, payload } = descriptor;
-  const schema = payload.requestedSchema;
   const answeredInTranscript$ = computed((get): boolean => {
     return receipts$ ? get(receipts$).has(requestId) : false;
   });
@@ -245,30 +289,13 @@ export function createElicitationActionSignals(
     ): Promise<void> => {
       signal.throwIfAborted();
 
-      const callbackPrompt = descriptor.confirmationToken
-        ? (
-            await accept(
-              get(apiClient$)(mcpConnectorsContract).answerToolForm({
-                body: {
-                  requestId,
-                  threadId,
-                  token: descriptor.confirmationToken,
-                  answer: result,
-                },
-                fetchOptions: { signal },
-              }),
-              [200],
-              signal,
-            )
-          ).body.message
-        : formatElicitationIntentMessage({
-            elicitationId: requestId,
-            title: payload.title,
-            source: payload.source,
-            ...result,
-            requestedSchema: schema,
-          });
-
+      const callbackPrompt = await set(
+        elicitationCallbackPrompt$,
+        descriptor,
+        result,
+        signal,
+      );
+      signal.throwIfAborted();
       await set(
         runChatActionCallback$,
         {
