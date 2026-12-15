@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   cronCleanupSandboxesContract,
-  cronCompactUsageEventsContract,
   cronProactiveContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -31,25 +29,22 @@ import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
-import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { usageRecordRoutes } from "../usage-record";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createBddApi } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
-import { createRouteMocks } from "./helpers/route-test";
+import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
 
 const context = testContext();
-const callbacks = createWebhookCallbackApi(context);
+const { callbacks, session } = createUsageCompactionFixture(context);
 const firewall = createFirewallApi(context);
 
 const sandboxBillingClaimsSchema = object({
@@ -57,15 +52,6 @@ const sandboxBillingClaimsSchema = object({
   modelBillable: boolean(),
   modelUsageProvider: string().min(1),
 });
-
-function session(actor: ApiTestUser) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole,
-  );
-  return { authorization: "Bearer clerk-session" };
-}
 
 function decodeSandboxClaims(token: string): unknown {
   const prefix = "vm0_sandbox_";
@@ -78,290 +64,6 @@ function decodeSandboxClaims(token: string): unknown {
   }
   return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
 }
-
-test(
-  "compacts hot usage events by thread hour, preserves usage records, and omits per-turn details after compaction",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    onTestFinished(() => {
-      clearMockNow();
-    });
-    // Compaction deletes expired rows across every tenant.
-    const compactApi = (
-      await setupApp({
-        context,
-        routes: cronCompactUsageEventsRoutes,
-        isolatePg: true,
-      })
-    )(cronCompactUsageEventsContract);
-    const startAt = Date.parse("2026-11-10T10:15:00Z");
-    mockNow(startAt);
-
-    const owner = await publicChatActor(context, {
-      stripeTransport: "http",
-      clockTime: now,
-    });
-    const turn1 = await owner.sendChatRun(owner.actor, {
-      prompt: "First turn in thread A",
-      model: null,
-    });
-    const exec1 = await owner.executionInput(turn1.runId);
-
-    const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
-      chatThreadUsageContract,
-    );
-    const telemetryApi = setupApp({
-      context,
-      routes: webhooksAgentHealthUsageTelemetryRoutes,
-    })(runWebhookContract);
-    const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
-      usageRecordContract,
-    );
-
-    const reportModelOutput = (
-      runId: string,
-      sandboxToken: string,
-      quantity: number,
-    ) => {
-      return accept(
-        telemetryApi.usageEvent({
-          headers: { authorization: `Bearer ${sandboxToken}` },
-          body: {
-            runId,
-            events: [
-              {
-                kind: "model",
-                provider: "gpt-6-astra",
-                category: "tokens.output",
-                quantity,
-                idempotencyKey: randomUUID(),
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-    };
-
-    const finishRun = (
-      runId: string,
-      sandboxToken: string,
-      framework: string,
-      sessionId: string,
-    ) => {
-      return callbacks.requestAgentComplete(
-        {
-          runId,
-          exitCode: 0,
-          completion: {
-            cliAgentType: framework,
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
-        },
-        { authorization: `Bearer ${sandboxToken}` },
-        [200],
-      );
-    };
-
-    await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
-    await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
-    await finishRun(
-      turn1.runId,
-      exec1.sandboxToken,
-      exec1.cliAgentType,
-      exec1.piSessionId ?? `s-${turn1.runId}`,
-    );
-    await flushWaitUntilForTest();
-
-    // Verify per-turn hot usage before compaction
-    const hotUsage = await accept(
-      usageApi.read({
-        headers: session(owner.actor),
-        params: { id: turn1.threadId },
-        body: { chatEventIds: [turn1.runId] },
-      }),
-      [200],
-    );
-    expect(hotUsage.body.runs).toStrictEqual([
-      {
-        runId: turn1.runId,
-        usage: expect.objectContaining({
-          totalCredits: 30,
-        }),
-      },
-    ]);
-
-    // Advance clock past the 4-day hot compaction window and compact
-    mockNow(startAt + 5 * 24 * 60 * 60 * 1000);
-    const compacted = await accept(
-      compactApi.compact({
-        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-      }),
-      [200],
-    );
-    expect(compacted.body.rawRowsDeleted).toBeGreaterThanOrEqual(2);
-    expect(compacted.body.hourlyRowsInserted).toBeGreaterThanOrEqual(1);
-    expect(compacted.body.hourlyRowsInserted).toBeLessThan(
-      compacted.body.rawRowsDeleted,
-    );
-
-    // Settings -> Usage Records still reports the compacted thread row
-    const recordAfter = await accept(
-      usageRecordApi.get({
-        headers: session(owner.actor),
-        query: { range: "7d", tz: "UTC" },
-      }),
-      [200],
-    );
-    expect(recordAfter.body.totalCredits).toBe(30);
-    expect(recordAfter.body.rows).toStrictEqual([
-      expect.objectContaining({
-        threadId: turn1.threadId,
-        tokens: 30_000,
-        credits: 30,
-      }),
-    ]);
-
-    // Compacted (>4d) turns no longer return per-turn in-thread breakdowns
-    const compactedThreadUsage = await accept(
-      usageApi.read({
-        headers: session(owner.actor),
-        params: { id: turn1.threadId },
-        body: { chatEventIds: [turn1.runId] },
-      }),
-      [200],
-    );
-    expect(compactedThreadUsage.body.runs).toStrictEqual([]);
-  },
-);
-
-test(
-  "keeps unpriced usage inside the compaction window and deletes it after the window",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    onTestFinished(() => {
-      clearMockNow();
-    });
-    // Compaction deletes expired rows across every tenant.
-    const compactApi = (
-      await setupApp({
-        context,
-        routes: cronCompactUsageEventsRoutes,
-        isolatePg: true,
-      })
-    )(cronCompactUsageEventsContract);
-    const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
-      chatThreadUsageContract,
-    );
-    const telemetryApi = setupApp({
-      context,
-      routes: webhooksAgentHealthUsageTelemetryRoutes,
-    })(runWebhookContract);
-
-    const settleUnpricedTurn = async (prompt: string) => {
-      const owner = await publicChatActor(context, {
-        stripeTransport: "http",
-        clockTime: now,
-      });
-      const turn = await owner.sendChatRun(owner.actor, {
-        prompt,
-        model: null,
-      });
-      const execution = await owner.executionInput(turn.runId);
-      await accept(
-        telemetryApi.usageEvent({
-          headers: { authorization: `Bearer ${execution.sandboxToken}` },
-          body: {
-            runId: turn.runId,
-            events: [
-              {
-                kind: "connector",
-                provider: "fixture-unpriced-connector",
-                category: "invocation",
-                quantity: 1,
-                idempotencyKey: randomUUID(),
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      await callbacks.requestAgentComplete(
-        {
-          runId: turn.runId,
-          exitCode: 0,
-          completion: {
-            cliAgentType: execution.cliAgentType,
-            cliAgentSessionId: execution.piSessionId ?? `s-${turn.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
-        },
-        { authorization: `Bearer ${execution.sandboxToken}` },
-        [200],
-      );
-      await flushWaitUntilForTest();
-      return { ...turn, actor: owner.actor };
-    };
-    const readTurnUsage = async (turn: {
-      readonly actor: ApiTestUser;
-      readonly threadId: string;
-      readonly runId: string;
-    }) => {
-      const read = await accept(
-        usageApi.read({
-          headers: session(turn.actor),
-          params: { id: turn.threadId },
-          body: { chatEventIds: [turn.runId] },
-        }),
-        [200],
-      );
-      return read.body.runs;
-    };
-    const unpricedUsage = (runId: string) => {
-      return [
-        {
-          runId,
-          usage: expect.objectContaining({
-            totalCredits: 0,
-            breakdown: [
-              expect.objectContaining({ kind: "connector", credits: 0 }),
-            ],
-          }),
-        },
-      ];
-    };
-
-    // Settle this turn ten days before the database clock, past the window.
-    mockNow(now() - 10 * 24 * 60 * 60 * 1000);
-    const expired = await settleUnpricedTurn("Unpriced usage past the window");
-    clearMockNow();
-    const recent = await settleUnpricedTurn("Unpriced usage inside the window");
-    await expect(readTurnUsage(expired)).resolves.toStrictEqual(
-      unpricedUsage(expired.runId),
-    );
-    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
-      unpricedUsage(recent.runId),
-    );
-
-    const compacted = await accept(
-      compactApi.compact({
-        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-      }),
-      [200],
-    );
-    // The held-row signal still reports the error row it removes.
-    expect(compacted.body).toMatchObject({
-      billingErrorHeldRows: 1,
-      billingErrorRowsDeleted: 1,
-    });
-
-    await expect(readTurnUsage(expired)).resolves.toStrictEqual([]);
-    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
-      unpricedUsage(recent.runId),
-    );
-  },
-);
 
 test(
   "embeds billing claims in sandbox JWTs and settles runner usage from JWT claims",
