@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   artifacts,
@@ -95,51 +95,21 @@ export const ACTIVE_FILE_ARTIFACT_COLUMNS = {
 } as const;
 
 /**
- * Find the active (non-deleted) `artifacts` row backing a stored file ID using
- * single-table unique index lookups (no joins or subqueries).
+ * Find the active (non-deleted) `artifacts` row backing a stored file ID,
+ * preferring direct `file` artifacts over `image` artifacts.
  */
 export const findActiveArtifactByFileId$ = command(
   async ({ get }, fileId: string, signal: AbortSignal) => {
-    const database = get(db$);
-    const [fileArtifact] = await database
+    const [artifact] = await get(db$)
       .select(ACTIVE_FILE_ARTIFACT_COLUMNS)
       .from(artifacts)
       .where(
-        and(
-          eq(artifacts.kind, "file"),
-          eq(artifacts.entityId, fileId),
-          isNull(artifacts.deletedAt),
-        ),
+        and(fileOrImageArtifactPredicate(fileId), isNull(artifacts.deletedAt)),
       )
+      .orderBy(sql`CASE WHEN ${artifacts.kind} = 'file' THEN 0 ELSE 1 END`)
       .limit(1);
     signal.throwIfAborted();
-    if (fileArtifact) {
-      return fileArtifact;
-    }
-
-    const [image] = await database
-      .select({ id: imageArtifacts.id })
-      .from(imageArtifacts)
-      .where(eq(imageArtifacts.fileId, fileId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!image) {
-      return null;
-    }
-
-    const [imageArtifact] = await database
-      .select(ACTIVE_FILE_ARTIFACT_COLUMNS)
-      .from(artifacts)
-      .where(
-        and(
-          eq(artifacts.kind, "image"),
-          eq(artifacts.entityId, image.id),
-          isNull(artifacts.deletedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return imageArtifact ?? null;
+    return artifact ?? null;
   },
 );
 

@@ -110,13 +110,9 @@ export const workflowFileMetadataSchema = object({
 
 export const workflowInstructionSchema = string().max(WORKFLOW_FILES_MAX_BYTES);
 
-export const workflowScheduleTypeSchema = zEnum(["cron", "loop", "once"]);
-export type WorkflowScheduleType = zInfer<typeof workflowScheduleTypeSchema>;
+export type WorkflowScheduleType = "cron" | "loop" | "once";
 
-export const workflowAutomationKindSchema = zEnum(["schedule", "event"]);
-export type WorkflowAutomationKind = zInfer<
-  typeof workflowAutomationKindSchema
->;
+export type WorkflowAutomationKind = "schedule" | "event";
 
 export const automationEventTypeSchema = zEnum([
   "chat-run-finished",

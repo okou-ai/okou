@@ -130,7 +130,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
     encryptPersistentSecretValue(config.encryptKey, auth, signal),
   ]);
   signal.throwIfAborted();
-  await db
+  const [inserted] = await db
     .insert(feishuOrgInstallations)
     .values({
       orgId: auth.orgId,
@@ -145,19 +145,24 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
       callbackVerifiedAt: nowDate(),
       setupCompletedAt: nowDate(),
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning();
   signal.throwIfAborted();
-  const [installation] = await db
-    .select()
-    .from(feishuOrgInstallations)
-    .where(
-      and(
-        eq(feishuOrgInstallations.orgId, auth.orgId),
-        eq(feishuOrgInstallations.platform, "lark"),
-        eq(feishuOrgInstallations.installationType, "official"),
-      ),
-    )
-    .limit(1);
+  const installation =
+    inserted ??
+    (
+      await db
+        .select()
+        .from(feishuOrgInstallations)
+        .where(
+          and(
+            eq(feishuOrgInstallations.orgId, auth.orgId),
+            eq(feishuOrgInstallations.platform, "lark"),
+            eq(feishuOrgInstallations.installationType, "official"),
+          ),
+        )
+        .limit(1)
+    )[0];
   signal.throwIfAborted();
   if (
     !installation ||

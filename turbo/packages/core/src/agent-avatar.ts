@@ -126,17 +126,6 @@ export type AvatarComposerSelection =
 export const DEFAULT_AGENT_AVATAR_URL =
   "https://static.vm0.io/public/default-agent-avatar-ceb298b79964.svg";
 
-/** Number of legacy built-in preset avatars kept for existing agent data. */
-export const AVATAR_PRESET_COUNT = 5;
-
-function oneOf<const Item>(items: readonly Item[]): Item {
-  const item = items[Math.floor(Math.random() * items.length)];
-  if (item === undefined) {
-    throw new Error("Cannot select from an empty avatar option list");
-  }
-  return item;
-}
-
 function isOneOf<const Items extends readonly string[]>(
   value: string | null,
   items: Items,
@@ -196,21 +185,6 @@ export function updateAvatarComposerConfig(
     case "sweater":
       return { ...config, sweater: selection.value };
   }
-}
-
-export function randomAvatarComposerConfig(): AvatarComposerConfig {
-  const expression = oneOf(AVATAR_COMPOSER_EXPRESSIONS);
-  const compatibleHairStyles = AVATAR_COMPOSER_HAIR_STYLES.filter((hair) => {
-    return isAvatarComposerCombinationCompatible(hair, expression);
-  });
-  return {
-    face: oneOf(AVATAR_COMPOSER_FACE_SHAPES),
-    hair: oneOf(compatibleHairStyles),
-    expression,
-    skin: oneOf(AVATAR_COMPOSER_SKIN_TONES),
-    hairColor: oneOf(AVATAR_COMPOSER_HAIR_COLORS),
-    sweater: oneOf(AVATAR_COMPOSER_SWEATER_COLORS),
-  };
 }
 
 /**
@@ -284,8 +258,4 @@ export function parseAvatarComposerUrl(
       ? sweater
       : inheritedSweaterColor(head),
   };
-}
-
-export function randomAvatarUrl(): string {
-  return avatarComposerUrl(randomAvatarComposerConfig());
 }

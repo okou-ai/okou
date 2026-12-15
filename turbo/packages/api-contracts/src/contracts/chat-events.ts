@@ -163,12 +163,6 @@ export function isChatUserMessageEventType(
   );
 }
 
-export function isChatOutputEventType(
-  eventType: ChatEventType,
-): eventType is "output.message" | "output.error" {
-  return eventType.startsWith("output.");
-}
-
 export function isChatEventUserMessageTextType(
   eventType: ChatEventType,
 ): eventType is (typeof CHAT_EVENT_USER_MESSAGE_TEXT_TYPES)[number] {

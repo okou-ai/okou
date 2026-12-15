@@ -1,5 +1,5 @@
 import { userCache } from "@okouai/db/schema/user-cache";
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { command } from "ccstate";
 
 import { now, nowDate } from "../../lib/time";
@@ -110,6 +110,7 @@ export const fetchUserProfileMap$ = command(
         context,
         signal,
       );
+      const cacheRows = [];
       for (const user of users.data) {
         const email = userPrimaryEmail(user);
         const name =
@@ -122,26 +123,29 @@ export const fetchUserProfileMap$ = command(
           imageUrl: imageUrl ?? "",
         });
         if (email) {
-          await db
-            .insert(userCache)
-            .values({
-              userId: user.id,
-              email,
-              name,
-              imageUrl,
-              cachedAt: refreshedAt,
-            })
-            .onConflictDoUpdate({
-              target: userCache.userId,
-              set: {
-                email,
-                name,
-                imageUrl,
-                cachedAt: refreshedAt,
-              },
-            });
-          signal.throwIfAborted();
+          cacheRows.push({
+            userId: user.id,
+            email,
+            name,
+            imageUrl,
+            cachedAt: refreshedAt,
+          });
         }
+      }
+      if (cacheRows.length > 0) {
+        await db
+          .insert(userCache)
+          .values(cacheRows)
+          .onConflictDoUpdate({
+            target: userCache.userId,
+            set: {
+              email: sql`excluded.email`,
+              name: sql`excluded.name`,
+              imageUrl: sql`excluded.image_url`,
+              cachedAt: refreshedAt,
+            },
+          });
+        signal.throwIfAborted();
       }
     }
     return map;

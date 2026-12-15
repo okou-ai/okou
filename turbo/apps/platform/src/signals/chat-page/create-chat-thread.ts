@@ -3018,7 +3018,6 @@ export function createChatPanelSignals(
   persistence: ThreadDraftPersistence,
 ): ChatPanelSignals {
   const chatEvents = createChatEventSignals(threadId);
-  const threadDraft$ = createRemoteChatThreadDraft(threadId);
   const threadMeta$ = createThreadMeta(threadId);
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
@@ -3092,7 +3091,6 @@ export function createChatPanelSignals(
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {
     threadId,
-    threadDraft$,
     threadMeta$,
     optimisticCreateUnsettled$,
     ...threadMetadata,

@@ -164,8 +164,6 @@ const sharedMessageZodSchema = object({
   ).optional(),
   runIndex: number().int().nonnegative().optional(),
 }).strict();
-export const sharedMessageSchema: ZodLikeSchema<SharedMessage> =
-  sharedMessageZodSchema;
 
 const sharedThreadIdPathParamsSchema: ZodSchema<
   SharedThreadIdPathParams,

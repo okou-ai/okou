@@ -6,12 +6,12 @@ import {
 import { command, computed, type Computed } from "ccstate";
 import {
   colorThemeSchema,
-  type ColorTheme,
   SUPPORTED_USER_LOCALES,
+  type ColorTheme,
   type SendMode,
-  themePreferenceSchema,
   type ThemePreference,
-  type UserLocale,
+  themePreferenceSchema,
+  userLocaleSchema,
   type UpdateUserPreferencesRequest,
   type UserPreferencesResponse,
   updateUserPreferencesRequestSchema,
@@ -53,41 +53,6 @@ function parseSendMode(value: unknown): SendMode {
   return value === "cmd-enter" ? "cmd-enter" : "enter";
 }
 
-function parseThemePreference(value: unknown): ThemePreference | null {
-  if (value === null) {
-    return null;
-  }
-  return themePreferenceSchema.parse(value);
-}
-
-function parseColorTheme(value: unknown): ColorTheme | null {
-  if (value === null) {
-    return null;
-  }
-  return colorThemeSchema.parse(value);
-}
-
-function parseUserLocale(value: unknown): UserLocale | null {
-  if (
-    value === null ||
-    value === "en-US" ||
-    value === "pt-BR" ||
-    value === "ja-JP" ||
-    value === "ko-KR" ||
-    value === "id-ID" ||
-    value === "de-DE" ||
-    value === "es-ES" ||
-    value === "it-IT" ||
-    value === "fr-FR" ||
-    value === "hi-IN" ||
-    value === "zh-Hans" ||
-    value === "zh-Hant"
-  ) {
-    return value;
-  }
-  throw new Error(`Unexpected user locale: ${String(value)}`);
-}
-
 /**
  * The chat artifacts panel no longer opens on its own, so this preference is
  * retired: reads always answer `false`. Writes are no longer accepted.
@@ -106,73 +71,46 @@ export function userPreferences({
 }: UserScopedQuery): Computed<Promise<MemberPreferences>> {
   return computed(async (get): Promise<MemberPreferences> => {
     const db = get(db$);
-    const [[row], [memory]] = await Promise.all([
-      db
-        .select({
-          timezone: orgMembersMetadata.timezone,
-          locale: orgMembersMetadata.locale,
-          sendMode: orgMembersMetadata.sendMode,
-          theme: orgMembersMetadata.theme,
-          colorTheme: orgMembersMetadata.colorTheme,
-          forYouCoverId: orgMembersMetadata.forYouCoverId,
-          captureNetworkBodiesRemaining:
-            orgMembersMetadata.captureNetworkBodiesRemaining,
-          presentationFormat: orgMembersMetadata.presentationFormat,
-        })
-        .from(orgMembersMetadata)
-        .where(
-          and(
-            eq(orgMembersMetadata.orgId, orgId),
-            eq(orgMembersMetadata.userId, userId),
-          ),
-        )
-        .limit(1),
-      db
-        .select({ headVersionId: memberMemories.headVersionId })
-        .from(memberMemories)
-        .where(
-          and(
-            eq(memberMemories.orgId, orgId),
-            eq(memberMemories.userId, userId),
-          ),
-        )
-        .limit(1),
-    ]);
-    const memoryInitialized = (memory?.headVersionId ?? null) !== null;
-    const presentationFormat = presentationOutputFormatSchema
-      .nullable()
-      .parse(row?.presentationFormat ?? null);
-
-    if (!row) {
-      return {
-        timezone: null,
-        locale: null,
-        supportedLocales: [...SUPPORTED_USER_LOCALES],
-        sendMode: "enter",
-        cloudBrowserEnabledByDefault: true,
-        chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
-        theme: null,
-        colorTheme: null,
-        forYouCoverId: null,
-        captureNetworkBodiesRemaining: 0,
-        memoryInitialized,
-        presentationFormat,
-      };
-    }
-
+    const [joined] = await db
+      .select({
+        timezone: orgMembersMetadata.timezone,
+        locale: orgMembersMetadata.locale,
+        sendMode: orgMembersMetadata.sendMode,
+        theme: orgMembersMetadata.theme,
+        colorTheme: orgMembersMetadata.colorTheme,
+        forYouCoverId: orgMembersMetadata.forYouCoverId,
+        captureNetworkBodiesRemaining:
+          orgMembersMetadata.captureNetworkBodiesRemaining,
+        presentationFormat: orgMembersMetadata.presentationFormat,
+        headVersionId: memberMemories.headVersionId,
+      })
+      .from(sql`(select 1) as s`)
+      .leftJoin(
+        orgMembersMetadata,
+        and(
+          eq(orgMembersMetadata.orgId, orgId),
+          eq(orgMembersMetadata.userId, userId),
+        ),
+      )
+      .leftJoin(
+        memberMemories,
+        and(eq(memberMemories.orgId, orgId), eq(memberMemories.userId, userId)),
+      );
     return {
-      timezone: row.timezone,
-      locale: parseUserLocale(row.locale),
+      timezone: joined?.timezone ?? null,
+      locale: userLocaleSchema.nullable().parse(joined?.locale ?? null),
       supportedLocales: [...SUPPORTED_USER_LOCALES],
-      sendMode: parseSendMode(row.sendMode),
+      sendMode: parseSendMode(joined?.sendMode),
       cloudBrowserEnabledByDefault: true,
       chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
-      theme: parseThemePreference(row.theme),
-      colorTheme: parseColorTheme(row.colorTheme),
-      forYouCoverId: row.forYouCoverId,
-      captureNetworkBodiesRemaining: row.captureNetworkBodiesRemaining ?? 0,
-      memoryInitialized,
-      presentationFormat,
+      theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
+      colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
+      forYouCoverId: joined?.forYouCoverId ?? null,
+      captureNetworkBodiesRemaining: joined?.captureNetworkBodiesRemaining ?? 0,
+      memoryInitialized: (joined?.headVersionId ?? null) !== null,
+      presentationFormat: presentationOutputFormatSchema
+        .nullable()
+        .parse(joined?.presentationFormat ?? null),
     };
   });
 }

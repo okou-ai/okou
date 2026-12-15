@@ -1,5 +1,3 @@
-import { enum as zEnum, type infer as zInfer } from "zod";
-
 export const CONNECTOR_CATALOG_MAX_RAW_BYTES = 64 * 1024 * 1024;
 export const BUILTIN_FIREWALL_CATALOG_MAX_BYTES = 16 * 1024 * 1024;
 
@@ -15,13 +13,8 @@ export const CONNECTOR_CATALOG_VALIDATION_FAILURE_CODES = [
   "relationship-mismatch",
 ] as const;
 
-export const connectorCatalogValidationFailureCodeSchema = zEnum(
-  CONNECTOR_CATALOG_VALIDATION_FAILURE_CODES,
-);
-
-export type ConnectorCatalogValidationFailureCode = zInfer<
-  typeof connectorCatalogValidationFailureCodeSchema
->;
+export type ConnectorCatalogValidationFailureCode =
+  (typeof CONNECTOR_CATALOG_VALIDATION_FAILURE_CODES)[number];
 
 export type ConnectorCatalogCompatibilityReason =
   | "unsupported-protocol"

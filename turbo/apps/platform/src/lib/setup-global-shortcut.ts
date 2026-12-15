@@ -14,7 +14,6 @@ export type GlobalShortcutBindings = Record<string, GlobalShortcutBinding>;
 
 interface GlobalShortcutSetupOptions {
   readonly doc?: Document;
-  readonly shouldHandleEvent?: (e: KeyboardEvent) => boolean;
 }
 
 function hasOpenDialog(doc: Document): boolean {
@@ -46,8 +45,7 @@ export function setupGlobalShortcut(
           node.dataset.browserSessionCdpViewer !== undefined
         );
       }) ||
-      hasOpenDialog(doc) ||
-      options.shouldHandleEvent?.(e) === false
+      hasOpenDialog(doc)
     ) {
       return;
     }

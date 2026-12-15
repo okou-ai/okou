@@ -21,8 +21,8 @@ import type { RouteEntry } from "../route-entry";
 import { env } from "../../lib/env";
 import { db$ } from "../external/db";
 import { createBuiltInGenerationRealtimeSubscription } from "../external/realtime";
+import { checkBillableOperationCredits$ } from "../services/billable-operation-admission.service";
 import {
-  checkImageCredits$,
   getMissingImagePricing,
   imagePricing$,
   insufficientCredits,
@@ -303,7 +303,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { auth, runId, options } = prepared;
 
   const hasCredits = await set(
-    checkImageCredits$,
+    checkBillableOperationCredits$,
     { orgId: auth.orgId, userId: auth.userId },
     signal,
   );

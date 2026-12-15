@@ -1,12 +1,13 @@
 import { walletUserContract } from "@okouai/api-contracts/client/wallet";
 import { walletChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { apiClient$ } from "../api-client.ts";
-import { setAblyPayloadLoop$, waitAblyPayloadLoopUntil$ } from "../realtime.ts";
+import { setAblyPayloadLoop$ } from "../realtime.ts";
+import { createDeferredPromise } from "../utils.ts";
 import { runChatActionCallback$ } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
@@ -63,13 +64,19 @@ export function parseWalletActionUrl(
   return { action, hostname: url.hostname, originalUrl };
 }
 
+interface SharedWalletSubscription {
+  readonly revision$: State<number>;
+  readonly ensureSubscribed$: Command<void, [AbortSignal]>;
+  readonly waitForNextChange: (signal: AbortSignal) => Promise<void>;
+}
+
 function createWalletConnectSignals(
   oauthState: string,
   context: ChatActionContext,
+  shared: SharedWalletSubscription,
 ) {
-  const reload$ = state(0);
   const status$ = computed(async (get) => {
-    get(reload$);
+    get(shared.revision$);
     const result = await accept(
       get(apiClient$)(walletUserContract).connectStatus({
         body: { state: oauthState },
@@ -80,46 +87,19 @@ function createWalletConnectSignals(
       ? result.body
       : { status: "unavailable" as const };
   });
-  const refreshCompletion$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
-      set(reload$, (version) => {
-        return version + 1;
-      });
-      const status = await get(status$);
-      signal.throwIfAborted();
-      return status.status !== "pending";
-    },
-  );
-  const onWalletChanged$ = command(
-    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
-      const parsed = walletChangedPayloadSchema.safeParse(payload);
-      if (!parsed.success) {
-        return false;
-      }
-      const identity = await get(authenticatedIdentity$);
-      signal.throwIfAborted();
-      if (parsed.data.orgId !== identity.orgId) {
-        return false;
-      }
-      return await set(refreshCompletion$, signal);
-    },
-  );
   const continueAfterAuthorization$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      const initial = await get(status$);
+      let status = await get(status$);
       signal.throwIfAborted();
-      if (initial.status === "pending") {
-        await set(
-          waitAblyPayloadLoopUntil$,
-          {
-            topic: "wallet:changed",
-            loopCommand$: onWalletChanged$,
-          },
-          signal,
-        );
+      if (status.status === "pending") {
+        set(shared.ensureSubscribed$, signal);
+        while (status.status === "pending") {
+          await shared.waitForNextChange(signal);
+          signal.throwIfAborted();
+          status = await get(status$);
+          signal.throwIfAborted();
+        }
       }
-      const status = await get(status$);
-      signal.throwIfAborted();
       if (status.status !== "authorized") {
         return false;
       }
@@ -143,17 +123,7 @@ function createWalletConnectSignals(
       return true;
     },
   );
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyPayloadLoop$,
-      {
-        topic: "wallet:changed",
-        loopCommand$: onWalletChanged$,
-      },
-      signal,
-    );
-  });
-  return { status$, start$: continueAfterAuthorization$, subscribe$ };
+  return { status$, start$: continueAfterAuthorization$ };
 }
 
 export type WalletConnectSignals = ReturnType<
@@ -163,10 +133,10 @@ export type WalletConnectSignals = ReturnType<
 function createWalletApprovalSignals(
   approvalUrl: string,
   context: ChatActionContext,
+  shared: SharedWalletSubscription,
 ) {
-  const reload$ = state(0);
   const status$ = computed(async (get) => {
-    get(reload$);
+    get(shared.revision$);
     const response = await accept(
       get(apiClient$)(walletUserContract).spendStatus({
         body: { threadId: context.threadId, approvalUrl },
@@ -177,40 +147,7 @@ function createWalletApprovalSignals(
       ? response.body
       : { status: "unavailable" as const };
   });
-  const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
-    set(reload$, (value) => {
-      return value + 1;
-    });
-    const result = await get(status$);
-    signal.throwIfAborted();
-    return !["pending", "approved"].includes(result.status);
-  });
-  const changed$ = command(
-    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
-      const parsed = walletChangedPayloadSchema.safeParse(payload);
-      if (!parsed.success) {
-        return false;
-      }
-      const identity = await get(authenticatedIdentity$);
-      signal.throwIfAborted();
-      if (identity.orgId !== parsed.data.orgId) {
-        return false;
-      }
-      return await set(refresh$, signal);
-    },
-  );
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyPayloadLoop$,
-      {
-        topic: "wallet:changed",
-        loopCommand$: changed$,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-  });
-  return { status$, subscribe$ };
+  return { status$ };
 }
 
 export type WalletApprovalSignals = ReturnType<
@@ -219,11 +156,79 @@ export type WalletApprovalSignals = ReturnType<
 export type WalletActionSignals = WalletActionDescriptor & {
   readonly connect: WalletConnectSignals | null;
   readonly approval: WalletApprovalSignals | null;
-  readonly subscribe$: Command<void, [AbortSignal]>;
 };
 
 export function createWalletCardSignalsRegistry(context: ChatActionContext) {
-  return createCardSignalsRegistry(
+  const revision$ = state(0);
+  const subscribed$ = state(false);
+  const waiters = new Set<() => void>();
+  let hasSubscribable = false;
+
+  const onWalletChanged$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const parsed = walletChangedPayloadSchema.safeParse(payload);
+      if (!parsed.success) {
+        return false;
+      }
+      const identity = await get(authenticatedIdentity$);
+      signal.throwIfAborted();
+      if (parsed.data.orgId !== identity.orgId) {
+        return false;
+      }
+      set(revision$, (version) => {
+        return version + 1;
+      });
+      for (const wake of waiters) {
+        wake();
+      }
+      return false;
+    },
+  );
+
+  const ensureSubscribed$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (get(subscribed$)) {
+      return;
+    }
+    set(subscribed$, true);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(subscribed$, false);
+      },
+      { once: true },
+    );
+    set(
+      setAblyPayloadLoop$,
+      { topic: "wallet:changed", loopCommand$: onWalletChanged$ },
+      signal,
+    );
+  });
+
+  const shared: SharedWalletSubscription = {
+    revision$,
+    ensureSubscribed$,
+    waitForNextChange(signal: AbortSignal) {
+      const deferred = createDeferredPromise<void>(signal);
+      if (!deferred.settled()) {
+        const onAbort = () => {
+          waiters.delete(onWake);
+        };
+        const onWake = () => {
+          signal.removeEventListener("abort", onAbort);
+          waiters.delete(onWake);
+          if (!deferred.settled()) {
+            deferred.resolve();
+          }
+        };
+        waiters.add(onWake);
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      return deferred.promise;
+    },
+  };
+
+  const registry = createCardSignalsRegistry(
     (descriptor: WalletActionDescriptor) => {
       return descriptor.originalUrl;
     },
@@ -233,27 +238,26 @@ export function createWalletCardSignalsRegistry(context: ChatActionContext) {
       );
       const approval =
         descriptor.action === "approve"
-          ? createWalletApprovalSignals(descriptor.originalUrl, context)
+          ? createWalletApprovalSignals(descriptor.originalUrl, context, shared)
           : null;
       const connect =
         descriptor.action === "connect" &&
         oauthState &&
         oauthState.length >= 43 &&
         oauthState.length <= 128
-          ? createWalletConnectSignals(oauthState, context)
+          ? createWalletConnectSignals(oauthState, context, shared)
           : null;
-      const subscribe$ = command(({ set }, signal: AbortSignal) => {
-        if (connect) {
-          set(connect.subscribe$, signal);
-        }
-        if (approval) {
-          set(approval.subscribe$, signal);
-        }
-      });
-      return { ...descriptor, approval, connect, subscribe$ };
-    },
-    (signals) => {
-      return signals.subscribe$;
+      if (connect || approval) {
+        hasSubscribable = true;
+      }
+      return { ...descriptor, approval, connect };
     },
   );
+  const subscribe$ = command(({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (hasSubscribable) {
+      set(ensureSubscribed$, signal);
+    }
+  });
+  return { ...registry, subscribe$ };
 }

@@ -113,9 +113,22 @@ const loadAuthorizedRequest$ = command(
     | { readonly status: "not_found" | "expired" | "scope_not_found" }
   > => {
     const db = get(db$);
-    const [request] = await db
-      .select()
+    const [row] = await db
+      .select({
+        request: browserAuthorizationRequests,
+        threadId: chatThreads.id,
+      })
       .from(browserAuthorizationRequests)
+      .leftJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, browserAuthorizationRequests.chatThreadId),
+          eq(chatThreads.userId, args.userId),
+          args.requireOrgOnThread
+            ? eq(chatThreads.orgId, args.orgId)
+            : undefined,
+        ),
+      )
       .where(
         and(
           eq(
@@ -128,32 +141,18 @@ const loadAuthorizedRequest$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!request) {
+    if (!row) {
       return { status: "not_found" };
     }
-    if (request.expiresAt.getTime() <= args.now.getTime()) {
+    if (row.request.expiresAt.getTime() <= args.now.getTime()) {
       return { status: "expired" };
     }
-    const [thread] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, request.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-          args.requireOrgOnThread
-            ? eq(chatThreads.orgId, args.orgId)
-            : undefined,
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
+    if (!row.threadId) {
       return {
         status: args.requireOrgOnThread ? "scope_not_found" : "not_found",
       };
     }
-    return { status: "found", request };
+    return { status: "found", request: row.request };
   },
 );
 

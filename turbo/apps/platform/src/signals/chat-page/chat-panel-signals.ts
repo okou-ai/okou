@@ -4,7 +4,6 @@ import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { Command, Computed } from "ccstate";
-import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
@@ -92,7 +91,6 @@ export interface ChatPanelSignals {
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
-  readonly threadDraft$: Computed<Promise<ChatThreadDraft | null>>;
   readonly threadMeta$: Computed<ThreadMeta | null>;
   readonly threadExists$: Computed<boolean>;
   readonly optimisticCreateUnsettled$: Computed<boolean>;

@@ -32,7 +32,6 @@ export interface ChatThreadListSignals {
   readonly threads$: Computed<Promise<EventDrivenChatThread[]>>;
   /** Listed chats inside Projects, including the ones a fold hides. */
   readonly projectThreads$: Computed<Promise<readonly EventDrivenChatThread[]>>;
-  readonly threadIds$: Computed<Promise<readonly string[]>>;
   readonly rows$: Computed<Promise<readonly ChatThreadListRow[]>>;
   readonly navigation$: Computed<Promise<ChatThreadNavigationList>>;
   readonly count$: Computed<Promise<number>>;
@@ -145,7 +144,6 @@ function createChatThreadListView({
   return {
     threads$,
     projectThreads$,
-    threadIds$,
     rows$,
     navigation$,
     count$: computed(async (get): Promise<number> => {

@@ -74,6 +74,7 @@ import {
   notInArray,
   or,
 } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
@@ -804,6 +805,10 @@ const correlateUsagePackCheckout$ = command(
     if (correlated.length === 1) {
       return "correlated";
     }
+    const replacementSub = alias(
+      usagePackSubscriptions,
+      "replacement_subscription",
+    );
     const [current] = await db
       .select({
         status: usagePackSubscriptions.subscriptionStatus,
@@ -813,6 +818,20 @@ const correlateUsagePackCheckout$ = command(
         customerId: usagePackSubscriptions.stripeCustomerId,
         planPriceId: usagePackSubscriptions.stripePlanPriceId,
         tier: usagePackSubscriptions.tier,
+        hasReplacement: exists(
+          new QueryBuilder()
+            .select({ one: sql`1` })
+            .from(replacementSub)
+            .where(
+              and(
+                eq(replacementSub.orgId, args.orgId),
+                ne(replacementSub.id, args.usagePackSubscriptionId),
+                inArray(replacementSub.subscriptionStatus, [
+                  ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
+                ]),
+              ),
+            ),
+        ),
       })
       .from(usagePackSubscriptions)
       .where(eq(usagePackSubscriptions.id, args.usagePackSubscriptionId));
@@ -833,22 +852,9 @@ const correlateUsagePackCheckout$ = command(
     ) {
       return "changed";
     }
-    const [replacement] = await db
-      .select({ id: usagePackSubscriptions.id })
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, args.orgId),
-          ne(usagePackSubscriptions.id, args.usagePackSubscriptionId),
-          inArray(usagePackSubscriptions.subscriptionStatus, [
-            ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
-          ]),
-        ),
-      )
-      .limit(1);
     // A replacement purchase retired it (superseded); otherwise stale
     // reconciliation retired it without a successor.
-    return replacement ? "superseded" : "retired";
+    return current.hasReplacement ? "superseded" : "retired";
   },
 );
 

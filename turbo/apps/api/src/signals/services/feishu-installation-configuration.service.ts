@@ -1,7 +1,7 @@
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { command } from "ccstate";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, or } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { isUniqueViolation } from "../../lib/pg-errors";
@@ -145,25 +145,39 @@ const resolveFeishuInstallationTarget$ = command(
     args: ConfigureFeishuArgs,
     signal: AbortSignal,
   ): Promise<FeishuInstallationTargetResult> => {
-    const db = get(db$);
-    const [appOwner] = await db
+    const platform = args.platform ?? "feishu";
+    const rows = await get(db$)
       .select({
         id: feishuOrgInstallations.id,
         orgId: feishuOrgInstallations.orgId,
         platform: feishuOrgInstallations.platform,
-        installationType: feishuOrgInstallations.installationType,
-        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        appId: feishuOrgInstallations.appId,
         removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(
         and(
-          eq(feishuOrgInstallations.appId, args.appId),
           eq(feishuOrgInstallations.installationType, "custom"),
+          or(
+            eq(feishuOrgInstallations.appId, args.appId),
+            and(
+              eq(feishuOrgInstallations.orgId, args.orgId),
+              eq(feishuOrgInstallations.platform, platform),
+              or(
+                isNull(feishuOrgInstallations.removedAt),
+                args.installationId
+                  ? eq(feishuOrgInstallations.id, args.installationId)
+                  : undefined,
+              ),
+            ),
+          ),
         ),
       )
-      .limit(1);
+      .orderBy(asc(feishuOrgInstallations.createdAt));
     signal.throwIfAborted();
+    const appOwner = rows.find((row) => {
+      return row.appId === args.appId;
+    });
     if (!feishuAppTargetIsOwned(args, appOwner)) {
       return { kind: "app_in_use" };
     }
@@ -172,42 +186,26 @@ const resolveFeishuInstallationTarget$ = command(
       args.installationId ??
       (args.createNew && !reactivating ? undefined : appOwner?.id);
     if (!targetInstallationId || reactivating) {
-      const [existingInstallation] = await db
-        .select({ id: feishuOrgInstallations.id })
-        .from(feishuOrgInstallations)
-        .where(
-          and(
-            eq(feishuOrgInstallations.orgId, args.orgId),
-            eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
-            eq(feishuOrgInstallations.installationType, "custom"),
-            isNull(feishuOrgInstallations.removedAt),
-          ),
-        )
-        .orderBy(asc(feishuOrgInstallations.createdAt))
-        .limit(1);
-      signal.throwIfAborted();
+      const existingInstallation = rows.find((row) => {
+        return (
+          row.orgId === args.orgId &&
+          row.platform === platform &&
+          row.removedAt === null
+        );
+      });
       if (existingInstallation && (args.createNew || reactivating)) {
         return { kind: "installation_exists" };
       }
       targetInstallationId ??= existingInstallation?.id;
     }
     if (targetInstallationId) {
-      const [installation] = await db
-        .select({
-          id: feishuOrgInstallations.id,
-          appId: feishuOrgInstallations.appId,
-        })
-        .from(feishuOrgInstallations)
-        .where(
-          and(
-            eq(feishuOrgInstallations.id, targetInstallationId),
-            eq(feishuOrgInstallations.orgId, args.orgId),
-            eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
-            eq(feishuOrgInstallations.installationType, "custom"),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
+      const installation = rows.find((row) => {
+        return (
+          row.id === targetInstallationId &&
+          row.orgId === args.orgId &&
+          row.platform === platform
+        );
+      });
       if (!installation) {
         return { kind: "installation_not_found" };
       }

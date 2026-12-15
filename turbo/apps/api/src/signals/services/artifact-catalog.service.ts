@@ -73,6 +73,7 @@ import {
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
@@ -285,44 +286,46 @@ const resolveAuthorAndThread$ = command(
     readonly chatThreadId: string | null;
   }> => {
     const db = get(db$);
-    let chatThreadId = args.chatThreadId ?? null;
-    if (!chatThreadId && args.runId) {
-      // Bounded rollout fallback for existing runner/sandbox tokens minted
-      // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
-      // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
-      // finalization). Remove after pre-cutover API instances and sandboxes
-      // finish draining.
-      const [run] = await db
-        .select({ chatThreadId: activeAgentRuns.chatThreadId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.orgId, args.orgId),
-            isNotNull(activeAgentRuns.triggerSource),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      chatThreadId = run?.chatThreadId ?? null;
-    }
-    if (!chatThreadId) {
-      return { authorUserId: args.userId, chatThreadId: null };
-    }
-    const [thread] = await db
-      .select({ userId: chatThreads.userId })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, chatThreadId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
+    const [thread] = args.chatThreadId
+      ? await db
+          .select({ id: chatThreads.id, userId: chatThreads.userId })
+          .from(chatThreads)
+          .where(
+            and(
+              eq(chatThreads.id, args.chatThreadId),
+              eq(chatThreads.orgId, args.orgId),
+            ),
+          )
+          .limit(1)
+      : args.runId
+        ? // Bounded rollout fallback for existing runner/sandbox tokens minted
+          // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
+          // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
+          // finalization). Remove after pre-cutover API instances and sandboxes
+          // finish draining.
+          await db
+            .select({ id: chatThreads.id, userId: chatThreads.userId })
+            .from(activeAgentRuns)
+            .innerJoin(
+              chatThreads,
+              and(
+                eq(chatThreads.id, activeAgentRuns.chatThreadId),
+                eq(chatThreads.orgId, args.orgId),
+              ),
+            )
+            .where(
+              and(
+                eq(activeAgentRuns.runId, args.runId),
+                eq(activeAgentRuns.orgId, args.orgId),
+                isNotNull(activeAgentRuns.triggerSource),
+              ),
+            )
+            .limit(1)
+        : [];
     signal.throwIfAborted();
     return {
       authorUserId: thread?.userId ?? args.userId,
-      chatThreadId: thread ? chatThreadId : null,
+      chatThreadId: thread?.id ?? null,
     };
   },
 );
@@ -1319,8 +1322,13 @@ const hostedSiteDetail$ = command(
     const db = get(db$);
     const selectSite = (
       table: typeof hostedDeployments | typeof privateHostedDeployments,
+      isPublic: boolean,
     ) => {
       return {
+        isPublic: (isPublic ? sql`true` : sql`false`)
+          .mapWith(pgBooleanDecoder)
+          .as("is_public"),
+        createdAt: table.createdAt,
         id: hostedSites.id,
         slug: hostedSites.slug,
         requestedSlug: hostedSites.requestedSlug,
@@ -1328,15 +1336,15 @@ const hostedSiteDetail$ = command(
         linkLayoutSegment: hostedSites.linkLayoutSegment,
         url: table.url,
         deploymentVersion:
-          sql`(${table.manifest}->>'deploymentVersion')::integer`.mapWith(
-            nullableDriverValueDecoder(pgIntegerDecoder),
-          ),
+          sql`(${table.manifest}->>'deploymentVersion')::integer`
+            .mapWith(nullableDriverValueDecoder(pgIntegerDecoder))
+            .as("deployment_version"),
         entrypoint: table.entrypoint,
         spaFallback: table.spaFallback,
       };
     };
-    const [publicRow] = await db
-      .select(selectSite(hostedDeployments))
+    const [row] = await db
+      .select(selectSite(hostedDeployments, true))
       .from(hostedSites)
       .innerJoin(
         hostedDeployments,
@@ -1345,13 +1353,9 @@ const hostedSiteDetail$ = command(
       .where(
         and(eq(hostedSites.id, hostedSiteId), isNull(hostedSites.deletedAt)),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    const row =
-      publicRow ??
-      (
-        await db
-          .select(selectSite(privateHostedDeployments))
+      .unionAll(
+        db
+          .select(selectSite(privateHostedDeployments, false))
           .from(hostedSites)
           .innerJoin(
             privateHostedDeployments,
@@ -1365,10 +1369,10 @@ const hostedSiteDetail$ = command(
               eq(privateHostedDeployments.status, "ready"),
               isNull(hostedSites.deletedAt),
             ),
-          )
-          .orderBy(desc(privateHostedDeployments.createdAt))
-          .limit(1)
-      )[0];
+          ),
+      )
+      .orderBy(sql`"is_public" DESC, "created_at" DESC`)
+      .limit(1);
     signal.throwIfAborted();
     if (!row) {
       return null;
@@ -1377,7 +1381,7 @@ const hostedSiteDetail$ = command(
       id: row.id,
       slug: row.requestedSlug ?? row.slug,
       publicSlug: row.publicSlug,
-      url: publicRow
+      url: row.isPublic
         ? hostedLinkOrigin(
             linkLayoutFromSegment(row.linkLayoutSegment),
             row.publicSlug,

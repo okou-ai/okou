@@ -1,7 +1,18 @@
-import { type infer as zInfer } from "zod";
-
-import { triggerSourceSchema } from "../validators/logs";
-
-export { triggerSourceSchema } from "../validators/logs";
-
-export type TriggerSource = zInfer<typeof triggerSourceSchema>;
+export type TriggerSource =
+  | "web"
+  | "slack"
+  | "discord"
+  | "wechat"
+  | "teams"
+  | "feishu"
+  | "lark"
+  | "email"
+  | "telegram"
+  | "agentphone"
+  | "github"
+  | "test"
+  | "agent"
+  | "webhook"
+  | "proactive"
+  | "automation-schedule"
+  | "automation-event";

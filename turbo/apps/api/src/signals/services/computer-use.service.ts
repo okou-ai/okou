@@ -1332,27 +1332,13 @@ export const listComputerUseHosts$ = command(
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
-    // Recheck all listed sessions in one snapshot. A replaced generation
-    // must stay offline even when its old presence channel is still active.
-    const conditions = hosts.flatMap((host) => {
-      const authority = presenceAuthority(host, now);
-      return authority ? [computerUseHostAuthorityCondition(authority)] : [];
-    });
-    const current = conditions.length
-      ? await db
-          .select({
-            id: computerUseHosts.id,
-            validatedAt: computerUseHosts.sessionValidatedAt,
-          })
-          .from(computerUseHosts)
-          .where(or(...conditions))
-      : [];
-    signal.throwIfAborted();
-    const sessions = new Map(
-      current.map((row) => {
-        return [row.id, row.validatedAt];
-      }),
-    );
+    // Reuse the single snapshot's validated session timestamps for online hosts.
+    const sessions = new Map<string, Date | null>();
+    for (const host of hosts) {
+      if (presenceAuthority(host, now)) {
+        sessions.set(host.id, host.sessionValidatedAt);
+      }
+    }
     return {
       hosts: await joinAll(
         hosts.map(async (host) => {
