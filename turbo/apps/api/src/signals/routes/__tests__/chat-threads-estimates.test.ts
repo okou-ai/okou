@@ -76,7 +76,7 @@ describe("chat thread run estimates", () => {
     fixture.chatCallbacks.disableVapid();
     fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
-    await fixture.api.grantProEntitlement(actor);
+    await fixture.api.grantProEntitlement(actor, { stripeTransport: "http" });
     return actor;
   }
 
