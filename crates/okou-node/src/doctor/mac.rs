@@ -90,6 +90,11 @@ pub(crate) fn helpers() -> io::Result<PathBuf> {
     Err(io::Error::other("No application bundle"))
 }
 
+pub(crate) async fn register_host() -> io::Result<()> {
+    output(Command::new(helpers()?.join("okou-screen")).arg("--register-host")).await?;
+    Ok(())
+}
+
 pub(crate) async fn screen() -> io::Result<Screen> {
     let probe = output(Command::new(helpers()?.join("okou-screen")).arg("--diagnose")).await?;
     Ok(serde_json::from_str(&probe)?)
@@ -140,7 +145,21 @@ pub(super) async fn probe(
     let details = output(Command::new(&agent).arg("permissions")).await;
     let value = details.ok().and_then(|out| serde_json::from_str(&out).ok());
     describe_agent(report, &screen, value.as_ref());
-    if request == Request::Inspect && report.guide {
+    if !embedded && report.guide {
+        let registration = if request == Request::Recheck {
+            register_host().await
+        } else {
+            output(Command::new(dir.join("okou-screen")).arg("--check-host"))
+                .await
+                .map(|_| ())
+        };
+        if registration.is_err() {
+            report.guide = false;
+            report.issue("Application location", "macOS cannot resolve this copy of Okou Node.app. Install the CLI outside temporary folders, restart the host when idle and run okou-node doctor --fix.");
+            return;
+        }
+    }
+    if request != Request::Guide && report.guide {
         let app = if embedded {
             "Okou.app"
         } else {

@@ -96,7 +96,12 @@ pub async fn run_node_service(
     };
 
     #[cfg(target_os = "macos")]
-    let permissions = refresh_screen(&node, &mut capabilities).await;
+    let permissions = {
+        if let Err(error) = crate::doctor::mac::register_host().await {
+            tracing::warn!(%error, "Cannot register Okou Node.app with Launch Services");
+        }
+        refresh_screen(&node, &mut capabilities).await
+    };
     let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
         Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
         Err(err) => {

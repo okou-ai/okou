@@ -1,6 +1,7 @@
 """Exercise the standalone and embedded probes without enrolling a device."""
 import json
 import os
+import plistlib
 from pathlib import Path
 import select
 import shutil
@@ -21,7 +22,11 @@ def permission_fixture(binary, home):
     shutil.copy2(binary, node)
     screen = tools / "okou-screen"
     screen.write_text("""#!/bin/sh
-test "$1" = --diagnose || exit 1
+case "$1" in
+  --check-host|--register-host) test ! -f "$HOME/unregistered"; exit $? ;;
+  --diagnose) ;;
+  *) exit 1 ;;
+esac
 recording=false
 locked=false
 test -f "$HOME/guided" && recording=true
@@ -45,6 +50,14 @@ printf '{"accessibility":{"state":"granted"},"screen_recording":{"state":"%s"}}'
 def check_transitions(node, home, env):
     marker = home / "guided"
     assert not marker.exists(), "Non-interactive checks must not request access"
+    location = home / "unregistered"
+    location.touch()
+    for flags in [[], ["--fix"]]:
+        result = subprocess.run([node, "doctor", *flags], env=env, capture_output=True,
+                                stdin=subprocess.DEVNULL, timeout=25, text=True)
+        assert "Application location" in result.stdout, result
+        assert "Permission setup" not in result.stdout
+    location.unlink()
     master, slave = os.openpty()
     try:
         os.write(master, b"y\n\n")
@@ -141,6 +154,12 @@ def check(node, home, embedded, simulate=False):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         if sys.platform == "darwin":
+            contents = Path(sys.argv[1]).resolve().parents[1]
+            info = plistlib.loads((contents / "Info.plist").read_bytes())
+            assert info["CFBundleIdentifier"].startswith("ai.okou.node.preview.")
+            helper = contents / "Helpers/okou-screen"
+            for flag in ["--register-host", "--check-host"]:
+                subprocess.run([helper, flag], check=True, timeout=10)
             permission_fixture(Path(sys.argv[1]).resolve(), Path(directory) / "fixture")
         if len(sys.argv) > 2:
             check(Path(sys.argv[2]).resolve(), Path(directory) / "embedded", True)

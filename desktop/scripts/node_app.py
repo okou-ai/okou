@@ -4,6 +4,7 @@ import plistlib
 import shutil
 import tempfile
 import tomllib
+import uuid
 from pathlib import Path
 
 from build import REPO_ROOT, build_screen, notarize, run, stage_agent_desktop
@@ -31,6 +32,11 @@ def package(target, archive, identity):
             "NSAccessibilityUsageDescription": "Control desktop applications for authorized sessions.",
             "NSScreenCaptureUsageDescription": "Share the logged-in desktop with authorized sessions.",
         }
+        # An ad hoc signature is tied to one build. Never let a preview
+        # occupy the release app's privacy grants or another preview's.
+        if identity == "-":
+            info["CFBundleIdentifier"] = f"ai.okou.node.preview.{uuid.uuid4().hex}"
+            info["CFBundleDisplayName"] = "Okou Node Preview"
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         stage_agent_desktop(app, arch)
         build_screen(app, "arm64" if arch == "aarch64" else arch)

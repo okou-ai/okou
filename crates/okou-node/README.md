@@ -193,6 +193,13 @@ The CLI updater stays outside the signed application. Updated helpers
 take effect at the next service start. Full Desktop installations continue
 using **Okou.app**. When both hosts are active, doctor reports each independently.
 
+Install outside temporary folders. On macOS the standalone host registers
+its bundle with Launch Services. Before offering the permission guide,
+doctor checks that macOS resolves the bundle ID to the running copy.
+If the path differs, check for duplicate installs. Run `doctor --fix` to
+refresh registration. Ad hoc test builds have separate privacy identities
+and require their own grants.
+
 During interactive installation, review the macOS permission guide on
 the logged-in desktop. Accessibility enables GUI control. Screen Recording
 enables screenshots and capture. Remote Desktop requires both. Current

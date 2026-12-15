@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreImage
+import CoreServices
 import Darwin
 import Foundation
 import ScreenCaptureKit
@@ -11,7 +12,22 @@ import VideoToolbox
 @main
 enum ScreenHelper {
   static func main() async throws {
-    if CommandLine.arguments.dropFirst().first == "--diagnose" {
+    let operation = CommandLine.arguments.dropFirst().first
+    if operation == "--register-host" || operation == "--check-host" {
+      let app = URL(fileURLWithPath: CommandLine.arguments[0])
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .resolvingSymlinksInPath()
+      guard let identifier = Bundle(url: app)?.bundleIdentifier else { exit(1) }
+      if operation == "--register-host" {
+        _ = LSRegisterURL(app as CFURL, true)
+      }
+      // Registration can return success for a temporary location that
+      // Launch Services will not resolve when Privacy & Security needs it.
+      let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+      guard registered?.resolvingSymlinksInPath().path == app.path else { exit(1) }
+      return
+    }
+    if operation == "--diagnose" {
       let session = CGSessionCopyCurrentDictionary() as? [String: Any]
       let console = (session?["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid()
         && session?["kCGSessionLoginDoneKey"] as? Bool == true

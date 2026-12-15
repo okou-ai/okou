@@ -177,7 +177,12 @@ fn confirm(message: &str) -> io::Result<bool> {
 }
 
 pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
-    let mut report = timeout(Duration::from_secs(22), query(path, Request::Inspect)).await??;
+    let request = if fix && cfg!(target_os = "macos") {
+        Request::Recheck
+    } else {
+        Request::Inspect
+    };
+    let mut report = timeout(Duration::from_secs(22), query(path, request)).await??;
     #[cfg(target_os = "linux")]
     if report.headless && linux::session().is_some() {
         report.issue(
