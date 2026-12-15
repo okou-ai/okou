@@ -1119,8 +1119,13 @@ internal constructor(
         id: String,
         item: ArtifactItem? = null,
         sourceChatId: String? = null,
+        overlay: Boolean = false,
     ) {
-        if (overlayPreviewVisit === visit) {
+        if (overlay) {
+            if (overlayPreviewVisit === visit) {
+                selectOverlay(id, item, sourceChatId)
+            }
+        } else if (overlayPreviewVisit === visit) {
             selectOverlay(id, item, sourceChatId)
         } else {
             select(id, item, sourceChatId)
@@ -2543,11 +2548,15 @@ internal constructor(
             previewJobs.clear()
             previewPageJob?.cancel()
             for (adjacentId in adjacentPreviewIds.toList()) {
-                activePreviews.remove(adjacentId)?.let { retainDeactivatedPreview(adjacentId, it) }
+                if (!isSelectedPreview(adjacentId)) {
+                    activePreviews.remove(adjacentId)?.let {
+                        retainDeactivatedPreview(adjacentId, it)
+                    }
+                }
             }
             adjacentPreviewIds.clear()
             for (adjacentId in overlayAdjacentPreviewIds.toList()) {
-                if (adjacentId != selectedPreviewId && adjacentId != overlayPreviewId) {
+                if (!isSelectedPreview(adjacentId)) {
                     activePreviews.remove(adjacentId)?.let {
                         retainDeactivatedPreview(adjacentId, it)
                     }

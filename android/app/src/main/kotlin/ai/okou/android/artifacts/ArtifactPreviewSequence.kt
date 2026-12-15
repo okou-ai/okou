@@ -367,6 +367,7 @@ private fun ArtifactPreviewSequenceContent(
             selected,
             selectedEntry.item,
             sourceChatId = visit.threadId ?: visit.query?.chatThreadId,
+            overlay = !allowDocumentOverlay,
         )
     }
     LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {

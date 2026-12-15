@@ -754,4 +754,40 @@ class ArtifactDocumentOverlayTest {
             )
         }
     }
+
+    @Test
+    fun staleOverlaySelectForVisitDoesNotOverwriteRootOrReplacementOverlay() {
+        withLoadedSummary { model, fixture ->
+            val firstVisit = documentVisit(fixture.checklist.id)
+            val secondVisit = documentVisit(fixture.site.id)
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstVisit),
+                )
+                model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
+                val first = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                assertTrue(model.replaceDocumentOverlayVisit(first, secondVisit))
+                val second = model.documentOverlay as ArtifactDocumentOverlay.Visit
+
+                // A stale overlay visit must never fall back to root select() and close the active
+                // replacement overlay or replace the root preview.
+                model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
+                assertEquals(second, model.documentOverlay)
+                assertEquals(fixture.summary.id, model.state.value.preview?.id)
+                assertTrue(
+                    model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+                )
+
+                model.closeDocumentOverlay(second)
+                assertNull(model.documentOverlay)
+                model.selectForVisit(secondVisit, fixture.site.id, overlay = true)
+                assertNull(model.documentOverlay)
+                assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
+                assertEquals(fixture.summary.id, model.state.value.preview?.id)
+                assertTrue(
+                    model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+                )
+            }
+        }
+    }
 }

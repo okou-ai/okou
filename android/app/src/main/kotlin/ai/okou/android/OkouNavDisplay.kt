@@ -65,7 +65,6 @@ import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.scene.rememberNavigationEventState
 import androidx.navigation3.scene.rememberSceneState
 import androidx.navigationevent.NavigationEvent
-import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
@@ -395,8 +394,7 @@ internal fun <T : Any> OkouNavDisplay(
         if (allowPredictiveDrag) gestureNavigationEventState else idleNavigationEventState
 
     val gestureTransition = displayNavigationEventState.transitionState
-    val inProgressEvent =
-        (gestureTransition as? NavigationEventTransitionState.InProgress)?.latestEvent
+    val inProgressEvent = gestureTransition.workspaceBackEvent()
     val inPredictiveBack =
         inProgressEvent != null && previousSceneKey != null && previousSceneKey != currentSceneKey
     val gestureProgress = inProgressEvent?.progress?.coerceIn(0f, 1f) ?: 0f
@@ -504,7 +502,10 @@ internal fun <T : Any> OkouNavDisplay(
         }
 
     if (inPredictiveBack && previousSceneKey != null) {
-        LaunchedEffect(previousSceneKey, gestureProgress) {
+        LaunchedEffect(currentSceneKey, previousSceneKey, gestureProgress) {
+            if (transitionState.currentState != currentSceneKey) {
+                transitionState.snapTo(currentSceneKey)
+            }
             transitionState.seekTo(gestureProgress, previousSceneKey)
         }
     } else {
@@ -612,11 +613,9 @@ internal fun <T : Any> OkouNavDisplay(
     val progressProvider =
         remember(displayNavigationEventState, transitionState) {
             {
-                val inProgress =
-                    displayNavigationEventState.transitionState
-                        as? NavigationEventTransitionState.InProgress
+                val inProgress = displayNavigationEventState.transitionState.workspaceBackEvent()
                 if (inProgress != null) {
-                    inProgress.latestEvent.progress.coerceIn(0f, 1f)
+                    inProgress.progress.coerceIn(0f, 1f)
                 } else {
                     transitionState.fraction.coerceIn(0f, 1f)
                 }
