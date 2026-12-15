@@ -29,6 +29,17 @@ export function finalizeActionUrl(
   callbackPrompt: string | undefined,
   resolveThreadId = getOkouChatThreadId,
 ): string {
+  const threadId = resolveThreadId()?.trim();
+  if (
+    threadId &&
+    (callbackPrompt === undefined ||
+      callbackPrompt.trim() === CALLBACK_PROMPT_PLACEHOLDER ||
+      callbackPrompt.trim() === "<next step>")
+  ) {
+    throw new Error(
+      "Web Chat actions require --callback-prompt. Describe the task and the next step after approval without including secrets.",
+    );
+  }
   if (callbackPrompt === undefined) {
     return actionUrl.toString();
   }
@@ -43,7 +54,6 @@ export function finalizeActionUrl(
     );
   }
 
-  const threadId = resolveThreadId()?.trim();
   if (!threadId) {
     throw new Error(
       "--callback-prompt requires the current web chat and its execution context",
@@ -52,43 +62,37 @@ export function finalizeActionUrl(
   return serializeCallbackActionUrl(actionUrl, threadId, normalizedPrompt);
 }
 
-export function connectorActionUrl(args: {
-  readonly origin: string;
-  readonly path: string;
-}): string {
-  const url = new URL(args.path, args.origin);
-  const threadId = getOkouChatThreadId()?.trim();
-  if (threadId && url.pathname !== "/connectors") {
-    url.searchParams.set("threadId", threadId);
+/** Discovery can list many accounts. Only emit a Chat card after the agent
+ * chooses one connector and supplies the next user message. */
+export function connectorSetupAction(
+  origin: string,
+  selector: string,
+  connectionId?: string,
+  callbackPrompt?: string,
+) {
+  if (connectorActionCallbackAvailable() && callbackPrompt === undefined) {
+    return {
+      command: `okou connector search ${selector} --limit 1 --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`,
+    };
   }
-  return url.toString();
+  const path = connectionId ? `reconnect/${connectionId}` : "connect";
+  return {
+    url: finalizeActionUrl(
+      new URL(`/connectors/${selector}/${path}`, origin),
+      callbackPrompt,
+    ),
+  };
 }
 
-function callbackActionUrlExample(actionUrl: string): string | null {
-  const threadId = getOkouChatThreadId()?.trim();
-  if (!threadId) {
-    return null;
-  }
-
-  return serializeCallbackActionUrl(
-    new URL(actionUrl),
-    threadId,
-    CALLBACK_PROMPT_PLACEHOLDER,
-  );
-}
-
-export function printCallbackActionUrlExample(actionUrl: string): void {
-  const callbackUrl = callbackActionUrlExample(actionUrl);
-  if (!callbackUrl) {
-    return;
-  }
-
-  console.log("");
+export function printConnectorSetup(
+  label: string,
+  action: ReturnType<typeof connectorSetupAction>,
+): void {
   console.log(
-    "Or, if this is the only connector or permission action needed, use the callback URL below. After the user completes this action, Okou will automatically start the next round with the callback prompt:",
+    action.command
+      ? `${label}: ${action.command}`
+      : `[${label}](${action.url})`,
   );
-  console.log(CALLBACK_PROMPT_GUIDANCE);
-  console.log(callbackUrl);
 }
 
 export function printCallbackTurnInstruction(): void {

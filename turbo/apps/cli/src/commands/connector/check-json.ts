@@ -230,13 +230,12 @@ function checkConnectionActions(
     ) {
       connectionActions.push({
         label: `Connect or reconnect ${label}`,
-        path: `/connectors/${target.connectorSlug}/connect`,
+        selector: target.connectorSlug,
         supportsCallback: true,
       });
     } else if (memberStatus !== "connected") {
       connectionActions.push({
         label: `Review ${label} accounts and setup`,
-        path: "/connectors",
         supportsCallback: false,
       });
     }
@@ -249,14 +248,12 @@ function checkConnectionActions(
   ) {
     connectionActions.push({
       label: `Review ${label} accounts`,
-      path: "/connectors",
       supportsCallback: false,
     });
   }
   if (allowedInChat === false) {
     connectionActions.push({
       label: `Review ${label} Chat account access`,
-      path: "/connectors",
       supportsCallback: false,
     });
   }
@@ -312,7 +309,9 @@ async function unavailableCustomConnectorEvidence(
       origin: evidence.origin,
       callbackPrompt: undefined,
     }).map((link): CheckAction => {
-      return { kind: "link", ...link };
+      return link.command !== undefined
+        ? { kind: "command", ...link }
+        : { kind: "link", ...link };
     }),
   };
 }
@@ -376,7 +375,9 @@ export async function printConnectorCheckJson(
       origin,
       callbackPrompt: undefined,
     }).map((link): CheckAction => {
-      return { kind: "link", ...link };
+      return link.command !== undefined
+        ? { kind: "command", ...link }
+        : { kind: "link", ...link };
     }),
     ...permissionActions(request, diagnostic, origin, incompleteUnknown),
   ];

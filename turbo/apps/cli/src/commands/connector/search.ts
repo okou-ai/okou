@@ -235,7 +235,7 @@ export const searchCommand = new Command()
   .option("--json", "Output connector matches and actions as JSON")
   .option(
     "--callback-prompt <prompt>",
-    `Continue the current web chat after one connector action (use --limit 1; max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
+    `Required for a Web Chat connection link (use --limit 1; max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
   )
   .option(
     "--limit <n>",
@@ -251,8 +251,8 @@ Outside a Run, saved-account presence includes accounts that need reconnect.
 Use custom:<uuid> to target an exact custom connector. A reconnect link may
 also identify this Chat's selected account when stale credentials kept it out of the Run.
 
-Use --callback-prompt --limit 1 for a single supported connection or reconnect
-action in the current Web Chat. ${CALLBACK_PROMPT_GUIDANCE}
+Web Chat requires --callback-prompt for a connection or reconnect link.
+Choose one match with --limit 1. Without a prompt, use the returned command template. ${CALLBACK_PROMPT_GUIDANCE}
 
 Examples
   okou connector search github --limit 1

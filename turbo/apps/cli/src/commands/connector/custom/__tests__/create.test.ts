@@ -423,6 +423,37 @@ describe("okou connector custom create", () => {
     expect(output).not.toContain("oauth-client-secret");
   });
 
+  it("requires a next step before creating a connector in Web Chat", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+    let submitted = false;
+    server.use(
+      http.post("http://localhost:3000/api/custom-connectors", () => {
+        submitted = true;
+        return HttpResponse.error();
+      }),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process.exit called");
+    });
+    try {
+      await expect(
+        customConnectorCommand.parseAsync([
+          "node",
+          "okou",
+          "create",
+          "--file",
+          writeDefinition(manualMcpDefinition()),
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(error.mock.calls.flat().join(" ")).toContain("--callback-prompt");
+      expect(submitted).toBe(false);
+    } finally {
+      error.mockRestore();
+      exit.mockRestore();
+    }
+  });
+
   it("creates an explicit Streamable HTTP MCP definition with a connection callback", async () => {
     const definitionPath = writeDefinition(manualMcpDefinition());
     let createBody: unknown;
