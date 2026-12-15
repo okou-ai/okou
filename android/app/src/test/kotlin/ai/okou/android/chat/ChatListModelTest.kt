@@ -1895,10 +1895,12 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
             advanceUntilIdle()
             model.undoRowAction(checkNotNull(model.uiState.value.rowUndo))
+            model.clearListRowUndo()
             advanceUntilIdle()
 
             val pending = model.uiState.value
             assertNull(pending.rowUndo)
+            assertFalse(CHAT_PERSONAL in pending.pendingRowActions)
             assertTrue(pending.rowActionFailures.single().fromUndo)
             assertEquals(read, pending.indicators)
             assertFalse(pending.isUnread(CHAT_PERSONAL))
@@ -1912,46 +1914,54 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         }
     }
 
+    private inner class ReopenedChatService(private val applyUndo: Boolean) : Service() {
+        private val reply = HistoryEvent.decode(historyEventWire(type = "run.completed"))
+        val unread = mutableSetOf(CHAT_PERSONAL)
+        var beforeIndicatorResponse: suspend () -> Unit = {}
+
+        override suspend fun indicators() =
+            Indicators(
+                    unread.associateWith { IndicatorsThreadsValue.UNREAD },
+                    unread.associateWith { CHAT_DATE },
+                )
+                .also { beforeIndicatorResponse() }
+
+        override suspend fun threadDetail(threadId: String) =
+            ThreadDetail(if (threadId in unread) null else CHAT_DATE)
+
+        override suspend fun historySnapshot(threadId: String): Nothing =
+            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+            if (cursor.seqId < reply.seqId)
+                HistoryPage(listOf(reply), HistoryCursor(reply.id, reply.seqId), false)
+            else HistoryPage(emptyList(), cursor, false)
+
+        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
+            unread.remove(threadId)
+            return ReadState(CHAT_DATE)
+        }
+
+        override suspend fun markUnread(threadId: String): ReadState {
+            if (applyUndo) unread.add(threadId)
+            throw ApiFailure.Network(IOException("Response lost"))
+        }
+    }
+
+    private suspend fun TestScope.reopenAndRead(model: ChatListModel) {
+        val history = model.history
+        history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
+        val visit =
+            checkNotNull(history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation))
+        advanceUntilIdle()
+        visit.confirmDisplayed(checkNotNull(history.uiState.value.confirmation))
+        advanceUntilIdle()
+        assertEquals(HistoryReadState.Confirmed, visit.readState.value)
+    }
+
     @Test
     fun reopeningAChatSettlesAnEarlierUnconfirmedUnreadUndo() = runTest {
-        var lastReadAt: String? = null
-        val latestReply = HistoryCursor(HISTORY_LAST_EVENT, 37)
-        val reply =
-            HistoryEvent.decode(
-                historyEventWire(HISTORY_LAST_EVENT, latestReply.seqId, type = "run.completed"),
-            )
-        val source =
-            object : Service() {
-                override suspend fun indicators() =
-                    if (lastReadAt == null)
-                        Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE),
-                        )
-                    else Indicators(emptyMap(), emptyMap())
-
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(lastReadAt)
-
-                override suspend fun historySnapshot(threadId: String): Nothing =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    if (cursor.seqId < latestReply.seqId)
-                        HistoryPage(listOf(reply), latestReply, false)
-                    else HistoryPage(emptyList(), cursor, false)
-
-                override suspend fun markRead(
-                    threadId: String,
-                    throughEventId: String?,
-                ): ReadState {
-                    lastReadAt = CHAT_DATE
-                    return ReadState(lastReadAt)
-                }
-
-                override suspend fun markUnread(threadId: String): ReadState =
-                    throw ApiFailure.Network(IOException("Response lost"))
-            }
-        withCatchUpModel(source) { model ->
+        withCatchUpModel(ReopenedChatService(applyUndo = false)) { model ->
             model.refresh()
             advanceUntilIdle()
             model.selectFilter(ChatListFilter.Unread)
@@ -1964,17 +1974,65 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             assertNull(awaitingReadback.rowUndo)
             assertTrue(awaitingReadback.rowActionFailures.single().fromUndo)
 
-            val history = model.history
-            history.open(awaitingReadback.threads.single())
-            val visit =
-                checkNotNull(history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation))
-            advanceUntilIdle()
-            visit.confirmDisplayed(checkNotNull(history.uiState.value.confirmation))
-            advanceUntilIdle()
-
-            assertEquals(HistoryReadState.Confirmed, visit.readState.value)
+            reopenAndRead(model)
             assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
             assertNull(model.uiState.value.rowUndo)
+        }
+    }
+
+    @Test
+    fun aConfirmedReadSupersedesUnreadUndoRegardlessOfReadbackOrder() = runTest {
+        for (readbackFirst in listOf(true, false)) {
+            val source = ReopenedChatService(applyUndo = true)
+            source.unread.add(CHAT_IN_PROJECT)
+            source.listRead = {
+                val other =
+                    chatEventWire(id = HISTORY_LAST_EVENT, seq = 18, thread = CHAT_IN_PROJECT)
+                page(listOf(chatEventWire(), other))
+            }
+            withCatchUpModel(source) { model ->
+                model.refresh()
+                advanceUntilIdle()
+                model.selectFilter(ChatListFilter.Unread)
+                assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+                advanceUntilIdle()
+
+                val captured = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                source.beforeIndicatorResponse = {
+                    captured.complete(Unit)
+                    release.await()
+                }
+                assertTrue(model.undoRowAction(checkNotNull(model.uiState.value.rowUndo)))
+                captured.await()
+                val applying = model.uiState.value
+                assertEquals(ChatRowAction.MarkUnread, applying.pendingRowActions[CHAT_PERSONAL])
+                assertTrue(applying.isUnread(CHAT_PERSONAL))
+
+                if (readbackFirst) {
+                    release.complete(Unit)
+                    advanceUntilIdle()
+                    assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
+                    assertNull(model.uiState.value.rowUndo)
+                }
+                assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+                advanceUntilIdle()
+                val otherUndo = checkNotNull(model.uiState.value.rowUndo)
+                assertEquals(CHAT_IN_PROJECT, otherUndo.threadId)
+
+                reopenAndRead(model)
+                if (!readbackFirst) {
+                    release.complete(Unit)
+                    advanceUntilIdle()
+                }
+
+                val settled = model.uiState.value
+                assertTrue(settled.rowActionFailures.isEmpty())
+                assertTrue(settled.pendingRowActions.isEmpty())
+                assertFalse(settled.isUnread(CHAT_PERSONAL))
+                assertFalse(CHAT_PERSONAL in source.unread)
+                assertSame(otherUndo, settled.rowUndo)
+            }
         }
     }
 
