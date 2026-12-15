@@ -2351,7 +2351,6 @@ function customConnectorUpdatePublicationPlan(
   return {
     locked,
     ctes: [locked],
-    ready,
     definition: and(
       eq(orgCustomConnectors.id, args.id),
       eq(orgCustomConnectors.orgId, args.orgId),
@@ -2378,7 +2377,6 @@ const failedCustomConnectorUpdate$ = command(
     const db = set(writeDb$);
     const [current] = await db
       .select({
-        id: orgCustomConnectors.id,
         storageVersion: orgCustomConnectors.storageVersion,
         updatedAt: orgCustomConnectors.updatedAt,
       })
@@ -2907,7 +2905,6 @@ export const deleteCustomConnector$ = command(
     const writeDb = set(writeDb$);
     const [existing] = await writeDb
       .select({
-        id: orgCustomConnectors.id,
         providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
       })
       .from(orgCustomConnectors)

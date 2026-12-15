@@ -68,7 +68,7 @@ export const skipInactiveOwnerSchedule$ = command(
     ) {
       return false;
     }
-    const [advanced] = await set(writeDb$)
+    const advanced = await set(writeDb$)
       .update(workflowAutomations)
       .set(skippedScheduleValues(automation, nextRunAt, at))
       .where(
@@ -78,9 +78,8 @@ export const skipInactiveOwnerSchedule$ = command(
           eq(workflowAutomations.nextRunAt, anchor),
           sql`NOT ${workflowScheduleHasQueuedInputSql(automation)}`,
         ),
-      )
-      .returning({ id: workflowAutomations.id });
+      );
     signal.throwIfAborted();
-    return advanced !== undefined;
+    return Boolean(advanced.rowCount);
   },
 );

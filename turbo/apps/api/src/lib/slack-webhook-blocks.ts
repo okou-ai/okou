@@ -234,11 +234,11 @@ export function buildWelcomeMessage(botUserId: string): SlackBlocks {
   ];
 }
 
-export function buildErrorMessage(error: string): SlackBlocks {
+export function buildNotConnectedErrorMessage(): SlackBlocks {
   return [
     {
       type: "section",
-      text: { type: "mrkdwn", text: `:x: *Error*\n${error}` },
+      text: { type: "mrkdwn", text: ":x: *Error*\nYou are not connected." },
     },
   ];
 }

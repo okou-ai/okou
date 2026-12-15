@@ -2892,7 +2892,6 @@ export function createThreadComposerSignals(
   threadId: string,
   chatEvents: ChatEventSignals,
   options: {
-    readonly forward?: ChatForwardContext;
     readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
     readonly inPlace?: boolean;
   } = {},
@@ -2905,7 +2904,6 @@ export function createThreadComposerSignals(
     chatEvents,
     {
       threadMeta$,
-      forward: options.forward,
       onOptimisticSend: options.onOptimisticSend,
       inPlace: options.inPlace,
     },

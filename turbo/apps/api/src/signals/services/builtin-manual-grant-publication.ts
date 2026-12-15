@@ -223,11 +223,10 @@ function localConnectionPublicationClauses(
     const sibling = connectorConnectionMetadataWriteResult(write);
     if (
       !write.conflict ||
-      sibling.kind !== "write" ||
-      sibling.write.kind !== "insert" ||
-      sibling.write.phase !== "sibling" ||
+      sibling?.kind !== "insert" ||
+      sibling.phase !== "sibling" ||
       write.values.id !== args.accountId ||
-      sibling.write.values.id !== args.accountId
+      sibling.values.id !== args.accountId
     ) {
       throw new Error("Manual add requires one default-first account identity");
     }
@@ -241,7 +240,7 @@ function localConnectionPublicationClauses(
     )}) WHERE ${write.conflict.where} DO NOTHING`;
     clauses.push(
       sql`manual_default AS (${conditionalInsert(connectors, write.values, sql`true`, conflict, returning)})`,
-      sql`manual_sibling AS (${conditionalInsert(connectors, sibling.write.values, sql`NOT EXISTS (SELECT 1 FROM manual_default)`, sql.empty(), returning)})`,
+      sql`manual_sibling AS (${conditionalInsert(connectors, sibling.values, sql`NOT EXISTS (SELECT 1 FROM manual_default)`, sql.empty(), returning)})`,
       sql`manual_connection AS (SELECT id,payload FROM manual_default UNION ALL SELECT id,payload FROM manual_sibling)`,
     );
   }

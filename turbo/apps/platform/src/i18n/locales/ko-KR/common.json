@@ -1004,7 +1004,6 @@
         "memberPackages": "구성원 패키지",
         "memberUsage": "구성원 사용량",
         "migration": {
-          "action": "플랜 전환",
           "confirmDescription": "현재 플랜과 권한은 이번 결제 기간이 끝날 때까지 유지됩니다. 새 플랜이 시작되면 Stripe가 새로운 정기 결제 합계를 청구합니다.",
           "convertPlan": "플랜 전환",
           "description": "기존 {{plan}} 워크스페이스를 각 구성원의 개별 월간 사용량 패키지가 포함된 새 플랜으로 전환합니다.",
@@ -6565,7 +6564,6 @@
       "metadata": {
         "aria": "워크플로 메타데이터",
         "description": "설명",
-        "descriptionHelp": "Okou가 이 워크플로를 언제 사용해야 하는지 설명하세요.",
         "name": "이름",
         "nameHelp": "워크플로 목록과 선택 시 표시됩니다.",
         "namePlaceholder": "워크플로 이름",

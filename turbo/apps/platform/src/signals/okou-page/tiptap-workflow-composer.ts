@@ -1440,11 +1440,8 @@ function composerLeafText(node: ProseMirrorNode): string {
   return node.type.name === "hardBreak" ? "\n" : "";
 }
 
-function nodeText(
-  node: ProseMirrorNode,
-  to: number = node.content.size,
-): string {
-  return node.textBetween(0, to, "\n", composerLeafText);
+function nodeText(node: ProseMirrorNode): string {
+  return node.textBetween(0, node.content.size, "\n", composerLeafText);
 }
 
 function workflowComposerClipboardText(slice: Slice): string {

@@ -98,9 +98,9 @@ function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
   }
 }
 
-function readAscii(view: DataView, offset: number, length: number): string {
+function readAscii4(view: DataView, offset: number): string {
   let value = "";
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0; index < 4; index += 1) {
     value += String.fromCharCode(view.getUint8(offset + index));
   }
   return value;
@@ -142,7 +142,7 @@ export function decodeVoiceDraftPcmWav(
     return null;
   }
   const view = new DataView(buffer);
-  if (readAscii(view, 0, 4) !== "RIFF" || readAscii(view, 8, 4) !== "WAVE") {
+  if (readAscii4(view, 0) !== "RIFF" || readAscii4(view, 8) !== "WAVE") {
     return null;
   }
 
@@ -151,7 +151,7 @@ export function decodeVoiceDraftPcmWav(
   let dataSize: number | undefined;
   let offset = 12;
   while (offset + 8 <= buffer.byteLength) {
-    const chunkName = readAscii(view, offset, 4);
+    const chunkName = readAscii4(view, offset);
     const chunkSize = view.getUint32(offset + 4, true);
     const chunkDataOffset = offset + 8;
     const chunkEnd = chunkDataOffset + chunkSize;

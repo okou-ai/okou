@@ -139,8 +139,8 @@ const markHostedPreviewReady$ = command(
       readonly contentType: HostedSitePreview["contentType"];
     },
     signal: AbortSignal,
-  ) => {
-    const [completed] = await set(writeDb$)
+  ): Promise<void> => {
+    const updated = await set(writeDb$)
       .update(files)
       .set({
         contentType: args.contentType,
@@ -153,13 +153,11 @@ const markHostedPreviewReady$ = command(
           eq(files.orgId, args.orgId),
           eq(files.storageKey, args.storageKey),
         ),
-      )
-      .returning({ id: files.id });
+      );
     signal.throwIfAborted();
-    if (!completed) {
+    if (!updated.rowCount) {
       throw new Error("Hosted preview ownership record is unavailable");
     }
-    return completed.id;
   },
 );
 
@@ -252,7 +250,6 @@ export const completeHostedPreview$ = command(
         orgId: args.orgId,
         filename: `preview-${args.preview.sha256}.${args.preview.contentType === "image/png" ? "png" : "jpg"}`,
         contentType: args.preview.contentType,
-        size: bytes.length,
         purpose: "hosted-preview",
       },
       signal,

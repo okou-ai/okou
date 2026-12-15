@@ -1004,7 +1004,6 @@
         "memberPackages": "メンバーパッケージ",
         "memberUsage": "メンバーの利用設定",
         "migration": {
-          "action": "プランを切り替える",
           "confirmDescription": "現在のプランと権限は、この請求期間が終了するまで有効です。新しいプランの開始時に Stripe が新しい月額合計を請求します。",
           "convertPlan": "プランを切り替える",
           "description": "従来の {{plan}} ワークスペースを、各メンバー向けの個別月額利用パッケージを含む新しいプランへ切り替えます。",
@@ -6565,7 +6564,6 @@
       "metadata": {
         "aria": "ワークフローメタデータ",
         "description": "説明",
-        "descriptionHelp": "Okou がこのワークフローを使う場面を説明してください。",
         "name": "名前",
         "nameHelp": "ワークフロー リストおよびワークフローの選択時に表示されます。",
         "namePlaceholder": "ワークフロー名",

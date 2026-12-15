@@ -31,7 +31,6 @@ interface AuthedClientOptions {
   readonly getToken: AuthTokenProvider;
   readonly getTokenGuard?: () => () => void;
   readonly getVercelProtectionBypass: () => string | undefined;
-  readonly validateResponse?: boolean;
   readonly resolvePath?: (
     path: string,
     ctx: { method: string },
@@ -182,7 +181,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
 
       reportForceUpgradeResponse(response);
 
-      if (IN_VITEST || options.validateResponse) {
+      if (IN_VITEST) {
         return validateClientResponse(args.route, response);
       }
 

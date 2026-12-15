@@ -1331,7 +1331,6 @@ const finishUserExportAttempt$ = command(
 export const executeDurableUserExportWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string },
     signal: AbortSignal,
   ): Promise<{ readonly processed: number }> => {
     const db = set(writeDb$);
@@ -1344,7 +1343,7 @@ export const executeDurableUserExportWork$ = command(
       signal.throwIfAborted();
       const job = await set(
         claimBackgroundJob$,
-        { jobId: args.jobId, kind: "user-export", handlerVersion: 1 },
+        { kind: "user-export", handlerVersion: 1 },
         signal,
       );
       signal.throwIfAborted();

@@ -211,18 +211,15 @@ export async function readSlackRepliesPage(
 export async function listSharedSlackChannels(
   token: string,
   slackUserId: string,
-  signal?: AbortSignal,
 ): Promise<{ id: string; name: string }[]> {
   const channels: { id: string; name: string }[] = [];
   let cursor: string | undefined;
 
   do {
-    const result = await listSharedSlackChannelsPage(
-      token,
-      slackUserId,
-      { limit: 200, cursor },
-      signal,
-    );
+    const result = await listSharedSlackChannelsPage(token, slackUserId, {
+      limit: 200,
+      cursor,
+    });
 
     channels.push(
       ...result.channels.map((channel) => {

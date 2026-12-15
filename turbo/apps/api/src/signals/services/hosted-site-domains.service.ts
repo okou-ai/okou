@@ -511,7 +511,7 @@ const provisionHostedDomain$ = command(
     if (existing.length) {
       throw domainInUseError();
     }
-    const [started] = await set(writeDb$)
+    const started = await set(writeDb$)
       .update(hostedSiteDomains)
       .set({ providerStarted: true })
       .where(
@@ -522,10 +522,9 @@ const provisionHostedDomain$ = command(
           isNull(hostedSiteDomains.revokedAt),
           isNull(hostedSiteDomains.releasedAt),
         ),
-      )
-      .returning({ id: hostedSiteDomains.id });
+      );
     signal.throwIfAborted();
-    if (!started) {
+    if (!started.rowCount) {
       throw new HostedDomainError(
         409,
         "DOMAIN_CHANGED",
@@ -556,7 +555,7 @@ const provisionHostedDomain$ = command(
     }
     // Keep a confirmed provider ID even when removal revoked the binding while
     // the request was in flight. That ID is needed for safe cleanup, not serving.
-    const [recorded] = await set(writeDb$)
+    const recorded = await set(writeDb$)
       .update(hostedSiteDomains)
       .set({ providerId: provider.id })
       .where(
@@ -565,10 +564,9 @@ const provisionHostedDomain$ = command(
           eq(hostedSiteDomains.providerStarted, true),
           isNull(hostedSiteDomains.providerId),
         ),
-      )
-      .returning({ id: hostedSiteDomains.id });
+      );
     signal.throwIfAborted();
-    if (!recorded) {
+    if (!recorded.rowCount) {
       throw new Error("The created domain provider ID could not be recorded");
     }
     return provider;

@@ -960,8 +960,6 @@ interface FeishuOAuthConnectionScope {
 
 function feishuOAuthMemberReadPlan(args: FeishuOAuthConnectionScope) {
   return {
-    from: feishuOrgConnections,
-    needsRead: true,
     columns: {
       connectorId: feishuOrgConnections.connectorId,
       feishuOpenId: feishuOrgConnections.feishuOpenId,
@@ -1001,7 +999,6 @@ function feishuOAuthMemberFromRows(
 
 function feishuOAuthInstallationReadPlan(args: FeishuOAuthConnectionScope) {
   return {
-    from: feishuOrgInstallations,
     columns: { customConnectorId: feishuAccountConnectorId(args.orgId) },
     condition: and(eq(feishuOrgInstallations.id, args.installationId)),
   };
@@ -1042,13 +1039,11 @@ export function feishuOAuthAccountId(scope: FeishuOAuthConnectionScope) {
   return computed(async (get): Promise<string | null> => {
     const db = get(db$);
     const memberPlan = feishuOAuthMemberReadPlan(scope);
-    const memberRows = memberPlan.needsRead
-      ? await db
-          .select(memberPlan.columns)
-          .from(feishuOrgConnections)
-          .where(memberPlan.condition)
-          .limit(2)
-      : [];
+    const memberRows = await db
+      .select(memberPlan.columns)
+      .from(feishuOrgConnections)
+      .where(memberPlan.condition)
+      .limit(2);
     const member = feishuOAuthMemberFromRows(scope, memberRows);
     if (!member) {
       return null;

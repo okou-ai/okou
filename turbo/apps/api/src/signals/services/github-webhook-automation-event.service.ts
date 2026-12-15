@@ -731,7 +731,7 @@ export const dispatchGithubWebhookAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const sourceTiming = createAutomationEventSourceTiming("github", args);
+    const sourceTiming = createAutomationEventSourceTiming(args);
 
     const db = set(writeDb$);
     const installation = await (async () => {

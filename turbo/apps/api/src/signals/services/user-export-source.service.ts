@@ -384,10 +384,10 @@ function messageSourceWindow(
   return { physicalCoverage, snapshot, upperSeqId, afterSeqId };
 }
 
-function chatPagePayloadPlan(
-  candidates: readonly { readonly id: string; readonly payloadBytes: number }[],
-) {
-  const ids: string[] = [];
+function chatPageHasMore(
+  candidates: readonly { readonly payloadBytes: number }[],
+): boolean {
+  let count = 0;
   let estimatedBytes = 0;
   for (const row of candidates) {
     if (row.payloadBytes > CHAT_ROW_MAX_PAYLOAD_BYTES) {
@@ -396,18 +396,13 @@ function chatPagePayloadPlan(
       );
     }
     const rowBytes = row.payloadBytes * 2 + 1024;
-    if (
-      ids.length > 0 &&
-      estimatedBytes + rowBytes > CHAT_PAGE_ESTIMATED_BYTES
-    ) {
+    if (count > 0 && estimatedBytes + rowBytes > CHAT_PAGE_ESTIMATED_BYTES) {
       break;
     }
-    ids.push(row.id);
+    count += 1;
     estimatedBytes += rowBytes;
   }
-  const hasMore =
-    ids.length < candidates.length || candidates.length === CHAT_PAGE_SIZE;
-  return { ids, hasMore };
+  return count < candidates.length || candidates.length === CHAT_PAGE_SIZE;
 }
 
 function messageSourceStep(
@@ -558,7 +553,7 @@ function messageCapturedSourceStep(
   const candidates = captured.flatMap(({ candidate }) => {
     return candidate ? [candidate] : [];
   });
-  const { hasMore } = chatPagePayloadPlan(candidates);
+  const hasMore = chatPageHasMore(candidates);
   const rows = captured.flatMap(({ row }) => {
     return row ? [row] : [];
   });

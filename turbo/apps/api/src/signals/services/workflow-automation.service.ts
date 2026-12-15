@@ -2747,7 +2747,6 @@ const createEventAutomationForWorkflow$ = command(
       readonly input: EventInputs[T] & { readonly eventType: T };
       readonly workflowId: string;
       readonly workflowTitle: string;
-      readonly automationId?: string;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {

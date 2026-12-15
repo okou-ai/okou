@@ -854,34 +854,28 @@ export function onboardingRecommendationStatus(args: {
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string; readonly maxJobs?: number },
+    args: { readonly jobId: string },
     signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
-    let processed = 0;
-    while (processed < (args.maxJobs ?? 10)) {
-      signal.throwIfAborted();
-      const job = await set(
-        claimBackgroundJob$,
-        {
-          jobId: args.jobId,
-          kind: JOB_KIND,
-          handlerVersion: JOB_HANDLER_VERSION,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!job) {
-        break;
-      }
-      await set(
-        settleJobAttempt$,
-        job,
-        AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
-      );
-      signal.throwIfAborted();
-      processed += 1;
+  ): Promise<void> => {
+    signal.throwIfAborted();
+    const job = await set(
+      claimBackgroundJob$,
+      {
+        jobId: args.jobId,
+        kind: JOB_KIND,
+        handlerVersion: JOB_HANDLER_VERSION,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!job) {
+      return;
     }
-    return { processed };
+    await set(
+      settleJobAttempt$,
+      job,
+      AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
+    );
   },
 );
 
@@ -902,14 +896,13 @@ export const cleanupOnboardingRecommendationJobs$ = command(
           inArray(backgroundJobs.status, ["completed", "failed"]),
           lt(backgroundJobs.updatedAt, cutoff),
         ),
-      )
-      .returning({ id: backgroundJobs.id });
+      );
     signal.throwIfAborted();
-    if (deleted.length > 0) {
+    if ((deleted.rowCount ?? 0) > 0) {
       L.debug("Cleaned onboarding recommendation jobs", {
-        count: deleted.length,
+        count: deleted.rowCount ?? 0,
       });
     }
-    return { processed: deleted.length };
+    return { processed: deleted.rowCount ?? 0 };
   },
 );

@@ -355,7 +355,6 @@ export const resolveArtifactTargetShare$ = command(
     { set },
     args: {
       readonly target: ArtifactShareTarget;
-      readonly targetId: string;
       readonly userId: string;
     },
     signal: AbortSignal,
@@ -481,7 +480,6 @@ export const resolveArtifactShareDownload$ = command(
         resolveArtifactTargetShare$,
         {
           target: args.selector.target,
-          targetId: args.selector.targetId,
           userId: args.userId,
         },
         signal,

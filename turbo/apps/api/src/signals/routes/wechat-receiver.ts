@@ -122,7 +122,7 @@ const deliver$ = command(async ({ get, set }, signal: AbortSignal) => {
       JSON.stringify({ ...body.updates, retries: {} }),
     );
     signal.throwIfAborted();
-    const [saved] = await db
+    const saved = await db
       .update(wechatConnections)
       .set({
         pendingBatchCiphertext: batchCiphertext,
@@ -136,10 +136,9 @@ const deliver$ = command(async ({ get, set }, signal: AbortSignal) => {
           eq(wechatConnections.status, connection.status),
           isNull(wechatConnections.pendingBatchCiphertext),
         ),
-      )
-      .returning({ id: wechatConnections.id });
+      );
     signal.throwIfAborted();
-    if (!saved) {
+    if (!saved.rowCount) {
       // Another request owns this batch, or the binding changed. Retain the
       // Workflows checkpoint until its next attempt observes the live binding.
       return Response.json({ active: true, retryAfterMs: 1000 });

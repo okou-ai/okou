@@ -457,7 +457,6 @@ const loadMailConnections$ = command(
         externalUsername: connectors.externalUsername,
         externalId: connectors.externalId,
         needsReconnect: connectors.needsReconnect,
-        oauthScopes: connectors.oauthScopes,
         oauthGrantedScopes: connectors.oauthGrantedScopes,
         stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
           pgTextDecoder,
@@ -1844,7 +1843,7 @@ const persistLinkedDraft$ = command(
     const db = set(writeDb$);
     const mailDraftId = randomUUID();
     const createdAt = nowDate();
-    const [inserted] = await db
+    const inserted = await db
       .insert(mailDrafts)
       .values({
         id: mailDraftId,
@@ -1866,9 +1865,8 @@ const persistLinkedDraft$ = command(
             ? mailDrafts.gmailDraftId
             : mailDrafts.outlookMessageId,
         ],
-      })
-      .returning({ id: mailDrafts.id });
-    if (!inserted) {
+      });
+    if (!inserted.rowCount) {
       const [existing] = await db
         .select({ id: mailDrafts.id, chatThreadId: mailDrafts.chatThreadId })
         .from(mailDrafts)
@@ -2116,15 +2114,14 @@ const sendOutlookDraft$ = command(
     ) {
       return current;
     }
-    const [accepted] = await set(writeDb$)
+    const accepted = await set(writeDb$)
       .update(mailDrafts)
       .set({ status: "sending", updatedAt: nowDate() })
       .where(
         and(eq(mailDrafts.id, args.row.id), eq(mailDrafts.status, "draft")),
-      )
-      .returning({ id: mailDrafts.id });
+      );
     signal.throwIfAborted();
-    if (!accepted) {
+    if (!accepted.rowCount) {
       return {
         kind: "conflict",
         message: "This mail draft can no longer be sent",
@@ -2234,15 +2231,14 @@ const deleteOutlookDraft$ = command(
         message: "Only an active draft can be deleted",
       };
     }
-    const [deleted] = await set(writeDb$)
+    const deleted = await set(writeDb$)
       .update(mailDrafts)
       .set({ status: "deleted", updatedAt: nowDate() })
       .where(
         and(eq(mailDrafts.id, args.row.id), eq(mailDrafts.status, "draft")),
-      )
-      .returning({ id: mailDrafts.id });
+      );
     signal.throwIfAborted();
-    if (!deleted) {
+    if (!deleted.rowCount) {
       return {
         kind: "conflict",
         message: "Only an active draft can be deleted",
@@ -3000,13 +2996,12 @@ export const deleteMailDraft$ = command(
       return reconnectMailError(row.provider);
     }
     const updatedAt = nowDate();
-    const [deleted] = await set(writeDb$)
+    const deleted = await set(writeDb$)
       .update(mailDrafts)
       .set({ status: "deleted", updatedAt })
-      .where(and(eq(mailDrafts.id, row.id), eq(mailDrafts.status, "draft")))
-      .returning({ id: mailDrafts.id });
+      .where(and(eq(mailDrafts.id, row.id), eq(mailDrafts.status, "draft")));
     signal.throwIfAborted();
-    if (!deleted) {
+    if (!deleted.rowCount) {
       return {
         kind: "conflict",
         message: "Only an active draft can be deleted",
@@ -3895,18 +3890,13 @@ const processClaimedGmailQueueItem$ = command(
 export const processGmailSendQueue$ = command(
   async (
     { set },
-    args: {
-      readonly perAccountLimit?: number;
-      readonly globalLimit?: number;
-    },
     signal: AbortSignal,
   ): Promise<GmailSendQueueProcessSummary> => {
     const claimed = await set(
       claimGmailSendQueueBatch$,
       {
-        perAccountLimit:
-          args.perAccountLimit ?? GMAIL_SEND_QUEUE_PER_ACCOUNT_LIMIT,
-        globalLimit: args.globalLimit ?? GMAIL_SEND_QUEUE_GLOBAL_LIMIT,
+        perAccountLimit: GMAIL_SEND_QUEUE_PER_ACCOUNT_LIMIT,
+        globalLimit: GMAIL_SEND_QUEUE_GLOBAL_LIMIT,
       },
       signal,
     );

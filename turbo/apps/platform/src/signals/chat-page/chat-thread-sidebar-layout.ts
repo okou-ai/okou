@@ -240,7 +240,7 @@ const changeSidebarWidth$ = command(
 );
 
 const chatThreadSidebarDragMaskEl$ = computed(() => {
-  return createResizeMask("data-chat-thread-sidebar-resize-mask", "col-resize");
+  return createResizeMask("data-chat-thread-sidebar-resize-mask");
 });
 
 const startChatThreadSidebarResize$ = command(

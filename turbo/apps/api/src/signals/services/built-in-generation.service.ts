@@ -328,30 +328,27 @@ async function publishJobSafely(job: BuiltInGenerationJobRow): Promise<void> {
 }
 
 export const createImageGenerationJob$ = command(
-  async ({ set }, args: CreateImageGenerationJobArgs, signal: AbortSignal) => {
+  async (
+    { set },
+    args: CreateImageGenerationJobArgs,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
-    const [job] = await writeDb
-      .insert(builtInGenerationJobs)
-      .values({
-        id: args.generationId,
-        type: "image",
-        orgId: args.orgId,
-        userId: args.userId,
-        runId: args.runId ?? null,
-        billingRunId: args.runId ?? null,
-        billingContext: args.runId === undefined ? "runless" : "run",
-        request: builtInGenerationRequestWithInternal(args.request, {
-          ...readBuiltInGenerationRequestInternal(args.request),
-          privateArtifacts: true,
-        }),
-      })
-      .returning({ id: builtInGenerationJobs.id });
+    await writeDb.insert(builtInGenerationJobs).values({
+      id: args.generationId,
+      type: "image",
+      orgId: args.orgId,
+      userId: args.userId,
+      runId: args.runId ?? null,
+      billingRunId: args.runId ?? null,
+      billingContext: args.runId === undefined ? "runless" : "run",
+      request: builtInGenerationRequestWithInternal(args.request, {
+        ...readBuiltInGenerationRequestInternal(args.request),
+        privateArtifacts: true,
+      }),
+    });
     signal.throwIfAborted();
-    if (!job) {
-      throw new Error("Failed to create built-in generation job");
-    }
-    return { id: job.id, privateArtifacts: true };
   },
 );
 

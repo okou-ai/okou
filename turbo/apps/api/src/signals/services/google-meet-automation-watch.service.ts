@@ -811,10 +811,9 @@ const removeGoogleMeetSubscriptionStates$ = command(
               .where(enabledGoogleMeetConsumerCondition(args)),
           ),
         ),
-      )
-      .returning({ id: googleWorkspaceEventSubscriptionStates.id });
+      );
     signal.throwIfAborted();
-    if (removed.length > 0) {
+    if ((removed.rowCount ?? 0) > 0) {
       return true;
     }
     return !(await set(hasEnabledGoogleMeetConsumer$, args, signal));

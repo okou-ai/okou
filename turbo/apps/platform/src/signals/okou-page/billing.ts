@@ -760,7 +760,7 @@ export const startUsagePackCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(capturePaidOnboardingCheckoutCreated$, "paywall", attribution);
+    set(capturePaidOnboardingCheckoutCreated$, attribution);
     captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (!("url" in result.body) && result.body.status === "preview") {
       set(internalSubscriptionPurchasePreview$, {
@@ -777,7 +777,7 @@ export const startUsagePackCheckout$ = command(
         "Usage pack checkout returned an unexpected confirmation",
       );
     }
-    set(capturePaidOnboardingRedirectToStripe$, "paywall", attribution);
+    set(capturePaidOnboardingRedirectToStripe$, attribution);
     signal.throwIfAborted();
     set(markBillingCheckoutStarted$, "usage_pack", attribution);
     openExternalUrl(result.body.url, newTab);
@@ -1087,7 +1087,7 @@ export const confirmSubscriptionPurchase$ = command(
       return;
     }
     if ("url" in response.body) {
-      set(capturePaidOnboardingRedirectToStripe$, "paywall", state.attribution);
+      set(capturePaidOnboardingRedirectToStripe$, state.attribution);
       signal.throwIfAborted();
       openExternalUrl(response.body.url, state.newTab);
       return;
@@ -1203,28 +1203,27 @@ export const confirmUsagePackMigration$ = command(
     );
     set(markBillingCheckoutStarted$, "usage_pack_migration", attribution);
     const client = get(apiClient$)(billingUsagePackMigrationContract);
-    const result =
-      args.kind === "revision" && previewToken !== undefined
-        ? await accept(
-            client.confirmRevision({
-              params: { migrationId: args.migrationId },
-              body: {
-                targetTier: args.targetTier,
-                memberUsagePacks: [...args.memberUsagePacks],
-                previewToken,
-              },
-              fetchOptions: { signal },
-            }),
-            [200],
-          )
-        : await accept(
-            client.confirm({
-              params: { migrationId: args.migrationId },
-              body: {},
-              fetchOptions: { signal },
-            }),
-            [200],
-          );
+    await (args.kind === "revision" && previewToken !== undefined
+      ? accept(
+          client.confirmRevision({
+            params: { migrationId: args.migrationId },
+            body: {
+              targetTier: args.targetTier,
+              memberUsagePacks: [...args.memberUsagePacks],
+              previewToken,
+            },
+            fetchOptions: { signal },
+          }),
+          [200],
+        )
+      : accept(
+          client.confirm({
+            params: { migrationId: args.migrationId },
+            body: {},
+            fetchOptions: { signal },
+          }),
+          [200],
+        ));
     signal.throwIfAborted();
     captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     toast.success(
@@ -1238,7 +1237,6 @@ export const confirmUsagePackMigration$ = command(
       set(reloadUsagePackManagement$);
     }
     set(reloadBillingStatus$);
-    return result.body;
   },
 );
 

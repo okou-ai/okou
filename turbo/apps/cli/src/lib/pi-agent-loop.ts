@@ -242,12 +242,11 @@ async function materializeSandboxModel(
  */
 export async function runPiSandboxAgentLoop(args: {
   readonly config: PiSandboxAgentConfig;
-  readonly cwd?: string;
   readonly agentDir?: string;
   readonly sessionDir?: string;
 }): Promise<void> {
   const sessionDir = args.sessionDir ?? CANONICAL_PI_SESSION_DIR;
-  const cwd = args.cwd ?? process.cwd();
+  const cwd = process.cwd();
   const sessionFile = await resolvePiSessionFile({
     sessionDir,
     sessionId: args.config.sessionId,

@@ -568,7 +568,6 @@ interface ControllerLinks {
   readonly canRetryDiscovery$: Computed<boolean>;
   readonly retryDiscovery$: Command<Promise<void>, [AbortSignal]>;
   readonly imageEvent$: Command<void, [ImageEvent]>;
-  readonly discoveryFailed$: Command<void, [unknown, AbortSignal]>;
   readonly nativeEvent$: Command<void, [NativeEvent]>;
   readonly beginClosing$: Command<void, []>;
   readonly waitForClosed$: Command<Promise<void>, [AbortSignal]>;
@@ -580,16 +579,7 @@ interface ControllerLinks {
     Promise<void>,
     [SelectionOwner, unknown, AbortSignal]
   >;
-  readonly captureStarted$: Command<
-    void,
-    [SelectionOwner, CaptureSettings, AbortSignal]
-  >;
   readonly selectedSession$: Computed<SelectedSession | null>;
-  readonly refreshCapture$: Command<
-    Promise<void>,
-    [Command<Promise<void>, []>, AbortSignal]
-  >;
-  readonly displaySettled$: Command<void, []>;
   readonly displayRecovery$: Computed<ViewerError | null>;
   readonly displayGraph$: Computed<ReturnType<typeof createDisplaySync> | null>;
   readonly display$: Computed<DisplayState>;
@@ -632,13 +622,11 @@ interface ControllerLinks {
     [SelectedSession, AbortSignal]
   >;
   readonly event$: Command<Promise<void>, [CdpEvent, CdpClient, AbortSignal]>;
-  readonly followActiveTarget$: Command<Promise<void>, [string, AbortSignal]>;
   readonly disconnected$: Command<void, [CdpFault, CdpClient]>;
   readonly createFrames$: Command<CdpClient, []>;
   readonly sampleFrameLatency$: Command<void, []>;
   readonly ensureFrames$: Command<Promise<CdpClient>, [AbortSignal]>;
   readonly start$: Command<Promise<void>, [AbortSignal]>;
-  readonly cancelCreation$: Command<void, [object]>;
   readonly createTab$: Command<Promise<string>, [AbortSignal]>;
   readonly creatingTab$: Computed<boolean>;
   readonly closeTab$: Command<Promise<void>, [string, AbortSignal]>;
@@ -646,11 +634,6 @@ interface ControllerLinks {
     Promise<NavigationReceipt>,
     [NavigationAction, AbortSignal]
   >;
-  readonly retryStartingGraph$: Computed<{
-    readonly selected: SelectedSession;
-    readonly owner: object;
-    readonly starting$: Command<void, []>;
-  } | null>;
   readonly retryImage$: Command<Promise<void>, [AbortSignal]>;
   readonly changeCapture$: Command<
     Promise<void>,
@@ -934,7 +917,7 @@ function createDiscoveryFailure(
     "connected$" | "connectedState$" | "model" | "readinessFailure$" | "wake$"
   >,
   links$: ControllerDependencies<"beginClosing$" | "retireCurrent$">,
-): ControllerLinks["discoveryFailed$"] {
+) {
   const { model, readinessFailure$, connected$, wake$ } = context;
   return command(({ get, set }, error: unknown, signal: AbortSignal): void => {
     if (signal.aborted || !get(connected$)) {
@@ -1084,11 +1067,7 @@ function createDiscoveryGraph(
   links$: DiscoveryDependencies,
 ): Pick<
   ControllerLinks,
-  | "discoveryFailed$"
-  | "discoveryChanged$"
-  | "discovery$"
-  | "canRetryDiscovery$"
-  | "retryDiscovery$"
+  "discoveryChanged$" | "discovery$" | "canRetryDiscovery$" | "retryDiscovery$"
 > {
   const {
     model,
@@ -1195,7 +1174,6 @@ function createDiscoveryGraph(
       : null;
   });
   return {
-    discoveryFailed$,
     discoveryChanged$,
     discovery$,
     ...createDiscoveryRetry(context, discovery$),
@@ -1343,7 +1321,7 @@ function createSelectedSessionsGraph(
     | "waitForAdmission$"
     | "sessionChanged$"
   >,
-): Pick<ControllerLinks, "captureStarted$" | "selectedSession$"> {
+): Pick<ControllerLinks, "selectedSession$"> {
   const {
     sink,
     selectedOwner$,
@@ -1409,7 +1387,7 @@ function createSelectedSessionsGraph(
       },
     );
   });
-  return { captureStarted$, selectedSession$ };
+  return { selectedSession$ };
 }
 
 function createDisplayGraph(
@@ -1426,13 +1404,7 @@ function createDisplayGraph(
   >,
 ): Pick<
   ControllerLinks,
-  | "refreshCapture$"
-  | "displaySettled$"
-  | "displayRecovery$"
-  | "displayGraph$"
-  | "display$"
-  | "input$"
-  | "canCreate$"
+  "displayRecovery$" | "displayGraph$" | "display$" | "input$" | "canCreate$"
 > {
   const {
     model,
@@ -1508,8 +1480,6 @@ function createDisplayGraph(
     );
   });
   return {
-    refreshCapture$,
-    displaySettled$,
     displayRecovery$,
     displayGraph$,
     display$,
@@ -3016,7 +2986,7 @@ function createProtocolEventDispatch(
     | "revalidateSelection$"
     | "selectedSession$"
   >,
-  followActiveTarget$: ControllerLinks["followActiveTarget$"],
+  followActiveTarget$: Command<Promise<void>, [string, AbortSignal]>,
 ) {
   const { clientState$, disposedState$, targetRevision$, wake$ } = context;
   const retiredEvent$ = createRetiredSessionEvents(context, links$);
@@ -3406,10 +3376,7 @@ function createEventsGraph(
     | "selectTab$"
     | "selectedSession$"
   >,
-): Pick<
-  ControllerLinks,
-  "event$" | "followActiveTarget$" | "disconnected$" | "nativeEvent$"
-> {
+): Pick<ControllerLinks, "event$" | "disconnected$" | "nativeEvent$"> {
   const followActiveTarget$ = createActiveTargetFollowing(context, links$);
   const event$ = createProtocolEventDispatch(
     context,
@@ -3465,7 +3432,7 @@ function createEventsGraph(
       );
     }
   });
-  return { event$, followActiveTarget$, disconnected$, nativeEvent$ };
+  return { event$, disconnected$, nativeEvent$ };
 }
 
 function createFramesConnectionGraph(
@@ -3972,12 +3939,6 @@ function createTabCreationGraph(
   const creatingTab$ = computed((get) => {
     return get(creationOwner$) !== null;
   });
-  const cancelCreation$ = command(({ get, set }, owner: object) => {
-    if (get(creationOwner$) === owner) {
-      set(resetCreate$);
-      set(creationOwner$, null);
-    }
-  });
   const createTab$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<string> => {
       set(assertAvailable$, signal);
@@ -4049,7 +4010,7 @@ function createTabCreationGraph(
       throw result.reason;
     },
   );
-  return { cancelCreation$, createTab$, creatingTab$ };
+  return { createTab$, creatingTab$ };
 }
 
 type TabClosingContext = ControllerContext<
@@ -4234,10 +4195,7 @@ function createTabsGraph(
     | "retryDiscovery$"
     | "selectTab$"
   >,
-): Pick<
-  ControllerLinks,
-  "cancelCreation$" | "createTab$" | "creatingTab$" | "closeTab$"
-> {
+): Pick<ControllerLinks, "createTab$" | "creatingTab$" | "closeTab$"> {
   return {
     ...createTabCreationGraph(context, links$),
     ...createTabClosingGraph(context, links$),
@@ -4415,7 +4373,7 @@ function createImageRetryGraph(
     | "waitReady$"
     | "waitRetirement$"
   >,
-): Pick<ControllerLinks, "retryStartingGraph$" | "retryImage$"> {
+): Pick<ControllerLinks, "retryImage$"> {
   const { model, selectedOwner$, framesState$, assertAvailable$ } = context;
   const retryStartingGraph$ = computed((get) => {
     const selected = get(get(links$).selectedSession$);
@@ -4516,7 +4474,7 @@ function createImageRetryGraph(
       operation.throwIfAborted();
     },
   );
-  return { retryStartingGraph$, retryImage$ };
+  return { retryImage$ };
 }
 
 function createDisplaySettingsGraph(

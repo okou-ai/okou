@@ -363,7 +363,6 @@ export const prepareArtifactContentEdit$ = command(
         userId: file.userId,
         filename: file.filename,
         contentType: file.contentType,
-        size,
         checksumSha256: sha256,
       },
       signal,
@@ -490,14 +489,13 @@ export const commitArtifactContentEdit$ = command(
         )
         .returning({ id: files.id }),
     );
-    const [saved] = await db
+    const saved = await db
       .with(published, completed)
       .update(artifactContentEdits)
       .set({ committedAt: nowDate() })
-      .where(and(editKey, exists(db.select().from(completed))))
-      .returning({ id: artifactContentEdits.id });
+      .where(and(editKey, exists(db.select().from(completed))));
     signal.throwIfAborted();
-    if (saved) {
+    if (saved.rowCount) {
       return success;
     }
     const [receipt] = await db

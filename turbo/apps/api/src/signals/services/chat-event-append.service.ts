@@ -180,11 +180,10 @@ export function canonicalChatEventAppendCtes(
 
 /** Record cross-thread message/creation relations for inserted canonical events. */
 export function chatEventRelationInsertCte(
-  name: string,
   source: ChatEventRelationSource,
   returning?: SQL,
 ): SQL {
-  return sql`${sql.identifier(name)} AS (
+  return sql`normal_send_relations AS (
       INSERT INTO ${chatRelations} (
         org_id, user_id, type, source_chat_thread_id, target_chat_thread_id,
         source_run_id, message_event_id, created_at

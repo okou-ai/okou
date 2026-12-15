@@ -34,7 +34,6 @@ export async function readConnectorAccountPage(
   signal: AbortSignal,
   options: {
     readonly includeBuiltinScopeMismatch?: boolean;
-    readonly limit?: number;
   } = {},
 ) {
   const result = await accept(
@@ -42,7 +41,7 @@ export async function readConnectorAccountPage(
       query: {
         ...target,
         // The API returns the default separately. One row also detects saved accounts without a default.
-        limit: options.limit ?? 1,
+        limit: 1,
         ...(target.kind === "builtin" && options.includeBuiltinScopeMismatch
           ? { includeScopeMismatch: "true" as const }
           : {}),
@@ -314,8 +313,8 @@ export const deleteConnectorAccount$ = command(
       readonly connectionId: string;
     },
     signal: AbortSignal,
-  ) => {
-    const result = await accept(
+  ): Promise<void> => {
+    await accept(
       get(apiClient$)(connectorAccountsContract).delete({
         params: { connectionId: args.connectionId },
         body: { target: args.target },
@@ -327,7 +326,6 @@ export const deleteConnectorAccount$ = command(
     set(settingsConnectorAccounts.reload$, signal);
     set(invalidateConnectorAccountProjection$, args.target);
     set(reloadUserConnectedConnectors$);
-    return result.body;
   },
 );
 

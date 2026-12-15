@@ -387,19 +387,12 @@ export const upsertFileArtifact$ = command(
       readonly filename: string;
       readonly contentType: string | null;
       readonly sourceUrl: string;
-      readonly aliasUrl?: string | null;
-      readonly thumbnail?: ArtifactThumbnail | null;
-      readonly displayKind?: ArtifactCatalogKind;
       readonly runId?: string | null;
       readonly chatThreadId?: string | null;
       readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly authorUserId: string;
-    readonly chatThreadId: string | null;
-  }> => {
+  ): Promise<void> => {
     const ownership = await set(
       resolveAuthorAndThread$,
       {
@@ -411,9 +404,11 @@ export const upsertFileArtifact$ = command(
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const displayKind: ArtifactCatalogKind =
-      args.displayKind ??
-      (args.filename.toLowerCase().endsWith(".pptx") ? "presentation" : "file");
+    const displayKind: ArtifactCatalogKind = args.filename
+      .toLowerCase()
+      .endsWith(".pptx")
+      ? "presentation"
+      : "file";
     const effectiveContentType =
       args.contentType ?? inferMimetype(args.filename);
     const category = inferFileArtifactCategory(
@@ -421,18 +416,15 @@ export const upsertFileArtifact$ = command(
       effectiveContentType,
       args.filename,
     );
-    const thumbnail =
-      args.thumbnail !== undefined
-        ? args.thumbnail
-        : effectiveContentType.startsWith("image/")
-          ? { url: args.sourceUrl }
-          : null;
+    const thumbnail = effectiveContentType.startsWith("image/")
+      ? { url: args.sourceUrl }
+      : null;
     const createdAt = args.createdAt ?? nowDate();
     const metadata = {
       displayKind,
       entityId: args.fileId,
       sourceUrl: args.sourceUrl,
-      aliasUrl: args.aliasUrl ?? null,
+      aliasUrl: null,
       title: args.filename,
       thumbnail,
       category,
@@ -476,7 +468,6 @@ export const upsertFileArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return row;
   },
 );
 
@@ -493,11 +484,9 @@ export const upsertGeneratedImageArtifact$ = command(
       readonly model: string | null;
       readonly provider: string | null;
       readonly runId?: string | null;
-      readonly chatThreadId?: string | null;
-      readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
     const [image] = await db
@@ -526,12 +515,10 @@ export const upsertGeneratedImageArtifact$ = command(
         orgId: args.orgId,
         userId: args.userId,
         runId: args.runId,
-        chatThreadId: args.chatThreadId,
       },
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const createdAt = args.createdAt ?? updatedAt;
     const [row] = await db
       .insert(artifacts)
       .values({
@@ -547,7 +534,7 @@ export const upsertGeneratedImageArtifact$ = command(
         thumbnail: { url: args.sourceUrl },
         visibility: "private",
         category: "image",
-        createdAt,
+        createdAt: updatedAt,
         updatedAt,
       })
       .onConflictDoUpdate({
@@ -571,7 +558,6 @@ export const upsertGeneratedImageArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return { id: row.id };
   },
 );
 
@@ -587,7 +573,6 @@ interface UpsertHostedSiteArtifactArgs {
   readonly thumbnail?: ArtifactThumbnail | null;
   readonly visibility?: ArtifactVisibility;
   readonly runId?: string | null;
-  readonly chatThreadId?: string | null;
   readonly createdAt?: Date;
 }
 
@@ -596,7 +581,7 @@ export const upsertHostedSiteArtifact$ = command(
     { get, set },
     args: UpsertHostedSiteArtifactArgs,
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
     let entityId = args.siteId;
@@ -647,7 +632,6 @@ export const upsertHostedSiteArtifact$ = command(
             orgId: args.orgId,
             userId: args.userId,
             runId: args.runId,
-            chatThreadId: args.chatThreadId,
           },
           signal,
         );
@@ -710,7 +694,6 @@ export const upsertHostedSiteArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, saved);
     signal.throwIfAborted();
-    return { id: saved.id };
   },
 );
 

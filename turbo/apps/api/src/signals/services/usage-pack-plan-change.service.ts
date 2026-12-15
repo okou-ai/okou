@@ -1085,9 +1085,8 @@ function previewRowsAfterRetirement(
 
 function allocationChangePreviewValue(
   change: PreparedAllocationChange,
-  rootId: string,
   args: PersistSubscriptionChangePreviewArgs,
-): UsagePackAllocationChangeInsert {
+): Omit<UsagePackAllocationChangeInsert, "subscriptionChangeId"> {
   const userId =
     change.kind === "addition" ? change.userId : change.source.userId;
   if (!userId) {
@@ -1096,7 +1095,6 @@ function allocationChangePreviewValue(
   const { context } = args.prepared;
   return {
     usagePackSubscriptionId: context.subscription.id,
-    subscriptionChangeId: rootId,
     orgId: context.subscription.orgId,
     userId,
     sourceAllocationId: change.kind === "addition" ? null : change.source.id,
@@ -1151,11 +1149,7 @@ function subscriptionChangePreviewChildSource(
   const values = args.prepared.allocationChanges.map((change) => {
     // The INSERT supplies the actual new parent; only non-parent values enter
     // this source relation.
-    const value = allocationChangePreviewValue(
-      change,
-      args.prepared.context.subscription.id,
-      args,
-    );
+    const value = allocationChangePreviewValue(change, args);
     return sql`(
       ${sql.param(value.usagePackSubscriptionId, columns.usagePackSubscriptionId)}::uuid,
       ${sql.param(value.orgId, columns.orgId)}::text,
@@ -2647,9 +2641,8 @@ async function failSubscriptionChangeWithChildren(
     readonly rootWhere: ReturnType<typeof eq> | ReturnType<typeof and>;
     readonly childStatus?: "applying";
     readonly unconditionalRootId?: string;
-    readonly returnRootCount?: boolean;
   },
-): Promise<number> {
+): Promise<void> {
   const failedValues = {
     status: "failed" as const,
     failureReason: args.failureReason,
@@ -2682,28 +2675,11 @@ async function failSubscriptionChangeWithChildren(
           ? [eq(usagePackAllocationChanges.status, args.childStatus)]
           : []),
       );
-  if (args.returnRootCount) {
-    const failedChildren = db
-      .$with(`${args.cteName}_children`)
-      .as(
-        db
-          .update(usagePackAllocationChanges)
-          .set(failedValues)
-          .where(childWhere)
-          .returning({ id: usagePackAllocationChanges.id }),
-      );
-    const rows = await db
-      .with(failed, failedChildren)
-      .select({ id: failed.id })
-      .from(failed);
-    return rows.length;
-  }
   await db
     .with(failed)
     .update(usagePackAllocationChanges)
     .set(failedValues)
     .where(childWhere);
-  return 0;
 }
 
 const failApplyingSubscriptionChange$ = command(
@@ -4088,8 +4064,8 @@ const rollbackUnpaidSubscriptionChange$ = command(
 );
 
 const expireSubscriptionChangePreviews$ = command(
-  async ({ set }, at: Date): Promise<number> => {
-    return await failSubscriptionChangeWithChildren(set(writeDb$), {
+  async ({ set }, at: Date): Promise<void> => {
+    await failSubscriptionChangeWithChildren(set(writeDb$), {
       cteName: "expired_subscription_previews",
       failureReason: "preview_expired",
       completedAt: at,
@@ -4097,7 +4073,6 @@ const expireSubscriptionChangePreviews$ = command(
         eq(usagePackSubscriptionChanges.status, "previewed"),
         lte(usagePackSubscriptionChanges.previewExpiresAt, at),
       ),
-      returnRootCount: true,
     });
   },
 );
@@ -4167,11 +4142,11 @@ const reconcileSubscriptionChangeCandidate$ = command(
       readonly paymentExpiredBefore: Date;
     },
     providerSignal: AbortSignal,
-  ): Promise<string | null> => {
+  ): Promise<void> => {
     const stored = await set(loadStoredSubscriptionChange$, args.root.id);
     const subscriptionId = stored?.subscription.stripeSubscriptionId;
     if (!stored || !subscriptionId) {
-      return null;
+      return;
     }
     const subscription = await getStripeClient().subscriptions.retrieve(
       subscriptionId,
@@ -4179,7 +4154,7 @@ const reconcileSubscriptionChangeCandidate$ = command(
     );
     providerSignal.throwIfAborted();
     if (subscription.pending_update) {
-      return null;
+      return;
     }
     const invoice = await subscriptionChangeInvoice(
       args.root,
@@ -4187,11 +4162,8 @@ const reconcileSubscriptionChangeCandidate$ = command(
       providerSignal,
     );
     if (invoice?.status === "paid") {
-      const outcome = await set(
-        handleUsagePackSubscriptionChangeInvoicePaid$,
-        invoice,
-      );
-      return outcome.handled ? outcome.orgId : null;
+      await set(handleUsagePackSubscriptionChangeInvoicePaid$, invoice);
+      return;
     }
     if (
       pendingSubscriptionPaymentExpired(
@@ -4207,24 +4179,16 @@ const reconcileSubscriptionChangeCandidate$ = command(
         invoice,
         providerSignal,
       );
-      return args.root.orgId;
+      return;
     }
     if (!immediateSubscriptionProjectionMatches(stored, subscription)) {
       await set(failExpiredPendingSubscriptionChange$, args.root);
-      return args.root.orgId;
     }
-    return null;
   },
 );
 
 export const reconcileUsagePackSubscriptionChanges$ = command(
-  async (
-    { set },
-    providerSignal: AbortSignal,
-  ): Promise<{
-    readonly reconciled: number;
-    readonly orgIds: readonly string[];
-  }> => {
+  async ({ set }, providerSignal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     providerSignal.throwIfAborted();
     const at = nowDate();
@@ -4232,7 +4196,7 @@ export const reconcileUsagePackSubscriptionChanges$ = command(
     const paymentExpiredBefore = new Date(
       at.getTime() - PAYMENT_CONFIRMATION_TTL_MS,
     );
-    const expiredCount = await set(expireSubscriptionChangePreviews$, at);
+    await set(expireSubscriptionChangePreviews$, at);
     const candidates = await db
       .select()
       .from(usagePackSubscriptionChanges)
@@ -4246,8 +4210,6 @@ export const reconcileUsagePackSubscriptionChanges$ = command(
         ),
       )
       .limit(100);
-    const orgIds = new Set<string>();
-    let reconciled = expiredCount;
     for (const root of candidates) {
       const result = await settle(
         set(
@@ -4268,13 +4230,7 @@ export const reconcileUsagePackSubscriptionChanges$ = command(
           usagePackSubscriptionId: root.usagePackSubscriptionId,
           error: result.error,
         });
-        continue;
-      }
-      if (result.value) {
-        reconciled += 1;
-        orgIds.add(result.value);
       }
     }
-    return { reconciled, orgIds: [...orgIds] };
   },
 );

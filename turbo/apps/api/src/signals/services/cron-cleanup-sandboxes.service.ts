@@ -586,44 +586,41 @@ export const cleanupSandboxes$ = command(
     const threadlessRuns = await set(cleanupThreadlessRuns$, signal);
     signal.throwIfAborted();
 
-    await (async (signal: AbortSignal): Promise<number> => {
-      const candidates = db
-        .select({ runId: agentRunConnectorDiagnosticRegistrations.runId })
-        .from(agentRunConnectorDiagnosticRegistrations)
-        .leftJoin(
-          activeAgentRuns,
-          eq(
-            activeAgentRuns.runId,
-            agentRunConnectorDiagnosticRegistrations.runId,
-          ),
-        )
-        .where(
-          or(
-            isNull(activeAgentRuns.runId),
-            inArray(activeAgentRuns.status, TERMINAL_RUN_STATUSES),
-          ),
-        )
-        .orderBy(
-          agentRunConnectorDiagnosticRegistrations.createdAt,
+    const diagnosticCandidates = db
+      .select({ runId: agentRunConnectorDiagnosticRegistrations.runId })
+      .from(agentRunConnectorDiagnosticRegistrations)
+      .leftJoin(
+        activeAgentRuns,
+        eq(
+          activeAgentRuns.runId,
           agentRunConnectorDiagnosticRegistrations.runId,
-        )
-        .limit(CONNECTOR_DIAGNOSTIC_REGISTRATION_CLEANUP_BATCH_SIZE);
-      const deleted = await db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          inArray(agentRunConnectorDiagnosticRegistrations.runId, candidates),
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId });
-      signal.throwIfAborted();
-
-      if (deleted.length > 0) {
-        L.debug("Cleaned up terminal connector diagnostic registrations", {
-          count: deleted.length,
-        });
-      }
-      return deleted.length;
-    })(signal);
+        ),
+      )
+      .where(
+        or(
+          isNull(activeAgentRuns.runId),
+          inArray(activeAgentRuns.status, TERMINAL_RUN_STATUSES),
+        ),
+      )
+      .orderBy(
+        agentRunConnectorDiagnosticRegistrations.createdAt,
+        agentRunConnectorDiagnosticRegistrations.runId,
+      )
+      .limit(CONNECTOR_DIAGNOSTIC_REGISTRATION_CLEANUP_BATCH_SIZE);
+    const { rowCount: deletedDiagnosticCount } = await db
+      .delete(agentRunConnectorDiagnosticRegistrations)
+      .where(
+        inArray(
+          agentRunConnectorDiagnosticRegistrations.runId,
+          diagnosticCandidates,
+        ),
+      );
     signal.throwIfAborted();
+    if ((deletedDiagnosticCount ?? 0) > 0) {
+      L.debug("Cleaned up terminal connector diagnostic registrations", {
+        count: deletedDiagnosticCount ?? 0,
+      });
+    }
     await tapError(set(cleanupExpiredOnboardingDrafts$), () => {
       L.warn("Could not remove expired onboarding drafts");
     });

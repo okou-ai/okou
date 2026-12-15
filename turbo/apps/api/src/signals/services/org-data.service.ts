@@ -300,25 +300,21 @@ export const finalizeOrgMemberRemovalCleanup$ = command(
       readonly membershipId?: string;
     },
     requestSignal: AbortSignal,
-    cleanupSignal: AbortSignal = new AbortController().signal,
   ): Promise<void> => {
-    cleanupSignal.throwIfAborted();
+    const cleanupSignal = new AbortController().signal;
     const emptyCancellation = await set(
       removeUsagePackMemberAllocation$,
       args,
       cleanupSignal,
     );
-    cleanupSignal.throwIfAborted();
     if (emptyCancellation) {
       await set(
         cancelEmptyUsagePackSubscription$,
         emptyCancellation,
         cleanupSignal,
       );
-      cleanupSignal.throwIfAborted();
     }
     await set(refundUsagePackMemberCredits$, args, cleanupSignal);
-    cleanupSignal.throwIfAborted();
     await set(
       cleanupOrgMemberResources$,
       args,
@@ -327,7 +323,6 @@ export const finalizeOrgMemberRemovalCleanup$ = command(
       },
       cleanupSignal,
     );
-    cleanupSignal.throwIfAborted();
   },
 );
 

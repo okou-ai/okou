@@ -130,7 +130,6 @@ export const createHostedPreviewGrant$ = command(
       // The previewed deployment's layout; grants live in its namespace.
       readonly layout: LinkLayout;
       readonly snapshotId?: string;
-      readonly immutableContent?: true;
     },
     signal: AbortSignal,
   ) => {
@@ -148,9 +147,7 @@ export const createHostedPreviewGrant$ = command(
             ? `shared-artifacts/okou/${args.snapshotId}/${args.deploymentId}`
             : `private-sites/okou/${args.deploymentId}`,
           revision: policy.revision,
-          ...(args.snapshotId || args.immutableContent
-            ? { immutableContent: true as const }
-            : {}),
+          ...(args.snapshotId ? { immutableContent: true as const } : {}),
         },
         signal,
       );
@@ -180,7 +177,6 @@ export const createHostedPreviewGrant$ = command(
           publicBrand: segment,
           deploymentId: args.deploymentId,
           ...(args.snapshotId ? { snapshotId: args.snapshotId } : {}),
-          ...(args.immutableContent ? { immutableContent: true } : {}),
           expiresAt,
         }),
         "application/json",

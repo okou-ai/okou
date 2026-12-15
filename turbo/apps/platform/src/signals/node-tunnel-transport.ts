@@ -83,23 +83,13 @@ const tunnelCache$ = computed((get) => {
   return state<ReadonlyMap<string, ActiveTunnel>>(new Map());
 });
 
-export const invalidateNodeTunnels$ = command(
-  ({ get, set }, hostId?: string) => {
-    const cache$ = get(tunnelCache$);
-    const current = get(cache$);
-    if (!hostId) {
-      for (const entry of current.values()) {
-        entry.session.close("Remote Devices changed");
-      }
-      set(cache$, new Map());
-      return;
-    }
-    current.get(hostId)?.session.close("Remote Device changed");
-    const next = new Map(current);
-    next.delete(hostId);
-    set(cache$, next);
-  },
-);
+export const invalidateNodeTunnels$ = command(({ get, set }) => {
+  const cache$ = get(tunnelCache$);
+  for (const entry of get(cache$).values()) {
+    entry.session.close("Remote Devices changed");
+  }
+  set(cache$, new Map());
+});
 
 /** Closes every cached session when the app lifetime that owns them ends. */
 export const closeNodeTunnelsOnExit$ = command(

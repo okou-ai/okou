@@ -1779,20 +1779,11 @@ function runtimeSecretsFromRefreshResult(args: {
 }
 
 function validateRefreshResultOutputs(args: {
-  readonly accessSourceKey: string;
   readonly context: RefreshTokenContext;
   readonly result: {
     readonly outputs: Readonly<Record<string, string | undefined>>;
   };
-}):
-  | {
-      readonly ok: true;
-      readonly outputs: readonly ValidatedRefreshOutput[];
-    }
-  | {
-      readonly ok: false;
-      readonly message: string;
-    } {
+}): readonly ValidatedRefreshOutput[] | null {
   const returnedSecretValues = new Set<string>();
   const outputs: ValidatedRefreshOutput[] = [];
   for (const [outputName, value] of Object.entries(args.result.outputs)) {
@@ -1801,10 +1792,7 @@ function validateRefreshResultOutputs(args: {
     }
     const target = args.context.outputTargets[outputName];
     if (!target) {
-      return {
-        ok: false,
-        message: `${args.accessSourceKey} token refresh returned undeclared output ${outputName}`,
-      };
+      return null;
     }
     if (target.kind === "secret") {
       returnedSecretValues.add(target.name);
@@ -1814,13 +1802,10 @@ function validateRefreshResultOutputs(args: {
 
   for (const secretName of requiredRuntimeOutputSecretNames(args.context)) {
     if (!returnedSecretValues.has(secretName)) {
-      return {
-        ok: false,
-        message: `${args.accessSourceKey} token refresh did not return required output for ${secretName}`,
-      };
+      return null;
     }
   }
-  return { ok: true, outputs };
+  return outputs;
 }
 
 const refreshStoredAccessToken$ = command(
@@ -1984,12 +1969,11 @@ const refreshPreparedStoredAccessToken$ = command(
         : set(resolveRefreshPublicationLost$, refreshArgs, prepared);
     }
 
-    const outputValidation = validateRefreshResultOutputs({
-      accessSourceKey: refreshArgs.accessSourceKey,
+    const validatedOutputs = validateRefreshResultOutputs({
       context: prepared.context,
       result: refreshResult.value,
     });
-    if (!outputValidation.ok) {
+    if (!validatedOutputs) {
       L.warn(`${refreshArgs.accessSourceKey} token refresh output invalid`, {
         accessSourceKey: refreshArgs.accessSourceKey,
         orgId: refreshArgs.orgId,
@@ -2011,7 +1995,7 @@ const refreshPreparedStoredAccessToken$ = command(
       state,
       {
         ...refreshResult.value,
-        validatedOutputs: outputValidation.outputs,
+        validatedOutputs,
       },
     );
     if (persistedSecrets === null) {

@@ -12,7 +12,6 @@ import {
   backgroundJobClaimableWhere,
   backgroundJobDatabaseNow,
   requireClaimedBackgroundJob,
-  type BackgroundJob,
   type ClaimBackgroundJobArgs,
   type ClaimedBackgroundJob,
 } from "./background-job.service";
@@ -36,10 +35,10 @@ export const enqueueBackgroundJob$ = command(
     { set },
     args: EnqueueBackgroundJobArgs,
     signal: AbortSignal,
-  ): Promise<BackgroundJob> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const [inserted] = await db
+    const inserted = await db
       .insert(backgroundJobs)
       .values({
         ...args,
@@ -47,14 +46,19 @@ export const enqueueBackgroundJob$ = command(
         createdAt: backgroundJobDatabaseNow,
         updatedAt: backgroundJobDatabaseNow,
       })
-      .onConflictDoNothing({ target: backgroundJobs.id })
-      .returning();
+      .onConflictDoNothing({ target: backgroundJobs.id });
     signal.throwIfAborted();
-    if (inserted) {
-      return inserted;
+    if (inserted.rowCount) {
+      return;
     }
     const [existing] = await db
-      .select()
+      .select({
+        kind: backgroundJobs.kind,
+        handlerVersion: backgroundJobs.handlerVersion,
+        userId: backgroundJobs.userId,
+        orgId: backgroundJobs.orgId,
+        input: backgroundJobs.input,
+      })
       .from(backgroundJobs)
       .where(eq(backgroundJobs.id, args.id))
       .limit(1);
@@ -71,7 +75,6 @@ export const enqueueBackgroundJob$ = command(
         "Background job identity conflicts with its durable input",
       );
     }
-    return existing;
   },
 );
 
@@ -189,12 +192,11 @@ export const transitionBackgroundJob$ = command(
     const db = set(writeDb$);
     const values = transitionValues(transition);
     signal.throwIfAborted();
-    const [updated] = await db
+    const updated = await db
       .update(backgroundJobs)
       .set({ ...values, updatedAt: backgroundJobDatabaseNow })
-      .where(backgroundJobActiveLease(job))
-      .returning({ id: backgroundJobs.id });
+      .where(backgroundJobActiveLease(job));
     signal.throwIfAborted();
-    return updated !== undefined;
+    return Boolean(updated.rowCount);
   },
 );

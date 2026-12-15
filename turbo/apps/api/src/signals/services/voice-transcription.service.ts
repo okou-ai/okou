@@ -108,10 +108,9 @@ const completeVoiceTranscription$ = command(
     const claimed = await db
       .insert(voiceTranscriptions)
       .values(claim)
-      .onConflictDoNothing()
-      .returning({ id: voiceTranscriptions.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!claimed.length) {
+    if (!(claimed.rowCount ?? 0)) {
       return conflict(
         "Transcription already claimed; retry the same operation",
       );

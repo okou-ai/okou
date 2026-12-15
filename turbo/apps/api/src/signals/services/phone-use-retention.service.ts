@@ -51,9 +51,8 @@ export const cleanupPhoneUseOperations$ = command(
             }),
           ),
         ),
-      )
-      .returning({ id: phoneUseOperations.id });
+      );
     signal.throwIfAborted();
-    return deleted.length;
+    return deleted.rowCount ?? 0;
   },
 );

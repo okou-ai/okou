@@ -1545,7 +1545,7 @@ const resolveNewThreadSendCollision$ = command(
     // A client that retries its first send without a client event id is
     // settled by the thread's first input.
     const [firstInput] = await db
-      .select({ id: chatEvents.id, createdAt: chatEvents.createdAt })
+      .select({ createdAt: chatEvents.createdAt })
       .from(chatEvents)
       .where(
         and(

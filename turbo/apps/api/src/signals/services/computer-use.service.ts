@@ -1248,11 +1248,10 @@ export const heartbeatComputerUseHost$ = command(
           computerUseHostAuthorityCondition(params),
           sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`,
         ),
-      )
-      .returning({ id: computerUseHosts.id });
+      );
     signal.throwIfAborted();
     if (
-      updated.length > 0 &&
+      (updated.rowCount ?? 0) > 0 &&
       (stateChanged || !computerUseHostIsOnline(host, now))
     ) {
       await publishComputerUseHostsChanged(host.userId);

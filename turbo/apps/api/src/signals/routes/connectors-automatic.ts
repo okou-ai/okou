@@ -180,7 +180,6 @@ const completeBuiltinAutomatic$ = command(
         state: query.state,
         code: query.code,
         error: query.error,
-        errorDescription: query.error_description,
         issuer: query.iss,
         redirectUri: builtinConnectorAutomaticOAuthRedirectUri(
           get(request$).raw,

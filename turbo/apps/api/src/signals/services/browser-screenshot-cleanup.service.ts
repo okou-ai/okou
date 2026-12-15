@@ -59,10 +59,9 @@ const retireBrowserScreenshot$ = command(
               : eq(files.sizeBytes, file.sizeBytes),
             unreferenced,
           ),
-        )
-        .returning({ id: files.id });
+        );
       signal.throwIfAborted();
-      if (retired.length === 0) {
+      if ((retired.rowCount ?? 0) === 0) {
         return false;
       }
     } else if (item.objectKey.startsWith("artifacts/")) {

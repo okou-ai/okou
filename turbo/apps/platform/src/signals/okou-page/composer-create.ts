@@ -87,7 +87,6 @@ export function createComposerCreateSignals(
   composer: WorkflowComposerSignals,
   ui: ComposerUiSignalGroups,
 ) {
-  const modes = COMPOSER_CREATE_MODES;
   const internalMode$ = state<ComposerCreateMode | null>(null);
   const presentationFormat$ = state<PresentationOutputFormat | null>(null);
   const slideCount = createPresentationSlideCountSignals();
@@ -129,7 +128,6 @@ export function createComposerCreateSignals(
     );
   });
   return {
-    modes,
     mode$,
     restoreCheckout$,
     setMode$,

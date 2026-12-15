@@ -21,7 +21,7 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const writeDb = set(writeDb$);
 
-  const [cleared] = await writeDb
+  const cleared = await writeDb
     .update(chatThreads)
     .set({ lastReadAt: null })
     .where(
@@ -30,10 +30,9 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(chatThreads.userId, auth.userId),
         chatThreadOrganizationPredicate(auth.orgId),
       ),
-    )
-    .returning({ id: chatThreads.id });
+    );
   signal.throwIfAborted();
-  if (!cleared) {
+  if (!cleared.rowCount) {
     return notFound("Chat thread not found");
   }
   waitUntil(

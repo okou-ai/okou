@@ -327,7 +327,7 @@ const markDeviceAuthClaimAwaiting$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const writeDb = set(writeDb$);
-    const [session] = await writeDb
+    const session = await writeDb
       .update(builtinConnectorOauthDeviceAuthorizationSessions)
       .set({
         status: "awaiting_user_authorization",
@@ -349,10 +349,9 @@ const markDeviceAuthClaimAwaiting$ = command(
             args.claimStartedAt,
           ),
         ),
-      )
-      .returning({ id: builtinConnectorOauthDeviceAuthorizationSessions.id });
+      );
     signal.throwIfAborted();
-    return Boolean(session);
+    return Boolean(session.rowCount);
   },
 );
 

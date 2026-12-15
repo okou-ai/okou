@@ -374,7 +374,6 @@ export const generateAndPersistChatThreadTitle$ = command(
       readonly prompt: string;
       readonly voiceClipFileIds?: readonly string[];
       readonly integrationContext?: string;
-      readonly includePriorRounds: boolean;
       /** The claimed thread snapshot already had a title or rename. */
       readonly titled: boolean;
     },
@@ -391,9 +390,7 @@ export const generateAndPersistChatThreadTitle$ = command(
       (async () => {
         // The conditional write below drops a title that lost to a
         // concurrent generation or rename.
-        const priorRounds = args.includePriorRounds
-          ? await set(loadTitleContext$, args.threadId, signal)
-          : [];
+        const priorRounds = await set(loadTitleContext$, args.threadId, signal);
         const title = await generateAuxiliary(
           {
             feature: "chat_title",

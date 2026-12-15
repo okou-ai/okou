@@ -91,7 +91,6 @@ export type BuiltinConnectorCredentialConnectionResult =
 interface BuiltinConnectorStoredValueRef {
   readonly kind: "secret" | "variable";
   readonly name: string;
-  readonly valueRef: string;
 }
 
 type PreparedConnectorRefreshOutput =
@@ -155,14 +154,12 @@ function builtinConnectorStoredValueRef(
     return {
       kind: "secret",
       name: valueRef.slice("$secrets.".length),
-      valueRef,
     };
   }
   if (valueRef.startsWith("$vars.")) {
     return {
       kind: "variable",
       name: valueRef.slice("$vars.".length),
-      valueRef,
     };
   }
   throw new Error("Invalid connector stored value reference");

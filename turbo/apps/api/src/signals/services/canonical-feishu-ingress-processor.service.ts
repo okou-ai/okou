@@ -113,7 +113,7 @@ function claimableFeishuIngress(currentTime: Date) {
 const claimIngress$ = command(
   async ({ set }, ingressId: string, currentTime: Date): Promise<boolean> => {
     const db = set(writeDb$);
-    const [claimed] = await db
+    const claimed = await db
       .update(feishuChatIngress)
       .set({
         status: "processing",
@@ -125,9 +125,8 @@ const claimIngress$ = command(
           eq(feishuChatIngress.id, ingressId),
           claimableFeishuIngress(currentTime),
         ),
-      )
-      .returning({ id: feishuChatIngress.id });
-    return claimed !== undefined;
+      );
+    return Boolean(claimed.rowCount);
   },
 );
 
@@ -354,10 +353,8 @@ const persistCanonicalFeishuIngress$ = command(
     { set },
     args: {
       readonly ingress: ClaimedFeishuIngress;
-      readonly installation: FeishuDispatchInstallation;
       readonly connection: FeishuDispatchConnection;
       readonly message: CanonicalFeishuInboundMessage;
-      readonly reactionId: string | undefined;
       readonly launchContext: CanonicalFeishuLaunchContext;
     },
     signal: AbortSignal,
@@ -523,13 +520,12 @@ const loadFeishuIngressDispatchContext$ = command(
       messageReceivedAt: ingress.messageReceivedAt,
     };
     if (!installation.messageReceivedAt) {
-      const [markedAsReceived] = await db
+      const markedAsReceived = await db
         .update(feishuOrgInstallations)
         .set(feishuMessageReceivedValues(message.tenantKey))
-        .where(feishuMessageReceivedCondition(message.installationId))
-        .returning({ id: feishuOrgInstallations.id });
+        .where(feishuMessageReceivedCondition(message.installationId));
       signal.throwIfAborted();
-      if (markedAsReceived) {
+      if (markedAsReceived.rowCount) {
         await set(
           publishFeishuOrgChanged$,
           {
@@ -721,10 +717,8 @@ const processClaimedIngress$ = command(
     signal.throwIfAborted();
     const persistInput = {
       ingress,
-      installation,
       connection,
       message,
-      reactionId,
       launchContext: canonicalFeishuLaunchContext({
         message,
         connectionId: connection.id,

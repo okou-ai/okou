@@ -1,4 +1,4 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import type { TabStripMotion } from "../browser/tab-strip.ts";
 import { CHAT_THREAD_SIDEBAR_MIN_WIDTH } from "./chat-thread-sidebar-layout.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../../views/okou-page/sidebar-breakpoint.ts";
@@ -66,11 +66,8 @@ export function createThreadSidebarLayoutMotion(
 ) {
   const mountedRoot$ = state<HTMLDivElement | null>(null);
   const chatListIntent$ = state<ChatListIntent | null>(null);
-  const root$ = computed((get) => {
-    return get(mountedRoot$);
-  });
   const commit$ = command(({ get, set }, preparation?: object): void => {
-    const root = get(root$);
+    const root = get(mountedRoot$);
     if (!root) {
       return;
     }
@@ -170,7 +167,7 @@ export function createThreadSidebarLayoutMotion(
       signal.addEventListener(
         "abort",
         () => {
-          if (get(root$) === root) {
+          if (get(mountedRoot$) === root) {
             set(mountedRoot$, null);
             set(chatListIntent$, null);
           }
@@ -180,5 +177,5 @@ export function createThreadSidebarLayoutMotion(
       set(commit$);
     },
   );
-  return { prepareChatList$, cancelChatList$, commit$, mount$, root$ };
+  return { prepareChatList$, cancelChatList$, commit$, mount$ };
 }

@@ -890,7 +890,7 @@ export const getUsagePackMigrationState$ = command(
         signal,
       );
       if (failureReason) {
-        const [retired] = await db
+        const retired = await db
           .update(usagePackSubscriptionMigrations)
           .set({
             status: "failed",
@@ -906,10 +906,11 @@ export const getUsagePackMigrationState$ = command(
                 ...OPEN_MIGRATION_STATUSES,
               ]),
             ),
-          )
-          .returning({ id: usagePackSubscriptionMigrations.id });
+          );
         signal.throwIfAborted();
-        return retired ? { status: "not_found" } : { status: "conflict" };
+        return retired.rowCount
+          ? { status: "not_found" }
+          : { status: "conflict" };
       }
       return {
         status: "ready",
@@ -3291,12 +3292,11 @@ const reconcileMigration$ = command(
             failedMigration,
             completedAt,
           );
-          const [failed] = await db
+          const failed = await db
             .update(usagePackSubscriptionMigrations)
             .set(plan.values)
-            .where(plan.condition)
-            .returning({ id: usagePackSubscriptionMigrations.id });
-          return failed !== undefined;
+            .where(plan.condition);
+          return Boolean(failed.rowCount);
         })()
       ) {
         return { status: "failed", orgId: migration.orgId };
@@ -3361,7 +3361,7 @@ const claimPreviewedMigration$ = command(
     }
     if (!paidOwnersStillPresent(selections, ownerIds)) {
       const completedAt = nowDate();
-      const [failed] = await db
+      const failed = await db
         .update(usagePackSubscriptionMigrations)
         .set({
           status: "failed",
@@ -3369,15 +3369,14 @@ const claimPreviewedMigration$ = command(
           completedAt,
           updatedAt: completedAt,
         })
-        .where(previewedMigration)
-        .returning({ id: usagePackSubscriptionMigrations.id });
-      return failed
+        .where(previewedMigration);
+      return failed.rowCount
         ? { status: "owners_changed" as const }
         : { status: "conflict" as const };
     }
     if (migration.previewExpiresAt <= nowDate()) {
       const completedAt = nowDate();
-      const [expired] = await db
+      const expired = await db
         .update(usagePackSubscriptionMigrations)
         .set({
           status: "failed",
@@ -3385,9 +3384,8 @@ const claimPreviewedMigration$ = command(
           completedAt,
           updatedAt: completedAt,
         })
-        .where(previewedMigration)
-        .returning({ id: usagePackSubscriptionMigrations.id });
-      return expired
+        .where(previewedMigration);
+      return expired.rowCount
         ? { status: "expired" as const }
         : { status: "conflict" as const };
     }

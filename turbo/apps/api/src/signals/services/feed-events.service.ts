@@ -14,7 +14,7 @@ export const dismissFeedEvent$ = command(
     id: string,
     signal: AbortSignal,
   ) => {
-    const [updated] = await set(writeDb$)
+    const updated = await set(writeDb$)
       .update(feedItems)
       .set({ state: { status: "dismissed" }, updatedAt: nowDate() })
       .where(
@@ -24,10 +24,9 @@ export const dismissFeedEvent$ = command(
           eq(feedItems.id, id),
           inArray(feedItems.type, ["event", "purchased-credit-expiry"]),
         ),
-      )
-      .returning({ id: feedItems.id });
+      );
     signal.throwIfAborted();
-    if (!updated) {
+    if (!updated.rowCount) {
       return notFound("Feed event not found");
     }
     await publishAgentSuggestionsChangedSafely(owner);

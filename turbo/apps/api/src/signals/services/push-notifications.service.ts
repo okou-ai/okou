@@ -480,7 +480,6 @@ const isCurrentNativePushRegistration$ = command(
     if (target.platform === "iOS") {
       const [current] = await get(db$)
         .select({
-          revision: iosPushRegistrations.revision,
           badgeClearedAt: iosPushRegistrations.badgeClearedAt,
           badgeClearedRevision: iosPushRegistrations.badgeClearedRevision,
         })

@@ -5897,7 +5897,7 @@ function MessageAnnotation({
     const label = renderPart.part.clientName ?? "MCP";
     return (
       <div className={className}>
-        <McpMark size={15} />
+        <McpMark />
         <span className="min-w-0 truncate">{label}</span>
       </div>
     );

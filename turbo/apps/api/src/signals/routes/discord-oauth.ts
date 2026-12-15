@@ -313,7 +313,7 @@ const verifyCallback$ = command(
       return await set(failCallback$, attempt, verified.error, signal);
     }
     const approvalProof = secret();
-    const [saved] = await set(writeDb$)
+    const saved = await set(writeDb$)
       .update(discordOauthStates)
       .set({
         phase: "verified",
@@ -329,10 +329,9 @@ const verifyCallback$ = command(
           eq(discordOauthStates.phase, "processing"),
           gt(discordOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .returning({ id: discordOauthStates.id });
+      );
     signal.throwIfAborted();
-    return saved
+    return saved.rowCount
       ? callbackApproval(state, approvalProof, verified.data.guildId)
       : callbackError("invalid_state");
   },
@@ -437,7 +436,7 @@ const approveDiscordOauth$ = command(
     if (!loaded.ok) {
       return loaded.response;
     }
-    const [approved] = await set(writeDb$)
+    const approved = await set(writeDb$)
       .update(discordOauthStates)
       .set({ phase: "approved", approvalTokenHash: null })
       .where(
@@ -452,10 +451,9 @@ const approveDiscordOauth$ = command(
           eq(discordOauthStates.phase, "verified"),
           gt(discordOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .returning({ id: discordOauthStates.id });
+      );
     signal.throwIfAborted();
-    if (!approved) {
+    if (!approved.rowCount) {
       return invalidAttempt();
     }
     set(setResHeader$, "Cache-Control", "no-store");

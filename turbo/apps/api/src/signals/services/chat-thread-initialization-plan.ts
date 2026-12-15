@@ -8,11 +8,11 @@ import {
   type createdChatThreadFromRow,
 } from "./chat-thread-create.service";
 
-function completedWrite(name: string) {
+function completedCreatedEventWrite() {
   return gte(
     new QueryBuilder()
       .select({ count: count() })
-      .from(sql`${sql.identifier(name)}`),
+      .from(sql`created_thread_created_event`),
     0,
   );
 }
@@ -54,7 +54,7 @@ export function chatThreadInitializationCtes(args: {
       canonicalChatEventAppendCtes(
         [seed.row],
         "none",
-        sql`${created} AND ${completedWrite("created_thread_created_event")}`,
+        sql`${created} AND ${completedCreatedEventWrite()}`,
       ),
     );
   }

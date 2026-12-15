@@ -1008,7 +1008,6 @@
         "memberPackages": "Mitgliederpakete",
         "memberUsage": "Nutzung des Mitglieds",
         "migration": {
-          "action": "Plan umstellen",
           "confirmDescription": "Ihr aktueller Plan und Ihre Berechtigungen bleiben bis zum Ende dieses Abrechnungszeitraums aktiv. Stripe berechnet den neuen wiederkehrenden Betrag, wenn der neue Plan beginnt.",
           "convertPlan": "Plan umstellen",
           "description": "Stellen Sie Ihren bisherigen {{plan}}-Workspace auf einen neuen Plan mit einem individuellen monatlichen Nutzungspaket für jedes Mitglied um.",
@@ -6598,7 +6597,6 @@
       "metadata": {
         "aria": "Workflow-Metadaten",
         "description": "Beschreibung",
-        "descriptionHelp": "Beschreibe, wann Okou diesen Workflow verwenden soll.",
         "name": "Name",
         "nameHelp": "Wird in Workflow-Listen und bei der Auswahl eines Workflows angezeigt.",
         "namePlaceholder": "Workflowname",

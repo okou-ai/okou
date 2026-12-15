@@ -1312,8 +1312,6 @@ function frozenAuthorizationServerMetadata(
 async function boundClientInformation(args: {
   readonly dcrStore: McpAutomaticOAuthDcrClientStore;
   readonly context: AutomaticOAuthBoundClientContext;
-  readonly redirectUri: string;
-  readonly cimdClientId: string;
 }): Promise<OAuthClientInformationMixed> {
   if (args.context.registrationMethod === "cimd") {
     return { client_id: args.context.clientId };

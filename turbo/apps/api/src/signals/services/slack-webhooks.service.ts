@@ -20,7 +20,7 @@ import {
 } from "../../lib/slack-request-verification";
 import {
   buildAppHomeView,
-  buildErrorMessage,
+  buildNotConnectedErrorMessage,
   buildHelpMessage,
   buildLoginMessage,
   buildLoginPromptMessage,
@@ -216,8 +216,8 @@ function emptyResponse(): Response {
   return new Response("", { status: 200 });
 }
 
-function textResponse(text: string): Response {
-  return new Response(text, { status: 200 });
+function okResponse(): Response {
+  return new Response("OK", { status: 200 });
 }
 
 function ephemeral(blocks: unknown[]): Response {
@@ -372,7 +372,6 @@ const decryptSlackBotToken$ = command(
       readonly installation: SlackInstallation;
       readonly userId?: string;
     },
-    signal?: AbortSignal,
   ): Promise<string> => {
     const context: FeatureSwitchContext = !args.installation.orgId
       ? {}
@@ -381,7 +380,6 @@ const decryptSlackBotToken$ = command(
             loadUserFeatureSwitchContext$,
             args.installation.orgId,
             args.userId,
-            signal,
           )
         : { orgId: args.installation.orgId };
     return await decryptPersistentSecretValue(
@@ -774,7 +772,7 @@ export const handleSlackCommands$ = command(
 
     if (subCommand === "disconnect") {
       if (!connection) {
-        return ephemeral(buildErrorMessage("You are not connected."));
+        return ephemeral(buildNotConnectedErrorMessage());
       }
       await deleteSlackConnection(db, connection.id);
       signal.throwIfAborted();
@@ -999,7 +997,7 @@ const handleSlackSessionStoppedEvent$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return textResponse("OK");
+    return okResponse();
   },
 );
 
@@ -1058,7 +1056,7 @@ const scheduleSlackLinkUnfurl$ = command(
         ),
       );
     }
-    return textResponse("OK");
+    return okResponse();
   },
 );
 
@@ -1226,20 +1224,20 @@ export const handleSlackEvents$ = command(
           if (ingress.status !== "processed") {
             set(scheduleCanonicalSlackIngress$, ingress.id);
           }
-          return textResponse("OK");
+          return okResponse();
         }
 
-        return textResponse("OK");
+        return okResponse();
       }
 
       if (retryNum) {
-        return textResponse("OK");
+        return okResponse();
       }
       set(handleEventCallback$, payload, signal);
-      return textResponse("OK");
+      return okResponse();
     }
 
-    return textResponse("OK");
+    return okResponse();
   },
 );
 

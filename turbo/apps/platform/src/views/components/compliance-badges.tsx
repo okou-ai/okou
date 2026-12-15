@@ -83,11 +83,11 @@ export function useComplianceTitle(): string {
 }
 
 /** Opens the compliance section of the public security page. */
-export function SecurityDetailsLink({ className }: { className: string }) {
+export function SecurityDetailsLink() {
   const { t } = useTranslation();
   return (
     <a
-      className={className}
+      className="text-xs text-brand-text hover:text-brand-text-hover"
       href={COMPLIANCE_STATUS_URL}
       target="_blank"
       rel="noopener noreferrer"

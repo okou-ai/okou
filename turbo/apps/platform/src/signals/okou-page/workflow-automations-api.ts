@@ -9,12 +9,10 @@ import type { ApiClientFactory } from "../api-client.ts";
 export async function listThreadWorkflowAutomations(
   client: ApiClientFactory,
   params: { readonly threadId: string },
-  fetchOptions?: RequestInit,
 ): Promise<ChatThreadWorkflowAutomation[]> {
   const result = await accept(
     client(workflowAutomationsContract).listForChatThread({
       params: { threadId: params.threadId },
-      fetchOptions,
     }),
     [200],
   );

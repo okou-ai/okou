@@ -220,7 +220,7 @@ export const sendEmailSignupConfirmation$ = command(
     }
     const replyTo = signupReplyAddress(message);
     const id = uuidv5(`signup-confirmation:${message.id}`, NAMESPACE);
-    const [receipt] = await db
+    const receipt = await db
       .insert(emailChannelMessages)
       .values({
         id,
@@ -235,10 +235,9 @@ export const sendEmailSignupConfirmation$ = command(
         routeId: null,
         createdAt: nowDate(),
       })
-      .onConflictDoNothing()
-      .returning({ id: emailChannelMessages.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       return;
     }
     set(

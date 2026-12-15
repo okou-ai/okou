@@ -16,7 +16,6 @@ export const resolveArtifactPreviewUrl$ = command(
       readonly bucket: string;
       readonly key: string;
       readonly signingDate: Date;
-      readonly filename?: string;
     },
     signal: AbortSignal,
   ): Promise<{ readonly url: string; readonly expiresAt: string }> => {
@@ -25,10 +24,7 @@ export const resolveArtifactPreviewUrl$ = command(
         generateArtifactPreviewUrl$,
         args.bucket,
         args.key,
-        {
-          signingDate: args.signingDate,
-          ...(args.filename !== undefined ? { filename: args.filename } : {}),
-        },
+        { signingDate: args.signingDate },
         signal,
       );
       signal.throwIfAborted();
@@ -38,7 +34,6 @@ export const resolveArtifactPreviewUrl$ = command(
     const request: PrivateArtifactPreviewPresignedUrlRequest = {
       bucket: args.bucket,
       objectKey: args.key,
-      ...(args.filename !== undefined ? { filename: args.filename } : {}),
     };
     const results = await set(
       resolvePrivateArtifactPreviewPresignedUrls$,

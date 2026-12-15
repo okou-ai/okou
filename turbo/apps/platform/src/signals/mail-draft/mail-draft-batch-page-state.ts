@@ -33,19 +33,16 @@ export const mailDraftBatchPageSignals$ = computed((get) => {
 
 /** Navigation prepares one group and one shared per-draft registry, not writes. */
 export const prepareMailDraftBatchPage$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<MailDraftBatchSignals | null> => {
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
     set(internalMailDraftBatchPageSignals$, null);
     const preparation = get(mailDraftBatchPagePreparation$);
     if (!preparation) {
-      return null;
+      return;
     }
     const features = await get(featureSwitches$);
     signal.throwIfAborted();
     if (!features[FeatureSwitchKey.MailBatchSend]) {
-      return null;
+      return;
     }
     const signals = await set(
       preparation.batches.resolve$,
@@ -53,7 +50,7 @@ export const prepareMailDraftBatchPage$ = command(
       signal,
     );
     if (!signals) {
-      return null;
+      return;
     }
     set(internalMailDraftBatchPageSignals$, signals);
     signal.addEventListener(
@@ -65,6 +62,5 @@ export const prepareMailDraftBatchPage$ = command(
       },
       { once: true },
     );
-    return signals;
   },
 );

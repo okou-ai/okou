@@ -24,11 +24,7 @@ export function advanceTimeAutomationAfterCompletion(args: {
   readonly intervalSeconds: number | null;
   readonly timezone: string;
   readonly completedAt: Date;
-  readonly shouldDisable: boolean;
 }): Date | null {
-  if (args.shouldDisable) {
-    return null;
-  }
   if (args.scheduleType === "cron") {
     return args.cronExpression
       ? calculateNextRun(args.cronExpression, args.timezone, args.completedAt)

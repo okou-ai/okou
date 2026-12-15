@@ -19,7 +19,6 @@ export async function readHostedArtifactFiles(reference: string) {
 
 export async function resolveOwnedArtifactReference(
   reference: string,
-  kind: "file" | "html",
 ): Promise<string> {
   const client = initClient(
     artifactReferencesContract,
@@ -27,7 +26,7 @@ export async function resolveOwnedArtifactReference(
   );
   const response = await client.resolve({
     params: { reference },
-    query: { kind },
+    query: { kind: "file" },
   });
   if (response.status !== 200)
     handleError(response, "Artifact is not available to its owner");

@@ -196,7 +196,6 @@ function labelForCreditRecord(
 }
 
 function buildCreditBreakdown(args: {
-  orgId: string;
   tier: string;
   displayedCredits: number;
   records: readonly ActiveCreditRecord[];
@@ -400,7 +399,6 @@ function billingStatusResponse(args: {
     autoRecharge: autoRechargeConfigFromOrg(org),
     creditExpiry: creditExpiry(args.activeRecords),
     creditBreakdown: buildCreditBreakdown({
-      orgId: args.orgId,
       tier: org.tier,
       displayedCredits,
       records: args.activeRecords,

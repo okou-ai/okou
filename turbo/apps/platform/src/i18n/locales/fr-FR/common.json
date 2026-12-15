@@ -1019,7 +1019,6 @@
         "memberPackages": "Forfaits des membres",
         "memberUsage": "Utilisation du membre",
         "migration": {
-          "action": "Convertir le forfait",
           "confirmDescription": "Votre forfait et vos droits actuels restent actifs jusqu’à la fin de cette période de facturation. Stripe facture le nouveau total récurrent au démarrage du nouveau forfait.",
           "convertPlan": "Convertir le forfait",
           "description": "Convertissez votre espace de travail {{plan}} historique vers un nouveau forfait avec un forfait d’utilisation mensuel individuel pour chaque membre.",
@@ -6668,7 +6667,6 @@
       "metadata": {
         "aria": "Métadonnées du workflow",
         "description": "Description",
-        "descriptionHelp": "Décrivez quand Okou doit utiliser ce workflow.",
         "name": "Nom",
         "nameHelp": "Affiché dans les listes de workflow et lors du choix d'un workflow.",
         "namePlaceholder": "Nom du workflow",

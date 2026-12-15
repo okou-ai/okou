@@ -1,11 +1,6 @@
-export function EmailMark({ className }: { className?: string }) {
+export function EmailMark() {
   return (
-    <svg
-      viewBox="0 0 32 32"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 32 32" fill="none" className="size-5" aria-hidden="true">
       <rect width="32" height="32" rx="7" fill="#0A84FF" />
       <rect x="6.5" y="9.25" width="19" height="13.5" rx="2.5" fill="white" />
       <path

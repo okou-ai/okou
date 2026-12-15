@@ -175,7 +175,6 @@ const writeGithubConnectorConnection$ = command(
       };
       readonly oauthRequestedScopes: readonly string[];
       readonly oauthGrantedScopes: readonly string[];
-      readonly extraConnectorSecrets?: Readonly<Record<string, string>>;
       readonly account: { readonly intent: "add" };
     },
     signal: AbortSignal,
@@ -191,7 +190,6 @@ const writeGithubConnectorConnection$ = command(
         userInfo: args.userInfo,
         oauthRequestedScopes: args.oauthRequestedScopes,
         oauthGrantedScopes: args.oauthGrantedScopes,
-        extraConnectorSecrets: args.extraConnectorSecrets,
         account: args.account,
       },
       signal,
@@ -385,11 +383,10 @@ const githubAppUpdateCallbackResponse$ = command(
     args: {
       readonly request: Request;
       readonly installationId: string | undefined;
-      readonly replayPersistedSetup: boolean;
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    if (!args.replayPersistedSetup || !args.installationId) {
+    if (!args.installationId) {
       return redirectResponse(appUrl("/workflows"));
     }
 
@@ -890,7 +887,7 @@ const encryptGithubInstallationAccessToken$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const { token } = await getGithubInstallationAccessToken(args, signal);
+    const token = await getGithubInstallationAccessToken(args, signal);
     signal.throwIfAborted();
     const context = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
@@ -1157,7 +1154,6 @@ const completeCallbackGithubOauth$ = command(
         {
           request,
           installationId: query.installation_id,
-          replayPersistedSetup: true,
         },
         signal,
       );

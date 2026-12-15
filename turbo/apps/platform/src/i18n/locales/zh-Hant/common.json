@@ -1004,7 +1004,6 @@
         "memberPackages": "成員套包",
         "memberUsage": "成員用量",
         "migration": {
-          "action": "轉換套餐",
           "confirmDescription": "你當前的套餐和權益會持續到本帳單週期結束。新套餐開始時，Stripe 會按新的週期總額扣款。",
           "convertPlan": "轉換套餐",
           "description": "把你的舊版{{plan}}工作區轉換成新套餐，為每位成員配置獨立的月度用量套包。",
@@ -6565,7 +6564,6 @@
       "metadata": {
         "aria": "工作流資訊",
         "description": "描述",
-        "descriptionHelp": "說明 Okou 應在什麼情況下使用此工作流程。",
         "name": "名稱",
         "nameHelp": "會顯示在工作流列表中，以及選擇工作流時。",
         "namePlaceholder": "工作流名稱",

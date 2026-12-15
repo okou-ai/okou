@@ -77,10 +77,7 @@ import {
   workflowAutomationBoundConnectorEligibleSql,
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
-import type {
-  AutomationRow,
-  RunWorkflowAutomationResult,
-} from "./workflow-automation-enqueue.service";
+import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { NotionAutomationSourceChangedError } from "./workflow-notion-queue.service";
 import {
@@ -408,7 +405,7 @@ const insertNotionWebhookEvent$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const [inserted] = await db
+    const inserted = await db
       .insert(notionWebhookEvents)
       .values({
         notionEventId: args.event.id,
@@ -417,10 +414,9 @@ const insertNotionWebhookEvent$ = command(
         receivedAt: nowDate(),
         createdAt: nowDate(),
       })
-      .onConflictDoNothing()
-      .returning({ id: notionWebhookEvents.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    return inserted !== undefined;
+    return Boolean(inserted.rowCount);
   },
 );
 
@@ -906,7 +902,7 @@ const publishNotionPendingEvent$ = command(
           return null;
         }
         if (args.refreshExisting) {
-          const [updated] = await db
+          const updated = await db
             .update(notionWorkflowPendingEvents)
             .set({
               latestNotionEventId: args.pendingEvent.latestNotionEventId,
@@ -939,20 +935,18 @@ const publishNotionPendingEvent$ = command(
                     .where(automationCondition),
                 ),
               ),
-            )
-            .returning({ id: notionWorkflowPendingEvents.id });
+            );
           signal.throwIfAborted();
-          if (updated) {
+          if (updated.rowCount) {
             return "refreshed";
           }
         }
-        const [inserted] = await db
+        const inserted = await db
           .insert(notionWorkflowPendingEvents)
           .values(args.pendingEvent)
-          .onConflictDoNothing()
-          .returning({ id: notionWorkflowPendingEvents.id });
+          .onConflictDoNothing();
         signal.throwIfAborted();
-        return inserted ? "inserted" : "none";
+        return inserted.rowCount ? "inserted" : "none";
       })(),
       signal,
     );
@@ -1884,13 +1878,6 @@ function pageContentUpdatedScopeStillMatches(args: {
     : notionPageParentDataSourceId(args.page) === args.scope.dataSource.id;
 }
 
-type NotionWorkflowRunStartResult =
-  | { readonly kind: "source-changed" }
-  | {
-      readonly kind: "result";
-      readonly result: RunWorkflowAutomationResult;
-    };
-
 const startNotionWorkflowRun$ = command(
   async (
     { set },
@@ -1908,7 +1895,7 @@ const startNotionWorkflowRun$ = command(
       readonly triggerBrief: string;
     },
     signal: AbortSignal,
-  ): Promise<NotionWorkflowRunStartResult> => {
+  ): Promise<"source-changed" | "executed"> => {
     const result = await settle(
       set(
         runWorkflowAutomationNow$,
@@ -1939,13 +1926,10 @@ const startNotionWorkflowRun$ = command(
       signal,
     );
     if (result.ok) {
-      return {
-        kind: "result",
-        result: result.value,
-      };
+      return "executed";
     }
     if (result.error instanceof NotionAutomationSourceChangedError) {
-      return { kind: "source-changed" };
+      return "source-changed";
     }
     throw result.error;
   },
@@ -2302,7 +2286,7 @@ const processClaimedNotionPendingEvent$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.kind === "source-changed") {
+    if (result === "source-changed") {
       return await skip(NOTION_ACCOUNT_CHANGED_SKIP_REASON);
     }
     return "executed";

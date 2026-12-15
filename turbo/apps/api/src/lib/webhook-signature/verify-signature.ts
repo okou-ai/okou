@@ -1,10 +1,5 @@
 import { isTimestampValid, verifyHmacSignature } from "./hmac";
 
-interface VerifyResult {
-  readonly valid: boolean;
-  readonly error?: string;
-}
-
 /**
  * Verify an incoming HMAC-signed webhook request.
  */
@@ -13,26 +8,15 @@ export function verifyCallbackRequest(
   secret: string,
   signature: string | null,
   timestamp: string | null,
-): VerifyResult {
-  if (!signature) {
-    return { valid: false, error: "Missing X-Okou-Signature header" };
-  }
-  if (!timestamp) {
-    return { valid: false, error: "Missing X-Okou-Timestamp header" };
+): boolean {
+  if (!signature || !timestamp) {
+    return false;
   }
 
   const timestampNum = Number.parseInt(timestamp, 10);
-  if (Number.isNaN(timestampNum)) {
-    return { valid: false, error: "Invalid timestamp format" };
+  if (Number.isNaN(timestampNum) || !isTimestampValid(timestampNum)) {
+    return false;
   }
 
-  if (!isTimestampValid(timestampNum)) {
-    return { valid: false, error: "Timestamp expired" };
-  }
-
-  if (!verifyHmacSignature(body, secret, timestampNum, signature)) {
-    return { valid: false, error: "Invalid signature" };
-  }
-
-  return { valid: true };
+  return verifyHmacSignature(body, secret, timestampNum, signature);
 }

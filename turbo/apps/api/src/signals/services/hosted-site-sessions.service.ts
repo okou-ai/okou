@@ -228,7 +228,7 @@ export const exchangeHostedSiteSession$ = command(
     const sessionToken = `okou_site_${randomBytes(32).toString("hex")}`;
     const expiresAt = new Date(nowDate().getTime() + SESSION_LIFETIME_MS);
     // One atomic transition consumes the code; concurrent or replayed exchanges lose.
-    const [session] = await set(writeDb$)
+    const session = await set(writeDb$)
       .update(hostedSiteBrowserSessions)
       .set({
         codeHash: null,
@@ -236,10 +236,11 @@ export const exchangeHostedSiteSession$ = command(
         tokenHash: hash(sessionToken),
         expiresAt,
       })
-      .where(and(condition, gt(hostedSiteBrowserSessions.expiresAt, nowDate())))
-      .returning({ id: hostedSiteBrowserSessions.id });
+      .where(
+        and(condition, gt(hostedSiteBrowserSessions.expiresAt, nowDate())),
+      );
     signal.throwIfAborted();
-    return session
+    return session.rowCount
       ? { sessionToken, expiresAt: expiresAt.toISOString() }
       : null;
   },

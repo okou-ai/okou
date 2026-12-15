@@ -1,5 +1,5 @@
 import { computed } from "ccstate";
-import { resolveApiBaseForNavigation } from "../api-base.ts";
+import { resolveApiBase } from "../api-base.ts";
 import { tapError } from "../utils.ts";
 
 const OKOU_DESKTOP_DMG_DOWNLOAD_PATH =
@@ -7,7 +7,7 @@ const OKOU_DESKTOP_DMG_DOWNLOAD_PATH =
 
 export const OKOU_DESKTOP_DOWNLOAD_URL = new URL(
   OKOU_DESKTOP_DMG_DOWNLOAD_PATH,
-  resolveApiBaseForNavigation("api"),
+  resolveApiBase(),
 ).toString();
 
 type DesktopDownloadSupportStatus = "available" | "unsupported-intel-mac";

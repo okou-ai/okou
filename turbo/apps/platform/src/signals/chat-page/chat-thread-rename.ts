@@ -58,20 +58,15 @@ export const openRenameChatThreadDialogForThreadId$ = command(
 export const setChatThreadEmojiFromThreadMeta$ = command(
   async (
     { get, set },
-    {
-      threadId,
-      emoji,
-      title,
-    }: { threadId: string; emoji: string; title?: string | null },
+    { threadId, emoji }: { threadId: string; emoji: string },
     signal: AbortSignal,
   ) => {
     const meta = get(chatThreadMetaMap$).get(threadId) ?? null;
-    const currentTitle = title !== undefined ? title : meta?.title;
     await set(
       renameChatThread$,
       {
         threadId,
-        title: applyChatThreadEmoji(currentTitle, emoji),
+        title: applyChatThreadEmoji(meta?.title, emoji),
       },
       signal,
     );
@@ -81,12 +76,11 @@ export const setChatThreadEmojiFromThreadMeta$ = command(
 export const clearChatThreadEmojiFromThreadMeta$ = command(
   async (
     { get, set },
-    { threadId, title }: { threadId: string; title?: string | null },
+    { threadId }: { threadId: string },
     signal: AbortSignal,
   ) => {
     const meta = get(chatThreadMetaMap$).get(threadId) ?? null;
-    const currentTitle = title !== undefined ? title : meta?.title;
-    const nextTitle = removeChatThreadEmoji(currentTitle);
+    const nextTitle = removeChatThreadEmoji(meta?.title);
     if (!nextTitle) {
       return;
     }

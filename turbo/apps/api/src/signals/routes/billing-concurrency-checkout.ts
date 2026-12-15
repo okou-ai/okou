@@ -606,7 +606,6 @@ export const billingConcurrencyCheckoutRoutes: readonly RouteEntry[] = [
           quantity: priced?.body.targetQuantity ?? quantity,
           quote: priced?.quote,
           priceId: target.priceId,
-          hasScheduledConcurrencyChange: hasScheduledChange(target),
           successUrl,
           paymentMethod,
         },

@@ -58,12 +58,7 @@ interface TelegramRouteRow {
 }
 
 const syncTelegramRouteDmDestination$ = command(
-  async (
-    { set },
-    route: TelegramRouteRow,
-    key: TelegramChatThreadRouteKey,
-    signal?: AbortSignal,
-  ) => {
+  async ({ set }, route: TelegramRouteRow, key: TelegramChatThreadRouteKey) => {
     if (
       key.rootMessageId !== INTEGRATION_DM_SESSION_KEY ||
       route.chatId === key.chatId
@@ -75,7 +70,6 @@ const syncTelegramRouteDmDestination$ = command(
       .set({ chatId: key.chatId })
       .where(and(eq(telegramChatThreadRoutes.id, route.id), routeWhere(key)))
       .returning({ chatId: telegramChatThreadRoutes.chatId });
-    signal?.throwIfAborted();
     if (!updated) {
       throw new Error("Failed to update Telegram DM route destination");
     }
@@ -140,7 +134,7 @@ export const persistTelegramReplyChainRoute$ = command(
     if (args.runStatus !== "completed") {
       return;
     }
-    const [updated] = await db
+    const updated = await db
       .update(telegramChatThreadRoutes)
       .set({ rootMessageId: args.botReplyMessageId })
       .where(
@@ -152,9 +146,8 @@ export const persistTelegramReplyChainRoute$ = command(
           }),
           eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
         ),
-      )
-      .returning({ id: telegramChatThreadRoutes.id });
-    if (updated) {
+      );
+    if (updated.rowCount) {
       return;
     }
     const existing = await set(findTelegramRouteWithDmSync$, {
@@ -176,7 +169,7 @@ export const bindTelegramReplyMessageRoute$ = command(
       readonly currentTime: Date;
     },
   ): Promise<void> => {
-    const [inserted] = await set(writeDb$)
+    const inserted = await set(writeDb$)
       .insert(telegramChatThreadRoutes)
       .values({
         telegramOfficialUserLinkId: args.ownerLink.id,
@@ -185,9 +178,8 @@ export const bindTelegramReplyMessageRoute$ = command(
         chatThreadId: args.chatThreadId,
         createdAt: args.currentTime,
       })
-      .onConflictDoNothing()
-      .returning({ id: telegramChatThreadRoutes.id });
-    if (inserted) {
+      .onConflictDoNothing();
+    if (inserted.rowCount) {
       return;
     }
     const existing = await set(findTelegramRouteWithDmSync$, args);

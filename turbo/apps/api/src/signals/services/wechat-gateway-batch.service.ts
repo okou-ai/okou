@@ -176,7 +176,7 @@ export const processPendingBatch$ = command(
           )
         : null;
       signal.throwIfAborted();
-      const [saved] = await db
+      const saved = await db
         .update(wechatConnections)
         .set({ pendingBatchCiphertext: nextCiphertext, updatedAt: nowDate() })
         .where(
@@ -184,10 +184,9 @@ export const processPendingBatch$ = command(
             live,
             eq(wechatConnections.pendingBatchCiphertext, batchCiphertext),
           ),
-        )
-        .returning({ id: wechatConnections.id });
+        );
       signal.throwIfAborted();
-      if (!saved || nextCiphertext === null) {
+      if (!saved.rowCount || nextCiphertext === null) {
         return;
       }
       batchCiphertext = nextCiphertext;

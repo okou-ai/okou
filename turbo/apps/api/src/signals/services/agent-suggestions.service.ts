@@ -192,7 +192,7 @@ const upsertSuggestion$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const { owner, item, createdAt, updatedAt, expiresAt, clearReadAt } = args;
-    const [inserted] = await set(writeDb$)
+    const inserted = await set(writeDb$)
       .insert(feedItems)
       .values({
         ...owner,
@@ -220,10 +220,9 @@ const upsertSuggestion$ = command(
           eq(feedItems.type, "suggestion"),
           not(retainedSuggestion(updatedAt)),
         ),
-      })
-      .returning({ id: feedItems.id });
+      });
     signal.throwIfAborted();
-    return inserted !== undefined;
+    return Boolean(inserted.rowCount);
   },
 );
 

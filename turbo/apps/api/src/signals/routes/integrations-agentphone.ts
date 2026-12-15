@@ -619,11 +619,10 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(agentphoneUserLinks.userId, auth.userId),
         eq(agentphoneUserLinks.orgId, auth.orgId),
       ),
-    )
-    .returning({ id: agentphoneUserLinks.id });
+    );
   signal.throwIfAborted();
 
-  if (deleted.length === 0) {
+  if ((deleted.rowCount ?? 0) === 0) {
     return notFound("No linked phone number");
   }
 
@@ -1461,13 +1460,13 @@ const handleUnsupportedWhatsappEvent$ = command(
     ) {
       return false;
     }
-    const stored = await set(
+    const shouldDispatch = await set(
       storeInboundAgentPhoneMessage$,
       { event: agentPhoneEventForStorage(event, null) },
       signal,
     );
     signal.throwIfAborted();
-    if (!stored.dispatch) {
+    if (!shouldDispatch) {
       return true;
     }
     const sent = await settle(
@@ -1615,7 +1614,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     return okText();
   }
 
-  const stored = await set(
+  const shouldDispatch = await set(
     storeInboundAgentPhoneMessage$,
     {
       event: agentPhoneEventForStorage(event, userLink),
@@ -1624,7 +1623,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (!stored.dispatch) {
+  if (!shouldDispatch) {
     return okText();
   }
 

@@ -9,7 +9,7 @@ export const cronProcessGmailSendQueueRoutes: readonly RouteEntry[] = [
     route: cronProcessGmailSendQueueContract.process,
     handler: cronBoundedRoute(
       command(({ set }, signal: AbortSignal) => {
-        return set(processGmailSendQueue$, {}, signal);
+        return set(processGmailSendQueue$, signal);
       }),
     ),
   },

@@ -193,7 +193,7 @@ export async function getGithubInstallationAccessToken(
     readonly installationId: string;
   },
   _signal: AbortSignal,
-): Promise<{ readonly token: string; readonly expiresAt: string }> {
+): Promise<string> {
   const installationId = validateInstallationId(args.installationId);
   const response = await accept(
     fetch(
@@ -208,9 +208,8 @@ export async function getGithubInstallationAccessToken(
 
   const data = (await response.json()) as {
     readonly token: string;
-    readonly expires_at: string;
   };
-  return { token: data.token, expiresAt: data.expires_at };
+  return data.token;
 }
 
 async function createGithubOauthStateSignature(args: {

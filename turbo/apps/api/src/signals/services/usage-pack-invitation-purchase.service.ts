@@ -912,7 +912,7 @@ const persistSuccessfulPayment$ = command(
         const retiredAt = nowDate();
         // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: competing checkout retirement and this payment's identity/amount/refund disposition must commit together; single-statement alternative: retirement-first CTEs retain retirement on a zero target UPDATE, while target-first publication cannot use the retirement UPDATE's actual RETURNING.
         return await db.transaction(async (tx) => {
-          const [retired] = await tx
+          const retired = await tx
             .update(usagePackInvitationPurchases)
             .set({
               status: "failed",
@@ -924,9 +924,8 @@ const persistSuccessfulPayment$ = command(
                 eq(usagePackInvitationPurchases.id, competing.id),
                 eq(usagePackInvitationPurchases.status, "checkout_pending"),
               ),
-            )
-            .returning({ id: usagePackInvitationPurchases.id });
-          const superseded = !retired;
+            );
+          const superseded = !retired.rowCount;
           const publication = successfulPaymentPublication(
             purchase,
             args,
@@ -1253,7 +1252,7 @@ const refundUndeliveredInvitation$ = command(
         invitationId,
       });
     }
-    const [refundPending] = await db
+    const refundPending = await db
       .update(usagePackInvitationPurchases)
       .set({
         status: "refund_pending",
@@ -1266,10 +1265,9 @@ const refundUndeliveredInvitation$ = command(
           eq(usagePackInvitationPurchases.status, "creating_invitation"),
           eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal.throwIfAborted();
-    if (refundPending) {
+    if (refundPending.rowCount) {
       await set(refundPurchase$, purchase.id, allowRecovery, signal);
     }
   },
@@ -2355,10 +2353,10 @@ export const handleUsagePackInvitationCheckoutFailed$ = command(
     { set },
     session: UsagePackInvitationCheckoutSessionInput,
     signal?: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
-      return false;
+      return;
     }
     await set(
       failCheckoutPendingPurchase$,
@@ -2369,7 +2367,6 @@ export const handleUsagePackInvitationCheckoutFailed$ = command(
       },
       signal,
     );
-    return true;
   },
 );
 
@@ -2488,7 +2485,7 @@ const activateAcceptedPurchase$ = command(
           throw new Error("Invitation credit grant payment identity changed");
         }
       }
-      const [activated] = await tx
+      const activated = await tx
         .update(usagePackAllocations)
         .set({ status: "active", updatedAt: at })
         .where(
@@ -2500,9 +2497,8 @@ const activateAcceptedPurchase$ = command(
               "active",
             ]),
           ),
-        )
-        .returning({ id: usagePackAllocations.id });
-      if (!activated) {
+        );
+      if (!activated.rowCount) {
         throw new Error(
           "Invitation allocation was retired or reassigned during activation",
         );
@@ -2574,7 +2570,7 @@ const markLateAcceptanceForRefund$ = command(
     const db = set(writeDb$);
     // Conditional transition: only a still-acceptable purchase moves to
     // refund_pending; anything else is a deterministic "not marked".
-    const [marked] = await db
+    const marked = await db
       .update(usagePackInvitationPurchases)
       .set({
         status: "refund_pending",
@@ -2590,10 +2586,9 @@ const markLateAcceptanceForRefund$ = command(
             ...ACCEPTABLE_INVITATION_PURCHASE_STATUSES,
           ]),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal?.throwIfAborted();
-    return marked !== undefined;
+    return Boolean(marked.rowCount);
   },
 );
 
@@ -2904,7 +2899,7 @@ const revokeAndRefundPurchase$ = command(
         signal.throwIfAborted();
       }
     }
-    const [markedForRefund] = await db
+    const markedForRefund = await db
       .update(usagePackInvitationPurchases)
       .set({ status: "refund_pending", updatedAt: nowDate() })
       .where(
@@ -2916,10 +2911,9 @@ const revokeAndRefundPurchase$ = command(
             "invitation_pending",
           ]),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal.throwIfAborted();
-    if (!markedForRefund) {
+    if (!markedForRefund.rowCount) {
       const current = await set(loadPurchase$, purchase.id, signal);
       if (current && ACCEPTED_PURCHASE_STATUSES.has(current.status)) {
         return { status: "accepted" };
@@ -3079,10 +3073,9 @@ export const reconcileUsagePackInvitationPurchases$ = command(
                 .limit(RECONCILIATION_BATCH_SIZE),
             ),
           ),
-        )
-        .returning({ id: usagePackInvitationPurchases.id });
+        );
       signal.throwIfAborted();
-      expiredCount = expired.length;
+      expiredCount = expired.rowCount ?? 0;
     } while (expiredCount === RECONCILIATION_BATCH_SIZE);
     let reconciled = 0;
     let cursor: string | undefined;

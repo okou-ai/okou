@@ -234,17 +234,15 @@ function ResourceFilterSelect({
 function ScopedFilterChip({
   label,
   clearLabel,
-  mono = false,
   onClear,
 }: {
   readonly label: string;
   readonly clearLabel: string;
-  readonly mono?: boolean;
   readonly onClear: () => void;
 }) {
   return (
     <Badge className="h-7 gap-1 py-0 pl-2 pr-0.5 text-xs text-foreground">
-      <span className={mono ? "font-mono" : undefined}>{label}</span>
+      <span className="font-mono">{label}</span>
       <Button
         type="button"
         variant="quiet"
@@ -319,7 +317,6 @@ export function AuditToolbar({
       {filters.runId !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <ScopedFilterChip
-            mono
             label={t(
               ($) => {
                 return $.auditHistory.filters.runChip;

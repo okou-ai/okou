@@ -196,8 +196,7 @@ const PICK_PAGE_SIZE = 100;
  * bound, until the table is exhausted or the request ends.
  */
 export const pickAllQueuedOrgs$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
-    let launched = 0;
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     let after: string | undefined;
     while (true) {
       const orgIds = await set(
@@ -219,13 +218,11 @@ export const pickAllQueuedOrgs$ = command(
             orgId,
             error: picked.error,
           });
-          continue;
         }
-        launched += picked.value;
       }
       const last = orgIds.at(-1);
       if (orgIds.length < PICK_PAGE_SIZE || last === undefined) {
-        return launched;
+        return;
       }
       after = last;
     }

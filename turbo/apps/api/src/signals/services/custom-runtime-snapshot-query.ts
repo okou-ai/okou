@@ -386,7 +386,6 @@ function customRuntimeSnapshotReadPlan(args: CustomRuntimeSnapshotInput) {
     dependencies,
     storage,
     storedValues,
-    customConnectorIds,
     sourceIds,
   };
 }

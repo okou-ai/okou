@@ -88,29 +88,6 @@ function isLocaleResourceNamespace(
   });
 }
 
-async function loadLocaleResourceNamespace(
-  resourceUrl: string,
-  locale: SupportedLocale,
-  namespace: string,
-  signal?: AbortSignal,
-): Promise<LocaleResourceNamespace> {
-  const response = await fetchResource(
-    new URL(resourceUrl, location.href),
-    {},
-    signal,
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to load ${locale} ${namespace} locale resources (HTTP ${response.status})`,
-    );
-  }
-  const resource: unknown = JSON.parse(await response.text());
-  if (!isLocaleResourceNamespace(resource)) {
-    throw new Error(`Invalid ${locale} ${namespace} locale resources`);
-  }
-  return resource;
-}
-
 export async function loadLocaleResources(
   locale: SupportedLocale,
   signal?: AbortSignal,
@@ -119,12 +96,20 @@ export async function loadLocaleResources(
     return { common: enUSCommon };
   }
 
-  const common = await loadLocaleResourceNamespace(
-    localeResourceUrl(locale),
-    locale,
-    "common",
+  const response = await fetchResource(
+    new URL(localeResourceUrl(locale), location.href),
+    {},
     signal,
   );
+  if (!response.ok) {
+    throw new Error(
+      `Failed to load ${locale} common locale resources (HTTP ${response.status})`,
+    );
+  }
+  const common: unknown = JSON.parse(await response.text());
+  if (!isLocaleResourceNamespace(common)) {
+    throw new Error(`Invalid ${locale} common locale resources`);
+  }
   signal?.throwIfAborted();
   return { common };
 }

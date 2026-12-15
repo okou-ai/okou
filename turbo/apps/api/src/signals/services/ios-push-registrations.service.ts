@@ -85,9 +85,8 @@ export const updateIosPushRegistration$ = command(
             eq(iosPushRegistrations.environment, binding.environment),
           ],
         }),
-      })
-      .returning({ id: iosPushRegistrations.installationId });
+      });
     signal.throwIfAborted();
-    return registrations.length > 0;
+    return (registrations.rowCount ?? 0) > 0;
   },
 );

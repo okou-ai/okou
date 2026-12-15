@@ -78,10 +78,7 @@ type CustomConnectorOAuthStateReadResult =
 type ConnectorOAuthStateStatus =
   | { readonly kind: "missing" }
   | { readonly kind: "invalid" }
-  | {
-      readonly kind: "usable";
-      readonly redirectUri: string;
-    };
+  | { readonly kind: "usable" };
 
 export const insertConnectorOAuthState$ = command(
   async (
@@ -187,7 +184,6 @@ export const getConnectorOAuthStateStatus$ = command(
         customConnectorId: connectorOauthStates.customConnectorId,
         consumedAt: connectorOauthStates.consumedAt,
         expiresAt: connectorOauthStates.expiresAt,
-        redirectUri: connectorOauthStates.redirectUri,
       })
       .from(connectorOauthStates)
       .where(eq(connectorOauthStates.state, args.state))
@@ -206,10 +202,7 @@ export const getConnectorOAuthStateStatus$ = command(
       return { kind: "invalid" };
     }
 
-    return {
-      kind: "usable",
-      redirectUri: storedState.redirectUri,
-    };
+    return { kind: "usable" };
   },
 );
 

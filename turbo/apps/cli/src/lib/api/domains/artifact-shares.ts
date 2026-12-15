@@ -21,8 +21,6 @@ export interface ArtifactShareStatus {
   readonly audience: ArtifactVisibilityValue;
   readonly organization: { readonly id: string; readonly name: string };
   readonly selectedTarget: ArtifactShareTarget | null;
-  readonly selectedVersion: number | null;
-  readonly candidateVersion: number | null;
   readonly url: string | null;
   readonly shortUrl: string | null;
 }
@@ -37,8 +35,6 @@ function toShareStatus(
     audience: response.visibility,
     organization: response.organization,
     selectedTarget: response.visibility === "private" ? null : target,
-    selectedVersion: null,
-    candidateVersion: null,
     url: response.shareUrl,
     shortUrl: response.shortUrl,
   };

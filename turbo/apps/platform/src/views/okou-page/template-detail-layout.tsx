@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Loader2,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
@@ -304,11 +303,9 @@ export function TemplateDetailAccess({
  */
 export function TemplateDetailDeleteButton({
   label,
-  pending = false,
   onDelete,
 }: {
   readonly label: string;
-  readonly pending?: boolean;
   readonly onDelete: () => void;
 }) {
   return (
@@ -316,11 +313,10 @@ export function TemplateDetailDeleteButton({
       type="button"
       variant="quiet"
       size="sm"
-      disabled={pending}
       className="-ml-3 hover:text-destructive"
       onClick={onDelete}
     >
-      {pending ? <Loader2 className="animate-spin" /> : <Trash2 />}
+      <Trash2 />
       {label}
     </Button>
   );

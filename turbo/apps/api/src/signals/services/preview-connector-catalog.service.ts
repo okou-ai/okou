@@ -58,8 +58,7 @@ const publishPreviewCatalogPointer$ = command(
         target: connectorCatalog.schemaVersion,
         set: { hash: args.hash },
         setWhere: ne(connectorCatalog.hash, args.hash),
-      })
-      .returning({ hash: connectorCatalog.hash });
+      });
     // The atomic statement has committed; cancellation skips the response,
     // while replay can reuse the complete generation and the same pointer.
     signal.throwIfAborted();

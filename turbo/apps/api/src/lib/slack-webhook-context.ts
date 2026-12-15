@@ -444,7 +444,6 @@ export async function fetchConversationContexts(
 
 export async function enrichMessageContent(opts: {
   readonly messageContent: string;
-  readonly files: readonly SlackFile[] | undefined;
   readonly client: SlackClient;
   readonly userId: string;
   readonly userInfoResolver?: SlackUserInfoResolver;
@@ -457,29 +456,17 @@ export async function enrichMessageContent(opts: {
   };
   readonly mentionDisplayNames: Readonly<Record<string, string>>;
 }> {
-  let prompt = opts.messageContent;
-  let displayContent = opts.messageContent;
-  if (opts.files && opts.files.length > 0) {
-    prompt = `${prompt}\n\n${formatCurrentMessageFiles(opts.files)}`;
-    displayContent = [
-      displayContent,
-      ...opts.files.map((file) => {
-        const name = file.name || file.title || "Untitled";
-        const type = file.pretty_type || file.mimetype || "file";
-        return `[Slack file] ${name} (${type})`;
-      }),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-  }
-
   const mentionedIds = extractMentionedUserIds([{ text: opts.messageContent }]);
   const userInfoMap = await opts.client.fetchUserInfoMap(
     [opts.userId, ...mentionedIds],
     opts.userInfoResolver,
   );
-  prompt = resolveUserMentions(prompt, userInfoMap);
-  displayContent = resolveUserMentions(displayContent, userInfoMap, false);
+  const prompt = resolveUserMentions(opts.messageContent, userInfoMap);
+  const displayContent = resolveUserMentions(
+    opts.messageContent,
+    userInfoMap,
+    false,
+  );
 
   const currentUser = userInfoMap.get(opts.userId);
   return {

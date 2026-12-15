@@ -1008,7 +1008,6 @@
         "memberPackages": "Member packages",
         "memberUsage": "Member usage",
         "migration": {
-          "action": "Convert plan",
           "confirmDescription": "Your current plan and entitlements stay active until this billing period ends. Stripe charges the new recurring total when the new plan starts.",
           "convertPlan": "Convert plan",
           "description": "Convert your legacy {{plan}} workspace to a new plan with an individual monthly usage package for every member.",
@@ -6596,7 +6595,6 @@
       "metadata": {
         "aria": "Workflow metadata",
         "description": "Description",
-        "descriptionHelp": "Describe when Okou should use this workflow.",
         "name": "Name",
         "nameHelp": "Shown in workflow lists and when choosing a workflow.",
         "namePlaceholder": "Workflow name",

@@ -22,7 +22,7 @@ interface DownloadResult {
   readonly size: number;
 }
 
-async function fetchDownloadEndpoint(endpoint: URL, signal?: AbortSignal) {
+async function fetchDownloadEndpoint(endpoint: URL) {
   const token = await getActiveToken();
   if (!token) {
     throw new ApiRequestError("Not authenticated", "UNAUTHORIZED", 401);
@@ -30,7 +30,6 @@ async function fetchDownloadEndpoint(endpoint: URL, signal?: AbortSignal) {
   const response = await fetch(endpoint, {
     headers: headersWithCliClientHeaders({ Authorization: `Bearer ${token}` }),
     redirect: "manual",
-    signal,
   });
   if (response.status !== 200 && response.status !== 302) {
     const error = apiErrorSchema.safeParse(await response.json());
@@ -46,8 +45,8 @@ async function fetchDownloadEndpoint(endpoint: URL, signal?: AbortSignal) {
 }
 
 /** Only the configured API receives the CLI credential. */
-async function resolveFileDownloadUrl(endpoint: URL, signal?: AbortSignal) {
-  const response = await fetchDownloadEndpoint(endpoint, signal);
+async function resolveFileDownloadUrl(endpoint: URL) {
+  const response = await fetchDownloadEndpoint(endpoint);
   return fileDownloadUrlSchema.parse(await response.json());
 }
 
@@ -100,7 +99,7 @@ function contentLength(response: Response): number | undefined {
   return length;
 }
 
-async function fetchFileUrl(initialUrl: string, signal?: AbortSignal) {
+async function fetchFileUrl(initialUrl: string) {
   let url = fileDownloadUrlSchema.shape.downloadUrl.parse(initialUrl);
   let redirects = 0;
   while (true) {
@@ -108,7 +107,6 @@ async function fetchFileUrl(initialUrl: string, signal?: AbortSignal) {
       credentials: "omit",
       headers: { "Accept-Encoding": "identity" },
       redirect: "manual",
-      signal,
     });
     if (response.status === 200) return response;
     if (![301, 302, 303, 307, 308].includes(response.status)) {

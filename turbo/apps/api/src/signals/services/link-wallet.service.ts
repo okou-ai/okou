@@ -545,7 +545,7 @@ async function revokeWalletToken(refreshToken: string): Promise<void> {
 
 const failWalletOAuth$ = command(
   async ({ set }, attempt: typeof linkWalletOAuthAttempts.$inferSelect) => {
-    const [failed] = await set(writeDb$)
+    const failed = await set(writeDb$)
       .update(linkWalletOAuthAttempts)
       .set({ status: "failed", encryptedVerifier: "" })
       .where(
@@ -553,9 +553,8 @@ const failWalletOAuth$ = command(
           eq(linkWalletOAuthAttempts.id, attempt.id),
           eq(linkWalletOAuthAttempts.status, "exchanging"),
         ),
-      )
-      .returning({ id: linkWalletOAuthAttempts.id });
-    if (failed) {
+      );
+    if (failed.rowCount) {
       recordWalletConnectionUsage(attempt, attempt.id, "connection_failed");
       await publishWalletChanged(attempt);
     }
@@ -784,7 +783,7 @@ const revokeWalletConnection$ = command(
     );
     await revokeWalletToken(credentials.refreshToken);
     const db = set(writeDb$);
-    const [confirmed] = await db
+    const confirmed = await db
       .update(linkWalletConnections)
       .set({ encryptedCredentials: null, revocationConfirmedAt: nowDate() })
       .where(
@@ -797,9 +796,8 @@ const revokeWalletConnection$ = command(
           ),
           isNotNull(linkWalletConnections.revokedAt),
         ),
-      )
-      .returning({ id: linkWalletConnections.id });
-    if (!confirmed) {
+      );
+    if (!confirmed.rowCount) {
       throw new LinkWalletError(
         409,
         "WALLET_AUTHORIZATION_CHANGED",

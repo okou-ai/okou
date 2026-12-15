@@ -88,7 +88,6 @@ export type UsagePackPendingSnapshotOperation =
       readonly kind: "synchronize";
       readonly orgId: string;
       readonly rootId: string;
-      readonly checkoutSessionId?: string;
       readonly subscription: UsagePackSubscriptionInput;
       readonly shape: {
         readonly tier: UsagePackContext["subscription"]["tier"];
@@ -250,9 +249,6 @@ function pendingSnapshotInput(operation: UsagePackPendingSnapshotOperation) {
         planPriceId: operation.shape.planPriceId,
         projectsOrgPlan: true,
         cancelAtPeriodEnd,
-        ...(operation.checkoutSessionId
-          ? { checkoutSessionId: operation.checkoutSessionId }
-          : {}),
       };
     }
     case "deactivate": {

@@ -56,8 +56,7 @@ export const cleanupSuggestions$ = command(
       // Recheck current row state in each write so newly appended feedback survives.
       const removed = await db
         .delete(feedItems)
-        .where(and(selected, not(retainedSuggestion(at))))
-        .returning({ id: feedItems.id });
+        .where(and(selected, not(retainedSuggestion(at))));
       signal.throwIfAborted();
       const compacted = await db
         .update(feedItems)
@@ -65,11 +64,11 @@ export const cleanupSuggestions$ = command(
           content: null,
           state: sql`jsonb_set(${feedItems.state}, '{status}', to_jsonb(CASE WHEN ${suggestionStatus} = 'active' THEN 'consumed' ELSE ${suggestionStatus} END))`,
         })
-        .where(and(selected, retainedSuggestion(at), needsCompaction))
-        .returning({ id: feedItems.id });
+        .where(and(selected, retainedSuggestion(at), needsCompaction));
       signal.throwIfAborted();
-      deleted += removed.length;
-      cleaned += removed.length + compacted.length;
+      const removedCount = removed.rowCount ?? 0;
+      deleted += removedCount;
+      cleaned += removedCount + (compacted.rowCount ?? 0);
       if (candidates.length < CLEANUP_BATCH_SIZE) {
         break;
       }

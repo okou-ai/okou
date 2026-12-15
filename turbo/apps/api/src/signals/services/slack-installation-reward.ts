@@ -1,43 +1,7 @@
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { and, eq, getTableColumns, sql, SQL } from "drizzle-orm";
+import { getTableColumns, sql, SQL } from "drizzle-orm";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
-
-export function slackRewardIdentity(
-  orgId: string,
-  userId: string,
-  workspaceId: string,
-  at: Date,
-) {
-  return {
-    values: {
-      orgId,
-      actorUserId: userId,
-      beneficiaryUserId: null,
-      questKey: "slack" as const,
-      sourceKey: workspaceId,
-      rewardAmount: 0, // Unpriced activity. Paid receipts carry the actual credits.
-      rewardTarget: "org" as const,
-      completedAt: at,
-      nextAttemptAt: at,
-      createdAt: at,
-      updatedAt: at,
-    },
-    where: and(
-      eq(getStartedClaims.actorUserId, userId),
-      eq(getStartedClaims.questKey, "slack"),
-      eq(getStartedClaims.sourceKey, workspaceId),
-    ),
-    rewardKey: `slack:${workspaceId}`,
-    conflict: {
-      target: [
-        getStartedClaims.actorUserId,
-        getStartedClaims.questKey,
-        getStartedClaims.sourceKey,
-      ],
-    },
-  };
-}
 
 /** Persist completion with its source publication, before financial settlement. */
 export function pendingSlackRewardSql(
@@ -49,17 +13,12 @@ export function pendingSlackRewardSql(
   at: Date,
   source: SQL,
 ) {
-  const reward = slackRewardIdentity(
-    args.orgId,
-    args.userId,
-    args.workspaceId,
-    at,
-  );
+  // Unpriced activity. Paid receipts carry the actual credits.
   return sql`INSERT INTO ${getStartedClaims} (
     org_id, actor_user_id, quest_key, source_key, reward_amount, reward_target,
     completed_at, next_attempt_at, created_at, updated_at
   ) SELECT ${args.orgId}, ${args.userId}, 'slack', ${args.workspaceId},
-      ${reward.values.rewardAmount}, 'org', ${sql.param(at, getStartedClaims.completedAt)},
+      ${0}, 'org', ${sql.param(at, getStartedClaims.completedAt)},
       ${sql.param(at, getStartedClaims.nextAttemptAt)}, ${sql.param(at, getStartedClaims.createdAt)},
       ${sql.param(at, getStartedClaims.updatedAt)} FROM (${source}) AS completed_slack_source WHERE true
     ON CONFLICT (actor_user_id, quest_key, source_key) DO NOTHING RETURNING id`;

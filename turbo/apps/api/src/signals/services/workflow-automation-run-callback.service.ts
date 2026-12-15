@@ -116,7 +116,6 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
       intervalSeconds: automation.intervalSeconds,
       timezone: automation.timezone,
       completedAt,
-      shouldDisable: false,
     });
     const advance: InFlightScheduleAdvance = {
       automationId: args.automationId,

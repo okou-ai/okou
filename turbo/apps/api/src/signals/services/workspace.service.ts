@@ -138,9 +138,7 @@ export const upsertWorkspace$ = command(
 
     const [existing] = await db
       .select({
-        id: workspaces.id,
         archivedAt: workspaces.archivedAt,
-        name: workspaces.name,
       })
       .from(workspaces)
       .where(
@@ -463,7 +461,6 @@ export const listHostWorkspaceTargets$ = command(
     signal.throwIfAborted();
     const [host] = await get(db$)
       .select({
-        id: computerUseHosts.id,
         personalSkillsHash: computerUseHosts.personalSkillsHash,
       })
       .from(computerUseHosts)

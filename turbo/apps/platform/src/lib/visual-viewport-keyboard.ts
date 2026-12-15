@@ -254,14 +254,12 @@ export function setupVisualViewportKeyboardState(
   resetSettledSignal: () => AbortSignal,
   /** Runs after the open state, and the layout that hides with it, changes. */
   onKeyboardOpenChange: () => Promise<void>,
-): () => void {
+): void {
   signal.throwIfAborted();
   const viewport = window.visualViewport;
 
   if (!viewport) {
-    return () => {
-      setKeyboardClosed();
-    };
+    return;
   }
 
   const state: KeyboardViewportState = {
@@ -341,27 +339,23 @@ export function setupVisualViewportKeyboardState(
   document.addEventListener("focusout", scheduleUpdate);
   updateKeyboardLayout(state, viewport, false, onKeyboardOpenChange);
 
-  let cleanedUp = false;
-  const cleanup = () => {
-    if (cleanedUp) {
-      return;
-    }
-    cleanedUp = true;
-    signal.removeEventListener("abort", cleanup);
-    viewport.removeEventListener("resize", scheduleUpdate);
-    viewport.removeEventListener("scroll", scheduleUpdate);
-    window.removeEventListener("orientationchange", scheduleBaselineReset);
-    document.removeEventListener("focusin", scheduleUpdate);
-    document.removeEventListener("focusout", scheduleUpdate);
-    if (scheduledFrameId !== null) {
-      window.cancelAnimationFrame(scheduledFrameId);
-    }
-    if (state.revealFrameId !== null) {
-      window.cancelAnimationFrame(state.revealFrameId);
-    }
-    cancelSettledUpdate();
-    setKeyboardClosed();
-  };
-  signal.addEventListener("abort", cleanup, { once: true });
-  return cleanup;
+  signal.addEventListener(
+    "abort",
+    () => {
+      viewport.removeEventListener("resize", scheduleUpdate);
+      viewport.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("orientationchange", scheduleBaselineReset);
+      document.removeEventListener("focusin", scheduleUpdate);
+      document.removeEventListener("focusout", scheduleUpdate);
+      if (scheduledFrameId !== null) {
+        window.cancelAnimationFrame(scheduledFrameId);
+      }
+      if (state.revealFrameId !== null) {
+        window.cancelAnimationFrame(state.revealFrameId);
+      }
+      cancelSettledUpdate();
+      setKeyboardClosed();
+    },
+    { once: true },
+  );
 }

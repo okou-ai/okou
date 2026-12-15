@@ -300,13 +300,12 @@ export const promptFeishuArtifactSharing$ = command(
     ) {
       return;
     }
-    const [receipt] = await set(writeDb$)
+    const receipt = await set(writeDb$)
       .insert(feishuOrgEvents)
       .values({ installationId: state.installationId, eventId: receiptId })
-      .onConflictDoNothing()
-      .returning({ eventId: feishuOrgEvents.eventId });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       return;
     }
     await sendFeishuArtifactPrompt(

@@ -146,11 +146,6 @@ export async function setStripeSubscriptionPaymentMethod(
   signal.throwIfAborted();
 }
 
-type BillingPurchasePreviewRoute = {
-  readonly kind: "preview";
-  readonly paymentMethodPreviewToken?: string;
-};
-
 export async function resolveBillingPurchaseRoute(
   args: {
     readonly stripe: ReturnType<typeof getStripeClient>;
@@ -244,7 +239,7 @@ export async function routeBillingPurchasePreview(
     readonly returnUrl: string;
   },
   signal: AbortSignal,
-): Promise<BillingPurchasePreviewRoute> {
+): Promise<{ readonly paymentMethodPreviewToken?: string }> {
   const route = await resolveBillingPurchaseRoute(
     {
       stripe: args.stripe,
@@ -255,10 +250,9 @@ export async function routeBillingPurchasePreview(
     signal,
   );
   if (route.kind === "checkout") {
-    return { kind: "preview" };
+    return {};
   }
   return {
-    kind: "preview",
     paymentMethodPreviewToken: createBillingPaymentMethodPreviewToken({
       version: 1,
       operation: args.operation,
@@ -281,13 +275,9 @@ type RevalidatedBillingPurchase =
 export async function revalidateBillingPurchase(
   args: {
     readonly stripe: ReturnType<typeof getStripeClient>;
-    readonly orgId: string;
     readonly customerId: string;
     readonly subscriptionId: string;
     readonly paymentMethodId: string;
-    readonly operation: BillingPaymentMethodPreviewToken["operation"];
-    readonly operationId: string;
-    readonly returnUrl: string;
   },
   signal: AbortSignal,
 ): Promise<RevalidatedBillingPurchase> {
@@ -350,13 +340,9 @@ export async function revalidateBillingPaymentMethodPreview(
   const revalidated = await revalidateBillingPurchase(
     {
       stripe: args.stripe,
-      orgId: args.orgId,
       customerId: preview.customerId,
       subscriptionId: preview.subscriptionId,
       paymentMethodId: preview.paymentMethodId,
-      operation: preview.operation,
-      operationId: preview.operationId,
-      returnUrl: preview.returnUrl,
     },
     signal,
   );
@@ -496,7 +482,6 @@ export async function createBillingSetupCheckout(args: {
   readonly subscriptionId: string;
   readonly returnUrl: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly idempotencyKey?: string;
 }): Promise<string> {
   const metadata = {
     purpose: args.purpose,
@@ -504,7 +489,7 @@ export async function createBillingSetupCheckout(args: {
     subscriptionId: args.subscriptionId,
     ...args.metadata,
   };
-  const params = {
+  const session = await args.stripe.checkout.sessions.create({
     mode: "setup",
     customer: args.customerId,
     currency: "usd",
@@ -512,12 +497,7 @@ export async function createBillingSetupCheckout(args: {
     cancel_url: args.returnUrl,
     metadata,
     setup_intent_data: { metadata },
-  } as const;
-  const session = args.idempotencyKey
-    ? await args.stripe.checkout.sessions.create(params, {
-        idempotencyKey: args.idempotencyKey,
-      })
-    : await args.stripe.checkout.sessions.create(params);
+  });
 
   if (!session.url) {
     throw new Error("Stripe checkout session did not return a URL");

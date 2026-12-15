@@ -287,22 +287,19 @@ const deleteEvents$ = command(
       start < eventIds.length;
       start += CHAT_EVENT_RETENTION_DELETE_CHUNK
     ) {
-      const rows = await db
-        .delete(chatEvents)
-        .where(
-          and(
-            inArray(
-              chatEvents.id,
-              eventIds.slice(start, start + CHAT_EVENT_RETENTION_DELETE_CHUNK),
-            ),
-            lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
-            // A run-less input remains hidden only while its revoker exists.
-            // A later sweep can delete the revoker after deleting the input.
-            or(isNull(chatEvents.revokesEventId), notExists(originalInput)),
+      const rows = await db.delete(chatEvents).where(
+        and(
+          inArray(
+            chatEvents.id,
+            eventIds.slice(start, start + CHAT_EVENT_RETENTION_DELETE_CHUNK),
           ),
-        )
-        .returning({ id: chatEvents.id });
-      deleted += rows.length;
+          lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
+          // A run-less input remains hidden only while its revoker exists.
+          // A later sweep can delete the revoker after deleting the input.
+          or(isNull(chatEvents.revokesEventId), notExists(originalInput)),
+        ),
+      );
+      deleted += rows.rowCount ?? 0;
     }
     return deleted;
   },

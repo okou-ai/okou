@@ -56,8 +56,6 @@ interface DeckMetadataSlide {
 }
 
 interface DeckMetadata {
-  readonly editProtocolVersion?: number;
-  readonly kind?: string;
   readonly slides?: Record<string, DeckMetadataSlide>;
 }
 
@@ -105,11 +103,6 @@ function parseDeckMetadata(doc: Document): DeckMetadata {
     }
   }
   return {
-    editProtocolVersion:
-      typeof parsed.editProtocolVersion === "number"
-        ? parsed.editProtocolVersion
-        : undefined,
-    kind: typeof parsed.kind === "string" ? parsed.kind : undefined,
     slides,
   };
 }

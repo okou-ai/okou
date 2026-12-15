@@ -9,7 +9,7 @@ const process$ = cronBoundedRoute(
   command(async ({ set }, workSignal: AbortSignal) => {
     const cleanedExports = await set(cleanupDurableUserExports$, workSignal);
     workSignal.throwIfAborted();
-    const exports = await set(executeDurableUserExportWork$, {}, workSignal);
+    const exports = await set(executeDurableUserExportWork$, workSignal);
     return {
       processed: exports.processed,
       cleaned: cleanedExports.processed,

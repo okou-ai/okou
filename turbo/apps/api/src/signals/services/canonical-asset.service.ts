@@ -610,7 +610,6 @@ export const prepareCanonicalInputFile$ = command(
           orgId: args.orgId,
           filename: args.filename,
           contentType: args.contentType,
-          size: args.size ?? 0,
         },
         signal,
       );
@@ -855,7 +854,6 @@ export const preparePublishedImFile$ = command(
         orgId: args.orgId,
         filename: args.filename,
         contentType: args.contentType,
-        size: args.size,
         purpose: "artifact",
         ...(args.runId !== null ? { runId: args.runId } : {}),
         ...(args.checksumSha256 !== undefined

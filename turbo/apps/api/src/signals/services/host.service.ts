@@ -745,7 +745,6 @@ const prepareHostedFiles$ = command(
           bucket,
           key,
           file.contentType,
-          true,
           args.editSiteId
             ? {
                 contentLength: file.size,
@@ -1163,7 +1162,7 @@ const commitHostedContentEdit$ = command(
         )
         .returning({ id: artifacts.id }),
     );
-    const [receipt] = await db
+    const receipt = await db
       .with(bound, ready, catalog)
       .update(artifactContentEdits)
       .set({ committedAt: args.readyAt })
@@ -1173,10 +1172,9 @@ const commitHostedContentEdit$ = command(
           eq(artifactContentEdits.targetId, deployment.id),
           exists(db.select().from(catalog)),
         ),
-      )
-      .returning({ id: artifactContentEdits.id });
+      );
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       throw new ArtifactDeliveryAliasConflict("Content or edit access changed");
     }
   },

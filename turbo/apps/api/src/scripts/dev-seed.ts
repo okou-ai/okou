@@ -577,10 +577,9 @@ const seedPreparedSkills$ = command(
           commitSha: sql`excluded.commit_sha`,
           updatedAt: timestamp,
         },
-      })
-      .returning({ url: builtInSkills.url });
+      });
     signal.throwIfAborted();
-    return upserted.length;
+    return upserted.rowCount ?? 0;
   },
 );
 

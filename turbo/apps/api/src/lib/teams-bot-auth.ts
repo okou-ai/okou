@@ -59,7 +59,7 @@ class TeamsBotAuthCache {
 }
 
 type TeamsBotAuthResult =
-  | { readonly ok: true; readonly claims: JwtPayload }
+  | { readonly ok: true }
   | {
       readonly ok: false;
       readonly status: 401 | 403 | 503;
@@ -93,11 +93,10 @@ function readString(
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function readStringArray(
+function readSigningAlgorithms(
   source: Record<string, unknown>,
-  key: string,
 ): readonly string[] {
-  const value = source[key];
+  const value = source.id_token_signing_alg_values_supported;
   if (!Array.isArray(value)) {
     return [];
   }
@@ -200,7 +199,7 @@ function parseOpenIdMetadata(value: unknown): OpenIdMetadata | null {
   return {
     issuer,
     jwksUri,
-    algorithms: readStringArray(value, "id_token_signing_alg_values_supported"),
+    algorithms: readSigningAlgorithms(value),
   };
 }
 
@@ -443,5 +442,5 @@ export async function verifyTeamsBotAuthorization(
     return { ok: false, status: 401, message: claimError };
   }
 
-  return { ok: true, claims };
+  return { ok: true };
 }

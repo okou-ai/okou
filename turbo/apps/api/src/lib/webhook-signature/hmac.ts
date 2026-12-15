@@ -45,10 +45,7 @@ export function verifyHmacSignature(
  * Check if timestamp is within acceptable callback replay window. Defaults to
  * 5 minutes.
  */
-export function isTimestampValid(
-  timestamp: number,
-  maxAgeSeconds = 300,
-): boolean {
+export function isTimestampValid(timestamp: number): boolean {
   const nowSeconds = Math.floor(now() / 1000);
-  return Math.abs(nowSeconds - timestamp) <= maxAgeSeconds;
+  return Math.abs(nowSeconds - timestamp) <= 300;
 }
