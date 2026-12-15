@@ -38,7 +38,6 @@
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latence du bac à sable",
     "secondsAgo": "Il y a 30 s",
     "speedHistory": "Débit de sortie",
     "title": "Contexte utilisé",

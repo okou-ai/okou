@@ -37,7 +37,6 @@
     "now": "현재",
     "peak": "최고 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "샌드박스 왕복 시간",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
     "title": "컨텍스트 사용률",

@@ -37,7 +37,6 @@
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",

@@ -43,13 +43,6 @@ export async function publishSandbox(
         socket.on("close", () => {
           reader.abort();
         });
-        // One optional, fixed-size probe per stream. A diagnostics ticket
-        // cannot submit prompts, interrupt a turn or invoke tools.
-        socket.once("data", (chunk: Buffer) => {
-          if (chunk.length === 1 && chunk[0] === 0x3f) {
-            socket.write('"pong"\n');
-          }
-        });
         void source
           .stream(streamSignal, async (data) => {
             if (!socket.write(data))

@@ -37,7 +37,6 @@
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Sandbox-Latenz",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "title": "Genutzter Kontext",

@@ -37,7 +37,6 @@
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "沙箱往返延迟",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "title": "上下文使用率",

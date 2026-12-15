@@ -37,7 +37,6 @@
     "now": "現在",
     "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "サンドボックス往復時間",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
     "title": "コンテキスト使用率",

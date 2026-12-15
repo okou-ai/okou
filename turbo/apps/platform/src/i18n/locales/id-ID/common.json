@@ -37,7 +37,6 @@
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latensi sandbox",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
