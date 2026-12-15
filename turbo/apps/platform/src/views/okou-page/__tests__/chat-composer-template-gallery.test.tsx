@@ -5,6 +5,7 @@ import { test, expect } from "vitest";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import {
@@ -542,7 +543,7 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   });
   click(await findAction("button", "Presentation"));
   await findAction("button", deck.title);
-  expect(screen.queryByRole("button", { name: "Mediterranean" })).toBeNull();
+  expect(queryAction("button", "Mediterranean")).toBeNull();
 });
 
 test("chat-composer-presentation-gallery-mediterranean fixed-theme template hides the theme picker and omits colorSystemId", async () => {
