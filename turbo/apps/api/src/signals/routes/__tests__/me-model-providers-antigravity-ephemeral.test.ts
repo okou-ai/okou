@@ -317,7 +317,7 @@ async function setupStaffMember(options: {
       body: {
         switches: {
           [FeatureSwitchKey.GeminiAntigravity]: true,
-          [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]:
+          [FeatureSwitchKey.SandboxSubscriptionUsage]:
             options.enableAntigravityEphemeral,
         },
       },
@@ -996,9 +996,9 @@ describe("Antigravity ephemeral subscription usage routes", () => {
       secondSettled.value[0]?.subscriptionUsage?.fiveHour?.usedPercent,
     ).toBe(35);
 
-    // 3. Disabling _antigravitySandboxSubscriptionUsage rolls back immediately to direct Cloud Code reads.
+    // 3. Disabling _sandboxSubscriptionUsage rolls back immediately to direct Cloud Code reads.
     await member.setSwitches({
-      [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: false,
+      [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
     });
     allowDirect = true;
     const rolledBack = await member.listProviders(true);

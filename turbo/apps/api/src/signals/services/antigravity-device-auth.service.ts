@@ -199,7 +199,7 @@ const readInitialSubscriptionMetadata$ = command(
       AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
     ]);
     const useEphemeral = isFeatureEnabled(
-      FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
+      FeatureSwitchKey.SandboxSubscriptionUsage,
       args.featureSwitchContext,
     );
     const result = await settleIncludingAbort(

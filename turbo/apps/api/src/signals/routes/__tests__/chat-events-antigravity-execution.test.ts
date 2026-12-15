@@ -2041,7 +2041,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "admits antigravity:quota-summary and _refreshSubscriptionUsage only when _antigravitySandboxSubscriptionUsage is enabled and quota cache is due",
+    "admits antigravity:quota-summary and _refreshSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, orgId, owner, provision } = prepareAntigravityMember();
@@ -2084,7 +2084,7 @@ describe("Antigravity execution", () => {
         await updateFeatureSwitchesForUser(
           context,
           { ...actor, orgId },
-          { [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: true },
+          { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
         );
         const runDue = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
@@ -2108,7 +2108,7 @@ describe("Antigravity execution", () => {
           unknownPolicy: "deny",
         });
         expect(due.execution.featureFlags).toStrictEqual({
-          [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: true,
+          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
           _refreshSubscriptionUsage: true,
         });
       });

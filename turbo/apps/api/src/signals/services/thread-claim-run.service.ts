@@ -1568,7 +1568,7 @@ export function createThreadClaimRunObjects(
       route.modelProvider.credentialOwner === "member" &&
       route.modelProvider.subscriptionUsageDue === true &&
       isFeatureEnabled(
-        FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         featureSwitchContext,
       );
     const providerPermissions = safeSync(() => {
@@ -3228,10 +3228,6 @@ function prepareRunnerLaunch(input: {
       ),
       [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
         FeatureSwitchKey.SandboxSubscriptionUsage,
-        args.featureSwitchContext,
-      ),
-      [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: isFeatureEnabled(
-        FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
     },

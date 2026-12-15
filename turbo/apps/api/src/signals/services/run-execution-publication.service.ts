@@ -103,34 +103,25 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const codexSandboxUsageEnabled = Boolean(
+  const sandboxUsageEnabled = Boolean(
     preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage],
   );
-  const antigravitySandboxUsageEnabled = Boolean(
-    preparedFeatureFlags[FeatureSwitchKey.AntigravitySandboxSubscriptionUsage],
-  );
   const refreshSubscriptionUsage =
-    (codexSandboxUsageEnabled &&
-      args.subscriptionAccount?.providerType === "codex-oauth-token" &&
-      args.subscriptionAccount.usageDue === true) ||
-    (antigravitySandboxUsageEnabled &&
-      args.subscriptionAccount?.providerType === "antigravity" &&
-      args.subscriptionAccount.usageDue === true);
-  const runnerFeatureFlags: Record<string, boolean> = {};
-  if (codexSandboxUsageEnabled) {
-    runnerFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage] = true;
-  }
-  if (antigravitySandboxUsageEnabled) {
-    runnerFeatureFlags[FeatureSwitchKey.AntigravitySandboxSubscriptionUsage] =
-      true;
-  }
-  if (refreshSubscriptionUsage) {
-    runnerFeatureFlags[REFRESH_SUBSCRIPTION_USAGE_FLAG] = true;
-  }
-  const hasRunnerFeatureFlags = Object.keys(runnerFeatureFlags).length > 0;
+    sandboxUsageEnabled &&
+    (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
+      args.subscriptionAccount?.providerType === "antigravity") &&
+    args.subscriptionAccount.usageDue === true;
+  const runnerFeatureFlags = sandboxUsageEnabled
+    ? {
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        ...(refreshSubscriptionUsage
+          ? { [REFRESH_SUBSCRIPTION_USAGE_FLAG]: true }
+          : {}),
+      }
+    : undefined;
   return {
     ...runnerContext,
-    ...(hasRunnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
+    ...(runnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

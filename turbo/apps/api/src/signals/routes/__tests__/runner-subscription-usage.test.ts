@@ -1073,8 +1073,7 @@ function makeAntigravityQuotaSummaryJson(options: {
 }
 
 async function setupAntigravityRunEnvironment(options: {
-  readonly enableAntigravitySubscriptionUsage: boolean;
-  readonly enableCodexSubscriptionUsage?: boolean;
+  readonly enableSandboxSubscriptionUsage: boolean;
 }) {
   mockSecretKmsHttp();
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
@@ -1099,10 +1098,8 @@ async function setupAntigravityRunEnvironment(options: {
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
     [FeatureSwitchKey.GeminiAntigravity]: true,
-    [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]:
-      options.enableAntigravitySubscriptionUsage,
     [FeatureSwitchKey.SandboxSubscriptionUsage]:
-      options.enableCodexSubscriptionUsage ?? false,
+      options.enableSandboxSubscriptionUsage,
   });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
@@ -1222,7 +1219,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       mockNow(start);
       const { actor, tokens, ephemeralUrl, refreshRunnerHeartbeat } =
         await setupAntigravityRunEnvironment({
-          enableAntigravitySubscriptionUsage: true,
+          enableSandboxSubscriptionUsage: true,
         });
 
       let ephemeralCalls = 0;
@@ -1286,7 +1283,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         allow: expect.arrayContaining(["antigravity:quota-summary"]),
       });
       expect(run1.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
         _refreshSubscriptionUsage: true,
       });
 
@@ -1352,7 +1349,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         run2.execution.networkPolicies?.["model-provider:antigravity"]?.deny,
       ).toContain("antigravity:quota-summary");
       expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
@@ -1525,7 +1522,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
           ?.deny,
       ).toContain("antigravity:quota-summary");
       expect(runCooldown.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
 
       const staleDuringCooldown = await listSubscription(actor, accountId);
@@ -1536,9 +1533,9 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsage: null,
       });
 
-      // Disabling _antigravitySandboxSubscriptionUsage ignores webhooks and rolls back immediately to direct reads.
+      // Disabling _sandboxSubscriptionUsage ignores webhooks and rolls back immediately to direct reads.
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: false,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
       });
       await expect(
         publishUsage(run2.execution.firewallToken, {
@@ -1573,8 +1570,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       mockNow(start);
       const { actor, tokens, ephemeralUrl } =
         await setupAntigravityRunEnvironment({
-          enableAntigravitySubscriptionUsage: true,
-          enableCodexSubscriptionUsage: true,
+          enableSandboxSubscriptionUsage: true,
         });
       server.use(
         http.post(ephemeralUrl, () => {

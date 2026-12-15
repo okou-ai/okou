@@ -159,7 +159,7 @@ const readAntigravityUsage$ = command(
       featureSwitchContext: args.featureSwitchContext,
     };
     const useEphemeral = isFeatureEnabled(
-      FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
+      FeatureSwitchKey.SandboxSubscriptionUsage,
       args.featureSwitchContext,
     );
     const fetchMetadata = (accessToken: string) => {
@@ -746,24 +746,18 @@ const refreshDueSubscriptions$ = command(
         request.featureSwitchContext ??
         (await get(userFeatureSwitchContext(request.orgId, request.userId)));
       signal.throwIfAborted();
+      const sandboxUsageEnabled = isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      );
       if (hasCodexCandidates) {
-        codexMode = isFeatureEnabled(
-          FeatureSwitchKey.SandboxSubscriptionUsage,
-          featureSwitchContext,
-        )
-          ? "ephemeral"
-          : "direct";
+        codexMode = sandboxUsageEnabled ? "ephemeral" : "direct";
       }
       if (hasAntigravityCandidates) {
-        antigravityMode = isFeatureEnabled(
-          FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
-          featureSwitchContext,
-        )
-          ? "ephemeral"
-          : "direct";
+        antigravityMode = sandboxUsageEnabled ? "ephemeral" : "direct";
       }
       const ephemeralRunnerTargets =
-        codexMode === "ephemeral" || antigravityMode === "ephemeral"
+        sandboxUsageEnabled && (hasCodexCandidates || hasAntigravityCandidates)
           ? await set(selectOfficialEphemeralRunnerTargets$, signal)
           : undefined;
 

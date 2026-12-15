@@ -26,7 +26,6 @@ export interface AdmittedExecutionFacts {
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
-    readonly [FeatureSwitchKey.AntigravitySandboxSubscriptionUsage]: boolean;
   };
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;

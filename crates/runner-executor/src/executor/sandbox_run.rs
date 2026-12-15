@@ -2488,10 +2488,11 @@ fn should_observe_subscription_usage(
 ) -> bool {
     let flag_enabled =
         |key: &str| feature_flags.and_then(|flags| flags.get(key)).copied() == Some(true);
-    (cli_agent_type == "codex" && flag_enabled("_sandboxSubscriptionUsage"))
-        || (cli_agent_type == "antigravity"
-            && flag_enabled("_antigravitySandboxSubscriptionUsage")
-            && flag_enabled("_refreshSubscriptionUsage"))
+    if !flag_enabled("_sandboxSubscriptionUsage") {
+        return false;
+    }
+    cli_agent_type == "codex"
+        || (cli_agent_type == "antigravity" && flag_enabled("_refreshSubscriptionUsage"))
 }
 
 #[cfg(test)]
@@ -2501,30 +2502,27 @@ mod subscription_usage_observation_tests {
     use super::should_observe_subscription_usage;
 
     #[test]
-    fn codex_observation_depends_only_on_codex_switch() {
+    fn codex_observation_depends_only_on_sandbox_subscription_usage_switch() {
         let on = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
         let off = HashMap::from([("_sandboxSubscriptionUsage".to_string(), false)]);
-        let agy_only = HashMap::from([
-            ("_antigravitySandboxSubscriptionUsage".to_string(), true),
-            ("_refreshSubscriptionUsage".to_string(), true),
-        ]);
+        let refresh_only = HashMap::from([("_refreshSubscriptionUsage".to_string(), true)]);
         assert!(should_observe_subscription_usage("codex", Some(&on)));
         assert!(!should_observe_subscription_usage("codex", Some(&off)));
-        assert!(!should_observe_subscription_usage("codex", Some(&agy_only)));
+        assert!(!should_observe_subscription_usage(
+            "codex",
+            Some(&refresh_only)
+        ));
         assert!(!should_observe_subscription_usage("codex", None));
     }
 
     #[test]
-    fn antigravity_observation_requires_dedicated_switch_and_due_flag() {
+    fn antigravity_observation_requires_shared_switch_and_due_flag() {
         let due_and_on = HashMap::from([
-            ("_antigravitySandboxSubscriptionUsage".to_string(), true),
-            ("_refreshSubscriptionUsage".to_string(), true),
-        ]);
-        let not_due = HashMap::from([("_antigravitySandboxSubscriptionUsage".to_string(), true)]);
-        let codex_only = HashMap::from([
             ("_sandboxSubscriptionUsage".to_string(), true),
             ("_refreshSubscriptionUsage".to_string(), true),
         ]);
+        let not_due = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
+        let due_only = HashMap::from([("_refreshSubscriptionUsage".to_string(), true)]);
         assert!(should_observe_subscription_usage(
             "antigravity",
             Some(&due_and_on)
@@ -2535,7 +2533,7 @@ mod subscription_usage_observation_tests {
         ));
         assert!(!should_observe_subscription_usage(
             "antigravity",
-            Some(&codex_only)
+            Some(&due_only)
         ));
         assert!(!should_observe_subscription_usage(
             "claude",

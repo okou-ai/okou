@@ -43,7 +43,6 @@ export enum FeatureSwitchKey {
   WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
   SandboxSubscriptionUsage = "_sandboxSubscriptionUsage",
-  AntigravitySandboxSubscriptionUsage = "_antigravitySandboxSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",

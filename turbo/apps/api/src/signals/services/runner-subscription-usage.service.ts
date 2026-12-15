@@ -50,11 +50,6 @@ type SupportedWebhookProviderType =
   typeof CODEX_PROVIDER_TYPE | typeof ANTIGRAVITY_PROVIDER_TYPE;
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
 
-interface EndpointBinding {
-  readonly providerType: SupportedWebhookProviderType;
-  readonly featureSwitch: FeatureSwitchKey;
-}
-
 interface EligibleRunScope {
   readonly orgId: string;
   readonly userId: string;
@@ -89,19 +84,10 @@ type ParsedUsageObservation =
       readonly effectiveObservedAtMs: number;
     };
 
-function resolveEndpointBinding(
+function resolveEndpointProviderType(
   endpoint: WebhookSubscriptionUsageRequest["endpoint"],
-): EndpointBinding {
-  if (endpoint === "usage") {
-    return {
-      providerType: CODEX_PROVIDER_TYPE,
-      featureSwitch: FeatureSwitchKey.SandboxSubscriptionUsage,
-    };
-  }
-  return {
-    providerType: ANTIGRAVITY_PROVIDER_TYPE,
-    featureSwitch: FeatureSwitchKey.AntigravitySandboxSubscriptionUsage,
-  };
+): SupportedWebhookProviderType {
+  return endpoint === "usage" ? CODEX_PROVIDER_TYPE : ANTIGRAVITY_PROVIDER_TYPE;
 }
 
 function resolveEffectiveObservedAtMs(
@@ -494,12 +480,14 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
-    const binding = resolveEndpointBinding(args.body.endpoint);
+    const expectedProviderType = resolveEndpointProviderType(
+      args.body.endpoint,
+    );
     const scope = await set(
       loadEligibleRunScope$,
       {
         firewallAuth: args.auth,
-        expectedProviderType: binding.providerType,
+        expectedProviderType,
         expectedAccountId: args.body.accountId,
       },
       signal,
@@ -512,7 +500,12 @@ export const publishSubscriptionUsageWebhook$ = command(
       userFeatureSwitchContext(scope.orgId, scope.userId),
     );
     signal.throwIfAborted();
-    if (!isFeatureEnabled(binding.featureSwitch, featureSwitchContext)) {
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      )
+    ) {
       return { status: "ignored" };
     }
 
