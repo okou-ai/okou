@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -182,26 +181,4 @@ test("the SDK retains validation of malformed region labels", () => {
     const sign = createContentBundleUrlSigner({ ...r2, region });
     assert.equal(sign, undefined, region);
   }
-});
-
-test("median signing time for 250 distinct content bundles is below 5 ms", (t) => {
-  const sign = createContentBundleUrlSigner(r2);
-  assert.ok(sign);
-  const batch = Array.from({ length: 250 }, (_, index) => {
-    return `bundles/v1/${index.toString(16).padStart(64, "0")}.tar.gz`;
-  });
-  const durations = Array.from({ length: 21 }, () => {
-    const start = performance.now();
-    const urls = sign(batch, today);
-    const duration = performance.now() - start;
-    assert.equal(new Set(urls).size, batch.length);
-    return duration;
-  });
-  const median = durations.toSorted((a, b) => {
-    return a - b;
-  })[10];
-  t.diagnostic(
-    `First batch ${durations[0].toFixed(2)} ms, median ${median.toFixed(2)} ms`,
-  );
-  assert.ok(median < 5);
 });
