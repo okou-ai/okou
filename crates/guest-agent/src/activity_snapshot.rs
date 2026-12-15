@@ -61,7 +61,11 @@ pub struct ActivitySnapshot {
 /// (`U+0000`) which PostgreSQL rejects in `jsonb`. Rust `char` values are
 /// guaranteed to exclude UTF-16 surrogates.
 pub fn bounded_text(value: &str, limit: usize) -> String {
-    value.chars().filter(|&ch| ch != '\0').take(limit).collect()
+    non_nul_chars(value).take(limit).collect()
+}
+
+fn non_nul_chars(value: &str) -> impl Iterator<Item = char> {
+    value.chars().filter(|&ch| ch != '\0')
 }
 
 fn is_redacted_key(key: &str) -> bool {
@@ -124,23 +128,30 @@ fn excerpt_value(value: Option<&Value>) -> String {
     }
 }
 
-fn public_tool_result(content: Option<&Value>) -> String {
-    match content {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(parts)) => parts
-            .iter()
-            .filter_map(|part| {
-                let obj = part.as_object()?;
-                if obj.get("type")?.as_str()? == "text" {
-                    obj.get("text")?.as_str().map(str::to_owned)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
+fn tool_result_excerpt(content: Option<&Value>) -> String {
+    let Some(Value::Array(parts)) = content else {
+        return text_field(content);
+    };
+    let texts = parts.iter().filter_map(|part| {
+        if part.get("type")?.as_str()? != "text" {
+            return None;
+        }
+        part.get("text")?.as_str()
+    });
+    let mut excerpt = String::new();
+    let mut remaining = ACTIVITY_EXCERPT_LIMIT;
+    // Prefix each text part, even an empty one, then skip the first separator.
+    for chunk in texts.flat_map(|text| ["\n", text]).skip(1) {
+        excerpt.reserve(chunk.len().min(remaining));
+        for ch in non_nul_chars(chunk) {
+            excerpt.push(ch);
+            remaining -= 1;
+            if remaining == 0 {
+                return excerpt;
+            }
+        }
     }
+    excerpt
 }
 
 fn text_field(value: Option<&Value>) -> String {
@@ -156,17 +167,16 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                    kind: ActivityEntryKind,
                    name: Option<&Value>,
                    call_id: Option<&Value>,
-                   value: Option<&Value>| {
-        let content = excerpt_value(value);
+                   excerpt: String| {
         let name_is_str = name.and_then(Value::as_str).is_some();
-        if !content.is_empty() || name_is_str {
+        if !excerpt.is_empty() || name_is_str {
             entries.push(ActivityEntry {
                 sequence,
                 index,
                 kind,
                 name: bounded_text(&text_field(name), ACTIVITY_NAME_LIMIT),
                 call_id: bounded_text(&text_field(call_id), ACTIVITY_CALL_ID_LIMIT),
-                excerpt: content,
+                excerpt,
             });
             if entries.len() > ACTIVITY_ENTRY_LIMIT {
                 entries.remove(0);
@@ -200,7 +210,7 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Message,
                     None,
                     None,
-                    block.get("text"),
+                    excerpt_value(block.get("text")),
                 );
             } else if event_type == "assistant" && block_type == "tool_use" {
                 add(
@@ -208,16 +218,15 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Tool,
                     block.get("name"),
                     block.get("id"),
-                    block.get("input"),
+                    excerpt_value(block.get("input")),
                 );
             } else if block_type == "tool_result" {
-                let content = Value::String(public_tool_result(block.get("content")));
                 add(
                     index,
                     ActivityEntryKind::Result,
                     None,
                     block.get("tool_use_id"),
-                    Some(&content),
+                    tool_result_excerpt(block.get("content")),
                 );
             }
         }
@@ -231,7 +240,13 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
         let item_type = item.get("type").and_then(Value::as_str);
         match item_type {
             Some("agent_message") if item.get("text").and_then(Value::as_str).is_some() => {
-                add(0, ActivityEntryKind::Message, None, None, item.get("text"));
+                add(
+                    0,
+                    ActivityEntryKind::Message,
+                    None,
+                    None,
+                    excerpt_value(item.get("text")),
+                );
             }
             Some("command_execution") => {
                 let name = Value::String("command".to_string());
@@ -240,7 +255,7 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Tool,
                     Some(&name),
                     item.get("id"),
-                    item.get("command"),
+                    excerpt_value(item.get("command")),
                 );
             }
             Some("mcp_tool_call" | "function_call") => {
@@ -250,7 +265,7 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Tool,
                     name,
                     item.get("id"),
-                    item.get("arguments"),
+                    excerpt_value(item.get("arguments")),
                 );
             }
             Some("function_call_output") => {
@@ -259,7 +274,7 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Result,
                     item.get("name"),
                     item.get("id"),
-                    item.get("output"),
+                    excerpt_value(item.get("output")),
                 );
             }
             Some("web_search") => {
@@ -269,7 +284,7 @@ fn project_event(sequence: u32, event: &Value) -> Vec<ActivityEntry> {
                     ActivityEntryKind::Tool,
                     Some(&name),
                     item.get("id"),
-                    item.get("query"),
+                    excerpt_value(item.get("query")),
                 );
             }
             _ => {}
@@ -511,5 +526,34 @@ mod tests {
         assert_eq!(snap.entries[1].excerpt, "README.md");
         let serialized = serde_json::to_string(&snap).unwrap();
         assert!(!serialized.contains("PRIVATE_"));
+    }
+
+    #[test]
+    fn tool_result_parts_match_the_same_text_at_the_excerpt_limit() {
+        let snapshot = |content: Value| {
+            let mut store = ActivitySnapshotStore::new(None);
+            store.record_event(
+                7,
+                &json!({
+                    "type": "user",
+                    "message": { "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "call-1",
+                        "content": content
+                    }] }
+                }),
+            );
+            store.snapshot()
+        };
+        let prefix = "界".repeat(ACTIVITY_EXCERPT_LIMIT - 3);
+        let parts = snapshot(json!([
+            { "type": "text", "text": prefix },
+            { "type": "image", "text": "ignored" },
+            { "type": "text", "text": "" },
+            { "type": "text", "text": "\0🦀tail" },
+            { "type": "text", "text": "x".repeat(1024 * 1024) }
+        ]));
+        assert_eq!(parts.entries[0].excerpt, format!("{prefix}\n\n🦀"));
+        assert_eq!(parts, snapshot(json!(format!("{prefix}\n\n\0🦀tail"))));
     }
 }
