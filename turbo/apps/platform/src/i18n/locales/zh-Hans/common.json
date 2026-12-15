@@ -5090,15 +5090,21 @@
     "unavailable": "此设备不可用。",
     "usage": {
       "browser": "浏览器",
+      "computer": "Computer",
+      "computerEgress": "Computer 公网出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直连",
       "diskUsed": "已用磁盘",
       "download": "↓ 下行",
       "load": "负载",
       "memoryUsage": "内存使用率",
       "memoryUsed": "已用内存",
       "network": "网络",
+      "relay": "中继",
+      "relayNode": "中继节点",
       "unavailable": "暂时无法获取资源信息",
+      "unknownLocation": "未知",
       "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"

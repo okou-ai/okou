@@ -22,6 +22,7 @@ import {
   createNodeWebRtcTokens,
   publishComputerUsePipeWake,
 } from "../external/realtime";
+import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
@@ -223,6 +224,12 @@ const resolveNodeAccess$ = command(
     }
   },
 );
+
+const relayCityInner$ = command(({ get, set }, _signal: AbortSignal) => {
+  const { colo, locale } = get(queryOf(nodeTunnelContract.relayCity));
+  set(setResHeader$, "Cache-Control", "private, max-age=86400");
+  return { status: 200 as const, body: { city: relayCity(colo, locale) } };
+});
 
 const keysInner$ = command(({ set }, _signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "public, max-age=300");
@@ -680,6 +687,17 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
     handler: authRoute(nodeTunnelAuth, delegateInner$),
   },
   { route: nodeTunnelContract.keys, handler: keysInner$ },
+  {
+    route: nodeTunnelContract.relayCity,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      relayCityInner$,
+    ),
+  },
   {
     route: nodeTunnelContract.createTicket,
     handler: authRoute(nodeTunnelAuth, createTicketInner$),

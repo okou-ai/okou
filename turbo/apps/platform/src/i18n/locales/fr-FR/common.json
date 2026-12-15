@@ -5181,15 +5181,21 @@
     "unavailable": "Cet appareil est indisponible.",
     "usage": {
       "browser": "Navigateur",
+      "computer": "Computer",
+      "computerEgress": "Sortie Internet de l’ordinateur",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilisation du processeur",
+      "direct": "Directe",
       "diskUsed": "Disque utilisé",
       "download": "↓ Réception",
       "load": "Charge",
       "memoryUsage": "Utilisation de la mémoire",
       "memoryUsed": "Mémoire utilisée",
       "network": "Réseau",
+      "relay": "Relais",
+      "relayNode": "Nœud relais",
       "unavailable": "Ressources indisponibles",
+      "unknownLocation": "Inconnu",
       "upload": "↑ Envoi"
     },
     "wholeOrganization": "Toute l’organisation"

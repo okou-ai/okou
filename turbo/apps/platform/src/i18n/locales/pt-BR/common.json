@@ -5181,15 +5181,21 @@
     "unavailable": "Este dispositivo está indisponível.",
     "usage": {
       "browser": "Navegador",
+      "computer": "Computer",
+      "computerEgress": "Saída de internet do computador",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso da CPU",
+      "direct": "Direta",
       "diskUsed": "Disco usado",
       "download": "↓ Recebimento",
       "load": "Carga",
       "memoryUsage": "Uso de memória",
       "memoryUsed": "Memória usada",
       "network": "Rede",
+      "relay": "Retransmissão",
+      "relayNode": "Nó de retransmissão",
       "unavailable": "Recursos indisponíveis",
+      "unknownLocation": "Desconhecido",
       "upload": "↑ Envio"
     },
     "wholeOrganization": "Toda a organização"

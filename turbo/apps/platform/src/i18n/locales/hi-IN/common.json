@@ -5121,15 +5121,21 @@
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
       "browser": "ब्राउज़र",
+      "computer": "Computer",
+      "computerEgress": "कंप्यूटर का इंटरनेट निकास",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
+      "direct": "सीधा",
       "diskUsed": "इस्तेमाल की गई डिस्क",
       "download": "↓ डाउनलोड",
       "load": "लोड",
       "memoryUsage": "मेमोरी उपयोग",
       "memoryUsed": "इस्तेमाल की गई मेमोरी",
       "network": "नेटवर्क",
+      "relay": "रिले",
+      "relayNode": "रिले नोड",
       "unavailable": "संसाधन उपलब्ध नहीं हैं",
+      "unknownLocation": "अज्ञात",
       "upload": "↑ अपलोड"
     },
     "wholeOrganization": "पूरा संगठन"
