@@ -76,16 +76,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerTrayCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
+      "Browse website examples by purpose and search them in the composer tray.",
     enabled: false,
   },
   [FeatureSwitchKey.Computers]: {

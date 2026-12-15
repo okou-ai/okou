@@ -14,7 +14,6 @@ import {
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
-  openTemplateRecommendations,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 
 const context = testContext();
@@ -25,7 +24,6 @@ async function setupWebsitePage() {
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]: true,
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
     },
   });
@@ -36,34 +34,23 @@ async function openWebsite() {
   return await within(panel).findByRole("region", { name: "Website examples" });
 }
 
-test.each([
-  { tray: true, website: false },
-  { tray: false, website: true },
-])(
-  "Website offers plain templates with tray=$tray and website categories=$website",
-  async ({ tray, website }) => {
-    mockTemplateChat();
-    await setupPage({
-      context,
-      path: "/",
-      featureSwitches: {
-        [FeatureSwitchKey.ComposerTrayCategories]: tray,
-        [FeatureSwitchKey.ComposerWebsiteCategories]: website,
-      },
-    });
-    const picker = tray
-      ? await openCreateTab("Website")
-      : await openTemplateRecommendations("Website");
-    const template = await within(picker).findByLabelText(
-      "Use template Blueprint Grid",
-    );
-    expect(
-      within(picker).queryByRole("tablist", { name: "Website purpose" }),
-    ).not.toBeInTheDocument();
-    click(template);
-    await expectInlineTemplate("Blueprint Grid");
-  },
-);
+test("Website offers plain templates when website categories are off", async () => {
+  mockTemplateChat();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerWebsiteCategories]: false },
+  });
+  const picker = await openCreateTab("Website");
+  const template = await within(picker).findByLabelText(
+    "Use template Blueprint Grid",
+  );
+  expect(
+    within(picker).queryByRole("tablist", { name: "Website purpose" }),
+  ).not.toBeInTheDocument();
+  click(template);
+  await expectInlineTemplate("Blueprint Grid");
+});
 
 test("the purpose filters use the catalog's covers, full previews and template IDs", async () => {
   const chat = mockTemplateChat();
@@ -76,8 +63,6 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await fill(editor, "Make it bilingual.");
   const gallery = await openWebsite();
   await within(gallery).findByText("Court and lesson booking");
-  // The purposes and the search narrow the examples from the panel's first
-  // line, under Create's type tabs rather than the capability tabs.
   expect(
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
   ).toBeInTheDocument();

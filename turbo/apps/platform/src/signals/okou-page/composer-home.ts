@@ -227,7 +227,7 @@ function createRememberedCreationTaskSignals(
  * Whether the open tray offers its capability's kinds as tabs. Opening Create
  * or Workflow as a whole offers them; opening one of their kinds directly, from
  * a card's choice or a type the slash search found, keeps the tray to that
- * kind. Only the tray without capability tabs reads it.
+ * kind.
  */
 function createKindTabsSignals() {
   const internalOffered$ = state(true);

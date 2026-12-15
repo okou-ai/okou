@@ -5,7 +5,6 @@ import {
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   userTemplatesContract,
   type UserTemplateCatalogEntry,
@@ -21,7 +20,6 @@ import {
   createTemplateGalleryHelpers,
   THREAD_ID,
   openCreateTab,
-  openTemplateRecommendations,
   expectInlineTemplate,
   sendComposerMessage,
 } from "./chat-composer-template-gallery-test-helpers.ts";
@@ -60,7 +58,6 @@ async function library(
   category: Category,
   options: {
     entries?: UserTemplateCatalogEntry[];
-    trayCategories?: boolean;
     fail?: "list" | "edit" | (() => boolean);
   } = {},
 ) {
@@ -114,15 +111,9 @@ async function library(
   await setupPage({
     context,
     path: "/chats/" + THREAD_ID,
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]:
-        options.trayCategories ?? false,
-    },
   });
   const user = userEvent.setup({ delay: null });
-  const picker = options.trayCategories
-    ? await openCreateTab(category)
-    : await openTemplateRecommendations(category);
+  const picker = await openCreateTab(category);
   return { picker, user, chat };
 }
 const button = (root: HTMLElement, name: string | RegExp) => {
@@ -151,7 +142,6 @@ test("Custom shows only my documents and returns to All after I delete the last 
     canManage: false,
   };
   const { picker } = await library("Document", {
-    trayCategories: true,
     entries: [{ ...brand, visibility: "organization" }, shared, board],
   });
   const shelf = within(picker);
@@ -300,7 +290,7 @@ test("chat-composer-custom-templates-006 Switching the creation type scopes the 
     ],
   });
   await within(picker).findByText(board.title);
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  const types = await screen.findByRole("tablist", { name: "Create" });
   for (const [category, present, absent] of [
     ["Document", brand.title, quiet.title],
     ["Image", quiet.title, brand.title],
@@ -322,7 +312,7 @@ test("chat-composer-custom-templates-009 Returning from Website keeps the loaded
     await gate.promise;
     return respond(200, []);
   });
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  const types = await screen.findByRole("tablist", { name: "Create" });
   click(await within(types).findByText("Website"));
   const website = await screen.findByRole("group", {
     name: "Website templates",

@@ -25,7 +25,6 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import {
   chatThreadDraftContract,
@@ -160,14 +159,11 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string, trayCategories = false) {
+async function draft(text: string) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]: trayCategories,
-    },
   });
   const editor = await findComposerEditor();
   await fill(editor, text);
@@ -176,7 +172,7 @@ async function draft(text: string, trayCategories = false) {
 
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief, true);
+  const { chat, editor } = await draft(brief);
   const picker = within(await openCreateTab("Document"));
   const categories = within(
     await picker.findByRole("tablist", { name: "Filter by category" }),
@@ -235,7 +231,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
 });
 
 test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
-  await draft("Keep this draft", true);
+  await draft("Keep this draft");
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
   expect(
@@ -295,7 +291,6 @@ test("chat-composer-document-templates-004 opens the document recommendation pre
 
 test("chat-composer-document-templates-005 attaches Itemized invoice directly from the tray", async () => {
   const editor = await openDocumentTray();
-  expect(screen.queryByLabelText("Filter by category")).not.toBeInTheDocument();
   click(await screen.findByLabelText("Use template Itemized invoice"));
   const attachment = await expectInlineTemplate("Itemized invoice");
   expect(editor).toContainElement(attachment);
