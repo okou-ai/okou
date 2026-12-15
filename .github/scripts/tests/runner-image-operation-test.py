@@ -518,6 +518,12 @@ class ImageOperationTest(unittest.TestCase):
                 gate = next(self.root.glob("vm0-runner-image-*/pr-123/gate"))
                 short = dict(self.environment, IMAGE_FAULT="short-claim-budget")
                 with self.image_call("claim", environment=short) as expired:
+                    # The host budget starts after the SSH fixture launches the
+                    # second claim server. Bound startup separately from exit.
+                    self.wait_for(
+                        lambda: expired.poll() is not None
+                        or len(self.records("claim-servers")) >= 2
+                    )
                     output, error = expired.communicate(timeout=6)
                     self.assertNotEqual(expired.returncode, 0, output + error)
                     self.assertIn("image ownership gate deadline exceeded", error)
