@@ -126,6 +126,62 @@ fn final_input_matches_existing_payload_framing_for_multiple_groups() {
 }
 
 #[test]
+fn inline_archive_sizes_and_writers_reject_repeated_paths() {
+    use inline_archives as archives;
+
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o644,
+        mtime: 1,
+        content: b"decoded".to_vec(),
+    }];
+    let decoded = PreparedInput::new(b"{}".to_vec(), vec![("/mount", &files)]).unwrap();
+    let first = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let other = format!("{STAGED_ARCHIVE_DIR}/b.tar.gz");
+    let manifest = b"{}";
+    for body in [b"x", b"y"] {
+        let sources: [(&str, &[u8]); 3] = [(&first, b"x"), (&other, b"z"), (&first, body)];
+        assert!(archives::encoded_payload_len(sources.into_iter()).is_none());
+        assert!(
+            archives::encoded_ordered_payload_len(manifest.len(), sources.into_iter(), &decoded)
+                .is_none()
+        );
+        assert!(archives::encode_input(manifest, &sources).is_none());
+        assert!(archives::encode_vectored_input(manifest, &sources).is_none());
+        assert!(archives::encode_mixed_input(&sources, &decoded).is_none());
+        assert!(archives::encode_vectored_mixed_input(&sources, &decoded).is_none());
+        assert!(archives::encode_ordered_input(manifest, &sources, &decoded).is_none());
+        assert!(archives::encode_vectored_ordered_input(manifest, &sources, &decoded).is_none());
+    }
+}
+
+#[test]
+fn inline_archive_table_keys_are_paths_even_when_bodies_match() {
+    let first = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let other = format!("{STAGED_ARCHIVE_DIR}/b.tar.gz");
+    let table = |second: &str| {
+        let mut payload = vec![0; 4]; // Archive tag
+        payload.extend_from_slice(&2_u32.to_be_bytes());
+        for path in [first.as_str(), second] {
+            put_bytes(&mut payload, path.as_bytes());
+            put_bytes(&mut payload, b"x");
+        }
+        payload
+    };
+
+    let input = inline_archives::encode_input(b"{}", &[(&first, b"x"), (&other, b"x")]).unwrap();
+    let (_, payload) = split_input(&input).unwrap();
+    assert_eq!(payload, table(&other));
+    let decoded = inline_archives::decode(payload).unwrap();
+    assert_eq!(decoded[first.as_str()], b"x");
+    assert_eq!(decoded[other.as_str()], b"x");
+    assert_eq!(
+        inline_archives::decode(&table(&first)).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
 fn mixed_input_carries_both_source_kinds_within_one_payload_budget() {
     let path = format!("{STAGED_ARCHIVE_DIR}/mixed.tar.gz");
     let files = [StorageFile {
