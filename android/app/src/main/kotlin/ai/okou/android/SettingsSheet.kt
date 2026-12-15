@@ -1058,8 +1058,7 @@ private fun <P : Any> SettingsSheetPageBody(
     val segment = frame.segment
     val release = segment?.predictiveCommit
     val exitOnTop = release != null
-    var heldExitKey by remember(targetId) { mutableStateOf<Any?>(null) }
-    val otherId = underlay?.first ?: outgoing?.pageId ?: heldExitKey
+    val otherId = underlay?.first ?: outgoing?.pageId
     val otherPage = underlay?.second ?: outgoing?.page
     Layout(
         content = {
@@ -1096,25 +1095,24 @@ private fun <P : Any> SettingsSheetPageBody(
                                 Modifier.zIndex(0f).settingsSheetCompactLayer(frame, outgoing)
                             else -> Modifier
                         }
-                    val input =
-                        if (!active && (exitOnTop || entryPage == null)) {
-                            ShareLayerHits { pressed ->
-                                heldExitKey = if (pressed) entryKey else null
-                            }
-                        } else Modifier
                     val maxLifecycle =
                         when {
                             active -> Lifecycle.State.RESUMED
                             underlay != null -> Lifecycle.State.STARTED
                             else -> Lifecycle.State.CREATED
                         }
-                    LiveTransitionLayer(
-                        active = active,
-                        maxLifecycle = maxLifecycle,
-                        modifier = layer.then(input),
-                        content =
-                            entryPage?.let { entry -> @Composable { content(entry, active) } },
-                    )
+                    PassThroughExitingLayer(
+                        passThrough = !active && exitOnTop,
+                        modifier = layer,
+                    ) {
+                        LiveTransitionLayer(
+                            active = active,
+                            maxLifecycle = maxLifecycle,
+                            modifier = Modifier,
+                            content =
+                                entryPage?.let { entry -> @Composable { content(entry, active) } },
+                        )
+                    }
                 }
             }
         },

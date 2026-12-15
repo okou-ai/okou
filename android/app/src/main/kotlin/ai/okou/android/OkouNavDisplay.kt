@@ -37,8 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
@@ -71,7 +69,6 @@ private const val SharedAxisExitTravelFraction = 0.08f
 private const val ImageViewerScale = 0.98f
 private const val PredictivePopScale = 0.88f
 private const val PredictivePopShiftFraction = 0.04f
-private const val ExitingLayerHitOffsetPx = 100_000
 
 internal enum class WorkspacePageMotion {
     Standard,
@@ -223,43 +220,20 @@ private class OkouDecoratedScene<T : Any>(
             remember(sceneKey, layerState, parentInteractive) {
                 { parentInteractive() && sceneKey == layerState.currentSceneKey }
             }
-        Layout(
-            modifier =
-                Modifier.fillMaxSize().drawWithContent {
-                    if (isExiting) {
-                        translate(left = -ExitingLayerHitOffsetPx.toFloat()) {
-                            this@drawWithContent.drawContent()
-                        }
-                    } else {
-                        drawContent()
-                    }
-                },
-            content = {
-                LiveTransitionLayer(
-                    active = isCurrent,
-                    maxLifecycle = maxLifecycle,
-                    modifier = layerModifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                    parentLifecycleOwner = layerState.hostLifecycleOwner,
-                ) {
-                    val sceneLifecycleOwner = LocalLifecycleOwner.current
-                    CompositionLocalProvider(
-                        LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
-                        LocalOkouParentInteractive provides sceneInteractiveCheck,
-                        content = renderedDelegate.content,
-                    )
-                }
-            },
-        ) { measurables, constraints ->
-            val placeables = measurables.map { it.measure(constraints) }
-            val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
-            val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
-            layout(width, height) {
-                // Place exiting scenes off-screen for hit testing while translating them back
-                // during draw, so AnimatedContent skips the departing layer on touch without
-                // unplacing children or breaking hardware/software draw passes.
-                val x = if (isExiting) ExitingLayerHitOffsetPx else 0
-                placeables.forEach { it.place(x, 0) }
+        PassThroughExitingLayer(passThrough = isExiting, modifier = Modifier.fillMaxSize()) {
+            LiveTransitionLayer(
+                active = isCurrent,
+                maxLifecycle = maxLifecycle,
+                modifier = layerModifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+                parentLifecycleOwner = layerState.hostLifecycleOwner,
+            ) {
+                val sceneLifecycleOwner = LocalLifecycleOwner.current
+                CompositionLocalProvider(
+                    LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
+                    LocalOkouParentInteractive provides sceneInteractiveCheck,
+                    content = renderedDelegate.content,
+                )
             }
         }
     }

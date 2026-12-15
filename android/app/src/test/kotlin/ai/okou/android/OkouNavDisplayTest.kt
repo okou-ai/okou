@@ -399,8 +399,8 @@ internal class OkouNavDisplayTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            // Mid-Push (0 -> 1): predictive back waits for the Push to settle without corrupting
-            // foreground state, cancels cleanly, and works once settled.
+            // Mid-Push (0 -> 1): starting predictive back keeps page 1 as foreground, shrinks it
+            // over a STARTED underlay, and cancels cleanly.
             compose.runOnIdle {
                 backStack = listOf(0, 1)
                 Snapshot.sendApplyNotifications()
@@ -416,9 +416,17 @@ internal class OkouNavDisplayTest {
                 )
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+            val midPushDragged = pageBounds("nav-page-1")
+            assertTrue(
+                "Expected page 1 to shrink from $fullBounds during mid-push back, saw $midPushDragged",
+                midPushDragged.width < fullBounds.width,
+            )
             assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
+            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
+            assertEquals(false, interactiveByPage[0])
 
             compose.runOnIdle {
                 backInput.backCancelled()
@@ -429,33 +437,8 @@ internal class OkouNavDisplayTest {
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
             assertEquals(listOf(0, 1), backStack)
 
-            // Once settled, predictive back shrinks page 1 and reveals a STARTED underlay.
-            compose.runOnIdle {
-                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-                backInput.backProgressed(
-                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.6f),
-                )
-                Snapshot.sendApplyNotifications()
-            }
-            compose.mainClock.advanceTimeBy(32)
-            val settledDragged = pageBounds("nav-page-1")
-            assertTrue(
-                "Expected settled page 1 to shrink from $fullBounds, saw $settledDragged",
-                settledDragged.width < fullBounds.width,
-            )
-            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
-            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
-            assertEquals(false, interactiveByPage[0])
-            compose.runOnIdle {
-                backInput.backCancelled()
-                Snapshot.sendApplyNotifications()
-            }
-            compose.mainClock.advanceTimeBy(300)
-            assertEquals(fullBounds, pageBounds("nav-page-1"))
-            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
-
-            // Mid-Pop (2 -> 1): predictive back keeps page 1 as foreground instead of reverting to
-            // exiting page 2, and commits Back cleanly to page 0.
+            // Mid-Pop (2 -> 1): starting predictive back keeps page 1 as foreground instead of
+            // reverting to exiting page 2, reveals page 0 at STARTED, and commits cleanly to 0.
             compose.runOnIdle {
                 backStack = listOf(0, 1, 2)
                 Snapshot.sendApplyNotifications()
@@ -478,9 +461,17 @@ internal class OkouNavDisplayTest {
                 )
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+            val midPopDragged = pageBounds("nav-page-1")
+            assertTrue(
+                "Expected page 1 to shrink from $fullBounds during mid-pop back, saw $midPopDragged",
+                midPopDragged.width < fullBounds.width,
+            )
             assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
+            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
+            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
 
             compose.runOnIdle {
                 backInput.backCompleted()
