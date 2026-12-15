@@ -424,46 +424,6 @@ const findInputFileRow$ = command(
   },
 );
 
-const ensureInputFileRow$ = command(
-  async (
-    { set },
-    args: CanonicalInputFileArgs & { readonly id: string },
-    signal: AbortSignal,
-  ): Promise<InputFileRow> => {
-    const existing = await set(
-      findInputFileRow$,
-      { id: args.id, userId: args.userId },
-      signal,
-    );
-    if (existing) {
-      return existing;
-    }
-    const location = await set(
-      allocatePrivateArtifact$,
-      {
-        id: args.id,
-        userId: args.userId,
-        orgId: args.orgId,
-        filename: args.filename,
-        contentType: args.contentType,
-        size: args.size ?? 0,
-      },
-      signal,
-    );
-    return {
-      id: location.id,
-      orgId: args.orgId,
-      ownerUserId: args.userId,
-      storageKey: location.key,
-      filename: args.filename,
-      contentType: args.contentType,
-      sizeBytes: null,
-      checksumSha256: null,
-      deletedAt: null,
-    };
-  },
-);
-
 /** Read and upload the provider response; no database mutation occurs here. */
 export const storeCanonicalInputFile$ = command(
   async (
@@ -638,7 +598,34 @@ export const prepareCanonicalInputFile$ = command(
         },
       };
     }
-    const asset = await set(ensureInputFileRow$, { ...args, id }, signal);
+    let asset: InputFileRow;
+    if (existing) {
+      asset = existing;
+    } else {
+      const location = await set(
+        allocatePrivateArtifact$,
+        {
+          id,
+          userId: args.userId,
+          orgId: args.orgId,
+          filename: args.filename,
+          contentType: args.contentType,
+          size: args.size ?? 0,
+        },
+        signal,
+      );
+      asset = {
+        id: location.id,
+        orgId: args.orgId,
+        ownerUserId: args.userId,
+        storageKey: location.key,
+        filename: args.filename,
+        contentType: args.contentType,
+        sizeBytes: null,
+        checksumSha256: null,
+        deletedAt: null,
+      };
+    }
     if (asset.sizeBytes !== null) {
       return {
         kind: "complete",

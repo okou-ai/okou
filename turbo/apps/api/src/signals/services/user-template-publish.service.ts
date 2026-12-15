@@ -14,17 +14,19 @@ import {
 import type { UserTemplateManifest } from "@okouai/db/jsonb-contracts/user-template";
 import { userTemplates } from "@okouai/db/schema/user-template";
 
-import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import {
   checkTemplatePages,
-  loadTemplatePackage$,
-  resolveTemplateUploads$,
+  checkTemplateSource,
+  publishValidatedTemplatePackage$,
+  resolveRequiredTemplateUploads$,
+  templateRejected,
   type ResolvedUpload,
   type TemplatePackageLimits,
+  type TemplateRejected,
 } from "./template-package.service";
-import { publishTemplateGuidanceBundle$ } from "./template-guidance-bundle.service";
+import type { UserTemplateRow } from "./user-template-data.service";
 
 /**
  * The size ceilings are the template's, not the kind's, so only the required
@@ -45,14 +47,12 @@ function checkSource(
   kind: PublishUserTemplateBody["kind"],
   source: ResolvedUpload,
 ): string | null {
-  const accepted = USER_TEMPLATE_SOURCE_CONTENT_TYPES[kind];
-  if (!accepted.includes(source.contentType)) {
-    return `The source file for a ${kind} template must be one of: ${accepted.join(", ")}`;
-  }
-  if (source.sizeBytes > MAX_USER_TEMPLATE_SOURCE_BYTES) {
-    return `The source file must be ${MAX_USER_TEMPLATE_SOURCE_BYTES.toString()} bytes or smaller`;
-  }
-  return null;
+  return checkTemplateSource(source, {
+    accepted: USER_TEMPLATE_SOURCE_CONTENT_TYPES[kind],
+    maxBytes: MAX_USER_TEMPLATE_SOURCE_BYTES,
+    typeLabel: `The source file for a ${kind} template`,
+    sizeLabel: "The source file",
+  });
 }
 
 /**
@@ -194,15 +194,8 @@ function publishedManifest(
 }
 
 type PublishResult =
-  | { readonly kind: "published"; readonly templateId: string }
-  | {
-      readonly kind: "rejected";
-      readonly response: ReturnType<typeof badRequestMessage>;
-    };
-
-function rejected(message: string): PublishResult {
-  return { kind: "rejected", response: badRequestMessage(message) };
-}
+  | { readonly kind: "published"; readonly row: UserTemplateRow }
+  | TemplateRejected;
 
 /**
  * Turn a finished reverse run into a ready template.
@@ -233,19 +226,15 @@ export const publishUserTemplate$ = command(
       ...exampleFileIds,
       body.packageFileId,
     ];
-    const uploads = await set(
-      resolveTemplateUploads$,
+    const resolved = await set(
+      resolveRequiredTemplateUploads$,
       { ownerUserId: args.ownerUserId, orgId: args.orgId, ids },
       signal,
     );
-    signal.throwIfAborted();
-
-    const missing = ids.find((id) => {
-      return !uploads.has(id);
-    });
-    if (missing) {
-      return rejected(`Uploaded file not found: ${missing}`);
+    if (resolved.kind === "rejected") {
+      return resolved;
     }
+    const { uploads } = resolved;
     // Non-null: every id was just proven present.
     const source = uploads.get(body.sourceFileId)!;
     const packageUpload = uploads.get(body.packageFileId)!;
@@ -258,44 +247,28 @@ export const publishUserTemplate$ = command(
       return uploads.get(id)!;
     });
 
-    const sourceError = checkSource(body.kind, source);
-    if (sourceError) {
-      return rejected(sourceError);
-    }
-    const pageError = checkPagesFor(body.kind, pages);
-    if (pageError) {
-      return rejected(pageError);
-    }
-    const coverError = cover === undefined ? null : checkCover(cover);
-    if (coverError) {
-      return rejected(coverError);
-    }
-    const exampleError = checkTemplatePages(examples, {
-      contentType: USER_TEMPLATE_PAGE_CONTENT_TYPE,
-      maxPageBytes: MAX_USER_TEMPLATE_PAGE_BYTES,
-      maxTotalBytes: MAX_USER_TEMPLATE_TOTAL_PAGE_BYTES,
-      item: "Example",
-    });
-    if (exampleError) {
-      return rejected(exampleError);
+    const validationError =
+      checkSource(body.kind, source) ??
+      checkPagesFor(body.kind, pages) ??
+      (cover === undefined ? null : checkCover(cover)) ??
+      checkTemplatePages(examples, {
+        contentType: USER_TEMPLATE_PAGE_CONTENT_TYPE,
+        maxPageBytes: MAX_USER_TEMPLATE_PAGE_BYTES,
+        maxTotalBytes: MAX_USER_TEMPLATE_TOTAL_PAGE_BYTES,
+        item: "Example",
+      });
+    if (validationError) {
+      return templateRejected(validationError);
     }
 
-    const packageResult = await set(
-      loadTemplatePackage$,
+    const publishedPackage = await set(
+      publishValidatedTemplatePackage$,
       { upload: packageUpload, limits: packageLimitsFor(body.kind) },
       signal,
     );
-    signal.throwIfAborted();
-    if (packageResult.kind === "rejected") {
-      return rejected(packageResult.message);
+    if (publishedPackage.kind === "rejected") {
+      return publishedPackage;
     }
-
-    const guidanceBundle = await set(
-      publishTemplateGuidanceBundle$,
-      packageResult.files,
-      signal,
-    );
-    signal.throwIfAborted();
     const currentTime = nowDate();
     const [created] = await db
       .insert(userTemplates)
@@ -306,7 +279,7 @@ export const publishUserTemplate$ = command(
         sourceStorageKey: source.storageKey,
         sourceFilename: source.filename,
         manifest: publishedManifest(body, pages, cover, examples),
-        guidanceBundle,
+        guidanceBundle: publishedPackage.guidanceBundle,
         createdBy: args.ownerUserId,
         updatedBy: args.ownerUserId,
         createdAt: currentTime,
@@ -318,6 +291,6 @@ export const publishUserTemplate$ = command(
       throw new Error("Failed to create the user template");
     }
 
-    return { kind: "published", templateId: created.id };
+    return { kind: "published", row: created };
   },
 );

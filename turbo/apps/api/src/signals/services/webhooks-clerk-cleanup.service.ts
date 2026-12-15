@@ -28,23 +28,18 @@ import { cancelClerkDeletedOwnerRuns$ } from "./agent-run-cancellation.service";
 import {
   cancelClerkBannedUserRuns$,
   type DeletedOwner,
-  type ReleasedRunSlot,
 } from "./agent-run-terminal-transition.service";
-import { cancelEmptyUsagePackSubscription$ } from "./billing-downgrade.service";
 import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
+import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
-import { cleanupOrgMemberResources$ } from "./org-member-cleanup.service";
 import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
-import { removeUsagePackMemberAllocation$ } from "./usage-pack-allocation-change.service";
-import { refundUsagePackMemberCredits$ } from "./usage-pack-credit-refund.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.service";
 
 const L = logger("WebhookClerkCleanup");
-type SlotsReleased = (slots: readonly ReleasedRunSlot[]) => void;
 
 async function publishCancelBestEffort(
   runnerGroup: string | null,
@@ -241,9 +236,8 @@ function queueFallbackStripeSubscriptionCleanup(
   targets.cancelAtPeriodEndSubscriptionIds.add(subscriptionId);
 }
 
-export const cleanupClerkDeletedOrg$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<void> => {
-    const owner = { kind: "organization", orgId } as const;
+const cleanupClerkDeletedOwner$ = command(
+  async ({ set }, owner: DeletedOwner, signal: AbortSignal): Promise<void> => {
     await set(deleteTeamsOwnerAccounts$, owner, signal);
     await set(deleteFeishuOwnerAccounts$, owner, signal);
     await set(deleteWechatOwnerData$, owner, signal);
@@ -254,6 +248,16 @@ export const cleanupClerkDeletedOrg$ = command(
     await set(eraseOnboardingDrafts$, owner);
     signal.throwIfAborted();
     await set(deletePersonalInstructions$, owner, signal);
+  },
+);
+
+export const cleanupClerkDeletedOrg$ = command(
+  async ({ set }, orgId: string, signal: AbortSignal): Promise<void> => {
+    await set(
+      cleanupClerkDeletedOwner$,
+      { kind: "organization", orgId },
+      signal,
+    );
   },
 );
 
@@ -266,48 +270,9 @@ export const cleanupClerkDeletedOrgBilling$ = command(
 
 export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
-    const owner = { kind: "user", userId } as const;
     await set(deleteFeatureGuideReceipts$, userId, signal);
     await set(deleteMarketingContentGrants$, userId, signal);
-    await set(deleteTeamsOwnerAccounts$, owner, signal);
-    await set(deleteFeishuOwnerAccounts$, owner, signal);
-    await set(deleteWechatOwnerData$, owner, signal);
-    await set(deleteEmailOwnerData$, owner, signal);
-    await set(stopClerkDeletedOwnerSchedules$, owner, signal);
-    await set(stopClerkDeletedOwnerRuns$, owner, signal);
-    signal.throwIfAborted();
-    await set(eraseOnboardingDrafts$, owner);
-    signal.throwIfAborted();
-    await set(deletePersonalInstructions$, owner, signal);
-  },
-);
-
-const commitClerkDeletedOrgMembershipCleanup$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly membershipId?: string;
-    },
-    onSlotsReleased: SlotsReleased,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    const emptyCancellation = await set(
-      removeUsagePackMemberAllocation$,
-      args,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (emptyCancellation) {
-      await set(cancelEmptyUsagePackSubscription$, emptyCancellation, signal);
-      signal.throwIfAborted();
-    }
-    await set(refundUsagePackMemberCredits$, args, signal);
-    signal.throwIfAborted();
-    await set(cleanupOrgMemberResources$, args, onSlotsReleased, signal);
-    signal.throwIfAborted();
+    await set(cleanupClerkDeletedOwner$, { kind: "user", userId }, signal);
   },
 );
 
@@ -321,14 +286,7 @@ export const cleanupClerkDeletedOrgMembership$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    await set(
-      commitClerkDeletedOrgMembershipCleanup$,
-      args,
-      (slots) => {
-        set(scheduleReleasedSlotPicks$, slots, signal);
-      },
-      new AbortController().signal,
-    );
+    await set(finalizeOrgMemberRemovalCleanup$, args, signal);
     signal.throwIfAborted();
   },
 );

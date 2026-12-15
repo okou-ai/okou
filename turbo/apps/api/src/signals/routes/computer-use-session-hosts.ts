@@ -1,7 +1,13 @@
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
-import { command, type Command } from "ccstate";
+import {
+  command,
+  type Command,
+  type Computed,
+  type Getter,
+  type Setter,
+} from "ccstate";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -173,38 +179,56 @@ const resolveHostRouteAuth$ = command(
   },
 );
 
-function hostRoute<T>(
-  handler$: Command<Promise<T>, [HostRouteAuth, AbortSignal]>,
+const mapClerkRouteError$ = command(({ set }, error: unknown) => {
+  const rateLimit = clerkRateLimit(error);
+  if (rateLimit) {
+    set(setResHeader$, "Retry-After", String(rateLimit.retryAfterSeconds));
+    return {
+      status: 429 as const,
+      body: {
+        error: {
+          code: "TOO_MANY_REQUESTS" as const,
+          message: "Authentication provider is rate limited",
+        },
+      },
+    };
+  }
+  if (clerkReadUnavailable(error)) {
+    return providerUnavailable(
+      "Authentication provider is temporarily unavailable",
+    );
+  }
+  return null;
+});
+
+function withClerkErrorMapping<T>(
+  handler$: Command<Promise<T>, [AbortSignal]>,
 ) {
   return command(async ({ set }, signal: AbortSignal) => {
-    const authResult = await set(resolveHostRouteAuth$, signal);
-    if (!authResult.ok) {
-      return authResult.response;
-    }
-    const result = await settle(set(handler$, authResult.auth, signal), signal);
+    const result = await settle(set(handler$, signal), signal);
     if (result.ok) {
       return result.value;
     }
-    const rateLimit = clerkRateLimit(result.error);
-    if (rateLimit) {
-      set(setResHeader$, "Retry-After", String(rateLimit.retryAfterSeconds));
-      return {
-        status: 429 as const,
-        body: {
-          error: {
-            code: "TOO_MANY_REQUESTS" as const,
-            message: "Authentication provider is rate limited",
-          },
-        },
-      };
-    }
-    if (clerkReadUnavailable(result.error)) {
-      return providerUnavailable(
-        "Authentication provider is temporarily unavailable",
-      );
+    const mapped = set(mapClerkRouteError$, result.error);
+    if (mapped) {
+      return mapped;
     }
     throw result.error;
   });
+}
+
+function hostRoute<T>(
+  handler$: Command<Promise<T>, [HostRouteAuth, AbortSignal]>,
+) {
+  return withClerkErrorMapping(
+    command(async ({ set }, signal: AbortSignal) => {
+      const authResult = await set(resolveHostRouteAuth$, signal);
+      if (!authResult.ok) {
+        return authResult.response;
+      }
+      return await set(handler$, authResult.auth, signal);
+    }),
+  );
 }
 
 function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
@@ -215,36 +239,49 @@ function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
       accept: ["oauth"],
       oauthScope: NODE_HOST_OAUTH_SCOPE,
     },
-    command(async ({ set }, signal: AbortSignal) => {
-      const result = await settle(set(handler$, signal), signal);
-      if (result.ok) {
-        return result.value;
-      }
-      const rateLimit = clerkRateLimit(result.error);
-      if (rateLimit) {
-        set(setResHeader$, "Retry-After", String(rateLimit.retryAfterSeconds));
-        return {
-          status: 429 as const,
-          body: {
-            error: {
-              code: "TOO_MANY_REQUESTS" as const,
-              message: "Authentication provider is rate limited",
-            },
-          },
-        };
-      }
-      if (clerkReadUnavailable(result.error)) {
-        return providerUnavailable(
-          "Authentication provider is temporarily unavailable",
-        );
-      }
-      throw result.error;
-    }),
+    withClerkErrorMapping(handler$),
   );
 }
 
 function nodeHostMismatch(auth: HostRouteAuth, hostId: string): boolean {
   return auth.kind === "node" && auth.identity.boundHostId !== hostId;
+}
+
+function hostBodyHandler<
+  TParams extends { readonly hostId: string },
+  TBody,
+  TError,
+  TResult,
+>(
+  params$: Computed<TParams>,
+  body$: Computed<
+    Promise<
+      | { readonly ok: true; readonly data: TBody }
+      | { readonly ok: false; readonly response: TError }
+    >
+  >,
+  run: (
+    ctx: { readonly get: Getter; readonly set: Setter },
+    input: {
+      readonly auth: HostRouteAuth;
+      readonly params: TParams;
+      readonly body: TBody;
+    },
+    signal: AbortSignal,
+  ) => Promise<TResult>,
+) {
+  return command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
+    const params = ctx.get(params$);
+    if (nodeHostMismatch(auth, params.hostId)) {
+      return forbiddenHost;
+    }
+    const body = await ctx.get(body$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    return await run(ctx, { auth, params, body: body.data }, signal);
+  });
 }
 
 const enrollBody$ = bodyResultOf(contract.enroll);
@@ -340,87 +377,50 @@ const register$ = command(
   },
 );
 
-const heartbeatBody$ = bodyResultOf(contract.heartbeat);
-const heartbeatParams$ = pathParamsOf(contract.heartbeat);
-const heartbeat$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(heartbeatParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(heartbeatBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(
-      heartbeatComputerUseHost$,
-      { ...params, ...body.data, ...auth.identity },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    return {
-      status: 200 as const,
-      body: {
-        ok: true as const,
-        hostId: result.hostId,
-        hasPendingCommands: result.hasPendingCommands,
-      },
-    };
-  },
-);
+function createHeartbeatHandler(
+  route: typeof contract.heartbeat | typeof contract.state,
+  publishHostsChanged: boolean,
+) {
+  return hostBodyHandler(
+    pathParamsOf(route),
+    bodyResultOf(route),
+    async ({ set }, { auth, params, body }, signal) => {
+      const result = await set(
+        heartbeatComputerUseHost$,
+        { ...params, ...body, ...auth.identity },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (result.status === "invalid_connection") {
+        return invalidConnection;
+      }
+      if (publishHostsChanged) {
+        await publishUserSignal(
+          [auth.identity.userId],
+          "computerUseHostsChanged",
+        );
+        signal.throwIfAborted();
+      }
+      return {
+        status: 200 as const,
+        body: {
+          ok: true as const,
+          hostId: result.hostId,
+          hasPendingCommands: result.hasPendingCommands,
+        },
+      };
+    },
+  );
+}
 
-const stateBody$ = bodyResultOf(contract.state);
-const stateParams$ = pathParamsOf(contract.state);
-const state$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(stateParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(stateBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(
-      heartbeatComputerUseHost$,
-      { ...params, ...body.data, ...auth.identity },
-      signal,
-    );
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    await publishUserSignal([auth.identity.userId], "computerUseHostsChanged");
-    signal.throwIfAborted();
-    return {
-      status: 200 as const,
-      body: {
-        ok: true as const,
-        hostId: result.hostId,
-        hasPendingCommands: result.hasPendingCommands,
-      },
-    };
-  },
-);
+const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
+const state$ = createHeartbeatHandler(contract.state, true);
 
-const realtimeTokenBody$ = bodyResultOf(contract.realtimeToken);
-const realtimeTokenParams$ = pathParamsOf(contract.realtimeToken);
-const realtimeToken$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(realtimeTokenParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(realtimeTokenBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const authority = { ...params, ...body.data, ...auth.identity };
+const realtimeToken$ = hostBodyHandler(
+  pathParamsOf(contract.realtimeToken),
+  bodyResultOf(contract.realtimeToken),
+  async ({ set }, { auth, params, body }, signal) => {
+    const authority = { ...params, ...body, ...auth.identity };
     if (!(await set(resolveComputerUseHost$, authority, signal))) {
       return invalidConnection;
     }
@@ -429,25 +429,19 @@ const realtimeToken$ = command(
   },
 );
 
-const connectionEventBody$ = bodyResultOf(contract.connectionEvent);
-const connectionEventParams$ = pathParamsOf(contract.connectionEvent);
-const connectionEvent$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(connectionEventParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(connectionEventBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const authority = {
-      ...params,
-      ...auth.identity,
-      connectionGeneration: body.data.connectionGeneration,
-    };
-    const host = await set(resolveComputerUseHost$, authority, signal);
+const connectionEvent$ = hostBodyHandler(
+  pathParamsOf(contract.connectionEvent),
+  bodyResultOf(contract.connectionEvent),
+  async ({ set }, { auth, params, body }, signal) => {
+    const host = await set(
+      resolveComputerUseHost$,
+      {
+        ...params,
+        ...auth.identity,
+        connectionGeneration: body.connectionGeneration,
+      },
+      signal,
+    );
     if (!host) {
       return invalidConnection;
     }
@@ -459,11 +453,11 @@ const connectionEvent$ = command(
           "computer_use.connection_generation": host.connectionGeneration,
           "computer_use.app_version": host.appVersion,
           "computer_use.liveness_mode": host.livenessMode,
-          "computer_use.notification.event": body.data.event,
-          ...(body.data.reasonCode === undefined
+          "computer_use.notification.event": body.event,
+          ...(body.reasonCode === undefined
             ? {}
             : {
-                "computer_use.notification.reason_code": body.data.reasonCode,
+                "computer_use.notification.reason_code": body.reasonCode,
               }),
         },
       });
@@ -474,29 +468,20 @@ const connectionEvent$ = command(
       appVersion: host.appVersion,
       mode: host.livenessMode,
       source: "desktop_sdk",
-      event: body.data.event,
-      reasonCode: body.data.reasonCode,
+      event: body.event,
+      reasonCode: body.reasonCode,
     });
     return { status: 204 as const, body: undefined };
   },
 );
 
-const stopBody$ = bodyResultOf(contract.stop);
-const stopParams$ = pathParamsOf(contract.stop);
-const stop$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(stopParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(stopBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
+const stop$ = hostBodyHandler(
+  pathParamsOf(contract.stop),
+  bodyResultOf(contract.stop),
+  async ({ set }, { auth, params, body }, signal) => {
     const result = await set(
       stopComputerUseHost$,
-      { ...params, ...body.data, ...auth.identity },
+      { ...params, ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -510,19 +495,10 @@ const stop$ = command(
   },
 );
 
-const revokeBody$ = bodyResultOf(contract.revoke);
-const revokeParams$ = pathParamsOf(contract.revoke);
-const revoke$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(revokeParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(revokeBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
+const revoke$ = hostBodyHandler(
+  pathParamsOf(contract.revoke),
+  bodyResultOf(contract.revoke),
+  async ({ set }, { auth, params }, signal) => {
     const result = await set(
       revokeNodeComputerUseHost$,
       {
@@ -546,22 +522,13 @@ const revoke$ = command(
   },
 );
 
-const nextBody$ = bodyResultOf(contract.next);
-const nextParams$ = pathParamsOf(contract.next);
-const next$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(nextParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(nextBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
+const next$ = hostBodyHandler(
+  pathParamsOf(contract.next),
+  bodyResultOf(contract.next),
+  async ({ set }, { auth, params, body }, signal) => {
     const result = await set(
       claimNextComputerUseHostCommand$,
-      { ...params, ...body.data, ...auth.identity },
+      { ...params, ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -606,102 +573,71 @@ const hostWorkspaces$ = command(
   },
 );
 
-const syncPersonalSkillsParams$ = pathParamsOf(contract.syncPersonalSkills);
-const syncPersonalSkillsBody$ = bodyResultOf(contract.syncPersonalSkills);
-const syncPersonalSkills$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(syncPersonalSkillsParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(syncPersonalSkillsBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const host = await set(
-      resolveComputerUseHost$,
-      {
-        ...params,
-        connectionGeneration: body.data.connectionGeneration,
-        ...auth.identity,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!host) {
-      return invalidConnection;
-    }
-    const result = await set(
-      syncHostPersonalSkills$,
-      {
-        hostId: params.hostId,
-        orgId: auth.identity.orgId,
-        userId: auth.identity.userId,
-        skillsHash: body.data.skillsHash,
-        skills: body.data.skills,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "not_found") {
-      return notFound("Computer-use host not found");
-    }
-    return {
-      status: 200 as const,
-      body: { changed: result.changed, revision: result.revision },
-    };
-  },
-);
+function createSyncSkillsHandler(kind: "personal" | "workspace") {
+  const route =
+    kind === "personal"
+      ? contract.syncPersonalSkills
+      : contract.syncWorkspaceSkills;
+  return hostBodyHandler(
+    pathParamsOf(route),
+    bodyResultOf(route),
+    async ({ set }, { auth, params, body }, signal) => {
+      const host = await set(
+        resolveComputerUseHost$,
+        {
+          hostId: params.hostId,
+          connectionGeneration: body.connectionGeneration,
+          ...auth.identity,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!host) {
+        return invalidConnection;
+      }
+      const result =
+        "workspaceId" in params
+          ? await set(
+              syncWorkspaceSkills$,
+              {
+                hostId: params.hostId,
+                orgId: auth.identity.orgId,
+                userId: auth.identity.userId,
+                workspaceId: params.workspaceId,
+                skillsHash: body.skillsHash,
+                skills: body.skills,
+              },
+              signal,
+            )
+          : await set(
+              syncHostPersonalSkills$,
+              {
+                hostId: params.hostId,
+                orgId: auth.identity.orgId,
+                userId: auth.identity.userId,
+                skillsHash: body.skillsHash,
+                skills: body.skills,
+              },
+              signal,
+            );
+      signal.throwIfAborted();
+      if (result.status === "not_found") {
+        return notFound(
+          kind === "personal"
+            ? "Computer-use host not found"
+            : "Workspace not found",
+        );
+      }
+      return {
+        status: 200 as const,
+        body: { changed: result.changed, revision: result.revision },
+      };
+    },
+  );
+}
 
-const syncWorkspaceSkillsParams$ = pathParamsOf(contract.syncWorkspaceSkills);
-const syncWorkspaceSkillsBody$ = bodyResultOf(contract.syncWorkspaceSkills);
-const syncWorkspaceSkillsRoute$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(syncWorkspaceSkillsParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(syncWorkspaceSkillsBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const host = await set(
-      resolveComputerUseHost$,
-      {
-        hostId: params.hostId,
-        connectionGeneration: body.data.connectionGeneration,
-        ...auth.identity,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!host) {
-      return invalidConnection;
-    }
-    const result = await set(
-      syncWorkspaceSkills$,
-      {
-        hostId: params.hostId,
-        orgId: auth.identity.orgId,
-        userId: auth.identity.userId,
-        workspaceId: params.workspaceId,
-        skillsHash: body.data.skillsHash,
-        skills: body.data.skills,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "not_found") {
-      return notFound("Workspace not found");
-    }
-    return {
-      status: 200 as const,
-      body: { changed: result.changed, revision: result.revision },
-    };
-  },
-);
+const syncPersonalSkills$ = createSyncSkillsHandler("personal");
+const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
