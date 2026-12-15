@@ -13,6 +13,8 @@ import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
@@ -135,13 +137,19 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
-    val interactive = LocalDestinationInteractive.current
+    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val resumed = rememberDestinationResumed()
     if (overlayStart != null) {
         if (!interactive) return
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =
-                DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                DialogProperties(
+                    dismissOnBackPress = resumed,
+                    dismissOnClickOutside = false,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             val lightSystemBars = !LocalOkouDarkMode.current
@@ -223,8 +231,11 @@ internal fun ImageViewerPage(
                 rememberDecodedViewerImage(it, imageSize, sourceFile?.cacheKey)
             }
     val original = decoded as? AsyncImagePainter.State.Success
-    if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null)
-        LaunchedEffect(sourceFile) { model?.discardUnreadableImage(preview.id, sourceFile) }
+    if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null) {
+        LaunchedWhenInteractive(sourceFile) {
+            model?.discardUnreadableImage(preview.id, sourceFile)
+        }
+    }
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url) {
             preview?.let { model?.independentThumbnailUrl(it) }

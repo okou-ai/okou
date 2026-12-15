@@ -15,21 +15,19 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
 internal fun EmailSubscriptionSetting(
@@ -70,10 +68,9 @@ private fun EmailSubscriptionSheet(
     actionsEnabled: Boolean,
     startupReadFailed: Boolean,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated(model)) return
     val inputMode = LocalInputModeManager.current
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val active = rememberDestinationResumed()
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { EmailSubscriptionState() }
     val snackbar = remember(model) { SnackbarHostState() }

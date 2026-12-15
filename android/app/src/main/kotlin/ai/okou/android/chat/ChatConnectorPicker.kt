@@ -39,6 +39,8 @@ import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
@@ -104,6 +106,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -173,12 +176,15 @@ internal fun ChatConnectorOptionsButton(
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
     val interactive = LocalDestinationInteractive.current
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
-    val open = interactive && page != ComposerOptionsPage.Closed
+    val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
+    val open = interactive && page != ComposerOptionsPage.Closed && activated
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
-    DisposableEffect(defaultModel, open) {
-        if (open) defaultModel?.showComposerOptions(true)
-        onDispose { if (open) defaultModel?.showComposerOptions(false) }
+    if (open) {
+        LifecycleResumeEffect(defaultModel) {
+            defaultModel?.showComposerOptions(true)
+            onPauseOrDispose { defaultModel?.showComposerOptions(false) }
+        }
     }
     LaunchedWhenInteractive(editAvailable) {
         if (!editAvailable) {
@@ -291,8 +297,9 @@ internal fun ChatConnectorOptionsButton(
         }
     }
     val state = options?.state?.collectAsStateWithLifecycle()?.value
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             readAnnouncements.retain(
                 listOfNotNull(state?.overview?.failureRound) +
                     state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },
@@ -354,22 +361,23 @@ internal fun ChatConnectorOptionsButton(
         )
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(options, showingConnectors, state?.revision, lifecycle) {
-        if (showingConnectors && options != null)
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    LaunchedEffect(options, open, showingConnectors, state?.revision, lifecycle) {
+        if (open && showingConnectors && options != null)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 options.showOverview(opening = false)
             }
     }
     LaunchedEffect(
         options,
+        open,
         showingAccounts,
         summary,
         overviewConfirmed,
         state?.revision,
         lifecycle,
     ) {
-        if (showingAccounts && options != null && summary != null && overviewConfirmed)
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        if (open && showingAccounts && options != null && summary != null && overviewConfirmed)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 options.showAccounts(summary.entry.slug, opening = false)
             }
     }

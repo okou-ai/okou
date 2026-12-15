@@ -18,6 +18,7 @@ import ai.okou.android.collectFocusedSelection
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.restoreFormSelection
@@ -68,7 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -137,30 +138,27 @@ internal fun PersonalInstructionsSettings(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    val activated = rememberDestinationActivated(model)
+    if (!LocalDestinationInteractive.current || !activated) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { PersonalInstructionsState() }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var opened by rememberSettingsFlag()
-    if (model != null)
-        DisposableEffect(model, lifecycle) {
+    if (model != null) {
+        DisposableEffect(model) {
             val read = model.uiState.value.read
             val restoring = opened && read != InstructionsRead.Idle
             model.open(restoring)
             opened = true
-            var firstResume = true
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    if (!firstResume) model.refreshFromForeground()
-                    firstResume = false
-                }
-            }
-            lifecycle.addObserver(observer)
-            onDispose {
-                lifecycle.removeObserver(observer)
-                model.closePanel()
-            }
+            onDispose { model.closePanel() }
         }
+        var firstResume by remember(model) { mutableStateOf(true) }
+        LifecycleResumeEffect(model) {
+            if (!firstResume) model.refreshFromForeground()
+            firstResume = false
+            onPauseOrDispose {}
+        }
+    }
     var closeAfterSave by rememberSettingsFlag()
     var discard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }
     var restoreDiscard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }

@@ -6,6 +6,8 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Fiel
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -107,11 +109,14 @@ internal fun ConversationDateTimeActions(
         }
         if (clear != null) BrowserClearButton(enabled, clear)
     }
+    val activated = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val resumed = rememberDestinationResumed()
     val properties =
         DialogProperties(
+            dismissOnBackPress = resumed,
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
         )
-    when (picker.takeIf { enabled && LocalDestinationInteractive.current }) {
+    when (picker.takeIf { enabled && activated }) {
         BrowserPicker.Date -> {
             val initialDate = date.orEmpty()
             val locale = LocalLocale.current.platformLocale

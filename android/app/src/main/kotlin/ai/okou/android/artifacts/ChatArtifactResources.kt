@@ -4,11 +4,11 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LivePageHost
 import ai.okou.android.LivePredictiveBackSpec
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -74,10 +75,12 @@ internal fun ChatArtifactLinkPreview(
         model.observePreview(id).value?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, link, threadId) {
-        model.select(link, sourceChatId = threadId)
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, link, threadId) {
+            model.select(link, sourceChatId = threadId)
+            model.setActive(true, showCatalog = false)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
@@ -147,9 +150,11 @@ internal fun ChatArtifactResources(
             model.showArtifactVisit(null)
         }
     }
-    InteractiveLifecycleStartEffect(model, threadId) {
-        model.setActive(true, query)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, threadId) {
+            model.setActive(true, query)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
     LaunchedWhenInteractive(model, selected, gallery, threadId) {
         if (gallery == null) model.select(selected, sourceChatId = threadId)

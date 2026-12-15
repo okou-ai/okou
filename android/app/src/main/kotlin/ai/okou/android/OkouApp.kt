@@ -4358,9 +4358,11 @@ internal fun OkouApp(
                             val resourcesHistory by
                                 remember(history, resourcesId) { history.observe(resourcesId) }
                                     .collectAsStateWithLifecycle()
-                            InteractiveLifecycleStartEffect(history, resourcesId) {
-                                history.invalidate(resourcesId)
-                                onStopOrDispose {}
+                            if (LocalDestinationInteractive.current) {
+                                LifecycleResumeEffect(history, resourcesId) {
+                                    history.invalidate(resourcesId)
+                                    onPauseOrDispose {}
+                                }
                             }
                             val availableChats =
                                 remember(threads) {

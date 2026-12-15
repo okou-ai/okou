@@ -154,6 +154,7 @@ internal fun VideoViewerPage(
                 independentThumbnail,
                 preview?.info?.item,
                 preview?.access?.version,
+                cacheOnly = !active,
             )
         } else null
     val posterBitmap =

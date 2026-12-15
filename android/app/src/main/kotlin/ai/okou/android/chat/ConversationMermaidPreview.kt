@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -79,10 +80,11 @@ internal fun ConversationMermaidPreview(
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     val focus = remember { FocusRequester() }
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     val latestInteractive by rememberUpdatedState(interactive)
     val openPreview = artifacts?.openPreview
     val restoration =
-        if (artifacts?.restoreKey == focusKey && interactive)
+        if (artifacts?.restoreKey == focusKey && resumed)
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) artifacts.restored()
             }

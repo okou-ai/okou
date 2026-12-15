@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -227,8 +228,9 @@ private fun Modifier.attachmentAction(
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
     val inputFocus = if (open != null) Modifier.focusProperties { canFocus = true } else Modifier
+    val resumed = rememberDestinationResumed()
     val restoration =
-        if (attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
+        if (resumed && attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) actions.restored()
             }

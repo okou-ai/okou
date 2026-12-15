@@ -104,7 +104,7 @@ internal fun rememberWorkspacePredictiveBack(
     durationMillis: Int = OkouMotion.Medium1,
     routeVisitKey: Any? = null,
 ): WorkspacePredictiveBackState {
-    val backEnabled = spec != null && LocalDestinationInteractive.current
+    val backEnabled = spec != null && rememberDestinationResumed()
     // Disabling a handler only affects new gestures. Replace its registration when the route
     // changes or the page is covered, and retain accepted releases for the page animation.
     val source = currentKey.takeIf { backEnabled }

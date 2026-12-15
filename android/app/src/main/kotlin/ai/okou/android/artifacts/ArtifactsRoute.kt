@@ -55,8 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -70,22 +69,15 @@ import okhttp3.HttpUrl
 
 @Composable
 internal fun ArtifactVisibilityLifecycle(model: ArtifactCatalogModel?) {
-    if (model == null) return
+    if (model == null || !LocalDestinationInteractive.current) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, model) {
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> model.resume()
-                Lifecycle.Event.ON_STOP -> model.pause()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            model.pause()
-        }
+    DisposableEffect(model, lifecycle) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.pause()
+        onDispose {}
+    }
+    LifecycleResumeEffect(model) {
+        model.resume()
+        onPauseOrDispose { model.pause() }
     }
 }
 
@@ -369,10 +361,9 @@ internal fun ArtifactSelectionPreview(
                         (preview?.content as? ArtifactContent.Text)?.markdown
                     } else null
                 if (contentInteractive && markdown?.hasInlineMedia == true) {
-                    key(model, id) {
-                        LifecycleEventEffect(Lifecycle.Event.ON_START) {
-                            model.inlineImages.revisit(artifactDocumentImageScope(id))
-                        }
+                    LifecycleResumeEffect(model, id) {
+                        model.inlineImages.revisit(artifactDocumentImageScope(id))
+                        onPauseOrDispose {}
                     }
                 }
                 val documentActions =

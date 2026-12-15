@@ -437,7 +437,8 @@ internal fun SettingsTrigger(
             }
         }
     }
-    if (showContent && LocalDestinationInteractive.current) content { open = false }
+    val activated = rememberDestinationActivated(showContent)
+    if (showContent && LocalDestinationInteractive.current && activated) content { open = false }
     LaunchedWhenInteractive(
         open,
         enabled,

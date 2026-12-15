@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LivePageHost
 import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
@@ -24,6 +23,7 @@ import ai.okou.android.chat.rememberFullCodePageState
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -202,9 +203,11 @@ internal fun ArtifactDocumentHost(
                     ) {
                         model.documentOverlayModel(entry.visit)
                     }
-                InteractiveLifecycleStartEffect(viewer) {
-                    viewer.setActive(true, showCatalog = false)
-                    onStopOrDispose { viewer.setActive(false) }
+                if (LocalDestinationInteractive.current) {
+                    LifecycleResumeEffect(viewer) {
+                        viewer.setActive(true, showCatalog = false)
+                        onPauseOrDispose { viewer.setActive(false) }
+                    }
                 }
                 val pageState = rememberArtifactPageState()
                 ArtifactPreviewSequence(
@@ -247,11 +250,12 @@ internal fun rememberDocumentActions(
                 ConversationMermaidRenderer(context.applicationContext)
             }
     val interactive = active && LocalDestinationInteractive.current
+    val resumed = active && rememberDestinationResumed()
     val latestInteractive by rememberUpdatedState(interactive)
     val latestExpanded by rememberUpdatedState(expanded)
     val returning =
         model.documentReturn?.takeIf {
-            interactive &&
+            resumed &&
                 allowDocumentOverlay &&
                 it.artifactId == id &&
                 it.revision == revision &&
@@ -260,7 +264,7 @@ internal fun rememberDocumentActions(
     val returningCode =
         model.documentReturn
             ?.takeIf {
-                interactive &&
+                resumed &&
                     allowDocumentOverlay &&
                     it.artifactId == id &&
                     it.revision == revision &&

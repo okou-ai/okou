@@ -133,6 +133,7 @@ internal fun SettingsChoiceFocus(
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     // Keep the last option outside the modal so a replacement panel can restore it.
     val openingKey =
         remember(selectionPending, interactive) {
@@ -142,8 +143,8 @@ internal fun SettingsChoiceFocus(
     val reveal = if (revealOnOpen) remember(openingKey) { BringIntoViewRequester() } else null
     var positioned by remember(openingKey, interactive) { mutableStateOf(false) }
     var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
-    LaunchedEffect(interactive, coordinates) {
-        if (interactive && !positioned && coordinates?.isAttached == true) {
+    LaunchedEffect(resumed, coordinates) {
+        if (resumed && !positioned && coordinates?.isAttached == true) {
             positioned = true
             if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
             reveal?.bringIntoView()

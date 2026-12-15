@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -8,6 +9,8 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -115,6 +118,7 @@ internal fun ChatDraftAttachments(
     openLocalPdf: ((String) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
     var openFileKey by rememberDraftAttachmentPreview()
     LaunchedEffect(dismissToken) {
@@ -122,7 +126,7 @@ internal fun ChatDraftAttachments(
     }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
-        if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
+        if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
@@ -144,7 +148,7 @@ internal fun ChatDraftAttachments(
                     remoteImages,
                     threadId,
                     open = { requestedKey = attachment.key },
-                    restoreFocus = interactive && restoreImage == attachment.key,
+                    restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
                         if (
@@ -160,14 +164,14 @@ internal fun ChatDraftAttachments(
             }
         }
     }
-    if (!interactive) return
+    if (!interactive || !rememberDestinationActivated()) return
     val request = requestedKey
     val previewKey = request ?: openFileKey ?: return
     val preview = attachments.firstOrNull { it.key == previewKey } ?: return
     key(preview.key) {
         val file = model.attachmentFile(preview.key)
         var cached by remember(file) { mutableStateOf<Boolean?>(null) }
-        LaunchedEffect(file, preview) {
+        LaunchedWhenInteractive(file, preview) {
             val images =
                 if (request != null && preview.staged && preview.contentType.isAttachmentImage)
                     model.readableDraftImages(attachments)
@@ -176,7 +180,7 @@ internal fun ChatDraftAttachments(
             val available =
                 if (images != null) start >= 0
                 else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
-            if (request != requestedKey) return@LaunchedEffect
+            if (request != requestedKey) return@LaunchedWhenInteractive
             requestedKey = null
             val reference = preview.reference
             when {

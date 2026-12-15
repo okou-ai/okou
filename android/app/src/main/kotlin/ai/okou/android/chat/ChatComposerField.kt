@@ -14,6 +14,8 @@ import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -114,9 +116,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -306,6 +306,7 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
@@ -675,7 +676,7 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestInput.draftPosition()
     }
-    if (interactive && suggestionOpen && workflowOverlay != null) {
+    if (resumed && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
@@ -735,7 +736,7 @@ internal fun ChatComposerField(
     val workflowVisitToken =
         compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
-    LaunchedEffect(target.key, workflowStart, workflowCatalog) {
+    LaunchedWhenInteractive(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
     LaunchedEffect(mentionOpen, mentionQuery) {
@@ -856,7 +857,6 @@ internal fun ChatComposerField(
         onFollowupInserted()
         editorFocus.requestFocus()
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
         if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
             withFrameNanos {}
@@ -865,17 +865,10 @@ internal fun ChatComposerField(
         }
     }
     if (interactive) {
-        DisposableEffect(model, target, lifecycle) {
-            fun open() {
-                model.open(target)
-                if (submitInPlace == null) model.observe(target)
-            }
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) open()
-            }
-            lifecycle.addObserver(observer)
-            open()
-            onDispose { lifecycle.removeObserver(observer) }
+        LifecycleResumeEffect(model, target, submitInPlace == null) {
+            model.open(target)
+            if (submitInPlace == null) model.observe(target)
+            onPauseOrDispose {}
         }
     }
     val cardOutline = 1.dp
@@ -1455,7 +1448,7 @@ private fun ComposerSuggestionSheet(
     dismiss: () -> Unit,
     content: @Composable (ComposerSuggestionPickerState) -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val feedback = snackbar?.let {
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(it) {

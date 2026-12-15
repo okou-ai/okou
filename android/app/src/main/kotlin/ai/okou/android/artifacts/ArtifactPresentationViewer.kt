@@ -10,6 +10,7 @@ import ai.okou.android.api.retryAfter
 import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactWebScroll
@@ -68,7 +69,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -274,12 +274,7 @@ internal fun PresentationViewerPage(
                             showLoading = showLoading,
                             announceLoading = interactiveActive,
                             skeletonAnimationScale = skeletonAnimationScale,
-                            active =
-                                interactiveActive &&
-                                    LocalLifecycleOwner.current.lifecycle
-                                        .currentStateAsState()
-                                        .value
-                                        .isAtLeast(Lifecycle.State.RESUMED),
+                            active = active && rememberDestinationResumed(),
                             onScroll = { siteScroll = it },
                             onVisibilityChanged = { documentVisible = it },
                         )
@@ -430,7 +425,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                 if (active) {
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(lifecycle) {
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             delay(retryDelay)
                             currentCoroutineContext().ensureActive()
                             usedRetries++
