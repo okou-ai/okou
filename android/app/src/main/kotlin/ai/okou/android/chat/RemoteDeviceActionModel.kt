@@ -429,7 +429,9 @@ internal constructor(
         }
         val retain =
             entry.approval == ApprovalState.Cancelled ||
+                entry.approval == ApprovalState.Failed ||
                 entry.approval == ApprovalState.Unavailable ||
+                entry.followup == FollowupState.Failed ||
                 entry.followup.isReceipt
         recent.remove(key)
         val evicted =

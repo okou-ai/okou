@@ -654,6 +654,11 @@ class BankingActionModelTest {
                 model.state.first { !it.busy }
 
                 history.value = ConversationUiState()
+                val other =
+                    BankingCardKey.forCard(bankingRequest, "other-card", bankingBlock.originalUrl)
+                model.deactivate(key)
+                model.activate(other)
+                model.state.first { !it.reading }
                 assertEquals(
                     FollowupState.Revoked,
                     model.state.value.continuations[key.clientEventId],
@@ -666,6 +671,79 @@ class BankingActionModelTest {
             }
         } finally {
             release.countDown()
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun offscreenContinuationFailuresAndReceiptsSurviveOtherCardsWithinRetentionBound() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val model = createModel(store, api)
+                val sentKey =
+                    BankingCardKey.forCard(bankingRequest, "sent-card", bankingBlock.originalUrl)
+                val failedKey =
+                    BankingCardKey.forCard(bankingRequest, "failed-card", bankingBlock.originalUrl)
+                val otherKey =
+                    BankingCardKey.forCard(bankingRequest, "other-card", bankingBlock.originalUrl)
+
+                model.activate(sentKey)
+                model.state.first { !it.reading && it.status != null }
+                model.continueRequest(sentKey, bankingRequest)
+                model.state.first {
+                    !it.busy && it.continuations[sentKey.clientEventId] == FollowupState.Sent
+                }
+
+                api.failFollowupWithUnavailable()
+                model.activate(failedKey)
+                model.continueRequest(failedKey, bankingRequest)
+                model.state.first {
+                    !it.busy && it.continuations[failedKey.clientEventId] == FollowupState.Failed
+                }
+
+                model.deactivate(sentKey)
+                model.deactivate(failedKey)
+                model.activate(otherKey)
+                model.state.first { !it.reading }
+                assertEquals(
+                    FollowupState.Sent,
+                    model.currentCard(sentKey, bankingRequest).followup,
+                )
+                assertEquals(
+                    FollowupState.Failed,
+                    model.currentCard(failedKey, bankingRequest).followup,
+                )
+
+                val overflow =
+                    (1..ConversationCardTracker.DEFAULT_MAX_RETAINED).map { index ->
+                        BankingCardKey.forCard(
+                            bankingRequest,
+                            "overflow-$index",
+                            bankingBlock.originalUrl,
+                        )
+                    }
+                for (card in overflow) {
+                    model.continueRequest(card, bankingRequest)
+                    model.state.first { !it.busy }
+                }
+                assertNull(model.state.value.continuations[sentKey.clientEventId])
+                assertNull(model.state.value.continuations[failedKey.clientEventId])
+                assertEquals(
+                    ConversationCardTracker.DEFAULT_MAX_RETAINED,
+                    model.state.value.continuations.size,
+                )
+                assertEquals(
+                    FollowupState.Failed,
+                    model.state.value.continuations[overflow.last().clientEventId],
+                )
+                store.clear()
+            }
+        } finally {
             store.clear()
             jobs.forEach { it.join() }
             Dispatchers.resetMain()

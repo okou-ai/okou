@@ -561,6 +561,59 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             }
         }
     }
+
+    @Test
+    fun failedApprovalAndFollowupSurviveOffscreenTransitions() = runTest {
+        withFixture { fixture ->
+            val holdGrant = CompletableDeferred<Unit>()
+            val approvalCard = request.copy(actionId = "offscreen-approval-failed")
+            fixture.beforeGrant = {
+                holdGrant.await()
+                throw ApiFailure.Http(503, null, null, null)
+            }
+            fixture.model.activate(approvalCard)
+            runCurrent()
+            fixture.model.allow(approvalCard)
+            runCurrent()
+            fixture.model.deactivate(approvalCard)
+            holdGrant.complete(Unit)
+            runCurrent()
+
+            fixture.model.activate(approvalCard)
+            runCurrent()
+            assertEquals(Status.ApprovalFailed, fixture.status(approvalCard))
+            fixture.model.deactivate(approvalCard)
+
+            val holdSend = CompletableDeferred<Unit>()
+            val followupCard = request.copy(actionId = "offscreen-followup-failed")
+            fixture.beforeGrant = {}
+            fixture.beforeSend = {
+                holdSend.await()
+                throw ApiFailure.Http(503, null, null, null)
+            }
+            fixture.model.activate(followupCard)
+            runCurrent()
+            fixture.model.allow(followupCard)
+            runCurrent()
+            fixture.model.deactivate(followupCard)
+            holdSend.complete(Unit)
+            runCurrent()
+
+            fixture.model.activate(followupCard)
+            runCurrent()
+            assertEquals(Status.FollowupFailed, fixture.status(followupCard))
+
+            fixture.model.deactivate(followupCard)
+            fixture.model.activate(followupCard)
+            runCurrent()
+            assertEquals(Status.FollowupFailed, fixture.status(followupCard))
+
+            fixture.beforeSend = {}
+            fixture.model.continueAccess(followupCard)
+            runCurrent()
+            assertEquals(Status.Continued, fixture.status(followupCard))
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

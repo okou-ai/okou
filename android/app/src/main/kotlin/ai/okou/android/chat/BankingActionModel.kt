@@ -181,26 +181,21 @@ internal constructor(
     internal fun activate(key: BankingCardKey) {
         if (visible.enter(key)) {
             checkExpiry()
-            val retained = visible.keys.map { it.clientEventId }.toSet()
-            mutable.update { state ->
-                state.copy(
-                    continuations =
-                        state.continuations.filter { (id, phase) ->
-                            id in retained || phase == FollowupState.Sending
-                        },
-                )
-            }
+            pruneContinuations()
             refresh()
         }
     }
 
     internal fun deactivate(key: BankingCardKey) {
         visible.leave(key)
-        if (key !in visible.keys && mutable.value.connectLaunch?.cardId == key.clientEventId) {
-            mutable.update {
-                if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
-                else it
+        if (key !in visible.keys) {
+            if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
+                mutable.update {
+                    if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
+                    else it
+                }
             }
+            pruneContinuations()
         }
         if (visible.keys.isEmpty()) reads.cancel(Unit)
     }
@@ -401,7 +396,33 @@ internal constructor(
     }
 
     private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
-        mutable.update { it.copy(continuations = it.continuations + (key.clientEventId to phase)) }
+        mutable.update {
+            it.copy(
+                continuations =
+                    (it.continuations - key.clientEventId) + (key.clientEventId to phase),
+            )
+        }
+        if (phase != FollowupState.Sending && key !in visible.keys) pruneContinuations()
+    }
+
+    private fun pruneContinuations() {
+        val retained = visible.keys.map { it.clientEventId }.toSet()
+        mutable.update { state ->
+            val offscreen =
+                state.continuations.entries.filter { (id, phase) ->
+                    id !in retained && phase != FollowupState.Sending
+                }
+            if (offscreen.size <= ConversationCardTracker.DEFAULT_MAX_RETAINED) {
+                return@update state
+            }
+            val drop =
+                offscreen.take(offscreen.size - ConversationCardTracker.DEFAULT_MAX_RETAINED).mapTo(
+                    mutableSetOf(),
+                ) {
+                    it.key
+                }
+            state.copy(continuations = state.continuations - drop)
+        }
     }
 
     private fun failure(error: ApiFailure, reading: Boolean) {

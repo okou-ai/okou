@@ -459,8 +459,8 @@ internal class ConnectorPolicyApprovalStore(
         val retain =
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
-                entry.phase in setOf(Phase.Applying, Phase.ApplyFailed) -> return
-                entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
+                entry.phase == Phase.Applying -> return
+                entry.phase in setOf(Phase.Applied, Phase.ApplyFailed, Phase.Unavailable) -> true
                 review is ConversationCardOverlay.Permissions && review.id == id -> true
                 else -> entry.selectedDuration != null
             }
