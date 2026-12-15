@@ -62,10 +62,6 @@ export function connectorPermissionMutationSql(
   tools?: {
     view: ToolView;
     nextRevision?: string;
-    metadata: ReadonlyMap<
-      string,
-      { server: string; origin: "preset" | "personal"; schema: string | null }
-    >;
   },
 ) {
   const slug =
@@ -77,20 +73,15 @@ export function connectorPermissionMutationSql(
       ? sql`(org_id, user_id, connector_slug, permission) WHERE connector_slug IS NOT NULL`
       : sql`(org_id, user_id, custom_connector_id, permission) WHERE custom_connector_id IS NOT NULL`;
   const values = apply.grants.map((grant) => {
-    const tool = tools?.metadata.get(grant.permission);
-    if (tools && !tool) {
-      throw new Error("Missing verified tool binding");
-    }
     const expiresAt = resolveGrantExpiresAt(
       grant.action === "allow"
-        ? (grant.expiresIn ?? (tool ? "1h" : undefined))
+        ? (grant.expiresIn ?? (tools ? "1h" : undefined))
         : undefined,
       timestamp,
     );
     return sql`(${owner.orgId}::text, ${owner.userId}::text, ${slug}::varchar, ${customId}::uuid,
       ${grant.permission}::varchar, ${grant.action}::varchar,
-      ${sql.param(expiresAt, connectorPermissionGrants.expiresAt)}::timestamp,
-      ${tool?.server ?? null}::text,${tool?.origin ?? null}::text,${tool?.schema ?? null}::text)`;
+      ${sql.param(expiresAt, connectorPermissionGrants.expiresAt)}::timestamp)`;
   });
   const requested = apply.grants.map((grant) => {
     return grant.permission;
@@ -123,7 +114,7 @@ export function connectorPermissionMutationSql(
     });
   };
   const savedExpiry = sql`CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
-    AND ${connectorPermissionGrants.toolOrigin} IS NOT DISTINCT FROM excluded.tool_origin
+    AND ${connectorPermissionGrants.permissionType} = excluded.permission_type
     AND ${eq(connectorPermissionGrants.action, "allow")}
     AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
     THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
@@ -140,21 +131,27 @@ export function connectorPermissionMutationSql(
      RETURNING tool_permission_revision AS id`
     : sql`SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)}
        AND ${slug ? rawAccessAllowed(slug) : sql`true`} LIMIT 1`;
+  const permissionType = tools ? "tool" : "http";
+  // Reset returns current presets to their defaults. All other tool names
+  // stay in the member's list as denied, even after catalog changes.
+  const preset =
+    tools && apply.mode === "replace"
+      ? sql`${connectorPermissionGrants.permission} = ANY(${sql.param(Object.keys(tools.view.policy.tools))}::text[])`
+      : sql`false`;
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`
       : sql`INSERT INTO ${connectorPermissionGrants}
-      (org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at, tool_server, tool_origin, tool_schema)
-      SELECT requested.* FROM (VALUES ${sql.join(values, sql`, `)})
-        AS requested(org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at, tool_server, tool_origin, tool_schema)
+      (org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at, permission_type)
+      SELECT requested.*, ${permissionType}::connector_permission_type FROM (VALUES ${sql.join(values, sql`, `)})
+        AS requested(org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at)
       WHERE EXISTS (SELECT 1 FROM owned_connector)
         AND (SELECT ${count()} FROM removed_connector_grants) >= 0
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
         expires_at = ${savedExpiry},
-        tool_server = excluded.tool_server, tool_origin = excluded.tool_origin, tool_schema = excluded.tool_schema
-      WHERE (${connectorPermissionGrants.toolOrigin} IS NULL AND excluded.tool_origin IS NOT NULL)
-        OR (${connectorPermissionGrants.toolServer} IS NOT DISTINCT FROM excluded.tool_server
-        AND ${connectorPermissionGrants.toolOrigin} IS NOT DISTINCT FROM excluded.tool_origin
+        permission_type = excluded.permission_type
+      WHERE (${connectorPermissionGrants.permissionType} = 'http' AND excluded.permission_type = 'tool')
+        OR (${connectorPermissionGrants.permissionType} = excluded.permission_type
         AND (${connectorPermissionGrants.action} IS DISTINCT FROM excluded.action
         OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry})))
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
@@ -162,12 +159,13 @@ export function connectorPermissionMutationSql(
     ${guard}
   ), reset_personal_grants AS (
     UPDATE ${connectorPermissionGrants} SET action='deny',expires_at=NULL WHERE ${connectorPermissionGrantOwner(owner)}
-      AND ${Boolean(tools) && apply.mode === "replace"} AND tool_origin='personal' AND action<>'deny'
+      AND ${Boolean(tools) && apply.mode === "replace"} AND permission_type='tool' AND NOT (${preset}) AND action<>'deny'
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
       AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id,${auditPermission("deny")} AS audit_event_id
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}
-      AND ${apply.mode === "replace"} AND ${tools ? sql`tool_origin='preset'` : sql`tool_origin IS NULL`}
+      AND ${apply.mode === "replace"} AND ${eq(connectorPermissionGrants.permissionType, permissionType)}
+      AND ${tools ? preset : sql`true`}
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
       AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${auditPermission("default")} AS audit_event_id
   ), saved_connector_grants AS (${saved})

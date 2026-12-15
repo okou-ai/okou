@@ -75,10 +75,10 @@ function describeTools(
   const at = nowDate();
   return ok({
     kind: "list",
-    tools: [...tools.values()].flatMap(({ tool, server, schema }) => {
+    tools: [...tools.values()].flatMap(({ tool, server }) => {
       const rule = effectiveToolRule(
         view,
-        { name: tool.name, server, schema },
+        { name: tool.name, server },
         rules,
         at,
       );
@@ -118,7 +118,7 @@ const grantTool$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, userId, slug } = owner;
-    const { toolName, server, schema } = invocation;
+    const { toolName } = invocation;
     const expiresIn = userPermissionGrantExpiresInSchema.parse(duration);
     const target = { kind: "builtin" as const, connectorSlug: slug };
     const nextRevision = randomUUID();
@@ -133,8 +133,6 @@ const grantTool$ = command(
           userId,
           slug,
           name: toolName,
-          server,
-          schema,
           nextRevision,
           catalogHash: invocation.catalogHash,
           binding: invocation.binding,
@@ -176,7 +174,7 @@ const dispatch$ = command(
       chat,
       credential: { stateRevision },
     } = context;
-    const { toolName, server, schema, arguments: input } = invocation;
+    const { toolName, server, arguments: input } = invocation;
     const prompt = previous?.state.prompt;
     // Only a newly approved grant changes the rules during this request.
     const latest =
@@ -186,12 +184,8 @@ const dispatch$ = command(
     signal.throwIfAborted();
     const at = nowDate();
     if (
-      effectiveToolRule(
-        view,
-        { name: toolName, server, schema },
-        latest,
-        at,
-      ) !== "allow"
+      effectiveToolRule(view, { name: toolName, server }, latest, at) !==
+      "allow"
     ) {
       return stale;
     }
@@ -316,7 +310,7 @@ const executeTool$ = command(
     }
     const decision = effectiveToolRule(
       view,
-      { name: toolName, server, schema },
+      { name: toolName, server },
       rules,
       nowDate(),
     );

@@ -435,7 +435,7 @@ const getConnectorCatalogPermissionsInner$ = command(
     }
     const detail =
       view.kind === "tools"
-        ? withToolPermissions(permissions.value, view, view.personal)
+        ? withToolPermissions(permissions.value, view, view.grantsByName)
         : permissions.value;
     if (!("permissions" in detail)) {
       return connectorCatalogNotFound();

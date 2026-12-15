@@ -13,7 +13,7 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { and, eq, exists, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, exists, isNotNull, or } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -116,11 +116,11 @@ const inventory$ = computed(async (get) => {
         or(
           and(
             httpPolicyCondition,
-            isNull(connectorPermissionGrants.toolOrigin),
+            eq(connectorPermissionGrants.permissionType, "http"),
           ),
           and(
             toolPolicyCondition,
-            isNotNull(connectorPermissionGrants.toolOrigin),
+            eq(connectorPermissionGrants.permissionType, "tool"),
           ),
         ),
       ),
@@ -138,7 +138,10 @@ const inventory$ = computed(async (get) => {
       and(
         activeMemberGrantCondition(owner, nowDate()),
         or(
-          isNotNull(connectorPermissionGrants.customConnectorId),
+          and(
+            isNotNull(connectorPermissionGrants.customConnectorId),
+            eq(connectorPermissionGrants.permissionType, "http"),
+          ),
           exists(currentPolicy),
         ),
       ),

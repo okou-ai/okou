@@ -69,7 +69,7 @@ export function activeMemberConnectorPermissionCondition(
 ) {
   return and(
     activeMemberGrantCondition(owner, at),
-    isNull(connectorPermissionGrants.toolOrigin),
+    eq(connectorPermissionGrants.permissionType, "http"),
   );
 }
 

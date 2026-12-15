@@ -1360,13 +1360,14 @@ describe("Connector tool catalog promotion", () => {
           mode: "patch",
           grants: [
             { permission: "trash_message", action: "allow", expiresIn: "7d" },
+            { permission: "create_filter", action: "allow" },
             { permission: "messages.read", action: "allow" },
           ],
         },
       }),
       [200],
     );
-    expect(legacy.body.grants).toHaveLength(2);
+    expect(legacy.body.grants).toHaveLength(3);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
     };
@@ -1478,6 +1479,7 @@ describe("Connector tool catalog promotion", () => {
     // A catalog preset cannot make a blocked delivery action grantable.
     for (const permission of [
       "not_discovered",
+      "create_filter",
       "send_message",
       "reply",
       "forward",
@@ -1512,6 +1514,14 @@ describe("Connector tool catalog promotion", () => {
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     await accept(setup.promote({ baselineHash }), [409]);
     expect((await read()).grants).toStrictEqual(saved.body.grants);
+    // An override for a current preset must not count as an extra personal tool.
+    const updated = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(updated.body.connector.permissionSummary.permissionCount).toBe(2);
+    mockNow(changedAt + 3_600_000);
+    expect((await read()).grants).toStrictEqual([]);
   });
 
   it("isolates connector grants and consumes approvals once across concurrent callbacks and a lost write response", async () => {
@@ -1723,13 +1733,26 @@ describe("Connector tool catalog promotion", () => {
     expect(body.grants).toMatchObject([
       { permission: "create_filter", action: "allow" },
     ]);
+    const presetOverride = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          toolRevision: body.toolRevision,
+          grants: [{ permission: "search_threads", action: "deny" }],
+        },
+      }),
+      [200],
+    );
+    expect(presetOverride.body.grants).toHaveLength(2);
     const saved = await accept(
       grants.apply({
         headers,
         body: {
           target,
           mode: "replace",
-          toolRevision: body.toolRevision,
+          toolRevision: presetOverride.body.toolRevision,
           grants: [],
         },
       }),
@@ -1888,6 +1911,10 @@ describe("Connector tool catalog promotion", () => {
       [409],
     );
     expect(changed).toHaveLength(0);
+    // A fresh request uses the current input schema and the grant for that name.
+    const next = await accept(api.tools({ headers: agent, body: call }), [200]);
+    expect(next.body).toMatchObject({ kind: "approval", source: "provider" });
+    expect(changed).toHaveLength(1);
     expect((await setup.sync()).body.outcome).toBe("unchanged");
     const inventory = await accept(api.list({ headers: agent }), [200]);
     expect(inventory.body.toolConnectors).toContainEqual(

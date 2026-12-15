@@ -1,5 +1,5 @@
 import { command, computed, type Computed } from "ccstate";
-import { eq, and, asc, isNotNull, count, sql } from "drizzle-orm";
+import { eq, and, asc, count, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -18,7 +18,7 @@ import {
   type ToolView,
 } from "./connector-tool-route";
 
-export function presetServer(policy: ToolPolicy, name: string) {
+function presetServer(policy: ToolPolicy, name: string) {
   const preset = Object.hasOwn(policy.tools, name)
     ? policy.tools[name]
     : undefined;
@@ -31,16 +31,11 @@ export function presetServer(policy: ToolPolicy, name: string) {
 }
 export type StoredToolRule = Pick<
   typeof grants.$inferSelect,
-  | "permission"
-  | "action"
-  | "expiresAt"
-  | "toolOrigin"
-  | "toolServer"
-  | "toolSchema"
+  "permission" | "action" | "expiresAt"
 >;
 export function effectiveToolRule(
   view: ToolView,
-  { name, server, schema }: { name: string; server: string; schema: string },
+  { name, server }: { name: string; server: string },
   rules: readonly StoredToolRule[],
   at: Date,
 ) {
@@ -52,22 +47,10 @@ export function effectiveToolRule(
     return "unavailable";
   }
   const rule = rules.find((r) => {
-    return r.toolOrigin !== null && r.permission === name;
+    return r.permission === name;
   });
-  if (rule) {
-    if (
-      rule.toolServer !== server ||
-      !rule.toolOrigin ||
-      (rule.toolSchema && rule.toolSchema !== schema)
-    ) {
-      return "unavailable";
-    }
-    if (!rule.expiresAt || rule.expiresAt > at) {
-      return rule.action;
-    }
-    if (rule.toolOrigin === "personal") {
-      return "deny";
-    }
+  if (rule && (!rule.expiresAt || rule.expiresAt > at)) {
+    return rule.action;
   }
   return preset ? (view.policy.tools[name]?.defaultPolicy ?? "deny") : "deny";
 }
@@ -77,7 +60,7 @@ export function toolRulesWhere(owner: ToolOwner) {
     eq(grants.orgId, owner.orgId),
     eq(grants.userId, owner.userId),
     eq(grants.connectorSlug, owner.slug),
-    isNotNull(grants.toolOrigin),
+    eq(grants.permissionType, "tool"),
   );
 }
 
@@ -117,12 +100,12 @@ export function toolDetail(scope$: Computed<Promise<ToolOwner>>) {
       return view;
     }
     const owner = await get(scope$);
-    const personal = await get(db$)
+    const grantsByName = await get(db$)
       .select({ name: grants.permission })
       .from(grants)
-      .where(and(toolRulesWhere(owner), eq(grants.toolOrigin, "personal")))
+      .where(toolRulesWhere(owner))
       .orderBy(asc(grants.permission));
-    return { ...view, personal };
+    return { ...view, grantsByName };
   });
 }
 
@@ -132,28 +115,23 @@ export function withToolPermissions(
     "connectorSlug" | "label" | "icon"
   >,
   view: ToolView,
-  personal: readonly { name: string }[],
+  grantsByName: readonly { name: string }[],
 ): PublicConnectorCatalogPermissionDetail {
   const presets = eligiblePresets(detail.connectorSlug, view.policy);
-  const privateNames = new Set(
-    personal.map((row) => {
-      return row.name;
-    }),
-  );
   const permissions = presets.map(([name, tool]) => {
     return {
       name,
       description: tool.description,
     };
   });
-  for (const name of privateNames) {
+  for (const { name } of grantsByName) {
     if (!Object.hasOwn(view.policy.tools, name)) {
       permissions.push({ name, description: undefined });
     }
   }
   const allow = presets
-    .filter(([name, tool]) => {
-      return tool.defaultPolicy === "allow" && !privateNames.has(name);
+    .filter(([, tool]) => {
+      return tool.defaultPolicy === "allow";
     })
     .map(([name]) => {
       return name;
@@ -215,7 +193,7 @@ export const personalToolCounts$ = command(
         and(
           eq(grants.orgId, member.orgId),
           eq(grants.userId, member.userId),
-          eq(grants.toolOrigin, "personal"),
+          eq(grants.permissionType, "tool"),
           slug === undefined ? undefined : eq(grants.connectorSlug, slug),
           toolPolicyCondition,
           sql`not (${connectorCatalogEntries.firewall}->'tools' ? ${grants.permission})`,

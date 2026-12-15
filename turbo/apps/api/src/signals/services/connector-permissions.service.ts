@@ -6,7 +6,7 @@ import type {
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   currentToolRoute$,
-  presetServer,
+  toolRulesWhere,
   routeForOwner,
 } from "./connector-tool-policy";
 import type { ToolOwner, ToolView } from "./connector-tool-route";
@@ -20,7 +20,7 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { command, computed, type Computed } from "ccstate";
-import { and, asc, eq, gt, isNull, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, inArray, or } from "drizzle-orm";
 import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -88,24 +88,31 @@ export function connectorPermissions(
       .where(
         and(
           connectorPermissionGrantOwner(owner),
-          view.kind === "tools"
-            ? isNotNull(connectorPermissionGrants.toolOrigin)
-            : isNull(connectorPermissionGrants.toolOrigin),
-          or(
-            isNull(connectorPermissionGrants.expiresAt),
-            gt(connectorPermissionGrants.expiresAt, at),
-            view.kind === "tools"
-              ? eq(connectorPermissionGrants.toolOrigin, "personal")
-              : undefined,
+          eq(
+            connectorPermissionGrants.permissionType,
+            view.kind === "tools" ? "tool" : "http",
           ),
+          view.kind === "http"
+            ? or(
+                isNull(connectorPermissionGrants.expiresAt),
+                gt(connectorPermissionGrants.expiresAt, at),
+              )
+            : undefined,
         ),
       )
       .orderBy(asc(connectorPermissionGrants.permission));
     return {
       target: owner.target,
       ...(view.kind === "tools" ? { toolRevision: view.revision } : {}),
-      grants: rows.map((row) => {
+      grants: rows.flatMap((row) => {
         if (row.expiresAt && row.expiresAt <= at) {
+          // Expired presets resume their current default. Keep other tool names visible.
+          if (
+            view.kind !== "tools" ||
+            Object.hasOwn(view.policy.tools, row.permission)
+          ) {
+            return [];
+          }
           return {
             permission: row.permission,
             action: "deny" as const,
@@ -123,8 +130,6 @@ export function connectorPermissions(
 
 export interface VerifiedToolApproval extends ToolOwner {
   readonly name: string;
-  readonly server: string;
-  readonly schema: string;
   readonly nextRevision: string;
   readonly answeredAt: Date;
   readonly catalogHash: string;
@@ -133,43 +138,6 @@ export interface VerifiedToolApproval extends ToolOwner {
 type ToolPermissionOwner = ConnectorAccessOwner & {
   verifiedTool?: VerifiedToolApproval;
 };
-type ExistingTool = {
-  name: string;
-  server: string | null;
-  origin: "preset" | "personal" | null;
-  schema: string | null;
-};
-
-function storedToolMetadata(
-  old: ExistingTool | undefined,
-  approved: VerifiedToolApproval | undefined,
-  preset: string | undefined,
-) {
-  const origin =
-    old?.origin ?? (preset ? ("preset" as const) : ("personal" as const));
-  return { origin, schema: old?.schema ?? approved?.schema ?? null };
-}
-function resolveToolGrant(
-  view: ToolView,
-  name: string,
-  old: ExistingTool | undefined,
-  approved: VerifiedToolApproval | undefined,
-) {
-  const preset = presetServer(view.policy, name);
-  const server = preset ?? old?.server ?? approved?.server;
-  if (
-    !server ||
-    !Object.hasOwn(view.policy.servers, server) ||
-    (old && old.server !== server) ||
-    (approved && approved.server !== server)
-  ) {
-    return null;
-  }
-  if (!preset && old?.origin !== "personal" && !approved) {
-    return null;
-  }
-  return { server, ...storedToolMetadata(old, approved, preset) };
-}
 const applyToolPermissions$ = command(
   async (
     { set },
@@ -191,44 +159,35 @@ const applyToolPermissions$ = command(
       return "Approval expired";
     }
     const db = set(writeDb$);
-    const rules = await db
-      .select({
-        name: connectorPermissionGrants.permission,
-        server: connectorPermissionGrants.toolServer,
-        origin: connectorPermissionGrants.toolOrigin,
-        schema: connectorPermissionGrants.toolSchema,
-      })
-      .from(connectorPermissionGrants)
-      .where(
-        and(
-          connectorPermissionGrantOwner(owner),
-          isNotNull(connectorPermissionGrants.toolOrigin),
-        ),
-      );
-    signal.throwIfAborted();
-    const byName = new Map(
-      rules.map((row) => {
-        return [row.name, row];
-      }),
-    );
-    const metadata = new Map<
-      string,
-      NonNullable<ReturnType<typeof resolveToolGrant>>
-    >();
-    for (const grant of apply.grants) {
-      const name = grant.permission;
-      if (!productAllowsTool(owner.target.connectorSlug, name)) {
+    const slug = owner.target.connectorSlug;
+    const unknown: string[] = [];
+    for (const { permission, action } of apply.grants) {
+      if (!productAllowsTool(slug, permission)) {
         return "Unknown connector permission";
       }
-      const approved =
-        verified?.name === name && grant.action === "allow"
-          ? verified
-          : undefined;
-      const resolved = resolveToolGrant(view, name, byName.get(name), approved);
-      if (!resolved) {
+      if (
+        !Object.hasOwn(view.policy.tools, permission) &&
+        !(verified?.name === permission && action === "allow")
+      ) {
+        unknown.push(permission);
+      }
+    }
+    // Only a verified call may introduce a new name. An HTTP grant with the
+    // same name cannot make an unknown tool editable.
+    if (unknown.length) {
+      const existing = await db
+        .select({ name: connectorPermissionGrants.permission })
+        .from(connectorPermissionGrants)
+        .where(
+          and(
+            toolRulesWhere({ orgId: owner.orgId, userId: owner.userId, slug }),
+            inArray(connectorPermissionGrants.permission, unknown),
+          ),
+        );
+      signal.throwIfAborted();
+      if (existing.length !== unknown.length) {
         return "Unknown connector permission";
       }
-      metadata.set(name, resolved);
     }
     const result = parseRawRows(
       object({ id: uuid() }),
@@ -239,7 +198,6 @@ const applyToolPermissions$ = command(
           verified?.answeredAt ?? nowDate(),
           {
             view,
-            metadata,
             nextRevision: verified?.nextRevision,
           },
         ),
