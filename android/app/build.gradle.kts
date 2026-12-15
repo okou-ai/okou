@@ -104,6 +104,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
         minSdk = 28
