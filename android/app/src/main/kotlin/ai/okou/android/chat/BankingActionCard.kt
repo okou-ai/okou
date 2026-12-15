@@ -142,9 +142,9 @@ internal fun BankingStatusNote(
 ) {
     val note =
         when {
-            followup == FollowupState.Failed ->
-                followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
             state.writeFailed -> ActionStatusNote(R.string.banking_write_failed, error = true)
+            followup == FollowupState.Failed && state.matches(request) ->
+                followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
             else ->
                 followupStatusCopy(followup)
                     ?: when {

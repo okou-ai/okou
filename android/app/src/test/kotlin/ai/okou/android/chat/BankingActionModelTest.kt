@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -502,6 +503,104 @@ class BankingActionModelTest {
                 changes.emit(ChatChanges(bankingAccess = true))
                 model.state.first { !it.writeFailed && !it.reading }
                 assertFalse(model.state.value.writeFailed)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedFollowupClearsWhenGrantChangesOrExpiresWhilePreservingReceipts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var now = Clock.System.now()
+        val clock =
+            object : Clock {
+                override fun now() = now
+            }
+        val other =
+            BankingCardKey.forCard(bankingRequest, "other-message", bankingBlock.originalUrl)
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val model = createModel(store, api, clock = clock)
+                model.activate(key, bankingRequest)
+                model.activate(other, bankingRequest)
+                model.state.first { !it.reading && it.status != null }
+
+                model.continueRequest(other, bankingRequest)
+                model.state.first {
+                    it.continuations[other.clientEventId] == FollowupState.Sent && !it.busy
+                }
+
+                api.failFollowupWithUnavailable()
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(FollowupState.Failed, model.currentCard(key, bankingRequest).followup)
+                assertEquals(FollowupState.Sent, model.currentCard(other, bankingRequest).followup)
+
+                val refreshRead = CompletableDeferred<Unit>()
+                api.beforeRead = { refreshRead.complete(Unit) }
+                model.refresh()
+                refreshRead.await()
+                model.state.first { !it.reading }
+                api.beforeRead = {}
+                assertEquals(FollowupState.Failed, model.currentCard(key, bankingRequest).followup)
+                assertEquals(FollowupState.Sent, model.currentCard(other, bankingRequest).followup)
+
+                api.mutationStatus = 400
+                model.saveGrant(
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_1H,
+                )
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.writeFailed)
+
+                api.mutationStatus = 200
+                model.saveGrant(
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_1H,
+                )
+                model.state.first { !it.busy }
+                assertFalse(model.state.value.writeFailed)
+                assertEquals(FollowupState.Idle, model.currentCard(key, bankingRequest).followup)
+                assertEquals(FollowupState.Sent, model.currentCard(other, bankingRequest).followup)
+
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(FollowupState.Failed, model.currentCard(key, bankingRequest).followup)
+
+                now = Instant.parse(checkNotNull(model.state.value.activeGrant?.expiresAt))
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.grantExpired)
+                assertEquals(FollowupState.Idle, model.currentCard(key, bankingRequest).followup)
+                assertEquals(FollowupState.Sent, model.currentCard(other, bankingRequest).followup)
+
+                api.status = bankingStatusFixture(granted = true)
+                now = Clock.System.now()
+                model.refresh()
+                model.state.first { !it.reading && it.matches(bankingRequest) }
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(FollowupState.Failed, model.currentCard(key, bankingRequest).followup)
+
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                status = BankingWorkspaceStatusGrantStatus.EXPIRED,
+                            ),
+                    )
+                model.refresh()
+                model.state.first { !it.reading && it.grantExpired }
+                assertEquals(FollowupState.Idle, model.currentCard(key, bankingRequest).followup)
+                assertEquals(FollowupState.Sent, model.currentCard(other, bankingRequest).followup)
                 store.clear()
             }
         } finally {

@@ -788,6 +788,70 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
+    fun failedFollowupDoesNotMaskWriteFailureOrGrantExpiry() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            api.failFollowupWithUnavailable()
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t confirm the follow-up."),
+                    5_000,
+                )
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
+
+                api.mutationStatus = 400
+                compose.onNodeWithText("Revoke").performClick()
+                compose.onAllNodesWithText("Revoke").onLast().performClick()
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithText("Couldn’t update access. Your selection is kept.")
+                        .fetchSemanticsNodes()
+                        .size == 2
+                }
+                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+
+                compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithText("Couldn’t confirm the follow-up.")
+                        .fetchSemanticsNodes()
+                        .size == 2
+                }
+
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                status = BankingWorkspaceStatusGrantStatus.EXPIRED,
+                            ),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Access expired").fetchSemanticsNodes().size == 2
+                }
+                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+
+                api.mutationStatus = 200
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
+                }
+                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+                compose.onNodeWithText("Access expired").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
     fun disablingBankingClosesOpenReviewSheetWithoutReopeningOnRecovery() {
         BankingApiFixture().use { api ->
             val store = ViewModelStore()

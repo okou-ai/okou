@@ -249,25 +249,36 @@ internal constructor(
     private fun checkExpiry() {
         val deadline = mutable.value.activeDeadline ?: return
         if (deadline <= clock.now()) {
-            mutable.update { it.copy(locallyExpired = true) }
+            mutable.update {
+                it.copy(
+                    locallyExpired = true,
+                    continuations =
+                        it.continuations.filterValues { phase -> phase != FollowupState.Failed },
+                )
+            }
         }
     }
 
     private fun publish(
         status: BankingWorkspaceStatus,
-        clearWriteFailed: Boolean = true,
         resetDraft: Boolean = false,
     ) {
         val now = clock.now()
+        val expired = status.activeDeadline?.let { deadline -> deadline <= now } == true
         mutable.update {
+            val clearFailedFollowups = resetDraft || expired || it.status?.grant != status.grant
             it.copy(
                 status = status,
-                locallyExpired = status.activeDeadline?.let { deadline -> deadline <= now } == true,
+                locallyExpired = expired,
                 reading = false,
                 failed = false,
-                writeFailed = if (clearWriteFailed) false else it.writeFailed,
+                writeFailed = false,
                 disabled = false,
                 saveRevision = if (resetDraft) it.saveRevision + 1 else it.saveRevision,
+                continuations =
+                    if (clearFailedFollowups)
+                        it.continuations.filterValues { phase -> phase != FollowupState.Failed }
+                    else it.continuations,
             )
         }
     }
