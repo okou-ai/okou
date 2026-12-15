@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
@@ -1126,6 +1127,92 @@ class ConnectorConversationModelTest {
                         assertEquals(null, model.authorizing.value)
                         assertEquals(0, fixture.manualRequests.get())
                     }
+                }
+            }
+        }
+
+    @Test
+    fun receiptDuringUnavailableReadAndPostAuthorizationVerifySettlesFollowup() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val readId = "30000000-0000-4000-8000-000000000020"
+                val authId = "30000000-0000-4000-8000-000000000021"
+                val readRequest =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val authRequest =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize(CONNECTOR_MANUAL_EXAMPLE, null),
+                    )
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val sent = mutableListOf<SendRequestVariant1>()
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun sendInput(
+                            request: SendRequestVariant1,
+                        ): AcceptedInput {
+                            sent += request
+                            return AcceptedInput(chat.id)
+                        }
+                    }
+                withModel(fixture.service, composer, Clock.System, history = history) { stores ->
+                    val model = stores.authorization
+                    fixture.denyAccountReads = true
+                    fixture.onAccountListReply = {
+                        history.value = withHistory(chat, revokedInput(chat.id, readId))
+                    }
+                    model.activate(readId, readRequest)
+                    val readSettled =
+                        model.entries
+                            .first {
+                                val entry = it[readId]
+                                entry != null &&
+                                    entry.phase != Phase.Initial &&
+                                    entry.phase != Phase.Reading
+                            }
+                            .getValue(readId)
+                    assertEquals(Phase.Applied, readSettled.phase)
+                    assertEquals(FollowupState.Revoked, readSettled.followup)
+                    assertEquals(FollowupState.Revoked, model.currentEntry(readId)?.followup)
+
+                    fixture.denyAccountReads = false
+                    fixture.onAccountListReply = null
+                    history.value = ConversationUiState(thread = chat)
+                    model.activate(authId, authRequest)
+                    val ready = model.entries.first { it[authId]?.phase == Phase.Ready }
+                    model.openAuthorization(authId, ready.getValue(authId).account)
+                    model.authorizing.first { it?.entryId == authId }
+                    model.authorization.uiState.first {
+                        it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE &&
+                            it.accounts.data != null
+                    }
+                    fixture.onAccountListReply = {
+                        if (model.entries.value[authId]?.followup == FollowupState.Sending) {
+                            history.value = withHistory(chat, revokedInput(chat.id, authId))
+                        } else {
+                            fixture.denyAccountReads = true
+                        }
+                    }
+                    model.authorization.startAuthorization(
+                        null,
+                        "manual",
+                        mapOf("workspace" to "Example workspace"),
+                    )
+                    model.authorizing.first { it == null }
+                    val authSettled =
+                        model.entries
+                            .first { it[authId]?.followup != FollowupState.Sending }
+                            .getValue(authId)
+                    assertEquals(Phase.Applied, authSettled.phase)
+                    assertEquals(FollowupState.Revoked, authSettled.followup)
+                    assertEquals(FollowupState.Revoked, model.currentEntry(authId)?.followup)
+                    assertTrue(sent.isEmpty())
                 }
             }
         }

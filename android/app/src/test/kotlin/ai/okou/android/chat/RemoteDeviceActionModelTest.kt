@@ -586,6 +586,59 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertTrue(fixture.sends.isEmpty())
         }
     }
+
+    @Test
+    fun receiptDuringFailingGrantOrDirectoryRefreshSettlesWithoutLockingUnavailable() = runTest {
+        for (mode in listOf("legacy-404", "unified-404", "unified-refresh-failed")) {
+            withFixture { fixture ->
+                val gate = CompletableDeferred<Unit>()
+                if (mode != "legacy-404") {
+                    fixture.unifiedAccess = true
+                    fixture.servicePolicies =
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItemServicesItem(
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                                null,
+                            ),
+                        )
+                }
+                when (mode) {
+                    "legacy-404" -> fixture.beforeGrant = {
+                            gate.await()
+                            throw ApiFailure.Http(404, null, null, null)
+                        }
+                    "unified-404" -> fixture.beforeServiceGrant = {
+                            gate.await()
+                            throw ApiFailure.Http(404, null, null, null)
+                        }
+                    "unified-refresh-failed" -> fixture.beforeServiceGrant = {
+                            fixture.readDirectory = {
+                                gate.await()
+                                throw ApiFailure.Network(IOException("Offline"))
+                            }
+                        }
+                }
+                fixture.model.activate(request)
+                runCurrent()
+                fixture.model.allow(request)
+                runCurrent()
+                assertEquals(Status.Approving, fixture.status(request))
+
+                fixture.history.value =
+                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+                gate.complete(Unit)
+                advanceTimeBy(10.seconds)
+                runCurrent()
+
+                assertEquals(Status.FollowupRevoked, fixture.status(request))
+                val entry = checkNotNull(fixture.model.state.value.entries[request.key])
+                assertEquals(ApprovalState.Idle, entry.approval)
+                assertEquals(FollowupState.Revoked, entry.followup)
+                assertTrue(fixture.sends.isEmpty())
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

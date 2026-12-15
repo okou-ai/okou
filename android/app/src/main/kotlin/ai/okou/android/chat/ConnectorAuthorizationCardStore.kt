@@ -556,6 +556,7 @@ internal class ConnectorAuthorizationCardStore(
                 val target =
                     if (verifyDefault) {
                         val verified = verifyDefaultAccount(entry)
+                        if (book.publishRecorded(id, verified)) return@launch
                         if (verified.followup != FollowupState.Sending) {
                             book.put(id, verified)
                             return@launch
@@ -564,16 +565,19 @@ internal class ConnectorAuthorizationCardStore(
                     } else {
                         entry
                     }
+                if (book.publishRecorded(id, target)) return@launch
                 book.sendFollowup(id, target, prompt)
             } catch (error: ApiFailure) {
-                book.put(
-                    id,
-                    if (error.isConnectorUnavailable()) {
-                        entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
-                    } else {
-                        entry.copy(phase = Phase.ReadFailed, followup = FollowupState.Idle)
-                    },
-                )
+                if (!book.publishRecorded(id, entry)) {
+                    book.put(
+                        id,
+                        if (error.isConnectorUnavailable()) {
+                            entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+                        } else {
+                            entry.copy(phase = Phase.ReadFailed, followup = FollowupState.Idle)
+                        },
+                    )
+                }
                 book.report(error)
             } finally {
                 book.drainRefresh(id, entry.request, ::prepare, ::pruneInactive)

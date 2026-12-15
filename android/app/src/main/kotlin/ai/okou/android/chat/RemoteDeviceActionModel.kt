@@ -323,7 +323,9 @@ internal constructor(
                             } else {
                                 mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
                             }
-                            updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                            if (!publishRecorded(request)) {
+                                updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                            }
                             reportSessionFailure(readFailure)
                             return@launch
                         }
@@ -334,7 +336,7 @@ internal constructor(
                         ) == true
                     ) {
                         settleGrant(request)
-                    } else {
+                    } else if (!publishRecorded(request)) {
                         updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
                     }
                     return@launch
@@ -360,14 +362,16 @@ internal constructor(
                 }
                 settleGrant(request)
             } catch (failure: ApiFailure) {
-                val httpStatus = (failure as? ApiFailure.Http)?.status
-                val next =
-                    if (httpStatus == 400 || httpStatus == 403 || httpStatus == 404) {
-                        ApprovalState.Unavailable
-                    } else {
-                        ApprovalState.Failed
-                    }
-                updateEntry(request) { it.copy(approval = next) }
+                if (!publishRecorded(request)) {
+                    val httpStatus = (failure as? ApiFailure.Http)?.status
+                    val next =
+                        if (httpStatus == 400 || httpStatus == 403 || httpStatus == 404) {
+                            ApprovalState.Unavailable
+                        } else {
+                            ApprovalState.Failed
+                        }
+                    updateEntry(request) { it.copy(approval = next) }
+                }
                 reportSessionFailure(failure)
             }
         }
@@ -417,7 +421,9 @@ internal constructor(
                 updateEntry(request) { it.copy(followup = delivery.toFollowupState()) }
                 if (delivery == FollowupDelivery.Sent) onContinuationAccepted(request.threadId)
             } catch (failure: ApiFailure) {
-                updateEntry(request) { it.copy(followup = FollowupState.Failed) }
+                if (!publishRecorded(request)) {
+                    updateEntry(request) { it.copy(followup = FollowupState.Failed) }
+                }
                 reportSessionFailure(failure)
             }
         }

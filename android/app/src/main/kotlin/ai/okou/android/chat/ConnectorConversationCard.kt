@@ -123,16 +123,18 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     }
                 val current = entries.value[id] ?: return@launch
                 if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
-                    put(id, loaded)
+                    if (!publishRecorded(id, loaded)) put(id, loaded)
                 }
             } catch (error: ApiFailure) {
                 val current = entries.value[id]
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
                     return@launch
                 }
-                val phase =
-                    if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
-                put(id, withOutcome(entry, phase, entry.followup))
+                if (!publishRecorded(id, entry)) {
+                    val phase =
+                        if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
+                    put(id, withOutcome(entry, phase, entry.followup))
+                }
                 report(error)
             } finally {
                 finishRead(id, entry.request, prepare, prune)
