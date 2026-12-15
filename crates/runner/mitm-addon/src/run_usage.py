@@ -337,7 +337,10 @@ def observe(
             merge_partitioned_model_usage(updated, selected)
         else:
             updated = previous | selected
-        if sum(updated.values()) < sum(previous.values()):
+        # Timing counts output once per response. More input cannot offset
+        # a drop in output, even when the total stays the same or grows.
+        output_decreased = updated.get("tokens.output", 0) < previous.get("tokens.output", 0)
+        if output_decreased or sum(updated.values()) < sum(previous.values()):
             _mark(run, "ambiguous_response")
             return
         totals = {
