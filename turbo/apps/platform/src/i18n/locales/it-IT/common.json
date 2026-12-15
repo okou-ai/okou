@@ -5112,6 +5112,11 @@
   "remoteDesktop": {
     "automatic": "Automatica",
     "buffer": "Buffer jitter",
+    "clipCopy": "Copia dal computer remoto",
+    "clipFailed": "Trasferimento degli appunti non riuscito",
+    "clipPaste": "Incolla sul computer remoto",
+    "clipTooLarge": "Contenuto degli appunti troppo grande",
+    "clipTransfer": "Trasferimento",
     "connecting": "Connessione al desktop…",
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",

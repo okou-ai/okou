@@ -5021,6 +5021,11 @@
   "remoteDesktop": {
     "automatic": "자동",
     "buffer": "지터 버퍼",
+    "clipCopy": "원격 기기에서 복사",
+    "clipFailed": "클립보드 전송 실패",
+    "clipPaste": "원격 기기에 붙여넣기",
+    "clipTooLarge": "클립보드 항목이 너무 큽니다",
+    "clipTransfer": "전송 중",
     "connecting": "데스크톱 연결 중…",
     "connectionFailed": "데스크톱에 연결할 수 없습니다. 다시 시도해 주세요.",
     "control": "제어 시작",

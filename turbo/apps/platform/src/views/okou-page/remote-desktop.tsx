@@ -258,6 +258,97 @@ interface DesktopProps {
   readonly onClose: () => void;
 }
 
+function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
+  const { t } = useTranslation();
+  const mount = useSet(signals.clipboard$);
+  const notice = useGet(signals.notice$);
+  const generation = useGet(signals.clipboardGeneration$);
+  const cancel = useSet(signals.cancelTransfer$);
+  const dismiss = useSet(signals.dismissNotice$);
+  return (
+    <div
+      key={generation}
+      ref={mount}
+      className="ph-no-capture absolute inset-x-2 bottom-2 flex justify-center pointer-events-none"
+    >
+      {notice && (
+        <div
+          role="status"
+          className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          {notice.kind === "busy" && (
+            <>
+              <span>
+                {t(($) => {
+                  return $.remoteDesktop.clipTransfer;
+                })}{" "}
+                {notice.progress}%
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  cancel();
+                }}
+              >
+                {t(($) => {
+                  return $.chat.actions.cancel;
+                })}
+              </Button>
+            </>
+          )}
+          {notice.kind === "failed" &&
+            t(($) => {
+              return $.remoteDesktop.clipFailed;
+            })}
+          {notice.kind === "tooLarge" &&
+            t(($) => {
+              return $.remoteDesktop.clipTooLarge;
+            })}
+          {notice.kind === "download" && (
+            <bdi className="truncate">{notice.name}</bdi>
+          )}
+          {"act" in notice && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                detach(notice.act(), Reason.DomCallback);
+              }}
+            >
+              {notice.kind === "download"
+                ? t(($) => {
+                    return $.remoteDesktop.download;
+                  })
+                : notice.kind === "paste"
+                  ? t(($) => {
+                      return $.remoteDesktop.clipPaste;
+                    })
+                  : t(($) => {
+                      return $.remoteDesktop.clipCopy;
+                    })}
+            </Button>
+          )}
+          {notice.kind !== "busy" && (
+            <Button
+              aria-label={t(($) => {
+                return $.actions.close;
+              })}
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                dismiss();
+              }}
+            >
+              <X size={14} />
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function RemoteDesktop({
   connectionId,
   name,
@@ -338,6 +429,7 @@ export function RemoteDesktop({
             !connected && "invisible",
           )}
         />
+        {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
             <DesktopPrompt signals={signals} />

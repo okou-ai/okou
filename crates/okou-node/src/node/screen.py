@@ -260,7 +260,7 @@ def seat_session(loop, greeter):
         elif prop("Type") != "wayland":
             raise PermissionError("No graphical session")
     os.environ["XDG_SESSION_TYPE"] = prop("Type")
-    return seat
+    return seat, session
 
 
 def bridge_greeter(path):
@@ -350,5 +350,5 @@ def main():
         pipe.set_state(Gst.State.NULL)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1:2] != ["--clipboard"]:
     main()

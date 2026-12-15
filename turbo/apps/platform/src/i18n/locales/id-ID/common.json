@@ -5021,6 +5021,11 @@
   "remoteDesktop": {
     "automatic": "Otomatis",
     "buffer": "Buffer jitter",
+    "clipCopy": "Salin dari perangkat jarak jauh",
+    "clipFailed": "Transfer papan klip gagal",
+    "clipPaste": "Tempel di perangkat jarak jauh",
+    "clipTooLarge": "Item papan klip terlalu besar",
+    "clipTransfer": "Mentransfer",
     "connecting": "Menghubungkan ke desktop…",
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",

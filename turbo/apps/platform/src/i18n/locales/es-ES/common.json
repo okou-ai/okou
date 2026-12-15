@@ -5112,6 +5112,11 @@
   "remoteDesktop": {
     "automatic": "Automática",
     "buffer": "Búfer de fluctuación",
+    "clipCopy": "Copiar del equipo remoto",
+    "clipFailed": "Error al transferir el portapapeles",
+    "clipPaste": "Pegar en el equipo remoto",
+    "clipTooLarge": "Contenido del portapapeles demasiado grande",
+    "clipTransfer": "Transfiriendo",
     "connecting": "Conectando al escritorio…",
     "connectionFailed": "No se pudo conectar al escritorio. Vuelve a intentarlo.",
     "control": "Tomar control",

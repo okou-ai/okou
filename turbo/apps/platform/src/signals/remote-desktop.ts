@@ -1,3 +1,4 @@
+import type { ClipboardNotice } from "../lib/desktop/clipboard.ts";
 import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
@@ -171,6 +172,33 @@ export function createDesktopSignals() {
       return n + 1;
     });
   });
+  const notice$ = state<ClipboardNotice | null>(null);
+  const clipboardGeneration$ = state(0);
+  const clipboard$ = onRef(
+    command(
+      async ({ get, set }, _host: HTMLDivElement, signal: AbortSignal) => {
+        const client = get(current$);
+        if (!client || get(status$) !== "controlling") {
+          return;
+        }
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(notice$, null);
+          },
+          { once: true },
+        );
+        // Do not open a second stream for a ref replaced during this commit.
+        await Promise.resolve();
+        signal.throwIfAborted();
+        await client.clipboard(signal, (notice) => {
+          if (!signal.aborted) {
+            set(notice$, notice);
+          }
+        });
+      },
+    ),
+  );
   const stats$ = state<DesktopStats | null>(null);
   const statsHost$ = state<HTMLDivElement | null>(null);
   const monitor$ = onRef(
@@ -191,6 +219,21 @@ export function createDesktopSignals() {
   );
   return {
     mount$: desktopMount(status$, current$, preference$),
+    clipboard$,
+    notice$: computed((get) => {
+      return get(notice$);
+    }),
+    clipboardGeneration$: computed((get) => {
+      return get(clipboardGeneration$);
+    }),
+    cancelTransfer$: command(({ set }) => {
+      set(clipboardGeneration$, (n) => {
+        return n + 1;
+      });
+    }),
+    dismissNotice$: command(({ set }) => {
+      set(notice$, null);
+    }),
     monitor$,
     stats$: computed((get) => {
       return get(stats$);

@@ -5112,6 +5112,11 @@
   "remoteDesktop": {
     "automatic": "Automática",
     "buffer": "Buffer de jitter",
+    "clipCopy": "Copiar do computador remoto",
+    "clipFailed": "Falha ao transferir a área de transferência",
+    "clipPaste": "Colar no computador remoto",
+    "clipTooLarge": "Item da área de transferência muito grande",
+    "clipTransfer": "Transferindo",
     "connecting": "Conectando à área de trabalho…",
     "connectionFailed": "Não foi possível conectar à área de trabalho. Tente novamente.",
     "control": "Assumir controle",

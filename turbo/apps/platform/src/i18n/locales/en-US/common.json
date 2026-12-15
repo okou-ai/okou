@@ -5050,6 +5050,11 @@
   "remoteDesktop": {
     "automatic": "Automatic",
     "buffer": "Jitter buffer",
+    "clipCopy": "Copy from remote",
+    "clipFailed": "Clipboard transfer failed",
+    "clipPaste": "Paste on remote",
+    "clipTooLarge": "Clipboard item too large",
+    "clipTransfer": "Transferring",
     "connecting": "Connecting to the desktop…",
     "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",

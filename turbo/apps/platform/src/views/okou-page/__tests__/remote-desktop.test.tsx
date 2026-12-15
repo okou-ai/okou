@@ -249,7 +249,7 @@ function arrangeDesktop(
                     nodeVersion: "1.18.0",
                     screenFeatures,
                     services: [terminal ? "svc:terminal" : "svc:screen"],
-                    limits: { maxStreams: 1 },
+                    limits: { maxStreams: 2 },
                     sessionId: "desktop",
                     ticketExp,
                   };
@@ -782,5 +782,230 @@ test("when shells exit the sidebar follows the remaining session then returns to
       "aria-pressed",
       "true",
     );
+  });
+});
+
+function clipPacket(kind: number, body = Buffer.alloc(0)) {
+  const frame = Buffer.alloc(5);
+  frame[0] = kind;
+  frame.writeUInt32BE(body.length, 1);
+  return Buffer.concat([frame, body]);
+}
+
+async function desktopWithClipboard() {
+  context.mocks.browser.secureContext();
+  const side = context.mocks.deferred<Awaited<ReturnType<typeof pairStream>>>();
+  const inputs: Buffer[] = [];
+  let primary = true;
+  arrangeDesktop(
+    undefined,
+    async (stream) => {
+      if (primary) {
+        primary = false;
+        return openScreen(stream, inputs);
+      }
+      const peer = await pairStream(stream, "okou-clipboard-v1");
+      await peer.send(clipPacket(9));
+      side.resolve(peer);
+      return undefined;
+    },
+    ["clipboard"],
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const display = await screen.findByRole("application");
+  display.focus();
+  const peer = await side.promise;
+  return { display, inputs, ...peer };
+}
+
+test("desktop paste sends UTF-8 on a separate paired stream and presses V only after the host commits", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  await send(clipPacket(1, Buffer.from("from the Mac")));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual(["from the Mac"]);
+  });
+  const local = "中文\nsecond line";
+  const bytes = Buffer.from(local);
+  expect(
+    fireEvent.keyDown(display, { code: "KeyV", key: "v", metaKey: true }),
+  ).toBeTruthy();
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return local;
+      },
+    },
+  });
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.from([1, 0, 0, 0, bytes.length]),
+  );
+  await expect(receive()).resolves.toStrictEqual(bytes);
+  expect(
+    inputs.filter((b) => {
+      return b[0] === 2;
+    }),
+  ).toStrictEqual([]);
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await waitFor(() => {
+    expect(
+      inputs.filter((b) => {
+        return b[0] === 2;
+      }),
+    ).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+    ]);
+  });
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return local;
+      },
+    },
+  });
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(13, 0, 0, 0, 4, 0, 0, 0, 42),
+  );
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await waitFor(() => {
+    expect(
+      inputs.filter((b) => {
+        return b[0] === 2;
+      }),
+    ).toHaveLength(8);
+  });
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return "new";
+      },
+    },
+  });
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("new"));
+  await send(clipPacket(7));
+  await expect(
+    screen.findByText("Clipboard transfer failed"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    inputs.filter((b) => {
+      return b[0] === 2;
+    }),
+  ).toHaveLength(8);
+});
+
+test("desktop only fetches the offered file on request and clears the offer in view-only mode", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  const { send, receive } = await desktopWithClipboard();
+  const offer = clipPacket(
+    3,
+    Buffer.concat([
+      Buffer.of(0, 0, 0, 12, 0, 0, 0, 4),
+      Buffer.from("notes.txt"),
+    ]),
+  );
+  await send(offer);
+  await expect(screen.findByText("notes.txt")).resolves.toBeInTheDocument();
+  expect(browser.downloads).toHaveLength(0);
+  click(screen.getByText("Download"));
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(4, 0, 0, 0, 4, 0, 0, 0, 12),
+  );
+  await send(clipPacket(5, Buffer.from("test")));
+  await waitFor(() => {
+    expect(browser.downloads[0]?.filename).toBe("notes.txt");
+  });
+  await expect(browser.downloads[0]?.blob?.text()).resolves.toBe("test");
+  await send(offer);
+  await expect(screen.findByText("notes.txt")).resolves.toBeInTheDocument();
+  click(screen.getByLabelText("Remote input"));
+  expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
+});
+
+test("a screenshot travels both ways and later typing stays behind the X11 paste", async () => {
+  const rich = context.mocks.browser.clipboardWrite();
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await send(clipPacket(11));
+  await send(clipPacket(2, png));
+  await waitFor(() => {
+    expect(rich.writes).toHaveLength(1);
+  });
+  const image = await rich.writes[0]?.[0]?.getType("image/png");
+  expect(image?.size).toBe(png.length);
+  await send(clipPacket(8));
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.png")])),
+  );
+  await screen.findByText("ready.png");
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [new File([png], "image.png", { type: "image/png" })],
+    },
+  });
+  fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+  fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(2, 0, 0, 0, png.length),
+  );
+  await expect(receive()).resolves.toStrictEqual(png);
+  const keys = () => {
+    return inputs
+      .filter((b) => {
+        return b[0] === 2;
+      })
+      .map((b) => {
+        return b.readUInt32BE(2);
+      });
+  };
+  expect(keys()).toStrictEqual([]);
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await waitFor(() => {
+    expect(keys()).toStrictEqual([0xff_e3, 118, 118, 0xff_e3, 97, 97]);
+  });
+});
+
+test("desktop drop stages one named file and paste requires confirmation", async () => {
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("old.txt")])),
+  );
+  await screen.findByText("old.txt");
+  fireEvent.drop(display, {
+    dataTransfer: { files: [new File(["abc"], "note.txt")] },
+  });
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(5, 0, 0, 0, 12));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("\x08note.txt"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("abc"));
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  const paste = await screen.findByText("Paste on remote");
+  expect(
+    inputs.some((b) => {
+      return b[0] === 2;
+    }),
+  ).toBeFalsy();
+  click(paste);
+  await expect(receive()).resolves.toStrictEqual(
+    clipPacket(13, Buffer.of(0, 0, 0, 42)),
+  );
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await waitFor(() => {
+    expect(
+      inputs.some((b) => {
+        return b[0] === 2 && b[5] === 118;
+      }),
+    ).toBeTruthy();
   });
 });

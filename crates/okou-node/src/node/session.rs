@@ -89,7 +89,10 @@ impl Drop for ForwardActivity {
     }
 }
 
-type TunnelStream = Compat<Stream>;
+pub(super) type TunnelStream = Compat<Stream>;
+// Scoped to this authenticated tunnel. A second screen open cannot consume
+// another ticket or reach a clipboard without the paired capture running.
+type ClipboardSlot = Arc<std::sync::OnceLock<mpsc::Sender<TunnelStream>>>;
 
 struct ForwardStream {
     inner: TunnelStream,
@@ -238,6 +241,7 @@ async fn serve_session(
         }
         let (mut reader, mut writer) = tokio::io::split(control);
         let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
+        let clipboard = ClipboardSlot::default();
         let mut tasks = JoinSet::new();
         let mut draining = false;
         let drain = tokio::time::sleep(GOAWAY_DRAIN_TIMEOUT);
@@ -287,6 +291,7 @@ async fn serve_session(
                             ctx.clone(),
                             policy.clone(),
                             forwards.clone(),
+                            clipboard.clone(),
                             draining,
                         ));
                     }
@@ -322,6 +327,7 @@ async fn serve_stream(
     ctx: Arc<NodeContext>,
     policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
+    clipboard: ClipboardSlot,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
@@ -381,6 +387,17 @@ async fn serve_stream(
             let claims = policy.claims();
             let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
             let _ = timeout(remaining, async {
+                if scope == super::ticket::SCOPE_SCREEN
+                    && let Some(sender) = clipboard.get()
+                {
+                    let Ok(slot) = sender.try_reserve() else {
+                        reject(&mut stream, "refused", "No available clipboard stream").await;
+                        return Ok(());
+                    };
+                    write_json(&mut stream, &Control::Opened).await?;
+                    slot.send(stream);
+                    return Ok(());
+                }
                 let Some(secret) = ctx.desktops.take(&claims.jti).await else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;
                     return Ok::<(), io::Error>(());
@@ -393,7 +410,8 @@ async fn serve_stream(
                 if !*enabled.borrow_and_update() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                let capture = super::desktop::serve(stream, secret, || {
+                let capture = super::desktop::serve(stream, secret, |sender| {
+                    let _ = clipboard.set(sender);
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())
