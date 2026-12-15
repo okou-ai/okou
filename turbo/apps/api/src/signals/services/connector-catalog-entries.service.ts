@@ -107,26 +107,28 @@ const supportedCatalogSchema = eq(
   connectorCatalog.schemaVersion,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 );
+export const bootstrapCatalogIdentitySchema = object({
+  schemaVersion: number().int(),
+  hash: string(),
+});
 const catalogIdentityDecoder = zodDriverValueDecoder(
-  object({
-    schemaVersion: number().int(),
-    hash: string(),
-  }),
+  bootstrapCatalogIdentitySchema,
 );
 
+export const bootstrapCatalogEntriesSchema = array(
+  object({
+    entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
+      object({
+        skillSourceVersionId: string().nullable(),
+      }),
+    ),
+    skillPublication: contextProjectionSchema(
+      connectorCatalogSkillPublicationColumns,
+    ),
+  }),
+);
 const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
-  array(
-    object({
-      entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
-        object({
-          skillSourceVersionId: string().nullable(),
-        }),
-      ),
-      skillPublication: contextProjectionSchema(
-        connectorCatalogSkillPublicationColumns,
-      ),
-    }),
-  ),
+  bootstrapCatalogEntriesSchema,
 );
 
 /** One-row CTE capturing the active catalog generation pointer for bootstrap reads. */

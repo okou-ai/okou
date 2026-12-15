@@ -65,7 +65,9 @@ export interface OrgPickCursor {
 
 /** Actual lease-write receipt, including this invocation's plain prefetch. */
 interface LeasedThreadClaim
-  extends ThreadClaim, Pick<PublishedChatThreadLease, "preparation"> {
+  extends
+    ThreadClaim,
+    Pick<PublishedChatThreadLease, "preparation" | "environment"> {
   readonly queuedAt: Date;
   readonly userId: string;
   readonly context?: AgentRunContextSignals;
@@ -353,7 +355,11 @@ function createPickObjects() {
         // Install the private receipt node synchronously, before its model
         // promise can yield. Concurrent receipt-list evaluations share it.
         graph = computed(() => {
-          const context = matchAgentRunContextSignals(claim.context, claim);
+          const context = matchAgentRunContextSignals(
+            claim.context,
+            claim,
+            claim.environment,
+          );
           return Promise.resolve(createCapturedClaimObjects(claim, context));
         });
         graphCache.set(claim, graph);

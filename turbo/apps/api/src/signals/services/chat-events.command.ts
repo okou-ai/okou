@@ -43,8 +43,9 @@ import {
 } from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
+  enqueuedChatClaimGateSql,
+  enqueuedChatPreparationFactsSql,
   enqueuedChatPreparationSchema,
-  enqueuedChatPreparationSql,
   materializeEnqueuedChatPreparation,
 } from "./chat-run-preparation-snapshot.signals";
 
@@ -90,7 +91,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
-import { literal, object, uuid } from "zod";
+import { literal, object, uuid, type infer as zInfer } from "zod";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   normalChatInputConditionalValues,
@@ -122,10 +123,17 @@ import {
   settleIncludingAbort,
 } from "../utils";
 import {
+  agentEnvironmentScalarSubquerySql,
+  bootstrapEnvironmentRowSchema,
   createAgentRunContextSignals,
+  materializeBootstrapEnvironmentSnapshot,
   type AgentRunContextSignals,
   preloadAgentRunContext$,
 } from "./agent-run-context.signals";
+import {
+  currentRunCatalogBootstrapCapture,
+  type RunCatalogBootstrapCapture,
+} from "./connector-catalog-entries.service";
 import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import {
   resolveRunSelectionModel,
@@ -1627,6 +1635,7 @@ const normalSendPublicationRowSchema = object({
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   queuedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   preparation: enqueuedChatPreparationSchema.nullable(),
+  environment: bootstrapEnvironmentRowSchema.nullable(),
   atomicGuard: literal(0),
 });
 interface NormalSendPublicationFailure {
@@ -2033,6 +2042,7 @@ function normalSendPublicationQuery(
   requestInput: EnqueuedChatInputFacts,
   claimId: string,
   project: ProjectFirstInputPublication | undefined,
+  enqueuedEnvironment?: SQL,
 ) {
   const { createdPlan: created, enqueuedPreparation } = prepared;
   const projectChecks = project?.failures.map(
@@ -2054,8 +2064,14 @@ function normalSendPublicationQuery(
       guards: projectChecks
         ? [...projectChecks, ...prepared.plan.guards]
         : prepared.plan.guards,
-      preparation: enqueuedPreparation
-        ? enqueuedChatPreparationSql(requestInput, claimId)
+      enqueuedClaim: enqueuedPreparation
+        ? {
+            gate: enqueuedChatClaimGateSql(requestInput, claimId),
+            preparation: enqueuedChatPreparationFactsSql(requestInput),
+            ...(enqueuedEnvironment
+              ? { environment: enqueuedEnvironment }
+              : {}),
+          }
         : undefined,
       newThread: created
         ? normalChatInputInsertSql(
@@ -2087,13 +2103,18 @@ const executeNormalSendPublication$ = command(
       readonly failures: readonly NormalSendPublicationFailure[];
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly folded: boolean;
     },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const remainingReads = args.admitPrefetch.claimForPublication();
+    const remainingReads = args.admitPrefetch.claimForPublication({
+      folded: args.folded,
+    });
     let onAcquire: (() => void) | undefined;
-    if (remainingReads === "preloaded") {
+    if (remainingReads === "folded") {
+      args.enqueueTiming?.setPublicationAdmitPrefetchStart("folded");
+    } else if (remainingReads === "preloaded") {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
     } else {
       let checked = false;
@@ -2139,6 +2160,65 @@ const executeNormalSendPublication$ = command(
   },
 );
 
+function publishedNormalSendLease(args: {
+  readonly row: {
+    readonly id: string;
+    readonly createdAt: Date;
+    readonly claimId: string | null;
+    readonly claimExpiresAt: Date | null;
+    readonly queuedAt: Date | null;
+    readonly preparation: zInfer<typeof enqueuedChatPreparationSchema> | null;
+    readonly environment: zInfer<typeof bootstrapEnvironmentRowSchema> | null;
+  };
+  readonly claimId: string;
+  readonly queueInput: NormalInputPlan["queueInput"];
+  readonly userId: string;
+  readonly orgId: string;
+  readonly requestInput: EnqueuedChatInputFacts;
+  readonly enqueuedPreparation: ReturnType<
+    typeof normalSendPreparedPublication
+  >["enqueuedPreparation"];
+  readonly catalogBootstrap: RunCatalogBootstrapCapture | undefined;
+}): PublishedChatThreadLease | undefined {
+  const { row, claimId, requestInput, enqueuedPreparation, catalogBootstrap } =
+    args;
+  if (row.claimId !== claimId) {
+    return undefined;
+  }
+  if (row.claimExpiresAt === null || row.queuedAt === null) {
+    throw new Error("Normal chat publication lease receipt is incomplete");
+  }
+  const preparation =
+    enqueuedPreparation && row.preparation && row.id === requestInput.id
+      ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
+          ...enqueuedPreparation,
+          createdAt: row.createdAt,
+        })
+      : undefined;
+  const environment =
+    preparation && catalogBootstrap && row.environment !== null
+      ? materializeBootstrapEnvironmentSnapshot({
+          orgId: args.orgId,
+          userId: args.userId,
+          row: row.environment,
+          catalogBootstrap,
+          query: undefined,
+          acquisitions: [],
+          returnedRowCount: 1,
+          foldedIntoPublication: true,
+        })
+      : undefined;
+  return {
+    ...args.queueInput,
+    userId: args.userId,
+    claimId: row.claimId,
+    claimExpiresAt: row.claimExpiresAt,
+    queuedAt: row.queuedAt,
+    ...(preparation ? { preparation } : {}),
+    ...(environment ? { environment } : {}),
+  };
+}
+
 const appendNormalSendInput$ = command(
   async (
     { get, set },
@@ -2148,10 +2228,12 @@ const appendNormalSendInput$ = command(
       readonly requestInput: EnqueuedChatInputFacts;
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly attachmentRecords?: IncomingAttachmentRecords;
     },
     signal: AbortSignal,
   ) => {
-    const { input, requestInput, context, admitPrefetch } = plan;
+    const { input, requestInput, context, admitPrefetch, attachmentRecords } =
+      plan;
     signal.throwIfAborted();
     const claimId = randomUUID();
     const prepared = normalSendPreparedPublication(
@@ -2167,11 +2249,30 @@ const appendNormalSendInput$ = command(
         projectFirstInputPublication(args, destination, input.thread.threadId),
       ));
     signal.throwIfAborted();
+    const foldEnvironment =
+      prepared.enqueuedPreparation !== null &&
+      !attachmentRecords?.environmentCaptured;
+    const catalogBootstrap: RunCatalogBootstrapCapture | undefined =
+      foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
+    const enqueuedEnvironment = catalogBootstrap
+      ? agentEnvironmentScalarSubquerySql({
+          member: {
+            userId: args.userId,
+            orgId: args.orgId,
+            chatThreadId: input.thread.threadId,
+          },
+          newThread: false,
+          includeExecutionPackages: true,
+          catalogBootstrap,
+          at: nowDate(),
+        })
+      : undefined;
     const { query, failures } = normalSendPublicationQuery(
       prepared,
       requestInput,
       claimId,
       project,
+      enqueuedEnvironment,
     );
     const rows = await set(
       executeNormalSendPublication$,
@@ -2181,6 +2282,7 @@ const appendNormalSendInput$ = command(
         failures,
         context,
         admitPrefetch,
+        folded: foldEnvironment,
       },
       signal,
     );
@@ -2196,29 +2298,16 @@ const appendNormalSendInput$ = command(
       throw new Error("Normal chat input publication is incomplete");
     }
     const enqueueCommit = { eventId: row.id, committedAt: now() };
-    let publishedLease: PublishedChatThreadLease | undefined;
-    if (row.claimId === claimId) {
-      if (row.claimExpiresAt === null || row.queuedAt === null) {
-        throw new Error("Normal chat publication lease receipt is incomplete");
-      }
-      const preparation =
-        prepared.enqueuedPreparation &&
-        row.preparation &&
-        row.id === requestInput.id
-          ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
-              ...prepared.enqueuedPreparation,
-              createdAt: row.createdAt,
-            })
-          : undefined;
-      publishedLease = {
-        ...input.queueInput,
-        userId: args.userId,
-        claimId: row.claimId,
-        claimExpiresAt: row.claimExpiresAt,
-        queuedAt: row.queuedAt,
-        ...(preparation ? { preparation } : {}),
-      };
-    }
+    const publishedLease = publishedNormalSendLease({
+      row: { ...row, id: row.id, createdAt: row.createdAt },
+      claimId,
+      queueInput: input.queueInput,
+      userId: args.userId,
+      orgId: args.orgId,
+      requestInput,
+      enqueuedPreparation: prepared.enqueuedPreparation,
+      catalogBootstrap,
+    });
     return {
       createdAt: row.createdAt,
       syncThroughSeqId: row.seqId,
@@ -2536,7 +2625,9 @@ function forgedMcpSource(body: NormalSendBody): boolean {
 
 interface NormalSendAdmitPrefetch {
   /** Zero means preload can still start using only cached reads. */
-  readonly claimForPublication: () => number | "preloaded";
+  readonly claimForPublication: (options?: {
+    readonly folded?: boolean;
+  }) => number | "preloaded" | "folded";
 }
 
 interface NormalSendBootstrap {
@@ -2547,6 +2638,7 @@ interface NormalSendBootstrap {
   readonly authorize: ReturnType<
     (typeof prepareNormalSendAuthorization$)["write"]
   >;
+  readonly attachmentRecords?: IncomingAttachmentRecords;
   readonly attachments?: NormalSendAttachmentPreparation;
 }
 
@@ -2639,7 +2731,11 @@ const startNormalSendAttachmentPreparation$ = command(
     args.enqueueTiming?.observeContextDependency("authorization", authorize);
     waitUntil(authorize);
     if (!attachmentRecords) {
-      return { authorize, attachments: undefined };
+      return {
+        authorize,
+        attachmentRecords: undefined,
+        attachments: undefined,
+      };
     }
     waitUntil(attachmentRecords.rows);
     const stop = new AbortController();
@@ -2705,6 +2801,21 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
+    // Existing-thread sends fold environment reads into publication; skip
+    // speculative spare-idle prefetches so busy or rejected sends do not
+    // contend for pool clients or execute redundant reads.
+    if (existingThread !== undefined) {
+      return {
+        claimForPublication(options) {
+          if (options?.folded) {
+            return "folded";
+          }
+          const environmentPending =
+            !args.attachmentRecords?.environmentCaptured;
+          return Number(environmentPending) + Number(hasRequestTemplates);
+        },
+      };
+    }
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
@@ -2723,17 +2834,14 @@ const startSpareIdleAdmitPrefetches$ = command(
       return Number(environmentPending) + Number(templatePending);
     };
     let publicationStarted = false;
-    let preloaded =
-      existingThread === undefined && initialSpare >= remainingReads();
+    let preloaded = initialSpare >= remainingReads();
     if (preloaded) {
       set(preloadNormalSendContext$, context, signal);
     } else {
       waitUntil(
         settle(
           (async () => {
-            const snapshotReady = existingThread
-              ? Boolean(await existingThread)
-              : Boolean(await get(context.modelFacts$));
+            const snapshotReady = Boolean(await get(context.modelFacts$));
             signal.throwIfAborted();
             if (!snapshotReady || publicationStarted) {
               return;
@@ -2754,8 +2862,11 @@ const startSpareIdleAdmitPrefetches$ = command(
       );
     }
     return {
-      claimForPublication() {
+      claimForPublication(options) {
         publicationStarted = true;
+        if (options?.folded) {
+          return "folded";
+        }
         return preloaded ? "preloaded" : remainingReads();
       },
     };
@@ -2908,6 +3019,7 @@ const prepareNormalSendContext$ = command(
       inputId,
       admitPrefetch,
       authorize,
+      attachmentRecords,
       attachments,
     } = bootstrap;
     const args = request;
@@ -2933,6 +3045,7 @@ const prepareNormalSendContext$ = command(
       existing,
       inputId,
       admitPrefetch,
+      attachmentRecords,
       attachments: attachments?.result,
     };
   },
@@ -2976,11 +3089,12 @@ const publishPreparedNormalSend$ = command(
       readonly input: NormalSendInput;
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly attachmentRecords?: IncomingAttachmentRecords;
     },
     signal: AbortSignal,
   ) => {
     const { thread, event } = publication.input;
-    const { context, admitPrefetch } = publication;
+    const { context, admitPrefetch, attachmentRecords } = publication;
     const requestInput = normalSendInputFacts(
       args,
       thread.threadId,
@@ -2997,6 +3111,7 @@ const publishPreparedNormalSend$ = command(
         requestInput,
         context,
         admitPrefetch,
+        attachmentRecords,
       },
       signal,
     );
@@ -3074,7 +3189,11 @@ function preparedNormalSendPublication(
   thread: SendThread,
   prepared: Pick<
     AuthorizedNormalSendContext,
-    "context" | "admitPrefetch" | "chatRunSource" | "sourceAutonomyBudget"
+    | "context"
+    | "admitPrefetch"
+    | "attachmentRecords"
+    | "chatRunSource"
+    | "sourceAutonomyBudget"
   >,
   input: {
     readonly event: ReturnType<typeof preparedNormalSendEvent>;
@@ -3094,6 +3213,7 @@ function preparedNormalSendPublication(
       },
       context: prepared.context,
       admitPrefetch: prepared.admitPrefetch,
+      attachmentRecords: prepared.attachmentRecords,
     },
   };
 }
