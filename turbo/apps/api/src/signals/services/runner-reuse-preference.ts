@@ -614,70 +614,67 @@ export const readDirectRunCandidateSnapshot$ = command(
   },
 );
 
-export function rankDirectRunCandidates(
-  {
-    rows,
-    tieBreak,
-  }: Awaited<ReturnType<(typeof readDirectRunCandidateSnapshot$)["write"]>>,
+export type DirectRunCandidate = PositiveRunnerPreference["runnerIdentity"] & {
+  readonly hostname: string;
+  readonly reuse: RunnerPreference;
+};
+
+export function selectDirectRunCandidate(
+  { rows, tieBreak }: ReturnType<typeof observeDirectRunCandidates>,
   input: { readonly predecessorRunId: string | null; readonly createdAt: Date },
   evaluatedAt: Date,
-) {
-  let preferred = false;
-  const candidates = rows.flatMap((row, index) => {
+  attempted?: ReadonlySet<string>,
+): DirectRunCandidate | undefined {
+  let best: DirectRunCandidate | undefined;
+  let bestScore = -1;
+  let bestTieBreak = Infinity;
+  for (const [index, row] of rows.entries()) {
     if (
+      attempted?.has(row.runnerId) ||
       row.hostname === null ||
       !isCanonicalRunnerHostname(row.hostname) ||
       row.totalVcpu < DEFAULT_RUNNER_PROFILE_VCPU ||
       row.totalMemoryMb < DEFAULT_RUNNER_PROFILE_MEMORY_MB
     ) {
-      return [];
+      continue;
     }
     const runnerIdentity = {
       runnerId: row.runnerId,
       heartbeatGeneration: row.heartbeatGeneration,
     };
-    const reuse = preferred
-      ? undefined
-      : runnerReusePreferenceResult({
-          candidate: {
-            ...row,
-            runnerIdentity,
-            predecessorRunId: input.predecessorRunId,
-          },
-          admittedAt: input.createdAt,
-          currentDate: evaluatedAt,
-        });
-    const preference = reuse?.kind === "preference" ? reuse : undefined;
-    preferred ||= preference !== undefined;
-    return [
-      {
-        ...runnerIdentity,
-        hostname: row.hostname,
-        preference,
-        score: Math.max(
-          0,
-          Math.min(
-            (row.totalVcpu - row.allocatedVcpu) / DEFAULT_RUNNER_PROFILE_VCPU,
-            (row.totalMemoryMb - row.allocatedMemoryMb) /
-              DEFAULT_RUNNER_PROFILE_MEMORY_MB,
-            row.maxConcurrent === 0
-              ? Infinity
-              : row.maxConcurrent - row.runningCount,
-          ),
-        ),
-        tieBreak: tieBreak[index] ?? index,
+    const reuse = runnerReusePreferenceResult({
+      candidate: {
+        ...row,
+        runnerIdentity,
+        predecessorRunId: input.predecessorRunId,
       },
-    ];
-  });
-  return candidates
-    .sort((a, b) => {
-      const priority =
-        Number(b.preference !== undefined) - Number(a.preference !== undefined);
-      return priority || b.score - a.score || a.tieBreak - b.tieBreak;
-    })
-    .map(({ tieBreak: _tieBreak, ...candidate }) => {
-      return candidate;
+      admittedAt: input.createdAt,
+      currentDate: evaluatedAt,
     });
+    // The snapshot is already in SQL preference order. Recheck time windows
+    // on each selection, keeping the original tie-break for cold candidates.
+    if (reuse.kind === "preference") {
+      return { ...runnerIdentity, hostname: row.hostname, reuse };
+    }
+    const score = Math.max(
+      0,
+      Math.min(
+        (row.totalVcpu - row.allocatedVcpu) / DEFAULT_RUNNER_PROFILE_VCPU,
+        (row.totalMemoryMb - row.allocatedMemoryMb) /
+          DEFAULT_RUNNER_PROFILE_MEMORY_MB,
+        row.maxConcurrent === 0
+          ? Infinity
+          : row.maxConcurrent - row.runningCount,
+      ),
+    );
+    const tie = tieBreak[index] ?? index;
+    if (score > bestScore || (score === bestScore && tie < bestTieBreak)) {
+      best = { ...runnerIdentity, hostname: row.hostname, reuse };
+      bestScore = score;
+      bestTieBreak = tie;
+    }
+  }
+  return best;
 }
 
 function runnerReusePreferenceResult(args: {
