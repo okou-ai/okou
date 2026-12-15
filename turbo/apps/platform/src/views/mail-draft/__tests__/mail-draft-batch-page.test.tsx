@@ -469,7 +469,12 @@ test("Leaving a loading batch retires its mailbox reads and Back restores the fu
   const ids = Array.from({ length: 90 }, (_, index) => {
     return batchMailId(index + 1);
   });
-  installBatchRefApi(context, []);
+  const drafts = new Map(
+    ids.map((id, index) => {
+      return [id, batchGmailDraft(index + 1)] as const;
+    }),
+  );
+  installBatchRefApi(context, [], drafts);
   const release = context.mocks.deferred<void>();
   const reads: Request[] = [];
   context.mocks.api(mailContract.reviewBatch, async ({ request, respond }) => {
@@ -477,8 +482,8 @@ test("Leaving a loading batch retires its mailbox reads and Back restores the fu
     await release.promise;
     return respond(
       200,
-      mailReviewStream(ids, () => {
-        return batchGmailDraft(1);
+      mailReviewStream(ids, (id) => {
+        return drafts.get(id);
       }),
     );
   });
@@ -523,9 +528,11 @@ test("One short link reviews more than 100 members in stored order with one requ
     }),
   );
   const batchId = "b0000000-0000-4000-a000-000000000001";
-  const stored = installBatchRefApi(context, [
-    [batchId, { mailDraftIds: ids, title: "Stored outreach" }],
-  ]);
+  const stored = installBatchRefApi(
+    context,
+    [[batchId, { mailDraftIds: ids, title: "Stored outreach" }]],
+    mailbox.drafts,
+  );
 
   const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
 
