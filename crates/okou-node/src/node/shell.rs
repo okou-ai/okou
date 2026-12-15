@@ -32,7 +32,12 @@ impl ShellEnv {
         let program = user_shell();
         let vars = resolve_vars(&program).await;
         #[cfg(target_os = "macos")]
-        let vars = with_node_tools(vars);
+        let vars = with_node_tools(
+            vars,
+            crate::doctor::mac::helpers()
+                .ok()
+                .or_else(|| std::env::var_os("OKOU_NODE_WORKER_HELPERS").map(PathBuf::from)),
+        );
         if vars.is_none() {
             tracing::warn!(
                 shell = %program.display(),
@@ -43,17 +48,32 @@ impl ShellEnv {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn with_node_tools(vars: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
-    let Ok(dir) = crate::doctor::mac::helpers() else {
+#[cfg(any(target_os = "macos", test))]
+fn with_node_tools(
+    vars: Option<HashMap<String, String>>,
+    helpers: Option<PathBuf>,
+) -> Option<HashMap<String, String>> {
+    let Some(helpers) = helpers else {
         return vars;
     };
-    if !dir.ends_with("Okou Node.app/Contents/Helpers") {
+    let dir = helpers.into_os_string();
+    let Ok(dir) = dir.into_string() else {
+        return vars;
+    };
+    if !Path::new(&dir).is_absolute()
+        || !Path::new(&dir).ends_with("Okou Node.app/Contents/Helpers")
+        || dir.contains(':')
+    {
         return vars;
     }
     let mut vars = vars.unwrap_or_else(|| std::env::vars().collect());
+    vars.remove("OKOU_NODE_WORKER_HELPERS");
     let path = vars.entry("PATH".into()).or_default();
-    *path = format!("{}:{path}", dir.display());
+    if path.is_empty() {
+        *path = dir;
+    } else {
+        *path = format!("{dir}:{path}");
+    }
     Some(vars)
 }
 
@@ -133,6 +153,24 @@ mod tests {
     use std::time::Duration;
 
     use super::{parse_env, resolve_vars, resolve_vars_with_timeout};
+
+    #[test]
+    fn standalone_worker_keeps_bundled_tools_and_login_path_separate_from_desktop() {
+        let path = "/Applications/Okou Node.app/Contents/Helpers";
+        let vars = std::collections::HashMap::from([("PATH".into(), "/usr/bin".into())]);
+        let standalone = super::with_node_tools(Some(vars.clone()), Some(path.into())).unwrap();
+        assert_eq!(standalone["PATH"], format!("{path}:/usr/bin"));
+        for helpers in [
+            None,
+            Some("/Applications/Okou.app/Contents/Helpers".into()),
+            Some("/a:b/Okou Node.app/Contents/Helpers".into()),
+        ] {
+            assert_eq!(
+                super::with_node_tools(Some(vars.clone()), helpers).as_ref(),
+                Some(&vars)
+            );
+        }
+    }
 
     #[tokio::test]
     async fn reads_the_environment_a_login_shell_sets_up() {

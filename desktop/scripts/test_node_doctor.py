@@ -1,13 +1,88 @@
 """Exercise the standalone and embedded probes without enrolling a device."""
 import json
+import os
 from pathlib import Path
+import select
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
 
-def check(node, home, embedded):
+def permission_fixture(binary, home):
+    # Keep the packaged binaries intact. Stand-ins model TCC transitions
+    # without prompting on a CI runner or locking a real desktop.
+    contents = home / "Okou Node.app/Contents"
+    tools = contents / "Helpers"
+    tools.mkdir(parents=True)
+    node = contents / "MacOS/okou-node"
+    node.parent.mkdir()
+    shutil.copy2(binary, node)
+    screen = tools / "okou-screen"
+    screen.write_text("""#!/bin/sh
+test "$1" = --diagnose || exit 1
+recording=false
+locked=false
+test -f "$HOME/guided" && recording=true
+test -f "$HOME/locked" && locked=true
+printf '{"console":true,"accessibility":true,"recording":%s,"locked":%s}' "$recording" "$locked"
+""")
+    agent = tools / "agent-desktop"
+    agent.write_text("""#!/bin/sh
+test "$1" = permissions || exit 1
+if test "$2" = --guide; then echo requested >> "$HOME/guided"; exit 0; fi
+test -f "$HOME/locked" && exit 1
+state=denied
+test -f "$HOME/guided" && state=granted
+printf '{"accessibility":{"state":"granted"},"screen_recording":{"state":"%s"}}' "$state"
+""")
+    for tool in [agent, screen]:
+        tool.chmod(0o700)
+    check(node, home, False, simulate=True)
+
+
+def check_transitions(node, home, env):
+    marker = home / "guided"
+    assert not marker.exists(), "Non-interactive checks must not request access"
+    master, slave = os.openpty()
+    try:
+        os.write(master, b"y\n\n")
+        with subprocess.Popen([node, "doctor", "--fix"], env=env, stdin=slave, stdout=slave) as process:
+            try:
+                output = b""
+                while b"node.screen.v2 enabled locally" not in output:
+                    assert select.select([master], [], [], 10)[0], output
+                    output += os.read(master, 4096)
+                assert b"press Return to recheck" in output, output
+                assert process.wait(timeout=5) == 1  # offline fixture
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        assert marker.read_text() == "requested\n"
+    finally:
+        os.close(slave)
+        os.close(master)
+    for locked in [False, True, False]:
+        flag = home / "locked"
+        if locked:
+            flag.touch()
+        elif flag.exists():
+            flag.unlink()
+        result = subprocess.run(
+            [node, "doctor", "--fix"], env=env, capture_output=True,
+            stdin=subprocess.DEVNULL, timeout=25, text=True,
+        )
+        print(result.stdout, flush=True)
+        assert result.returncode == 1
+        assert "node.screen.v2 enabled locally" in result.stdout
+        assert "Screen Recording granted" in result.stdout
+        assert ("Screen locked" in result.stdout) == locked
+        assert "Missing." not in result.stdout
+        assert marker.read_text() == "requested\n"
+
+
+def check(node, home, embedded, simulate=False):
     config = home / ".config/okou/node.json"
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
     if embedded:
@@ -50,6 +125,8 @@ def check(node, home, embedded):
                         assert "ACTION" in result.stdout
                 else:
                     assert "No graphical session" in result.stdout
+            if simulate:
+                check_transitions(node, home, env)
         finally:
             host.terminate()
             try:
@@ -60,6 +137,8 @@ def check(node, home, embedded):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        if sys.platform == "darwin":
+            permission_fixture(Path(sys.argv[1]).resolve(), Path(directory) / "fixture")
         if len(sys.argv) > 2:
             check(Path(sys.argv[2]).resolve(), Path(directory) / "embedded", True)
         check(Path(sys.argv[1]).resolve(), Path(directory) / "standalone", False)
