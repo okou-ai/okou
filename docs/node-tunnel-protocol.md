@@ -531,8 +531,13 @@ An `argv` command (rsync) is attached to its stream:
 - Its stdout and stderr are pipes the node reads only while the stream has
   send credit, and it stops reading the stream while the child stdin pipe is
   full, so backpressure reaches the child pipes.
-- Closing or resetting the stream before EXIT cancels it: the node sends
-  SIGTERM to the process group, then SIGKILL after 2 s.
+- Closing or resetting the stream while the leader is running cancels the
+  command. The node sends SIGTERM to the process group and escalates to
+  SIGKILL after 2 s if the leader is still running.
+- Once the node reaps the leader, it stops signaling the group and allows
+  200 ms for trailing output from inherited pipes. EOF on both pipes or a
+  disconnect ends the drain early. The leader's exit status and `timedOut`
+  are final even if a descendant keeps writing.
 - rsync runs as `rsync --server ...`; the CLI points `rsync -e` at a bridge
   that opens `svc:exec`.
 
@@ -549,8 +554,8 @@ and output. Local machine access is not a credential isolation boundary.
   files (Desktop shows live output from them), then `succeeded`/`failed` with
   the exit status and the first 64 KiB of stdout and stderr.
   `stdoutTruncated`/`stderrTruncated` mark longer output, whose files a script
-  record keeps. An `argv` command whose client ends the stream first is
-  `cancelled`.
+  record keeps. An `argv` command whose client disconnects before the node
+  reaps the leader is `cancelled`.
 - rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
   with `bytesTransferred` instead of output.
 - `upload` through `PUT /v1/fs/write`: one `succeeded` record.
