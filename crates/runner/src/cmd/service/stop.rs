@@ -69,9 +69,18 @@ trait ServiceStopOps: ActiveJobsGateOps {
     fn cleanup_active_state<'a>(
         &'a mut self,
         unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
     ) -> ServiceFuture<'a, CleanupUnitActiveState>;
-    fn kill_all_sigkill<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()>;
-    fn stop_no_block<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()>;
+    fn kill_all_sigkill<'a>(
+        &'a mut self,
+        unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()>;
+    fn stop_no_block<'a>(
+        &'a mut self,
+        unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()>;
     fn reset_failed<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()>;
     fn reset_failed_bounded<'a>(&'a mut self, unit: &'a RunnerServiceUnit)
     -> ServiceFuture<'a, ()>;
@@ -129,8 +138,7 @@ async fn run_cleanup_systemctl(args: &[&str], duration: TokioDuration) -> Runner
             "systemctl {args:?} exited with {status} during cleanup"
         ))),
         BoundedSystemctlOutcome::TimedOut => Err(RunnerError::Internal(format!(
-            "systemctl {args:?} timed out after {}s during cleanup",
-            duration.as_secs()
+            "systemctl {args:?} timed out after {duration:?} during cleanup"
         ))),
     }
 }
@@ -179,15 +187,20 @@ impl ServiceStopOps for RealServiceStopOps {
     fn cleanup_active_state<'a>(
         &'a mut self,
         unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
     ) -> ServiceFuture<'a, CleanupUnitActiveState> {
         Box::pin(async move {
-            cleanup_unit_active_state_bounded(unit, CLEANUP_ACTION_TIMEOUT)
+            cleanup_unit_active_state_bounded(unit, duration)
                 .await
                 .map_err(Into::into)
         })
     }
 
-    fn kill_all_sigkill<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()> {
+    fn kill_all_sigkill<'a>(
+        &'a mut self,
+        unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()> {
         Box::pin(async move {
             run_cleanup_systemctl(
                 &[
@@ -196,19 +209,19 @@ impl ServiceStopOps for RealServiceStopOps {
                     "--signal=SIGKILL",
                     unit.service_name(),
                 ],
-                CLEANUP_ACTION_TIMEOUT,
+                duration,
             )
             .await
         })
     }
 
-    fn stop_no_block<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, ()> {
+    fn stop_no_block<'a>(
+        &'a mut self,
+        unit: &'a RunnerServiceUnit,
+        duration: TokioDuration,
+    ) -> ServiceFuture<'a, ()> {
         Box::pin(async move {
-            run_cleanup_systemctl(
-                &["stop", "--no-block", unit.service_name()],
-                CLEANUP_ACTION_TIMEOUT,
-            )
-            .await
+            run_cleanup_systemctl(&["stop", "--no-block", unit.service_name()], duration).await
         })
     }
 
@@ -331,7 +344,7 @@ async fn stop_default_with_ops(
         // A failed client does not prove systemd finished stopping the unit.
         // Only a lifecycle query can authorize best-effort cleanup, including
         // for an already-stopped or missing unit.
-        match ops.cleanup_active_state(unit).await {
+        match ops.cleanup_active_state(unit, CLEANUP_ACTION_TIMEOUT).await {
             Ok(state) if !state.is_active_like() => {}
             Ok(state) => {
                 return Err(RunnerError::Internal(format!(
@@ -384,7 +397,7 @@ async fn stop_cleanup_with_ops(
         }
     };
 
-    let state = match ops.cleanup_active_state(unit).await {
+    let state = match ops.cleanup_active_state(unit, CLEANUP_ACTION_TIMEOUT).await {
         Ok(state) => Some(state),
         Err(e) => {
             warn!(unit = %unit.unit_name(), error = %e, "failed to read service state after stop during cleanup");
@@ -399,7 +412,7 @@ async fn stop_cleanup_with_ops(
                 active_state = state.active_state(),
                 "runner service remains active-like after stop; escalating cleanup"
             );
-            escalate_cleanup_stop(unit, ops).await;
+            escalate_cleanup_stop(unit, ops, None).await;
             cleanup_escalated = true;
         }
         None if stop_needs_escalation => {
@@ -407,7 +420,7 @@ async fn stop_cleanup_with_ops(
                 unit = %unit.unit_name(),
                 "runner service state is unknown after failed stop; escalating cleanup"
             );
-            escalate_cleanup_stop(unit, ops).await;
+            escalate_cleanup_stop(unit, ops, None).await;
             cleanup_escalated = true;
         }
         _ => {}
@@ -526,11 +539,30 @@ fn combine_cleanup_initial_stop_result(
     }
 }
 
-async fn escalate_cleanup_stop(unit: &RunnerServiceUnit, ops: &mut impl ServiceStopOps) {
-    if let Err(e) = ops.kill_all_sigkill(unit).await {
+// Pass the budget into Host so its bounded child teardown can finish even at expiry.
+fn cleanup_action_timeout(deadline: Option<TokioInstant>) -> Option<TokioDuration> {
+    let Some(deadline) = deadline else {
+        return Some(CLEANUP_ACTION_TIMEOUT);
+    };
+    let now = TokioInstant::now();
+    (now < deadline).then(|| CLEANUP_ACTION_TIMEOUT.min(deadline - now))
+}
+
+async fn escalate_cleanup_stop(
+    unit: &RunnerServiceUnit,
+    ops: &mut impl ServiceStopOps,
+    deadline: Option<TokioInstant>,
+) {
+    let Some(timeout) = cleanup_action_timeout(deadline) else {
+        return;
+    };
+    if let Err(e) = ops.kill_all_sigkill(unit, timeout).await {
         warn!(unit = %unit.unit_name(), error = %e, "failed to SIGKILL runner service during cleanup");
     }
-    if let Err(e) = ops.stop_no_block(unit).await {
+    let Some(timeout) = cleanup_action_timeout(deadline) else {
+        return;
+    };
+    if let Err(e) = ops.stop_no_block(unit, timeout).await {
         warn!(unit = %unit.unit_name(), error = %e, "failed to queue no-block stop during cleanup");
     }
 }
@@ -541,60 +573,49 @@ async fn verify_cleanup_inactive(
     mut cleanup_escalated: bool,
 ) -> RunnerResult<()> {
     let deadline = TokioInstant::now() + CLEANUP_VERIFY_TIMEOUT;
-    let mut last_active_state: Option<String> = None;
-    let mut last_read_error: Option<String> = None;
+    let mut last_state = String::new();
+    let mut last_read_error = String::new();
 
-    loop {
-        match ops.cleanup_active_state(unit).await {
+    while let Some(timeout) = cleanup_action_timeout(Some(deadline)) {
+        match ops.cleanup_active_state(unit, timeout).await {
             Ok(state) => {
+                if TokioInstant::now() >= deadline {
+                    last_state = format!("; late ActiveState={}", state.active_state());
+                    break;
+                }
                 if !state.is_active_like() {
                     info!(unit = %unit.unit_name(), "runner service cleanup verified inactive");
                     return Ok(());
                 }
-                last_active_state = Some(state.active_state().to_string());
+                last_state = format!("; last observed ActiveState={}", state.active_state());
                 if !cleanup_escalated {
                     warn!(
                         unit = %unit.unit_name(),
                         active_state = state.active_state(),
                         "runner service remains active-like during verification; escalating cleanup"
                     );
-                    escalate_cleanup_stop(unit, ops).await;
+                    escalate_cleanup_stop(unit, ops, Some(deadline)).await;
                     cleanup_escalated = true;
                 }
             }
             Err(e) => {
                 warn!(unit = %unit.unit_name(), error = %e, "failed to read service state during cleanup verification");
-                last_read_error = Some(e.to_string());
+                last_read_error = format!("; last read error: {e}");
             }
         }
 
         let now = TokioInstant::now();
         if now >= deadline {
-            if let Some(active_state) = last_active_state {
-                return Err(RunnerError::Internal(format!(
-                    "failed to stop {}; ActiveState={} after {}s cleanup verification",
-                    unit.service_name(),
-                    active_state,
-                    CLEANUP_VERIFY_TIMEOUT.as_secs()
-                )));
-            }
-            if let Some(error) = last_read_error {
-                return Err(RunnerError::Internal(format!(
-                    "failed to verify {} is inactive after {}s cleanup verification: {error}",
-                    unit.service_name(),
-                    CLEANUP_VERIFY_TIMEOUT.as_secs()
-                )));
-            }
-            return Err(RunnerError::Internal(format!(
-                "failed to verify {} is inactive after {}s cleanup verification",
-                unit.service_name(),
-                CLEANUP_VERIFY_TIMEOUT.as_secs()
-            )));
+            break;
         }
 
         ops.sleep(std::cmp::min(CLEANUP_VERIFY_INTERVAL, deadline - now))
             .await?;
     }
+    Err(RunnerError::Internal(format!(
+        "failed to verify {} is inactive within {CLEANUP_VERIFY_TIMEOUT:?} during cleanup{last_state}{last_read_error}",
+        unit.service_name()
+    )))
 }
 
 #[cfg(test)]
