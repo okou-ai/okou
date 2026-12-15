@@ -44,16 +44,26 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import okio.ByteString
 
-internal fun <T : Any> routeBackStack(
-    current: T,
-    previous: T?,
+/**
+ * Keep the latest occurrence of each content key while preserving back-stack order, so cyclic
+ * return chains (such as Chat A -> Chat B -> Chat A) never emit duplicate Nav3 entry keys.
+ */
+internal fun <T : Any> deduplicateBackStack(
+    entries: List<T>,
     contentKey: (T) -> Any = { it },
-): List<T> =
-    if (previous != null && contentKey(previous) != contentKey(current)) {
-        listOf(previous, current)
-    } else {
-        listOf(current)
+): List<T> {
+    if (entries.size <= 1) return entries
+    val seen = HashSet<Any>(entries.size)
+    val reversed = ArrayList<T>(entries.size)
+    for (index in entries.lastIndex downTo 0) {
+        val entry = entries[index]
+        if (seen.add(contentKey(entry))) {
+            reversed.add(entry)
+        }
     }
+    reversed.reverse()
+    return reversed
+}
 
 internal sealed interface WorkspaceScreen {
     val depth: Int
@@ -113,7 +123,10 @@ internal sealed interface WorkspaceDetailPage {
 
     data class Find(val visit: ConversationFindVisit) : WorkspaceDetailPage
 
-    data class Resources(val threadId: String) : WorkspaceDetailPage
+    data class Resources(
+        val threadId: String,
+        val retainedPreviewVisit: ArtifactPreviewVisit? = null,
+    ) : WorkspaceDetailPage
 
     data class InlineArtifact(
         val stateKey: String,
@@ -150,6 +163,7 @@ internal val WorkspaceDetailPage.key: Any
         when (this) {
             is WorkspaceDetailPage.Hub -> "hub:${kind.name}"
             is WorkspaceDetailPage.Main -> composerKey ?: this
+            is WorkspaceDetailPage.Resources -> resourcesPageKey(threadId)
             is WorkspaceDetailPage.InlineArtifact -> stateKey
             else -> this
         }
@@ -236,193 +250,99 @@ private fun isContextualDestination(
     }
 
 /**
- * Route-owned handoff state for cross-route document-to-chat detours, keeping
- * [ArtifactCatalogModel] scoped to in-document overlays inside
- * [ai.okou.android.artifacts.ArtifactDocumentHost].
+ * Transient pending return signal delivered to the active artifact document after popping back from
+ * a linked source chat. Route-level [ArtifactDocumentChatOrigin] state lives directly on
+ * [ai.okou.android.state.ArtifactsDestination] and [ai.okou.android.state.ConversationLinkReturn].
  */
-internal class WorkspaceDocumentChatReturnState {
-    private var hubDetour: ArtifactDocumentChatOrigin? = null
-    private var suspendedHubDetour: ArtifactDocumentChatOrigin? = null
-    private val chatDetours = mutableMapOf<Int, ArtifactDocumentChatOrigin>()
+internal class ArtifactChatReturnState : ArtifactChatReturnChannel {
+    override var pending by mutableStateOf<ArtifactChatReturn?>(null)
+        private set
 
-    private class ChannelState : ArtifactChatReturnChannel {
-        override var pending by mutableStateOf<ArtifactChatReturn?>(null)
-
-        override fun consumeFocus(returning: ArtifactChatReturn?) {
-            if (returning == null) return
-            val current = pending ?: return
-            if (
-                current.artifactId == returning.artifactId &&
-                    current.revision == returning.revision &&
-                    current.openingFocus == returning.openingFocus
-            ) {
-                pending = if (current.chatUnavailable) current.copy(openingFocus = null) else null
-            }
+    fun completeReturn(
+        origin: ArtifactDocumentChatOrigin?,
+        chatUnavailable: Boolean = false,
+        fallbackArtifactId: String? = null,
+    ): Boolean {
+        if (origin != null) {
+            pending =
+                ArtifactChatReturn(
+                    artifactId = origin.artifactId,
+                    revision = origin.revision,
+                    openingFocus = origin.openingFocus,
+                    chatUnavailable = chatUnavailable,
+                )
+            return true
         }
-
-        override fun consumeUnavailable(artifactId: String) {
-            val current = pending ?: return
-            if (current.chatUnavailable && current.artifactId == artifactId) {
-                pending =
-                    if (current.openingFocus != null) current.copy(chatUnavailable = false)
-                    else null
-            }
+        if (chatUnavailable && fallbackArtifactId != null) {
+            pending =
+                ArtifactChatReturn(
+                    artifactId = fallbackArtifactId,
+                    chatUnavailable = true,
+                )
+            return true
         }
+        pending = null
+        return false
+    }
 
-        override fun clearSourceChat(artifactId: String) {
-            val current = pending ?: return
-            if (
-                current.artifactId == artifactId &&
-                    current.openingFocus == null &&
-                    !current.chatUnavailable
-            ) {
-                pending = null
-            }
+    fun clearPending() {
+        pending = null
+    }
+
+    override fun consumeFocus(returning: ArtifactChatReturn?) {
+        if (returning == null) return
+        val current = pending ?: return
+        if (
+            current.artifactId == returning.artifactId &&
+                current.revision == returning.revision &&
+                current.openingFocus == returning.openingFocus
+        ) {
+            pending = if (current.chatUnavailable) current.copy(openingFocus = null) else null
         }
+    }
 
-        override fun clearOnOverlayOpen() {
+    override fun consumeUnavailable(artifactId: String) {
+        val current = pending ?: return
+        if (current.chatUnavailable && current.artifactId == artifactId) {
+            pending =
+                if (current.openingFocus != null) current.copy(chatUnavailable = false) else null
+        }
+    }
+
+    override fun clearSourceChat(artifactId: String) {
+        val current = pending ?: return
+        if (
+            current.artifactId == artifactId &&
+                current.openingFocus == null &&
+                !current.chatUnavailable
+        ) {
             pending = null
         }
+    }
 
-        override fun onArtifactSelected(artifactId: String?) {
-            if (pending?.artifactId != artifactId) {
-                pending = null
-            }
+    override fun clearOnOverlayOpen() {
+        pending = null
+    }
+
+    override fun onArtifactSelected(artifactId: String?) {
+        if (pending?.artifactId != artifactId) {
+            pending = null
         }
+    }
 
-        override fun reconcile(
-            artifactId: String,
-            markdownRevision: ByteString?,
-            hasContent: Boolean,
-            unavailable: Boolean,
+    override fun reconcile(
+        artifactId: String,
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    ) {
+        val current = pending ?: return
+        if (
+            current.artifactId == artifactId &&
+                current.isStale(markdownRevision, hasContent, unavailable)
         ) {
-            val current = pending ?: return
-            if (
-                current.artifactId == artifactId &&
-                    current.isStale(markdownRevision, hasContent, unavailable)
-            ) {
-                pending = null
-            }
+            pending = null
         }
-    }
-
-    private val hubState = ChannelState()
-    private val chatState = ChannelState()
-
-    val hub: ArtifactChatReturnChannel
-        get() = hubState
-
-    val chat: ArtifactChatReturnChannel
-        get() = chatState
-
-    fun beginHubDetour(origin: ArtifactDocumentChatOrigin) {
-        hubDetour = origin
-        hubState.pending = null
-    }
-
-    fun completeHubDetour(
-        chatUnavailable: Boolean = false,
-        fallbackArtifactId: String? = null,
-    ): Boolean {
-        val origin = hubDetour
-        hubDetour = null
-        if (origin != null) {
-            hubState.pending =
-                ArtifactChatReturn(
-                    artifactId = origin.artifactId,
-                    revision = origin.revision,
-                    openingFocus = origin.openingFocus,
-                    chatUnavailable = chatUnavailable,
-                )
-            return true
-        }
-        if (chatUnavailable && fallbackArtifactId != null) {
-            hubState.pending =
-                ArtifactChatReturn(
-                    artifactId = fallbackArtifactId,
-                    chatUnavailable = true,
-                )
-            return true
-        }
-        return false
-    }
-
-    fun abandonHubDetour() {
-        hubDetour = null
-        hubState.pending = null
-    }
-
-    fun suspendHubDetour() {
-        suspendedHubDetour = hubDetour
-        hubDetour = null
-        hubState.pending = null
-    }
-
-    fun finishSuspendedHubDetour(restore: Boolean) {
-        val retained = suspendedHubDetour
-        suspendedHubDetour = null
-        if (restore) {
-            hubDetour = retained
-            hubState.pending = null
-        }
-    }
-
-    fun recordChatDetour(stackIndex: Int, origin: ArtifactDocumentChatOrigin) {
-        chatDetours[stackIndex] = origin
-        chatState.pending = null
-    }
-
-    fun completeChatDetour(
-        stackIndex: Int,
-        chatUnavailable: Boolean = false,
-        fallbackArtifactId: String? = null,
-    ): Boolean {
-        val origin = chatDetours.remove(stackIndex)
-        if (origin != null) {
-            chatState.pending =
-                ArtifactChatReturn(
-                    artifactId = origin.artifactId,
-                    revision = origin.revision,
-                    openingFocus = origin.openingFocus,
-                    chatUnavailable = chatUnavailable,
-                )
-            return true
-        }
-        if (chatUnavailable && fallbackArtifactId != null) {
-            chatState.pending =
-                ArtifactChatReturn(
-                    artifactId = fallbackArtifactId,
-                    chatUnavailable = true,
-                )
-            return true
-        }
-        return false
-    }
-
-    fun retireLeadingChatDetours(count: Int) {
-        if (count <= 0 || chatDetours.isEmpty()) return
-        val shifted = mutableMapOf<Int, ArtifactDocumentChatOrigin>()
-        for ((index, origin) in chatDetours) {
-            if (index >= count) shifted[index - count] = origin
-        }
-        chatDetours.clear()
-        chatDetours.putAll(shifted)
-    }
-
-    fun clearChatPending() {
-        chatState.pending = null
-    }
-
-    fun clearAllChatDetours() {
-        chatDetours.clear()
-        chatState.pending = null
-    }
-
-    fun clearAll() {
-        hubDetour = null
-        suspendedHubDetour = null
-        hubState.pending = null
-        clearAllChatDetours()
     }
 }
 

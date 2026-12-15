@@ -248,7 +248,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         try {
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
             compose.mainClock.advanceTimeBy(80)
-            compose.onNodeWithText(fixture.summary.title).performClick()
+            compose
+                .onNode(hasText(fixture.summary.title) and hasClickAction())
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(250)
         } finally {
             compose.mainClock.autoAdvance = true

@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -39,7 +41,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -71,7 +72,6 @@ internal class WorkspacePageMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val page = mutableStateOf(false)
     private val hostEnabled = mutableStateOf(true)
-    private val viewport = mutableStateOf(IntSize(400, 800))
     private val homeFocus = FocusRequester()
     private val backs = mutableListOf<Boolean>()
     private var homeClicks = 0
@@ -201,7 +201,7 @@ internal class WorkspacePageMotionTest {
             val reversing = checkNotNull(marker(detail = false))
             assertTrue(reversing.center > settled.center)
             assertTrue(reversing.strength < 1f)
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(128)
             val returning = checkNotNull(marker(detail = false))
             assertTrue(
                 "Expected the source to return toward $settled from $reversing, saw $returning",
@@ -257,73 +257,63 @@ internal class WorkspacePageMotionTest {
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
         data class Page(val depth: Int, val title: String)
 
-        val active = mutableStateOf(Page(0, "Batch"))
-        var observed: WorkspacePageFrame<Page>? = null
+        val stack = mutableStateOf(listOf(Page(0, "Batch")))
         compose.setContent {
-            val frame =
-                rememberWorkspacePageFrame(
-                    active.value,
-                    viewport.value,
-                    pageKey = { it.depth },
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                OkouNavDisplay(
+                    backStack = stack.value,
+                    modifier = Modifier.size(320.dp, 240.dp),
+                    contentKey = { it.depth },
                     transition = { from, to ->
                         val direction =
                             if (from.depth < to.depth) WorkspacePageDirection.Push
                             else WorkspacePageDirection.Pop
-                        WorkspacePageTransition(direction, WorkspacePageMotion.Compact)
+                        WorkspacePageTransition(direction)
                     },
-                )
-            SideEffect { observed = frame }
-            Column {
-                Text(frame.target.title)
-                frame.outgoing?.let { Text("Departing: ${it.title}") }
+                ) { current ->
+                    Box(Modifier.fillMaxSize()) { Text(current.title) }
+                }
             }
         }
         compose.mainClock.autoAdvance = false
         try {
-            fun show(page: Page) {
-                compose.runOnIdle { active.value = page }
+            fun show(pages: List<Page>) {
+                compose.runOnIdle { stack.value = pages }
                 repeat(2) {
                     compose.mainClock.advanceTimeByFrame()
                     compose.waitForIdle()
                 }
             }
 
-            show(Page(1, "Draft"))
-            val push = compose.runOnIdle { checkNotNull(observed?.segment) }
-            compose.mainClock.advanceTimeUntil(400) { push.progress.value >= 0.5f }
-            show(Page(1, "Sent email"))
-            assertTrue(compose.runOnIdle { observed?.segment === push })
+            show(listOf(Page(0, "Batch"), Page(1, "Draft")))
+            compose.mainClock.advanceTimeBy(128)
+            show(listOf(Page(0, "Batch"), Page(1, "Sent email")))
             compose.onNodeWithText("Sent email").assertExists()
-            compose.onNodeWithText("Departing: Batch").assertExists()
 
-            show(Page(0, "Batch"))
-            assertTrue(
-                "Back should reverse the existing transition",
-                compose.runOnIdle { observed?.segment === push },
-            )
-            compose.onNodeWithText("Departing: Sent email").assertExists()
-            compose.mainClock.advanceTimeBy(200)
-            compose.onNodeWithText("Departing: Sent email").assertDoesNotExist()
+            show(listOf(Page(0, "Batch")))
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithText("Sent email", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Draft", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithText("Sent email", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("Batch").assertExists()
         } finally {
             compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
-    fun resizeAndZeroScaleSettleWithoutRetainingThePreviousPage() {
+    fun zeroScaleSettlesWithoutRetainingThePreviousPageAndRestoresMotion() {
         render()
         val center = checkNotNull(marker(detail = false)).center
         compose.mainClock.autoAdvance = false
         try {
+            compose.runOnIdle { scale.floatValue = 0f }
             navigate(toDetail = true)
-            compose.mainClock.advanceTimeBy(32)
-            checkNotNull(marker(detail = false))
-            compose.runOnIdle { viewport.value = IntSize(800, 400) }
             compose.mainClock.advanceTimeByFrame()
             assertNull(marker(detail = false))
             assertEquals(Marker(center, 1f), marker(detail = true))
 
-            compose.runOnIdle { scale.floatValue = 0f }
             navigate(toDetail = false)
             compose.mainClock.advanceTimeByFrame()
             assertNull(marker(detail = true))
@@ -382,7 +372,7 @@ internal class WorkspacePageMotionTest {
             val reversing = checkNotNull(marker(detail = false))
             assertEquals(center, reversing.center)
             assertTrue(reversing.strength < 1f)
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(128)
             val returning = checkNotNull(marker(detail = false))
             assertEquals(center, returning.center)
             assertTrue(
@@ -405,8 +395,7 @@ internal class WorkspacePageMotionTest {
         compose.setContent {
             val outer = parentDetail.value
             OkouNavDisplay(
-                backStack = listOf(outer),
-                viewport = viewport.value,
+                backStack = if (outer) listOf(false, true) else listOf(false),
                 modifier = Modifier.fillMaxSize(),
                 transition = { _, to ->
                     WorkspacePageTransition(
@@ -417,8 +406,7 @@ internal class WorkspacePageMotionTest {
                 if (!entryOuter) {
                     val inner = childDetail.value
                     OkouNavDisplay(
-                        backStack = listOf(inner),
-                        viewport = viewport.value,
+                        backStack = if (inner) listOf(false, true) else listOf(false),
                         modifier = Modifier.fillMaxSize(),
                         transition = { _, to ->
                             innerTransitions++
@@ -471,8 +459,7 @@ internal class WorkspacePageMotionTest {
                     },
                 )
                 OkouNavDisplay(
-                    backStack = listOf(showing),
-                    viewport = viewport.value,
+                    backStack = if (showing) listOf(false, true) else listOf(false),
                     modifier = Modifier.fillMaxSize(),
                     transition = { _, to ->
                         WorkspacePageTransition(
@@ -534,8 +521,7 @@ internal class WorkspacePageMotionTest {
             val detail = page.value
             Column {
                 OkouNavDisplay(
-                    backStack = listOf(detail),
-                    viewport = viewport.value,
+                    backStack = if (detail) listOf(false, true) else listOf(false),
                     modifier =
                         Modifier.size(320.dp, 240.dp)
                             .background(Color.White)
@@ -677,30 +663,32 @@ internal class WorkspacePageMotionTest {
     ) {
         compose.setContent {
             val detail = page.value
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                Column {
-                    OkouNavDisplay(
-                        backStack = listOf(detail),
-                        viewport = viewport.value,
-                        modifier =
-                            Modifier.size(320.dp, 240.dp)
-                                .background(Color.White)
-                                .testTag("motion viewport"),
-                        enabled = hostEnabled.value,
-                        transition = { _, to ->
-                            WorkspacePageTransition(
-                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                                pageMotion,
-                            )
-                        },
-                    ) { entryDetail ->
-                        Page(entryDetail)
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Column {
+                        OkouNavDisplay(
+                            backStack = if (detail) listOf(false, true) else listOf(false),
+                            modifier =
+                                Modifier.size(320.dp, 240.dp)
+                                    .background(Color.White)
+                                    .testTag("motion viewport"),
+                            enabled = hostEnabled.value,
+                            transition = { _, to ->
+                                WorkspacePageTransition(
+                                    if (to) WorkspacePageDirection.Push
+                                    else WorkspacePageDirection.Pop,
+                                    pageMotion,
+                                )
+                            },
+                        ) { entryDetail ->
+                            Page(entryDetail)
+                        }
+                        Box(
+                            Modifier.size(48.dp).testTag("change page").clickable {
+                                page.value = !detail
+                            },
+                        )
                     }
-                    Box(
-                        Modifier.size(48.dp).testTag("change page").clickable {
-                            page.value = !detail
-                        },
-                    )
                 }
             }
         }

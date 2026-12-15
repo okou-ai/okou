@@ -156,7 +156,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -261,7 +260,6 @@ internal class OkouLiveTransitionTest {
                 Box(Modifier.size(240.dp).background(Color.White).testTag("viewport")) {
                     OkouNavDisplay(
                         backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                        viewport = IntSize(240, 240),
                         modifier = Modifier.fillMaxSize(),
                         onBack =
                             if (showingDetail) {
@@ -614,7 +612,6 @@ internal class OkouLiveTransitionTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                     onBack =
                         if (showingDetail) {
@@ -730,7 +727,6 @@ internal class OkouLiveTransitionTest {
                             OkouNavDisplay(
                                 backStack =
                                     if (showingDetail) listOf(false, true) else listOf(false),
-                                viewport = IntSize(360, 640),
                                 modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                                 onBack =
                                     if (showingDetail) {
@@ -816,7 +812,6 @@ internal class OkouLiveTransitionTest {
                 CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
                     OkouNavDisplay(
                         backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                        viewport = IntSize(360, 640),
                         modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                         onBack =
                             if (showingDetail) {
@@ -1378,7 +1373,6 @@ internal class OkouLiveTransitionTest {
                     CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
                         OkouNavDisplay(
                             backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                            viewport = IntSize(360, 640),
                             modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                             onBack =
                                 if (showingDetail) {
@@ -2004,7 +1998,6 @@ internal class OkouLiveTransitionTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                     onBack =
                         if (showingDetail) {
@@ -2031,7 +2024,6 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             OkouNavDisplay(
                 backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                viewport = IntSize(240, 240),
                 modifier = Modifier.size(240.dp).testTag("viewport"),
                 pauseOnDrag = true,
                 onBack =

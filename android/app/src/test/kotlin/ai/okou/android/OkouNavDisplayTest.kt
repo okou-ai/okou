@@ -34,7 +34,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,7 +65,8 @@ internal class OkouNavDisplayTest {
 
     private val backInput = DirectNavigationEventInput()
     private var backStack by mutableStateOf(listOf(0))
-    private var viewport by mutableStateOf(IntSize(300, 240))
+    private var containerWidth by mutableStateOf(300.dp)
+    private var containerHeight by mutableStateOf(240.dp)
     private var label by mutableStateOf("Initial")
     private var pauseOnDrag by mutableStateOf(false)
     private var allowBack by mutableStateOf(true)
@@ -132,12 +132,12 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun midPopAndPredictiveCommitClicksHitActiveDestinationWithoutTriggeringExitingControls() {
+    fun midPopAndPredictiveCommitBlockExitingControlsAndAcceptClicksOnceSettled() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
 
-        // Normal Pop places the active destination above the exiting page.
+        // Normal Pop keeps the exiting page on top and non-interactive until exit finishes.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
@@ -147,15 +147,18 @@ internal class OkouNavDisplayTest {
             compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("nav-page-0").performClick()
+            assertEquals(null, clicksByPage[1])
             compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("nav-page-0").performClick()
         assertEquals(1, clicksByPage[0])
         assertEquals(null, clicksByPage[1])
 
-        // Predictive back commit keeps the exiting page on top, yet shares hits with the active
-        // destination beneath it even if the press starts before the exit finishes and lifts after.
+        // Predictive back commit keeps the exiting page non-interactive until it unmounts,
+        // then hands clicks cleanly to the returning destination.
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
         drag(progress = 0.5f)
@@ -167,15 +170,17 @@ internal class OkouNavDisplayTest {
             }
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("nav-page-0").performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(250)
             compose.onNodeWithTag("nav-page-0").performTouchInput { up() }
+            assertEquals(null, clicksByPage[1])
+            compose.mainClock.advanceTimeBy(250)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("nav-page-0").performClick()
         assertEquals(2, clicksByPage[0])
         assertEquals(null, clicksByPage[1])
-        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -315,22 +320,23 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun viewportChangeSnapsRouteTransitionThenRestoresAnimatedTransitions() {
+    fun containerResizePreservesCleanAnimatedTransitions() {
         render()
         compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
 
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
-                viewport = IntSize(600, 400)
+                containerWidth = 360.dp
+                containerHeight = 280.dp
                 backStack = listOf(0, 1)
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
-            // Verify subsequent navigation animates once settledViewport has caught up.
+            // Verify subsequent navigation animates cleanly after container resize.
             compose.runOnIdle {
                 backStack = listOf(0)
                 Snapshot.sendApplyNotifications()
@@ -395,8 +401,8 @@ internal class OkouNavDisplayTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            // Mid-Push (0 -> 1): starting predictive back keeps page 1 as foreground and rewinds
-            // cleanly.
+            // Mid-Push (0 -> 1): predictive back waits for the Push to settle without corrupting
+            // foreground state, cancels cleanly, and works once settled.
             compose.runOnIdle {
                 backStack = listOf(0, 1)
                 Snapshot.sendApplyNotifications()
@@ -414,15 +420,7 @@ internal class OkouNavDisplayTest {
             }
             compose.mainClock.advanceTimeBy(32)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
-            val midPushDragged = pageBounds("nav-page-1")
-            assertTrue(
-                "Expected page 1 to shrink from $fullBounds during mid-push back, saw $midPushDragged",
-                midPushDragged.width < fullBounds.width,
-            )
             assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
-            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
-            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
-            assertEquals(false, interactiveByPage[0])
 
             compose.runOnIdle {
                 backInput.backCancelled()
@@ -433,8 +431,33 @@ internal class OkouNavDisplayTest {
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
             assertEquals(listOf(0, 1), backStack)
 
-            // Mid-Pop (2 -> 1): starting predictive back keeps page 1 as foreground instead of
-            // reverting to exiting page 2, and commits cleanly to page 0.
+            // Once settled, predictive back shrinks page 1 and reveals a STARTED underlay.
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.6f),
+                )
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            val settledDragged = pageBounds("nav-page-1")
+            assertTrue(
+                "Expected settled page 1 to shrink from $fullBounds, saw $settledDragged",
+                settledDragged.width < fullBounds.width,
+            )
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
+            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
+            assertEquals(false, interactiveByPage[0])
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(fullBounds, pageBounds("nav-page-1"))
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+            // Mid-Pop (2 -> 1): predictive back keeps page 1 as foreground instead of reverting to
+            // exiting page 2, and commits Back cleanly to page 0.
             compose.runOnIdle {
                 backStack = listOf(0, 1, 2)
                 Snapshot.sendApplyNotifications()
@@ -459,14 +482,7 @@ internal class OkouNavDisplayTest {
             }
             compose.mainClock.advanceTimeBy(32)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
-            val midPopDragged = pageBounds("nav-page-1")
-            assertTrue(
-                "Expected page 1 to shrink from $fullBounds during mid-pop back, saw $midPopDragged",
-                midPopDragged.width < fullBounds.width,
-            )
-            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
-            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
+            assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
 
             compose.runOnIdle {
                 backInput.backCompleted()
@@ -476,6 +492,7 @@ internal class OkouNavDisplayTest {
             assertEquals(listOf(0), backStack)
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -532,7 +549,6 @@ internal class OkouNavDisplayTest {
                     OkouNavDisplay(
                         backStack = stack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         onBack = if (current > 0) ::pop else null,
                         transition = { from, to ->
                             WorkspacePageTransition(
@@ -572,7 +588,6 @@ internal class OkouNavDisplayTest {
                     OkouNavDisplay(
                         backStack = duplicateStack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         contentKey = { "shared" },
                         onBack = {
                             navBacks++
@@ -621,11 +636,10 @@ internal class OkouNavDisplayTest {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
                 BackHandler { outerBacks++ }
-                Box(Modifier.size(300.dp, 240.dp)) {
+                Box(Modifier.size(containerWidth, containerHeight)) {
                     OkouNavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         onBack =
                             if (allowBack && backStack.size > 1) {
                                 { backStack = backStack.dropLast(1) }

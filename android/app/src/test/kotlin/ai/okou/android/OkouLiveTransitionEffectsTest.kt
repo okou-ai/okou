@@ -68,7 +68,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -267,7 +266,7 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun returningPageHandlesNewPressWhilePredictiveExitIsStillDrawing() {
+    fun returningPageBlocksExitingControlsDuringPredictiveExitAndHandlesPressOnceSettled() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -292,11 +291,14 @@ internal class OkouLiveTransitionEffectsTest {
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
             val home = compose.onNodeWithTag("home-action")
             home.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(listOf("detail"), actions) }
+
+            compose.mainClock.advanceTimeBy(320)
+            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
+            home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
 
             home.performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(320)
-            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { up() }
             compose.runOnIdle { assertEquals(listOf("detail", "home", "home"), actions) }
         } finally {
@@ -313,7 +315,6 @@ internal class OkouLiveTransitionEffectsTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = listOf(parent, page),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to ->
@@ -409,7 +410,6 @@ internal class OkouLiveTransitionEffectsTest {
             }
             OkouNavDisplay(
                 backStack = if (showingConversation) listOf(false, true) else listOf(false),
-                viewport = IntSize(360, 640),
                 modifier = Modifier.fillMaxSize(),
                 onBack =
                     if (showingConversation) {
@@ -1130,7 +1130,6 @@ internal class OkouLiveTransitionEffectsTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                     onBack =
                         if (showingDetail) {
