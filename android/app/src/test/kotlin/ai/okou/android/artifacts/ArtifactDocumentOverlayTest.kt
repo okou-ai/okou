@@ -1162,4 +1162,191 @@ class ArtifactDocumentOverlayTest {
             }
         }
     }
+
+    @Test
+    fun replacingDocumentResourceWhileOverlayOpenEvictsDocumentScopedCache() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val summaryMarkdown = AtomicReference("# Summary v1")
+            val replaceResource = AtomicBoolean(false)
+            val replacedFileId = AtomicBoolean(false)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/summary" -> MockResponse().setBody(summaryMarkdown.get())
+                    "/api/artifacts/catalog/${fixture.summary.id}" -> {
+                        val response = previous(request)
+                        if (replaceResource.get()) {
+                            val original = checkNotNull(response.getBody()).readUtf8()
+                            val updated =
+                                original.replace(
+                                    "\"file\":{\"id\":\"${fixture.summary.id}\"",
+                                    "\"file\":{\"id\":\"10000000-1000-4000-8000-000000000099\"",
+                                )
+                            replacedFileId.set(updated != original)
+                            response.setBody(updated)
+                        } else response
+                    }
+                    else -> previous(request)
+                }
+            }
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val v1Revision =
+                checkNotNull(
+                        (model.observePreview(fixture.summary.id).value?.content
+                                as? ArtifactContent.Text)
+                            ?.markdown,
+                    )
+                    .revision
+
+            val scopedVisit =
+                documentVisit(
+                    fixture.checklist.id,
+                    threadId = artifactDocumentImageScope(fixture.summary.id),
+                )
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", scopedVisit),
+                )
+                model.selectForVisit(
+                    scopedVisit,
+                    fixture.checklist.id,
+                    sourceChatId = scopedVisit.threadId,
+                    overlay = true,
+                )
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+
+            // Replace the opener's underlying resource while its document-scoped overlay is open.
+            replaceResource.set(true)
+            summaryMarkdown.set("# Summary v2")
+            compose.runOnUiThread {
+                model.setActive(false)
+                model.setActive(true, showCatalog = false)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val nextRevision =
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown
+                        ?.revision
+                nextRevision != null &&
+                    nextRevision != v1Revision &&
+                    model.documentOverlay == null &&
+                    model.observePreview(fixture.checklist.id).value == null
+            }
+            assertTrue(replacedFileId.get())
+        }
+    }
+
+    @Test
+    fun selectingOverlayInUnavailableChatEvictsPreviouslyCachedPreview() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse().setBody("# Summary")
+                } else previous(request)
+            }
+            val unavailable = MutableStateFlow(setOf(CHAT_IN_PROJECT))
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+
+            // Cache checklist in shared `previews` via a healthy chat while CHAT_IN_PROJECT is
+            // already unavailable, then close the overlay.
+            val healthyVisit = documentVisit(fixture.checklist.id, threadId = CHAT_PERSONAL)
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", healthyVisit),
+                )
+                model.selectForVisit(
+                    healthyVisit,
+                    fixture.checklist.id,
+                    sourceChatId = CHAT_PERSONAL,
+                    overlay = true,
+                )
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+            compose.runOnUiThread { model.closeDocumentOverlay() }
+            assertTrue(
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
+            )
+
+            // Re-selecting checklist inside an unavailable chat must fail closed instead of
+            // returning the stale cached preview.
+            val blockedVisit = documentVisit(fixture.checklist.id, threadId = CHAT_IN_PROJECT)
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", blockedVisit),
+                )
+                model.selectForVisit(
+                    blockedVisit,
+                    fixture.checklist.id,
+                    sourceChatId = CHAT_IN_PROJECT,
+                    overlay = true,
+                )
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val preview = model.observePreview(fixture.checklist.id).value
+                preview?.problem == ArtifactProblem.Missing && preview.content == null
+            }
+            assertTrue(
+                model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+            )
+
+            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+        }
+    }
 }

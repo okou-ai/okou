@@ -1171,9 +1171,7 @@ internal constructor(
             } else {
                 val effectiveChatId = sourceChatId ?: overlayPreviewContextChatId()
                 if (effectiveChatId != null && effectiveChatId in historyUnavailableThreads) {
-                    evictedChatPreviews.getOrPut(effectiveChatId) { mutableSetOf() }.add(id)
-                    invalidateDocuments(setOf(id))
-                    syncPreview(id)
+                    failClosedPreview(id, effectiveChatId)
                 } else if (
                     overlayPreviewVisit?.edge != ArtifactPreviewEdge.Denied &&
                         id !in revokedPreviews &&
@@ -1199,18 +1197,17 @@ internal constructor(
         overlayPreviewSourceChatId = sourceChatId
         val effectiveChatId = sourceChatId ?: overlayPreviewContextChatId()
         if (effectiveChatId != null && effectiveChatId in historyUnavailableThreads) {
-            evictedChatPreviews.getOrPut(effectiveChatId) { mutableSetOf() }.add(id)
-            if (!isRootPreview(id)) {
-                previewJobs.remove(id)?.cancel()
-                activePreviews.remove(id)
-                mountedPreviews.remove(id)
+            if (!isRootPreview(id) || activePreviews[id] == null) {
+                failClosedPreview(id, effectiveChatId)
+            } else {
+                evictedChatPreviews.getOrPut(effectiveChatId) { mutableSetOf() }.add(id)
+                invalidateDocuments(setOf(id))
+                syncPreview(id)
             }
-            invalidateDocuments(setOf(id))
-            previewObservers.sync(id)
             if (previousOverlayId != null && previousOverlayId != id) {
                 previewObservers.sync(previousOverlayId)
+                syncLegacyState()
             }
-            syncLegacyState()
             return
         }
         val reused = activePreviews[id]
@@ -1563,6 +1560,7 @@ internal constructor(
         unavailable: Boolean,
     ) {
         val overlay = documentOverlay
+        var overlayClosed = false
         if (
             overlay != null &&
                 overlay.openerArtifactId == artifactId &&
@@ -1570,6 +1568,7 @@ internal constructor(
         ) {
             clearOverlayPreviewState()
             documentOverlay = null
+            overlayClosed = true
         }
         val pending = documentReturn
         if (
@@ -1581,6 +1580,9 @@ internal constructor(
                         pending.revision != markdownRevision))
         ) {
             documentReturn = null
+        }
+        if (overlayClosed) {
+            evictDocumentScopedPreviews(setOf(artifactDocumentImageScope(artifactId)))
         }
     }
 
