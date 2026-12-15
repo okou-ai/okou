@@ -646,6 +646,9 @@ the emulator and API 35 Google APIs image in a temporary SDK while Gradle
 assembles the Release APK. The build and signing tools keep their original SDK.
 Both operations must succeed before the signed APK checks and emulator startup.
 
+Only the CI smoke step skips the automatic R8 Configuration Analyzer report.
+Local and publishing builds keep the AGP default.
+
 The smoke test installs the R8-optimized APK signed with a disposable key. The
 shared publishing builder supplies the unsigned APK and R8 mapping. After
 verifying the signed payload and mapping, the harness uses the SDK's
