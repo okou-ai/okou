@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -46,6 +48,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -169,6 +172,7 @@ class ConversationMotionRouteTest {
         val avatar = compose.onNodeWithTag("conversation_reply_avatar")
         working.assertIsDisplayed()
         val bounds = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val animation = playingAvatar()
         compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
         publish(2)
         row(2).assertDoesNotExist()
@@ -180,6 +184,7 @@ class ConversationMotionRouteTest {
         working.assertDoesNotExist()
         assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
         assertTrue(animatedAvatars().isEmpty())
+        assertFalse(shadowOf(animation).isStartInitiated)
     }
 
     private fun animatedAvatars() = compose.runOnIdle {
@@ -191,12 +196,37 @@ class ConversationMotionRouteTest {
             .toList()
     }
 
+    // The ImageView can stay mounted while playback is stopped.
+    private fun playingAvatar() =
+        animatedAvatars().single().also { assertTrue(shadowOf(it).isStartInitiated) }
+
+    @Test
+    fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
+        open(initialRows = 1, running = true)
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        val bounds = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val animation = playingAvatar()
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        try {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(shadowOf(animation).isStartInitiated)
+        } finally {
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        val resumed = playingAvatar()
+        compose.runOnIdle { scale.floatValue = 0f }
+        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertTrue(animatedAvatars().isEmpty())
+        assertFalse(shadowOf(resumed).isStartInitiated)
+    }
+
     @Test
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(initialRows = 1, running = true)
         val avatar = compose.onNodeWithTag("conversation_reply_avatar")
         val before = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val animation = animatedAvatars().single()
+        val animation = playingAvatar()
         val footer =
             compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
         val opening = "Opening paragraph"
@@ -204,14 +234,14 @@ class ConversationMotionRouteTest {
         try {
             streamChunk(0, opening)
             assertEquals(before, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
-            assertSame(animation, animatedAvatars().single())
+            assertSame(animation, playingAvatar())
             val body = compose.onNodeWithText(opening)
             val enteringTop = body.getUnclippedBoundsInRoot().top
             val firstStatus = footer.getUnclippedBoundsInRoot()
             compose.mainClock.advanceTimeBy(224)
             assertTrue(enteringTop > body.getUnclippedBoundsInRoot().top)
             assertEquals(firstStatus, footer.getUnclippedBoundsInRoot())
-            assertSame(animation, animatedAvatars().single())
+            assertSame(animation, playingAvatar())
 
             val reply = row(2)
             val steadyTop = reply.getUnclippedBoundsInRoot().top
@@ -229,6 +259,30 @@ class ConversationMotionRouteTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
+        open(initialRows = 1, running = true)
+        streamChunk(0, "Opening paragraph")
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        avatar.assertIsDisplayed()
+        val animation = playingAvatar()
+
+        // Keep the reply itself on screen while its header leaves the viewport.
+        val paragraphs = (1..12).joinToString("") { "\n\nParagraph $it" }
+        streamChunk(1, paragraphs, visibleText = "Paragraph 12")
+        compose.onNodeWithText("Paragraph 12").assertIsDisplayed()
+        avatar.assertExists().assertIsNotDisplayed()
+        assertSame(animation, animatedAvatars().single())
+        assertFalse(shadowOf(animation).isStartInitiated)
+
+        // The reversed list starts with the end spacer, activity, reply and prompt.
+        compose.onNodeWithTag("conversation").performScrollToIndex(3)
+        row(1).assertIsDisplayed()
+        avatar.assertIsDisplayed()
+        assertSame(animation, playingAvatar())
     }
 
     @Test
