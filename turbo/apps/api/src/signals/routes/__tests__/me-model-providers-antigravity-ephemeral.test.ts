@@ -674,6 +674,7 @@ describe("Antigravity ephemeral subscription usage routes", () => {
 
     let minGeneration = 0;
     let ephemeralCalls = 0;
+    let rejectOnUserinfo = false;
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
@@ -690,13 +691,22 @@ describe("Antigravity ephemeral subscription usage routes", () => {
               exitCode: 1,
               egress: {
                 requests: [
-                  {
-                    host: CLOUD_CODE_HOST,
-                    method: "POST",
-                    path: LOAD_CODE_ASSIST_PATH,
-                    status: 401,
-                    responseBody: JSON.stringify({ error: "unauthenticated" }),
-                  },
+                  rejectOnUserinfo
+                    ? {
+                        host: "www.googleapis.com",
+                        method: "GET",
+                        path: "/oauth2/v2/userinfo",
+                        status: 401,
+                      }
+                    : {
+                        host: CLOUD_CODE_HOST,
+                        method: "POST",
+                        path: LOAD_CODE_ASSIST_PATH,
+                        status: 401,
+                        responseBody: JSON.stringify({
+                          error: "unauthenticated",
+                        }),
+                      },
                 ],
                 requestsTruncated: false,
                 deniedCount: 0,
@@ -719,7 +729,7 @@ describe("Antigravity ephemeral subscription usage routes", () => {
     expect(google.refreshRequests).toHaveLength(0);
     expect(ephemeralCalls).toBe(1);
 
-    // Cached token revoked early -> host-observed 401 triggers one forced OAuth refresh and recovers.
+    // Cached token revoked early -> host-observed 401 on Cloud Code triggers one forced OAuth refresh and recovers.
     minGeneration = 1;
     const recovered = await member.listProviders(true);
     expect(direct.calls).toBe(0);
@@ -731,11 +741,25 @@ describe("Antigravity ephemeral subscription usage routes", () => {
       subscriptionUsage: { fiveHour: { usedPercent: 30 } },
     });
 
-    // Revoking refresh grant too immediately surfaces needsReconnect with invalid_grant.
+    // Host-observed 401 on allowlisted /oauth2/v2/userinfo before loadCodeAssist also triggers one forced refresh.
     minGeneration = 2;
+    rejectOnUserinfo = true;
+    const recoveredFromUserinfo = await member.listProviders(true);
+    expect(direct.calls).toBe(0);
+    expect(google.refreshRequests).toHaveLength(2);
+    expect(ephemeralCalls).toBe(5);
+    expect(recoveredFromUserinfo[0]).toMatchObject({
+      planType: "pro",
+      needsReconnect: false,
+      subscriptionUsage: { fiveHour: { usedPercent: 30 } },
+    });
+
+    // Revoking refresh grant too immediately surfaces needsReconnect with invalid_grant.
+    minGeneration = 3;
+    rejectOnUserinfo = false;
     google.revokeGrant();
     const revoked = await member.listProviders(true);
-    expect(google.refreshRequests).toHaveLength(2);
+    expect(google.refreshRequests).toHaveLength(3);
     expect(revoked[0]).toMatchObject({
       needsReconnect: true,
       lastRefreshErrorCode: "invalid_grant",

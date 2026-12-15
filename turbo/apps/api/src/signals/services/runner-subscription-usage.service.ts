@@ -42,9 +42,9 @@ const CODEX_PROVIDER_TYPE = "codex-oauth-token";
 const ANTIGRAVITY_PROVIDER_TYPE = "antigravity";
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
-// Bounded retry handles concurrent startup webhooks (e.g. loadCodeAssist and
-// retrieveUserQuotaSummary arriving milliseconds apart for the same account).
-const MAX_CAS_ATTEMPTS = 2;
+// Bounded retry handles concurrent startup webhooks (e.g. repeated
+// loadCodeAssist and retrieveUserQuotaSummary arriving milliseconds apart).
+const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
   typeof CODEX_PROVIDER_TYPE | typeof ANTIGRAVITY_PROVIDER_TYPE;
@@ -299,9 +299,13 @@ function shouldIgnoreRunObservation(
       return isStaleObservation(parsed.effectiveObservedAtMs, quotaCachedAtMs);
     }
     case "antigravity_forbidden": {
+      const watermarkMs =
+        parsed.method === "loadCodeAssist"
+          ? Math.max(quotaCachedAtMs, metadataObservedAtMs)
+          : quotaCachedAtMs;
       return (
         isRetryCooldownActive(stored, nowMs) ||
-        isStaleObservation(parsed.effectiveObservedAtMs, quotaCachedAtMs)
+        isStaleObservation(parsed.effectiveObservedAtMs, watermarkMs)
       );
     }
     case "codex_auth_rejected": {

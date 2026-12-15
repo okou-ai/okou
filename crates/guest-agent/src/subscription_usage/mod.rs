@@ -1,10 +1,11 @@
 //! Isolated subscription-usage trigger module and pre-init CLI helper.
 //!
 //! EphemeralTasks invoke the packaged rootfs entry point
-//! `/usr/local/bin/guest-agent subscription-usage codex`, dispatched before
-//! ordinary Guest Agent initialization via [`run_from_args`], which runs the
-//! official provider CLI in an isolated workspace so the host MITM proxy
-//! observes and forwards the upstream response to the API.
+//! `/usr/local/bin/guest-agent subscription-usage <provider>` (`codex` or
+//! `antigravity`), dispatched before ordinary Guest Agent initialization via
+//! [`run_from_args`], which runs the official provider CLI in an isolated
+//! workspace so the host MITM proxy observes and forwards the upstream
+//! response to the API.
 
 mod antigravity;
 mod codex;

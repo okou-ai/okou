@@ -581,15 +581,17 @@ async def test_antigravity_rejects_unopted_conflicting_or_non_exact_requests() -
     )
 
     # Wrong method, host, path, or query string.
-    for overrides in (
-        {"method": "GET"},
-        {"url": "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent"},
-        {"url": f"{ANTIGRAVITY_QUOTA_URL}?alt=json"},
-        {"trusted_host": "evil.example.com"},
+    for invalid_flow in (
+        _make_antigravity_flow(method="GET"),
+        _make_antigravity_flow(
+            url="https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
+        ),
+        _make_antigravity_flow(url=f"{ANTIGRAVITY_QUOTA_URL}?alt=json"),
+        _make_antigravity_flow(trusted_host="evil.example.com"),
     ):
         assert (
             await _run_and_capture(
-                _make_antigravity_flow(**overrides),
+                invalid_flow,
                 sandbox=_antigravity_sandbox(),
                 firewall_name=ANTIGRAVITY_FIREWALL,
             )

@@ -171,6 +171,9 @@ async fn run_isolated_probe(
         .env("TMPDIR", workspace.tmp_dir())
         .env("LANG", "C.UTF-8")
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        // Keep loadCodeAssist on Cloud Code rather than AI Code endpoints that
+        // the ephemeral egress allowlist does not admit.
+        .env("USE_AICODE", "false")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -266,6 +266,9 @@ async fn run_helper_binary(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(llvm_profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", llvm_profile_file);
+    }
     if let Some(ca) = ca_cert_path {
         command
             .env("SSL_CERT_FILE", ca)
@@ -1905,6 +1908,9 @@ async fn run_antigravity_helper_binary(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(llvm_profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", llvm_profile_file);
+    }
     if let Some(ca) = ca_cert_path {
         command
             .env("SSL_CERT_FILE", ca)
@@ -2228,6 +2234,7 @@ set -eu
 [ "${{OKOU_API_TOKEN-unset}}" = unset ]
 [ "${{OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_BIN-unset}}" = unset ]
 [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = "true" ]
+[ "$USE_AICODE" = "false" ]
 [ "$SSL_CERT_FILE" = "/fixture/proxy-ca.pem" ]
 [ "$NODE_EXTRA_CA_CERTS" = "/fixture/proxy-ca.pem" ]
 [ "$REQUESTS_CA_BUNDLE" = "/fixture/proxy-ca.pem" ]
@@ -2388,7 +2395,8 @@ wait
             shell_quote::quote_shell_arg(&term_ready_file.to_string_lossy()),
         ),
     )?;
-    let helper = Command::new(env!("CARGO_BIN_EXE_guest-agent"))
+    let mut term_command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    term_command
         .args([
             SUBSCRIPTION_USAGE_COMMAND,
             "antigravity",
@@ -2403,8 +2411,11 @@ wait
         .env("OKOU_TEST_SUBSCRIPTION_USAGE_ANTIGRAVITY_BIN", &term_agy)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    if let Some(llvm_profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+        term_command.env("LLVM_PROFILE_FILE", llvm_profile_file);
+    }
+    let helper = term_command.spawn()?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while !term_ready_file.exists() {
         assert!(tokio::time::Instant::now() < deadline);

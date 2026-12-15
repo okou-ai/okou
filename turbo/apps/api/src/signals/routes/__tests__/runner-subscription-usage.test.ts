@@ -1306,6 +1306,17 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         }),
       ).resolves.toStrictEqual({ status: "published" });
 
+      // A delayed load_code_assist 403 older than the published load_code_assist 200 is ignored
+      // even when quota_summary has not landed yet.
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t - 500,
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
       mockNow(t + 200);
       await expect(
         publishUsage(run1.execution.firewallToken, {
