@@ -1,0 +1,13 @@
+{
+	auto_https disable_redirects
+}
+
+app.vm7.ai:8443 {
+	tls {$OKOU_DEV_CERT} {$OKOU_DEV_KEY}
+	reverse_proxy localhost:3002
+}
+
+api.vm7.ai:8443 {
+	tls {$OKOU_DEV_CERT} {$OKOU_DEV_KEY}
+	reverse_proxy localhost:3001
+}
