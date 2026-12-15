@@ -43,7 +43,7 @@ const RUN_SNAPSHOT_SUFFIX = ".json.gz";
 
 interface StoredRunSnapshot {
   readonly bytes: Buffer;
-  readonly contentType: string;
+  readonly contentType: string | null;
   readonly etag: string;
 }
 
@@ -123,7 +123,9 @@ function useCatalogR2Http() {
       return new HttpResponse(null, {
         headers: {
           "Content-Length": String(snapshot.bytes.byteLength),
-          "Content-Type": snapshot.contentType,
+          ...(snapshot.contentType === null
+            ? {}
+            : { "Content-Type": snapshot.contentType }),
           ETag: snapshot.etag,
         },
       });
@@ -140,11 +142,7 @@ function useCatalogR2Http() {
       const bytes = Buffer.from(await request.arrayBuffer());
       const contentType = request.headers.get("content-type");
       const etag = `"${createHash("md5").update(bytes).digest("hex")}"`;
-      snapshots.set(key, {
-        bytes,
-        contentType: contentType ?? "application/octet-stream",
-        etag,
-      });
+      snapshots.set(key, { bytes, contentType, etag });
       snapshotUploads.push({ hash, contentType, ifNoneMatch });
       return new HttpResponse(null, {
         headers: { ETag: etag },
@@ -160,7 +158,9 @@ function useCatalogR2Http() {
       return new HttpResponse(new Uint8Array(snapshot.bytes), {
         headers: {
           "Content-Length": String(snapshot.bytes.byteLength),
-          "Content-Type": snapshot.contentType,
+          ...(snapshot.contentType === null
+            ? {}
+            : { "Content-Type": snapshot.contentType }),
           ETag: snapshot.etag,
         },
       });
@@ -692,6 +692,7 @@ describe("connector catalog v4 preparation", () => {
           return skill.name;
         }),
       ).not.toContain("figma");
+      await flushWaitUntilForTest();
       expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
@@ -986,6 +987,7 @@ describe("connector catalog v4 preparation", () => {
         firstExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
           ?.deny,
       ).toContain("chat:write");
+      await flushWaitUntilForTest();
       expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       // Rotate catalog to delist Reap while retaining Slack metadata dependency.
