@@ -48,6 +48,21 @@ declare global {
 
   interface Window {
     _okou: OkouGlobal | undefined;
+    /** Only the isolated top frame in Okou Chat has this preload capability. */
+    readonly okouDesktop?: {
+      start(): Promise<{
+        userId: string;
+        orgId: string;
+        ticket: string | null;
+      }>;
+      ready(): void;
+      openThisMac(): void;
+      signOut(): void;
+      switchWorkspace(): void;
+      failed(): void;
+      safeToRefresh(safe: boolean): void;
+      onSignOut(callback: () => Promise<void>): void;
+    };
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
     __okouClerkRouter?: OkouClerkRouterHandlers;

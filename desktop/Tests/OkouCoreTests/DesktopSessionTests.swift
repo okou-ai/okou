@@ -111,10 +111,14 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
       ]))
   case "/api/org":
     connection.reply(.object(["id": .string(org), "name": .string("Loaded workspace")]))
+  case "/api/desktop/chat-sign-in-ticket":
+    XCTAssertEqual(connection.request.httpMethod, "POST")
+    XCTAssertEqual(connection.request.value(forHTTPHeaderField: "X-Client-Type"), "Desktop")
+    connection.reply(.object(["ticket": .string("one-use")]))
   case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "enabled": .array(org == "org_a" ? [.string("_debug")] : []),
+        "enabled": .array(org == "org_a" ? [.string("_debug"), .string("desktopWebChat")] : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -148,6 +152,35 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  @MainActor
+  func testChatTicketRequiresAnEnabledVerifiedWorkspace() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(signedInSnapshot())
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let original = try XCTUnwrap(coordinator.state.identity)
+    XCTAssertTrue(coordinator.state.desktopChatEnabled)
+    let ticket = try await coordinator.chatTicket(for: original)
+    XCTAssertEqual(ticket, "one-use")
+    source.change(signedInSnapshot(org: "org_b", name: "Workspace B"))
+    await coordinator.synchronize()
+    XCTAssertFalse(coordinator.state.desktopChatEnabled)
+    let current = try XCTUnwrap(coordinator.state.identity)
+    for account in [current, original] {
+      do {
+        _ = try await coordinator.chatTicket(for: account)
+        XCTFail("Disabled or stale identities must not obtain a ticket")
+      } catch {
+        XCTAssertTrue(error is DesktopFailure || error is CancellationError)
+      }
+    }
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/desktop/chat-sign-in-ticket"), 1)
+    await coordinator.stop()
+  }
+
   @MainActor
   func testProfileAndTokenEventsKeepVerifiedScopeWithoutRepeatedConfigurationReads() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)

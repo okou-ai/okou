@@ -91,6 +91,15 @@ final class DesktopModel: ObservableObject {
   private var refreshTask: Task<Void, Never>?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
+  var didSignIn: (() -> Void)?
+  var chatIdentity: DesktopSessionIdentity? {
+    guard sessionCoordinator.state.canAuthenticateHost, !compatibility.required else { return nil }
+    return sessionCoordinator.state.identity
+  }
+  var chatEnabled: Bool { sessionCoordinator.state.desktopChatEnabled }
+  func chatTicket(for identity: DesktopSessionIdentity) async throws -> String {
+    try await sessionCoordinator.chatTicket(for: identity)
+  }
   var permissionsReady: Bool {
     permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
   }
@@ -380,6 +389,7 @@ final class DesktopModel: ObservableObject {
         _ = try await Clerk.shared.auth.startHostedAuth()
       }
       if self.organization == nil && self.signedIn { await self.selectWorkspace() }
+      if self.chatIdentity != nil { self.didSignIn?() }
       if self.ready { Task { await self.startHostIfSupported() } }
     }
   }
@@ -419,6 +429,7 @@ final class DesktopModel: ObservableObject {
         try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
       }
       self.showWorkspaces = false
+      if self.chatIdentity != nil { self.didSignIn?() }
       if self.ready { Task { await self.startHostIfSupported() } }
     }
   }

@@ -33,6 +33,11 @@ const requestState$ = computed((get) => {
   return authenticateClerkSession(request.raw);
 });
 
+export const sessionWithoutBrowserParty$ = computed(async (get) => {
+  const { identity } = await get(requestState$);
+  return identity?.withoutBrowserParty === true;
+});
+
 export const recentlyVerified$ = computed(async (get) => {
   const { identity } = await get(requestState$);
   return identity?.recentlyVerified === true;

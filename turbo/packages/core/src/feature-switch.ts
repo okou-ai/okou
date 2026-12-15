@@ -88,6 +88,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
     enabled: false,
   },
+  [FeatureSwitchKey.DesktopWebChat]: {
+    maintainer: "lancy@okou.ai",
+    description: "Open Web chat after signing in to Okou for Mac.",
+    enabled: false,
+  },
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
     description:

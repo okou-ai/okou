@@ -169,6 +169,7 @@ export interface ApiTestMocks {
   };
   readonly clerk: {
     readonly sessions: { readonly getSession: AsyncMock };
+    readonly signInTokens: { readonly createSignInToken: AsyncMock };
     readonly authenticateRequest: AsyncMock;
     readonly verifyWebhook: AsyncMock;
     readonly organizations: {
@@ -404,6 +405,9 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
 
   const clerk = {
     sessions: { getSession: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
+    signInTokens: {
+      createSignInToken: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+    },
     authenticateRequest: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     verifyWebhook: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     organizations: {
@@ -1700,6 +1704,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.browserUseCdp.connect.mockReset();
   apiTestMocks.browserUseCdp.command.mockReset();
   apiTestMocks.clerk.sessions.getSession.mockReset();
+  apiTestMocks.clerk.signInTokens.createSignInToken.mockReset();
   apiTestMocks.clerk.authenticateRequest.mockReset();
   apiTestMocks.clerk.verifyWebhook.mockReset();
   apiTestMocks.clerk.organizations.createOrganizationInvitation.mockReset();

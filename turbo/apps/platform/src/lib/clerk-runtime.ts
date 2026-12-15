@@ -1,3 +1,4 @@
+import { connectDesktopChat } from "./desktop-chat.ts";
 import { loadScript } from "@clerk/shared/loadScript";
 import type { BrowserClerk } from "@clerk/shared/types";
 import type { ui } from "@clerk/ui";
@@ -101,6 +102,8 @@ export async function readClerkBrowserRuntime(): Promise<ClerkBrowserRuntime> {
       bootstrap.resolveClerkUI,
       bootstrap.uiLoaded,
     ),
-    loaded,
+    loaded: window.okouDesktop
+      ? connectDesktopChat(clerk, loaded, window.okouDesktop)
+      : loaded,
   };
 }

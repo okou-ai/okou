@@ -17,6 +17,11 @@ public struct ApiRoute: Equatable, Sendable {
 
 /// Routes the Desktop app calls. Path parameters are percent-encoded as single segments.
 public enum ApiRoutes {
+  /// Issue a single-use sign-in ticket for Desktop chat
+  public static let desktopChatTicket = ApiRoute(
+    method: "POST", path: "/api/desktop/chat-sign-in-ticket"
+  )
+
   /// Register a computer-use host bound to the current Clerk session
   public static let computerUseHostRegister = ApiRoute(
     method: "POST", path: "/api/computer-use/hosts/register"

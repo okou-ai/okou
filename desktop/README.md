@@ -2,8 +2,21 @@
 
 Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
 later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
-PWA, MCP, filesystem sharing, or plugin runtime.
+uses Clerk's native macOS SDK. The default experience remains native.
+
+## Hosted chat
+
+After sign-in, Desktop reads `desktopWebChat` from the existing enabled-switch
+response for the current user and workspace. With this switch on, **Open Okou**
+opens one hosted chat window. **This Mac** above the Web avatar opens native
+controls. Chat does not require Screen Recording or Accessibility. A missing key,
+an unavailable API or a failed launch leaves the native controls available.
+
+The arm64 Electron runtime is checksum-pinned in `scripts/build.py`. Swift passes
+a single-use Clerk ticket over an inherited pipe to a sandboxed window with a
+memory-only storage partition. Only the configured app origin's main frame can
+consume the ticket. Closing the window hides it. Changing identity or exiting
+retires the child and its storage. Browser tabs have no native controls.
 
 ## Native remote desktop
 

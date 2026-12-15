@@ -140,6 +140,10 @@ function OtherMembershipsList() {
   }
 
   const handleSwitchOrg = (orgId: string) => {
+    if (window.okouDesktop) {
+      window.okouDesktop.switchWorkspace();
+      return;
+    }
     detach(clerk?.setActive({ organization: orgId }), Reason.DomCallback);
   };
 

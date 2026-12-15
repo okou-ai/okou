@@ -851,6 +851,8 @@ export async function retryClerkRead<T>(
 
 /** Session identity as the API models it, independent of Clerk's auth object. */
 export interface ClerkSessionIdentity {
+  /** Only set from the verified session token, never from client headers. */
+  readonly withoutBrowserParty?: boolean;
   readonly recentlyVerified: boolean;
   readonly userId: string;
   readonly sessionId: string | null;
@@ -1080,6 +1082,10 @@ export async function authenticateClerkSession(
 
   return {
     identity: {
+      withoutBrowserParty:
+        auth.sessionClaims !== undefined &&
+        auth.sessionClaims !== null &&
+        (party === undefined || party === null),
       recentlyVerified: auth.has?.({ reverification: "strict" }) === true,
       userId,
       sessionId:
@@ -1090,6 +1096,15 @@ export async function authenticateClerkSession(
       orgRole: auth.orgRole ?? null,
     },
   };
+}
+
+export async function issueDesktopChatTicket(userId: string, orgId: string) {
+  const { token } = await clerkSdk().signInTokens.createSignInToken({
+    userId,
+    orgId,
+    expiresInSeconds: 60,
+  });
+  return token;
 }
 
 export async function verifyClerkWebhook(
