@@ -1,3 +1,4 @@
+import { reverify$ } from "../reverification.ts";
 import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import {
   connectorAccountSelectionSchema,
@@ -333,6 +334,7 @@ export function createConnectorAccountActionSignals(
         if (!grantConfirmed) {
           return;
         }
+        await set(reverify$, signal);
         await accept(
           get(apiClient$)(chatConnectorAccessContract).approveAccount({
             params: { connectionId },

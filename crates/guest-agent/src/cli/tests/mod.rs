@@ -109,6 +109,7 @@ pub(super) fn runtime_for_command_test<'a>(
         openai_model: Cow::Borrowed(""),
         codex_runtime_config: None,
         codex_oauth_mode: false,
+        refresh_subscription_usage: false,
         codex_fast_mode: false,
         codex_ultrafast_mode: false,
         reasoning_effort: None,

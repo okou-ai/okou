@@ -1,8 +1,12 @@
 """Linux screen helper, embedded in okou-node. Only the parent owns the tunnel."""
 import ctypes
+import json
 import os
 import secrets
+import select
+import socket
 import struct
+import subprocess
 import sys
 
 import gi
@@ -40,6 +44,7 @@ CAST = "org.freedesktop.portal.ScreenCast"
 # SOFTWARE.
 class Portal:
     def __init__(self, loop):
+        self.loop = loop
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         session = GLib.Variant("s", "okou_" + secrets.token_hex(8))
         result = self.request(REMOTE, "CreateSession", session_handle_token=session)
@@ -66,11 +71,10 @@ class Portal:
         sender = self.bus.get_unique_name().lstrip(":").replace(".", "_")
         path = f"{PATH}/request/{sender}/{token}"
         responses = []
-        wait = GLib.MainLoop()
 
         def receive(_bus, _sender, _path, _iface, _signal, result, *_):
             responses.append(result.unpack())
-            wait.quit()
+            self.loop.quit()
 
         subscription = self.bus.signal_subscribe(
             BUS, "org.freedesktop.portal.Request", "Response", path, None,
@@ -82,7 +86,10 @@ class Portal:
                                        Gio.DBusCallFlags.NONE, 10000, None)
             if reply.unpack() != (path,):
                 raise RuntimeError("Unexpected portal request handle")
-            wait.run()
+            # A seat change must interrupt consent as well as streaming.
+            self.loop.run()
+            if not responses:
+                raise PermissionError("Session changed during portal setup")
             code, result = responses.pop()
             if code:
                 raise PermissionError("Remote desktop request declined")
@@ -173,17 +180,17 @@ class Input:
 def pipeline(source, width, height, h264):
     # Only discard raw buffers; a missing reference picture breaks H.264.
     if h264 and Gst.ElementFactory.find("x264enc"):
-        codec = ("x264enc tune=zerolatency speed-preset=ultrafast threads=1 "
+        codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
                  "key-int-max=120 bitrate=6000 aud=false bframes=0 byte-stream=true "
                  "! video/x-h264,stream-format=byte-stream,alignment=au,profile=constrained-baseline")
-        encoding = 50
+        encoding = 1
     elif h264 and Gst.ElementFactory.find("openh264enc"):
-        codec = ("openh264enc usage-type=screen complexity=low bitrate=6000000 "
+        codec = ("openh264enc name=encoder usage-type=screen complexity=low bitrate=6000000 "
                  "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
-        encoding = 50
+        encoding = 1
     else:
         codec = "jpegenc quality=80"
-        encoding = 21
+        encoding = 3
     pipe = Gst.parse_launch(
         f"{source} ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 "
         f"! videoconvert ! videoscale ! video/x-raw,format=I420,width={width},height={height} "
@@ -194,31 +201,118 @@ def pipeline(source, width, height, h264):
         buffer = sample.get_buffer()
         size = buffer.get_size()
         try:
-            sys.stdout.buffer.write(struct.pack(">BI", encoding, size) + buffer.extract_dup(0, size))
+            kind = 2 if encoding == 1 and buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) else 1
+            sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
         except BrokenPipeError:
             return Gst.FlowReturn.ERROR
         return Gst.FlowReturn.OK
 
     pipe.get_by_name("frames").connect("new-sample", send)
-    return pipe
+    return pipe, encoding
+
+
+def logind(kind, path):
+    return Gio.DBusProxy.new_for_bus_sync(
+        Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.login1",
+        path, "org.freedesktop.login1." + kind, None)
+
+
+def seat_session(loop, greeter):
+    seat = logind("Seat", "/org/freedesktop/login1/seat/seat0")
+    _, path = seat.get_cached_property("ActiveSession").unpack()
+    if path == "/":
+        raise PermissionError("No active seat")
+    session = logind("Session", path)
+
+    def prop(name):
+        return session.get_cached_property(name).unpack()
+
+    if not prop("Active") or prop("Seat")[0] != "seat0":
+        raise PermissionError("No active local session")
+    if prop("Class") == "greeter":
+        if prop("Type") != "x11":
+            raise PermissionError("The login screen requires X11")
+        if not greeter:
+            return None
+    if prop("User")[0] != os.getuid() or prop("Class") != ("greeter" if greeter else "user"):
+        raise PermissionError("Active session belongs to another account")
+
+    def changed(proxy, properties, invalid):
+        active = proxy.get_cached_property("ActiveSession")
+        if active is None or active.unpack()[1] != path:
+            loop.quit()
+
+    seat.connect("g-properties-changed", changed)
+    seat.connect("notify::g-name-owner", lambda *_: loop.quit())
+    # A lingering user manager can start before GDM. Resolve the display
+    # for this connection only, without changing the daemon's environment.
+    if greeter:
+        os.environ.setdefault("XAUTHORITY", f"/run/user/{os.getuid()}/gdm/Xauthority")
+    else:
+        env = json.loads(subprocess.check_output(
+            ["/usr/bin/systemctl", "--user", "show-environment", "--output=json"], timeout=5))
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+            os.environ.pop(name, None)
+            if name in env:
+                os.environ[name] = env[name]
+        if prop("Type") == "x11":
+            os.environ.pop("WAYLAND_DISPLAY", None)
+        elif prop("Type") != "wayland":
+            raise PermissionError("No graphical session")
+    os.environ["XDG_SESSION_TYPE"] = prop("Type")
+    return seat
+
+
+def bridge_greeter(path):
+    # stdin and stdout are the paired node's pipes. Only the GDM service
+    # can read the greeter's Xauthority. EOF in either direction ends both.
+    with socket.socket(socket.AF_UNIX) as client:
+        client.connect(path)
+        fd = client.fileno()
+        while True:
+            for src in select.select([0, fd], [], [])[0]:
+                if not os.splice(src, fd if src == 0 else 1, 65536):
+                    return
 
 
 def main():
     loop = GLib.MainLoop()
+    if len(sys.argv) > 1:
+        # Keep the proxy alive for the lifetime of this session. A seat
+        # change ends the stream and a fresh pairing selects the next one.
+        seat = seat_session(loop, sys.argv[1] == "--greeter")
+        if seat is None:
+            return bridge_greeter(sys.argv[2])
     wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
     desktop = Portal(loop) if wayland else X11()
     Gst.init(None)
-    w, h = desktop.size
-    scale = min(1, 1920 / w, 1080 / h)
-    width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
-    sys.stdout.buffer.write(struct.pack(">HH", width, height))
-    # Never prefetch input past the mode line. GLib only sees bytes still
-    # in the pipe, so a buffered readline could swallow the first click.
+    # Use the raw pipe so GLib can see input arriving with the initial mode.
     commands = sys.stdin.buffer.raw
+    capabilities = commands.readline()
+    if not capabilities:
+        return
+    flags = int(capabilities)
+    w, h = desktop.size
+    fast = flags & 4 and flags & 1
+    scale = min(1, (3840 if fast else 1920) / w, (2160 if fast else 1080) / h)
+    width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
+    source = desktop.source
+    if fast and not wayland:
+        source = source.replace("framerate=60/1", "framerate=120/1")
+    pipe, codec = pipeline(source, width, height, flags & 1)
+    sys.stdout.buffer.write(struct.pack(">HHB", width, height, codec))
     mode = commands.readline()
     if not mode:
         return
-    pipe = pipeline(desktop.source, width, height, mode == b"H\n")
+    encoder = pipe.get_by_name("encoder")
+
+    def bitrate(bps):
+        if encoder is not None:
+            kbps = encoder.get_factory().get_name() == "x264enc"
+            encoder.set_property("bitrate", bps // 1000 if kbps else bps)
+
+    if mode == b"D\n":
+        bitrate(50000000 if width * height > 1920 * 1080 else 16000000)
     controls = Input(desktop, width, height)
     pending = bytearray()
 
@@ -231,7 +325,15 @@ def main():
         while b"\n" in pending:
             line, _, rest = pending.partition(b"\n")
             pending[:] = rest
-            controls.apply(line)
+            if line.startswith(b"B "):
+                bitrate(int(line[2:]))
+            elif line == b"I" and encoder is not None:
+                event = Gst.Structure.new_empty("GstForceKeyUnit")
+                event.set_value("all-headers", True)
+                encoder.get_static_pad("src").send_event(
+                    Gst.Event.new_custom(Gst.EventType.CUSTOM_UPSTREAM, event))
+            else:
+                controls.apply(line)
         return True
 
     GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, read_input)

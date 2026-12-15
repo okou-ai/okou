@@ -16,7 +16,10 @@ import {
   openResources,
   setupOverflowResources,
 } from "./chat-resources-test-helpers.ts";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  artifactCatalogContract,
+  type ArtifactSummary,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   artifactSummary,
@@ -357,44 +360,53 @@ test("chat-resources-006 Expanding four reports and collapsing them again stays 
   expect(panel).toBeVisible();
 });
 
-test("chat-resources-catalog-009 All 125 distinct reports survive pagination, collapse and re-expansion", async () => {
-  const { panel } = await setupOverflowResources(context, 125, {
-    paginated: true,
+function reportPage(catalog: readonly ArtifactSummary[], cursor?: string) {
+  const offset = Number(cursor ?? 0);
+  // Keep expansion distinct from paging past the three-report preview.
+  const end = offset + 4;
+  return {
+    artifacts: catalog.slice(offset, end),
+    nextCursor: end < catalog.length ? String(end) : null,
+  };
+}
+
+test("chat-resources-catalog-009 All 10 distinct reports survive pagination, collapse and re-expansion", async () => {
+  const { panel } = await setupOverflowResources(context, 10, {
+    mock(catalog) {
+      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+        return respond(200, reportPage(catalog, query.cursor));
+      });
+    },
     withLinks: false,
   });
   const q = within(panel);
   expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
-  for (const size of [60, 120, 125]) {
+  for (const size of [4, 8, 10]) {
     click(getButtonByName("Show more", panel));
     await q.findByText(`report-${size}.pdf`);
     expect(catalogNames(panel).sort()).toStrictEqual(reports(size));
     expect(Boolean(queryFastControl("button", "Collapse", panel))).toBe(
-      size === 125,
+      size === 10,
     );
   }
   click(getButtonByName("Collapse", panel));
   expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
   click(getButtonByName("Show more", panel));
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(125));
+  expect(catalogNames(panel).sort()).toStrictEqual(reports(10));
 });
 
-test("chat-resources-catalog-010 A pending page keeps the existing 60 titles and focused paging button until the next 60 arrive", async () => {
+test("chat-resources-catalog-010 A pending page keeps the first page and focused paging button until the next page arrives", async () => {
   const release = context.mocks.deferred<void>();
-  const { panel } = await setupOverflowResources(context, 125, {
+  const { panel } = await setupOverflowResources(context, 10, {
     withLinks: false,
     mock(catalog) {
       context.mocks.api(
         artifactCatalogContract.list,
         async ({ query, respond }) => {
-          const offset = Number(query.cursor ?? 0);
-          if (offset > 0) {
+          if (query.cursor) {
             await release.promise;
           }
-          return respond(200, {
-            artifacts: catalog.slice(offset, offset + 60),
-            nextCursor:
-              offset + 60 < catalog.length ? String(offset + 60) : null,
-          });
+          return respond(200, reportPage(catalog, query.cursor));
         },
       );
     },
@@ -402,24 +414,24 @@ test("chat-resources-catalog-010 A pending page keeps the existing 60 titles and
   const user = userEvent.setup({ delay: null });
   const button = getButtonByName("Show more", panel);
   await user.click(button);
-  await within(panel).findByText("report-60.pdf");
+  await within(panel).findByText("report-4.pdf");
   await user.click(button);
   await waitFor(() => {
     return expect(button).toHaveAttribute("aria-busy", "true");
   });
   expect(button).toHaveAttribute("aria-disabled", "true");
   await user.keyboard("{Enter}{Enter}");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(60));
+  expect(catalogNames(panel).sort()).toStrictEqual(reports(4));
   expect(button).toHaveFocus();
   release.resolve();
-  await within(panel).findByText("report-120.pdf");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(120));
+  await within(panel).findByText("report-8.pdf");
+  expect(catalogNames(panel).sort()).toStrictEqual(reports(8));
   expect(button).not.toHaveAttribute("aria-disabled", "true");
 });
 
-test("chat-resources-catalog-011 Retry keeps all first-page reports and clears the error when the remaining five arrive", async () => {
+test("chat-resources-catalog-011 Retry keeps all first-page reports and clears the error when the remaining two arrive", async () => {
   let failing = true;
-  const { panel } = await setupOverflowResources(context, 65, {
+  const { panel } = await setupOverflowResources(context, 6, {
     withLinks: false,
     mock(catalog) {
       context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
@@ -428,27 +440,22 @@ test("chat-resources-catalog-011 Retry keeps all first-page reports and clears t
             error: { message: "Page unavailable", code: "INTERNAL_ERROR" },
           });
         }
-        return respond(
-          200,
-          query.cursor
-            ? { artifacts: catalog.slice(60), nextCursor: null }
-            : { artifacts: catalog.slice(0, 60), nextCursor: "60" },
-        );
+        return respond(200, reportPage(catalog, query.cursor));
       });
     },
   });
   const q = within(panel);
   click(getButtonByName("Show more", panel));
-  await q.findByText("report-60.pdf");
+  await q.findByText("report-4.pdf");
   click(getButtonByName("Show more", panel));
   await q.findByText("Could not load artifacts");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(60));
+  expect(catalogNames(panel).sort()).toStrictEqual(reports(4));
   const retry = getButtonByName("Show more", panel);
   expect(retry).toBeEnabled();
   failing = false;
   click(retry);
-  await q.findByText("report-65.pdf");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(65));
+  await q.findByText("report-6.pdf");
+  expect(catalogNames(panel).sort()).toStrictEqual(reports(6));
   expect(getButtonByName("Collapse", panel)).toBeVisible();
   expect(q.queryByText("Could not load artifacts")).toBeNull();
 });

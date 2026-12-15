@@ -16,7 +16,7 @@ from tests.deferred_callback_helpers import (
     capture_deferred_callbacks,
     run_deferred_callbacks,
 )
-from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.jsonl_log_helpers import read_jsonl_entries_after_flush, wait_for_jsonl_writes
 from tests.model_provider_flow_helpers import make_openai_responses_websocket_flow
 from tests.model_provider_websocket_helpers import (
     feed_websocket_server_message,
@@ -67,7 +67,7 @@ async def test_websocket_usage_diagnostics_bound_encoding_and_output_before_reco
             # A writer that keeps pace must not turn a queue bound into a
             # misleading lifetime-output bound. Also release deferred history.
             run_deferred_callbacks(deferred_websocket_trims)
-            assert logging_utils.flush_log_path(str(proxy_log))
+            assert wait_for_jsonl_writes(proxy_log)
             assert encoded_warnings == 4
             if batch == 0:
                 initial_warning_bytes = (await asyncio.to_thread(proxy_log.stat)).st_size
@@ -86,7 +86,7 @@ async def test_websocket_usage_diagnostics_bound_encoding_and_output_before_reco
             assert flow.websocket.messages[-1].content == _WORK_LIMIT_FRAME
             assert not flow.websocket.messages[-1].dropped
             run_deferred_callbacks(deferred_websocket_trims)
-            assert logging_utils.flush_log_path(str(proxy_log))
+            assert wait_for_jsonl_writes(proxy_log)
 
         entries = read_jsonl_entries_after_flush(proxy_log)
         warnings = [entry for entry in entries if entry.get("message") == _PARSE_WARNING_MESSAGE]

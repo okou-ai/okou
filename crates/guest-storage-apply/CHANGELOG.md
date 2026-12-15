@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.33.52](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.51...guest-storage-apply-v0.33.52) (2026-12-15)
+
+## [0.33.51](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.50...guest-storage-apply-v0.33.51) (2026-12-15)
+
 ## [0.33.50](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.49...guest-storage-apply-v0.33.50) (2026-12-15)
 
 ## [0.33.49](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.48...guest-storage-apply-v0.33.49) (2026-12-14)

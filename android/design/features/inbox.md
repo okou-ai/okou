@@ -552,6 +552,14 @@ clear behavior from [search bars](../shared/components.md#search-bars-and-filter
 | Artifact  | Name and type, opens [artifact preview](artifacts-and-sharing.md#artifact-previews).                                                  | Query the first server page on non-blank `All` queries; host the full `ArtifactCatalogModel` directory, date groups, type filter, and paging on the `Artifacts` tab.                      |
 | Connector | Service name with account status or description, opens [service detail](connectors.md#service-detail-and-accounts) directly.          | Match connected services (including saved account names and identities) above deduplicated discovery matches on non-blank `All` queries and on the `Connectors` tab.                      |
 
+When the unfiltered `Artifacts` directory refreshes the same keyword, retire
+the old artifact hits and chip count. Read a new first page when `All` is
+visible. Keep the aggregate page through temporary directory failures,
+filtered results, chat-specific results and page appends. A workspace catalog
+denial in search, the directory or chat resources immediately withdraws
+artifact results and counts across all three until fresh authorized reads.
+Keep unrelated search groups available.
+
 Scope remote reads and bounded retry to workspace, query and type. For `All`,
 preserve successful or cached groups. Search terms and filters retain focus
 during readback. With partial results use the shared bar below filters and on
@@ -590,6 +598,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Find an artifact in `All`, remove it elsewhere and confirm an empty
+  unfiltered `Artifacts` result. Return to `All` with the same keyword and
+  verify the row stays gone and the chip settles at zero. Repeat with a
+  catalog denial from either tab. Verify the count disappears, an older
+  response cannot restore the row, and an authorized read can recover it.
 - Open Workspace search on a phone in light and dark themes with English and
   Simplified Chinese. With the IME up, verify all three directory entries and
   the beginning of the recents list. Visit each directory and return to

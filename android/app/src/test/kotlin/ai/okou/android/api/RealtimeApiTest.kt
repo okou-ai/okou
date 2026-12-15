@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import ai.okou.android.chat.RealtimeTokenBridge
+import ai.okou.android.requireRequest
 import io.ably.pubsub.types.AblyException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ class RealtimeApiTest {
                     assertEquals("first-jwt", first)
                     assertEquals("renewed-jwt", second)
                     repeat(2) {
-                        val request = server.takeRequest()
+                        val request = server.requireRequest()
                         assertEquals("GET", request.method)
                         assertEquals("/api/realtime/token", request.path)
                         assertEquals(0L, request.bodySize)

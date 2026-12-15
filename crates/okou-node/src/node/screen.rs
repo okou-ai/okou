@@ -1,18 +1,22 @@
-//! Minimal RFB 3.8 endpoint for the paired browser only. The private helper
-//! has no network listener. Its stdout is size (u16 × 2), then repeated
-//! encoding (u8), length (u32), access unit. Integers are big endian.
+//! One paired screen protocol. The helper writes a display header followed
+//! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
+mod video;
 use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::process::Command;
-use tokio::time::timeout;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, timeout};
 
-const VERSION: &[u8; 12] = b"RFB 003.008\n";
-const H264: u8 = 50;
-const JPEG: u8 = 21;
-const CONTINUOUS: i32 = -313;
+const AVC: u8 = 1;
+const HEVC: u8 = 2;
+const JPEG: u8 = 3;
+const KEY: u8 = 1;
+const DELTA: u8 = 2;
+const CURSOR: u8 = 3;
+type Size = (u16, u16);
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
@@ -25,10 +29,32 @@ fn helper() -> io::Result<Command> {
     ))
 }
 
+// The administrator selects one local account with SocketUser. Never
+// advertise a different user's login screen to a node on the same host.
+#[cfg(target_os = "linux")]
+pub(crate) fn greeter_socket() -> Option<&'static str> {
+    const SOCKET: &str = "/run/okou-gdm-screen.sock";
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    owns_private_socket(std::path::Path::new(SOCKET), uid).then_some(SOCKET)
+}
+
+#[cfg(target_os = "linux")]
+fn owns_private_socket(path: &std::path::Path, uid: u32) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    path.symlink_metadata().is_ok_and(|file| {
+        file.file_type().is_socket() && file.uid() == uid && file.mode() & 0o777 == 0o600
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn helper() -> io::Result<Command> {
     let mut cmd = Command::new("/usr/bin/python3");
     cmd.args(["-I", "-u", "-c", include_str!("screen.py")]);
+    if let Some(socket) = greeter_socket() {
+        cmd.args(["--seat", socket]);
+    }
     Ok(cmd)
 }
 
@@ -38,7 +64,11 @@ fn helper() -> io::Result<Command> {
 }
 
 pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
-    timeout(Duration::from_secs(10), negotiate(&mut stream)).await??;
+    stream.write_all(b"OKS2").await?;
+    let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
+    if flags > 7 {
+        return Err(invalid());
+    }
     let mut child = helper()?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -58,139 +88,124 @@ pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
             let _ = child.kill().await;
         }
     });
-    let size = timeout(Duration::from_secs(90), async {
-        let size = (output.read_u16().await?, output.read_u16().await?);
-        init(&mut stream, size, &mut input).await?;
-        io::Result::Ok(size)
-    })
+    input.write_all(format!("{flags}\n").as_bytes()).await?;
+    let mut header = [0; 5];
+    timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
+    let [a, b, c, d, codec] = header;
+    let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
+    if !(1..=3840).contains(&size.0)
+        || !(1..=2160).contains(&size.1)
+        || !(codec == JPEG || (matches!(codec, AVC | HEVC) && flags & codec != 0))
+    {
+        return Err(invalid());
+    }
+    stream.write_all(&header).await?;
+    stream.write_u8(u8::from(cfg!(target_os = "macos"))).await?;
+    let video = timeout(
+        Duration::from_secs(12),
+        video::negotiate(&mut stream, codec),
+    )
     .await??;
+    let feedback = video.as_ref().map(video::Video::feedback);
+    let (refresh, requests) = mpsc::channel(1);
+    let (sent, pending) = mpsc::channel(6);
+    if video.is_none() {
+        // Measure unloaded RTT before the first large key frame.
+        sent.try_send((Instant::now(), 0)).map_err(|_| invalid())?;
+        stream.write_all(&[0; 5]).await?;
+        input.write_all(b"R\n").await?;
+    } else {
+        input.write_all(b"D\n").await?;
+    }
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
-        result = events(reader, input, size) => result,
-        result = frames(output, writer, size) => result,
+        result = events(reader, input, size, pending, requests) => result,
+        result = frames(output, writer, video, sent) => result,
+        result = video::feedback(feedback, refresh) => result,
     }
 }
 
-async fn negotiate(stream: &mut DuplexStream) -> io::Result<()> {
-    stream.write_all(VERSION).await?;
-    let mut reply = [0; 12];
-    stream.read_exact(&mut reply).await?;
-    if &reply != VERSION {
-        return Err(invalid());
-    }
-    // Authentication already happened at the encrypted transport layer.
-    stream.write_all(&[1, 1]).await?;
-    if stream.read_u8().await? != 1 {
-        return Err(invalid());
-    }
-    stream.write_u32(0).await?;
-    stream.read_u8().await?; // ClientInit
-    Ok(())
+// Estimate queueing from the excess over this session's best frame round
+// trip. A long but stable route alone should not lower image quality.
+struct Rate {
+    baseline: Duration,
+    start: Instant,
+    bytes: u64,
+    target: u64,
 }
 
-async fn encodings(reader: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<i32>> {
-    reader.read_u8().await?;
-    let n = reader.read_u16().await?;
-    if n > 256 {
-        return Err(invalid());
-    }
-    let mut result = Vec::with_capacity(usize::from(n));
-    for _ in 0..n {
-        result.push(reader.read_i32().await?);
-    }
-    Ok(result)
-}
-
-type Size = (u16, u16);
-
-async fn init(
-    stream: &mut DuplexStream,
-    (w, h): Size,
-    input: &mut (impl AsyncWrite + Unpin),
-) -> io::Result<()> {
-    if !(1..=1920).contains(&w) || !(1..=1080).contains(&h) {
-        return Err(invalid());
-    }
-    stream.write_u16(w).await?;
-    stream.write_u16(h).await?;
-    stream
-        .write_all(&[32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0])
-        .await?;
-    stream.write_all(b"\0\0\0\x04Okou").await?;
-    let mut formats = Vec::new();
-    loop {
-        match stream.read_u8().await? {
-            0 => {
-                stream.read_exact(&mut [0; 19]).await?;
-            }
-            2 => formats = encodings(stream).await?,
-            3 => {
-                stream.read_exact(&mut [0; 9]).await?;
-                break;
-            }
-            _ => return Err(invalid()),
+impl Rate {
+    fn new() -> Self {
+        Self {
+            baseline: Duration::MAX,
+            start: Instant::now(),
+            bytes: 0,
+            target: 6_000_000,
         }
     }
-    if !formats.contains(&CONTINUOUS) || !formats.contains(&i32::from(JPEG)) {
-        return Err(invalid());
+
+    fn delivered(&mut self, sent: Instant, bytes: usize, now: Instant) -> Option<u64> {
+        let delay = now.duration_since(sent);
+        self.baseline = self.baseline.min(delay);
+        self.bytes += bytes as u64;
+        let elapsed = now.duration_since(self.start);
+        if elapsed < Duration::from_millis(500) {
+            return None;
+        }
+        let bps = self.bytes * 8000 / elapsed.as_millis() as u64;
+        self.bytes = 0;
+        self.start = now;
+        let queued = delay - self.baseline;
+        let previous = self.target;
+        if queued > Duration::from_millis(60) {
+            self.target = (bps * 4 / 5)
+                .clamp(self.target / 2, self.target * 4 / 5)
+                .max(500_000);
+        } else if queued < Duration::from_millis(20) && bps >= self.target / 2 {
+            self.target = (self.target + 250_000).min(6_000_000);
+        }
+        (self.target != previous).then_some(self.target)
     }
-    // EndOfContinuousUpdates prompts noVNC to enable push mode. One
-    // frame per request would otherwise cap the frame rate at 1/RTT.
-    stream.write_u8(150).await?;
-    input
-        .write_all(if formats.contains(&i32::from(H264)) {
-            b"H\n"
-        } else {
-            b"J\n"
-        })
-        .await
 }
 
 async fn events(
     mut reader: impl AsyncRead + Unpin,
     mut input: impl AsyncWrite + Unpin,
     (w, h): Size,
+    mut pending: mpsc::Receiver<(Instant, usize)>,
+    mut requests: mpsc::Receiver<()>,
 ) -> io::Result<()> {
+    let mut rate = Rate::new();
     loop {
-        let line = match reader.read_u8().await? {
+        let kind = tokio::select! {
+            Some(()) = requests.recv() => {
+                input.write_all(b"I\n").await?;
+                continue;
+            }
+            kind = reader.read_u8() => kind?,
+        };
+        let line = match kind {
+            0 => {
+                let (sent, bytes) = pending.try_recv().map_err(|_| invalid())?;
+                let Some(target) = rate.delivered(sent, bytes, Instant::now()) else {
+                    continue;
+                };
+                format!("B {target}\n")
+            }
+            1 => format!("C {}\n", u8::from(reader.read_u8().await? != 0)),
             2 => {
-                encodings(&mut reader).await?;
-                continue;
-            }
-            3 => {
-                reader.read_exact(&mut [0; 9]).await?;
-                continue;
-            }
-            4 => {
                 let down = reader.read_u8().await? != 0;
-                reader.read_u16().await?;
                 let key = reader.read_u32().await?;
-                if key > i32::MAX as u32 {
+                if key > 0x0110ffff {
                     return Err(invalid());
                 }
                 format!("K {} {key}\n", u8::from(down))
             }
-            5 => {
-                let mask = reader.read_u8().await?;
+            3 => {
+                let mask = reader.read_u8().await? & 127;
                 let x = reader.read_u16().await?.min(w - 1);
                 let y = reader.read_u16().await?.min(h - 1);
                 format!("P {mask} {x} {y}\n")
-            }
-            6 => {
-                reader.read_exact(&mut [0; 3]).await?;
-                let len = u64::from(reader.read_u32().await?);
-                if len > 1024 * 1024 {
-                    return Err(invalid());
-                }
-                tokio::io::copy(&mut (&mut reader).take(len), &mut tokio::io::sink()).await?;
-                continue;
-            }
-            150 => {
-                if reader.read_u8().await? != 1 {
-                    return Err(invalid());
-                }
-                reader.read_exact(&mut [0; 8]).await?;
-                continue;
             }
             _ => return Err(invalid()),
         };
@@ -201,30 +216,39 @@ async fn events(
 async fn frames(
     mut output: impl AsyncRead + Unpin,
     mut writer: impl AsyncWrite + Unpin,
-    (w, h): Size,
+    mut video: Option<video::Video>,
+    sent: mpsc::Sender<(Instant, usize)>,
 ) -> io::Result<()> {
-    let mut packet = Vec::new();
     loop {
-        let format = output.read_u8().await?;
+        let kind = output.read_u8().await?;
         let len = output.read_u32().await?;
-        if !matches!(format, JPEG | H264) || !(1..=16 * 1024 * 1024).contains(&len) {
+        if !matches!(kind, KEY | DELTA | CURSOR)
+            || !(1..=16 * 1024 * 1024).contains(&len)
+            || (kind == CURSOR && len > 65536)
+        {
             return Err(invalid());
         }
-        packet.clear();
-        packet.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0]);
-        packet.extend_from_slice(&w.to_be_bytes());
-        packet.extend_from_slice(&h.to_be_bytes());
-        packet.extend_from_slice(&u32::from(format).to_be_bytes());
-        if format == H264 {
-            packet.extend_from_slice(&len.to_be_bytes());
-            packet.extend_from_slice(&[0; 4]);
+        // Stall the raw frame producer before reading another encoded frame.
+        // Never discard reference pictures or block the independent input loop.
+        let slot = if kind != CURSOR && video.is_none() {
+            Some(sent.reserve().await.map_err(|_| invalid())?)
+        } else {
+            None
+        };
+        let mut data = vec![0; len as usize];
+        output.read_exact(&mut data).await?;
+        if kind != CURSOR
+            && let Some(video) = &mut video
+        {
+            video.send(data).await?;
+            continue;
         }
-        let offset = packet.len();
-        packet.resize(offset + len as usize, 0);
-        output
-            .read_exact(packet.get_mut(offset..).ok_or_else(invalid)?)
-            .await?;
-        writer.write_all(&packet).await?;
+        if let Some(slot) = slot {
+            slot.send((Instant::now(), data.len()));
+        }
+        writer.write_u8(kind).await?;
+        writer.write_u32(len).await?;
+        writer.write_all(&data).await?;
     }
 }
 
@@ -233,67 +257,110 @@ mod tests {
     use super::*;
     use tokio::io::duplex;
 
-    #[tokio::test]
-    async fn browser_confirms_continuous_updates_and_selects_a_supported_codec() {
-        for (advertised, mode) in [(50, b"H\n"), (0, b"J\n")] {
-            let (mut host, mut client) = duplex(256);
-            let (mut input, mut helper) = duplex(64);
-            client.write_all(&[2, 0, 0, 3]).await.unwrap();
-            for encoding in [advertised, i32::from(JPEG), CONTINUOUS] {
-                client.write_i32(encoding).await.unwrap();
-            }
-            client.write_all(&[3; 10]).await.unwrap();
-            init(&mut host, (640, 480), &mut input).await.unwrap();
-            let mut reply = [0; 29];
-            client.read_exact(&mut reply).await.unwrap();
-            assert_eq!(reply.last(), Some(&150));
-            let mut selection = [0; 2];
-            helper.read_exact(&mut selection).await.unwrap();
-            assert_eq!(&selection, mode);
-        }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn greeter_access_requires_a_private_socket_for_the_node_account() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+        use std::os::unix::net::UnixListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screen");
+        let _listener = UnixListener::bind(&path).unwrap();
+        let uid = path.metadata().unwrap().uid();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(owns_private_socket(&path, uid));
+        assert!(!owns_private_socket(&path, uid.wrapping_add(1)));
+        let link = dir.path().join("alias");
+        symlink(&path, &link).unwrap();
+        assert!(!owns_private_socket(&link, uid));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+        assert!(!owns_private_socket(&path, uid));
     }
 
     #[tokio::test]
-    async fn input_clamps_coordinates_and_does_not_forward_clipboard_contents() {
+    async fn input_clamps_coordinates_and_rejects_unknown_commands() {
         let (host, mut client) = duplex(64);
         let (input, mut helper) = duplex(64);
         client
-            .write_all(&[
-                150, 1, 0, 0, 0, 0, 0, 8, 0, 8, 6, 0, 0, 0, 0, 0, 0, 2, 65, 66, 4, 1, 0, 0, 0, 0,
-                255, 13, 5, 1, 0, 10, 0, 3,
-            ])
+            .write_all(&[2, 1, 0, 0, 255, 13, 3, 1, 0, 10, 0, 3, 99])
             .await
             .unwrap();
-        drop(client);
-        assert!(events(host, input, (8, 8)).await.is_err());
+        assert_eq!(
+            events(host, input, (8, 8), mpsc::channel(1).1, mpsc::channel(1).1)
+                .await
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
         let mut text = String::new();
         helper.read_to_string(&mut text).await.unwrap();
         assert_eq!(text, "K 1 65293\nP 1 7 3\n");
     }
 
     #[tokio::test]
-    async fn frames_preserve_annex_b_and_jpeg_boundaries_and_reject_oversized_packets() {
+    async fn a_full_video_window_still_accepts_input_and_cursor_shapes_then_resumes_on_ack() {
         let (output, mut helper) = duplex(64);
+        let (input, mut commands) = duplex(64);
         let (writer, mut client) = duplex(128);
+        let (reader, mut browser) = duplex(64);
+        let (sent, pending) = mpsc::channel(1);
         helper
             .write_all(&[
-                50, 0, 0, 0, 5, 0, 0, 0, 1, 101, 21, 0, 0, 0, 4, 255, 216, 255, 217, 21, 255, 255,
-                255, 255,
+                KEY, 0, 0, 0, 1, 42, CURSOR, 0, 0, 0, 1, 5, DELTA, 0, 0, 0, 1, 43,
             ])
             .await
             .unwrap();
+        let send = frames(output, writer, None, sent);
+        let receive = events(reader, input, (8, 8), pending, mpsc::channel(1).1);
+        let exercise = async {
+            let mut frame = [0; 12];
+            client.read_exact(&mut frame).await.unwrap();
+            assert_eq!(frame, [KEY, 0, 0, 0, 1, 42, CURSOR, 0, 0, 0, 1, 5]);
+            browser
+                .write_all(&[1, 1, 3, 0, 0, 4, 0, 5, 1, 0])
+                .await
+                .unwrap();
+            let mut input = [0; 16];
+            commands.read_exact(&mut input).await.unwrap();
+            assert_eq!(&input, b"C 1\nP 0 4 5\nC 0\n");
+            assert!(futures_util::poll!(Box::pin(client.read_u8())).is_pending());
+            browser.write_u8(0).await.unwrap();
+            let mut delta = [0; 6];
+            client.read_exact(&mut delta).await.unwrap();
+            assert_eq!(delta, [DELTA, 0, 0, 0, 1, 43]);
+        };
+        tokio::select! {
+            result = send => panic!("unexpected video end: {result:?}"),
+            result = receive => panic!("unexpected input end: {result:?}"),
+            () = exercise => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_packets_before_allocating() {
+        let (output, mut helper) = duplex(64);
+        let (writer, _client) = duplex(128);
+        helper.write_all(&[KEY, 255, 255, 255, 255]).await.unwrap();
         assert_eq!(
-            frames(output, writer, (8, 8)).await.unwrap_err().kind(),
+            frames(output, writer, None, mpsc::channel(1).0)
+                .await
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
-        let mut response = Vec::new();
-        client.read_to_end(&mut response).await.unwrap();
-        assert_eq!(
-            response,
-            [
-                0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, 8, 0, 0, 0, 50, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0,
-                1, 101, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, 8, 0, 0, 0, 21, 255, 216, 255, 217,
-            ]
-        );
+    }
+    #[test]
+    fn rate_tracks_queue_growth_and_recovers_on_a_stable_long_route() {
+        let mut rate = Rate::new();
+        let start = rate.start;
+        let sample = |rate: &mut Rate, ms, delay| {
+            let now = start + Duration::from_millis(ms);
+            rate.delivered(now - Duration::from_millis(delay), 150_000, now)
+        };
+        assert_eq!(sample(&mut rate, 120, 120), None);
+        assert_eq!(sample(&mut rate, 500, 120), None);
+        let reduced = sample(&mut rate, 1000, 250).unwrap();
+        assert!(reduced < 6_000_000);
+        assert!(sample(&mut rate, 1500, 120).unwrap() > reduced);
     }
 }

@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.270.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.22...runner-rs-v0.270.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+
+### Bug Fixes
+
+* **runner:** enforce the service cleanup verification deadline ([#56645](https://github.com/okou-ai/okou/issues/56645)) ([6f486ea](https://github.com/okou-ai/okou/commit/6f486eaef71d1c53869903b2cd49f268c49f3fb8))
+
+
+### Refactoring
+
+* **runner:** split the codex catalog url once per request preparation ([#56688](https://github.com/okou-ai/okou/issues/56688)) ([67783d9](https://github.com/okou-ai/okou/commit/67783d9c10bcaa1c1d6e94889e6389407a0f0d23))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.21...runner-rs-v0.269.22) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** keep active websocket inference pending across late terminal replays ([#56546](https://github.com/okou-ai/okou/issues/56546)) ([1d826b8](https://github.com/okou-ai/okou/commit/1d826b8f0ffae7060696175ab474cc747fdfec77))
+
+
+### Refactoring
+
+* **mitm-addon:** require compiled state for marked host policy checks ([#56549](https://github.com/okou-ai/okou/issues/56549)) ([72655f6](https://github.com/okou-ai/okou/commit/72655f6c0c465a006a31f3c3288ae2d712e3f27f))
+* **python:** retire test-only synchronous jsonl flush interfaces ([#56550](https://github.com/okou-ai/okou/issues/56550)) ([054cef5](https://github.com/okou-ai/okou/commit/054cef50053a9b3605a39b77560f8e6180ff2253))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.20...runner-rs-v0.269.21) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** distinguish data router budget checks from terminal settlement ([#56540](https://github.com/okou-ai/okou/issues/56540)) ([fa7abf1](https://github.com/okou-ai/okou/commit/fa7abf1c376847a026e003a453120b41f358fd98))
+
+
+### Refactoring
+
+* **runner:** stop forwarding unused network admission results in firewall auth ([#56539](https://github.com/okou-ai/okou/issues/56539)) ([aa54421](https://github.com/okou-ai/okou/commit/aa54421a7c4802c796c0db3a595620669c3e90e0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.19...runner-rs-v0.269.20) (2026-12-15)
 
 

@@ -14,7 +14,6 @@ import {
   gt,
   inArray,
   isNotNull,
-  isNull,
   max,
   sql,
   sum,
@@ -118,51 +117,35 @@ function usageRecordRunsWith(
   return { usageRows, runs };
 }
 
-type UsageRecordRuns = ReturnType<typeof usageRecordRunsWith>["runs"];
-
-function threadedUsageRecordWith(runs: UsageRecordRuns) {
-  const builder = new QueryBuilder();
-  return builder.$with("threaded").as(
-    builder
-      .select({
-        rowKey:
-          sql`CONCAT('thread:', ${runs.chatThreadId}::text, ':user:', ${runs.userId})`
-            .mapWith(pgTextDecoder)
-            .as("row_key"),
-        userId: runs.userId,
-        threadId: sql`${runs.chatThreadId}::text`
-          .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-          .as("thread_id"),
-        title: runs.title,
-        credits: safeUsageIntegerSum(runs.credits).as("credits"),
-        tokens: safeUsageIntegerSum(runs.tokens).as("tokens"),
-        lastActivity: max(runs.createdAt)
-          .mapWith(usageEvent.createdAt)
-          .as("last_activity"),
-      })
-      .from(runs)
-      .where(isNotNull(runs.chatThreadId))
-      .groupBy(runs.userId, runs.chatThreadId, runs.title),
-  );
-}
-
 // Persisted usage can legitimately outlive its thread or originate without one,
 // and an erased thread lands here by design: the ledger keeps the amounts and
 // the opaque identifier, never the title. Keep this non-navigable row until that
 // historical data is migrated or retired; #35077 tracks the durable-data boundary.
-function threadlessUsageRecordWith(runs: UsageRecordRuns) {
+function recordWith(
+  userId: string | null,
+  orgId: string,
+  period: UsagePeriod | null,
+) {
   const builder = new QueryBuilder();
-  return builder.$with("threadless").as(
+  const { usageRows, runs } = usageRecordRunsWith(userId, orgId, period);
+  const record = builder.$with("record").as(
     builder
       .select({
-        rowKey: sql`CONCAT('threadless:user:', ${runs.userId})`
+        rowKey: sql`CASE
+          WHEN ${isNotNull(runs.chatThreadId)}
+            THEN CONCAT('thread:', ${runs.chatThreadId}::text, ':user:', ${runs.userId})
+          ELSE CONCAT('threadless:user:', ${runs.userId})
+        END`
           .mapWith(pgTextDecoder)
           .as("row_key"),
         userId: runs.userId,
-        threadId: sql`NULL::text`
+        threadId: sql`${runs.chatThreadId}::text`
           .mapWith(nullableDriverValueDecoder(pgTextDecoder))
           .as("thread_id"),
-        title: sql`'Unavailable thread'::text`
+        title: sql`CASE
+          WHEN ${isNotNull(runs.chatThreadId)} THEN ${runs.title}
+          ELSE 'Unavailable thread'::text
+        END`
           .mapWith(nullableDriverValueDecoder(pgTextDecoder))
           .as("title"),
         credits: safeUsageIntegerSum(runs.credits).as("credits"),
@@ -172,47 +155,9 @@ function threadlessUsageRecordWith(runs: UsageRecordRuns) {
           .as("last_activity"),
       })
       .from(runs)
-      .where(isNull(runs.chatThreadId))
-      .groupBy(runs.userId),
+      .groupBy(runs.userId, runs.chatThreadId, runs.title),
   );
-}
-
-function recordWith(
-  userId: string | null,
-  orgId: string,
-  period: UsagePeriod | null,
-) {
-  const builder = new QueryBuilder();
-  const { usageRows, runs } = usageRecordRunsWith(userId, orgId, period);
-  const threaded = threadedUsageRecordWith(runs);
-  const threadless = threadlessUsageRecordWith(runs);
-  const record = builder.$with("record").as(
-    builder
-      .select({
-        rowKey: threaded.rowKey,
-        userId: threaded.userId,
-        threadId: threaded.threadId,
-        title: threaded.title,
-        credits: threaded.credits,
-        tokens: threaded.tokens,
-        lastActivity: threaded.lastActivity,
-      })
-      .from(threaded)
-      .unionAll(
-        builder
-          .select({
-            rowKey: threadless.rowKey,
-            userId: threadless.userId,
-            threadId: threadless.threadId,
-            title: threadless.title,
-            credits: threadless.credits,
-            tokens: threadless.tokens,
-            lastActivity: threadless.lastActivity,
-          })
-          .from(threadless),
-      ),
-  );
-  return { usageRows, runs, threaded, threadless, record };
+  return { usageRows, runs, record };
 }
 
 type UsageRecordRelations = ReturnType<typeof recordWith>;
@@ -223,13 +168,7 @@ function usageRecordRowsQuery(
   offset: number,
 ) {
   return new QueryBuilder()
-    .with(
-      relations.usageRows,
-      relations.runs,
-      relations.threaded,
-      relations.threadless,
-      relations.record,
-    )
+    .with(relations.usageRows, relations.runs, relations.record)
     .select({
       rowKey: relations.record.rowKey,
       userId: relations.record.userId,
@@ -248,13 +187,7 @@ function usageRecordRowsQuery(
 
 function usageRecordTotalsQuery(relations: UsageRecordRelations) {
   return new QueryBuilder()
-    .with(
-      relations.usageRows,
-      relations.runs,
-      relations.threaded,
-      relations.threadless,
-      relations.record,
-    )
+    .with(relations.usageRows, relations.runs, relations.record)
     .select({
       total: sql`${count()}::bigint`
         .mapWith(pgInt8ToSafeIntegerDecoder)

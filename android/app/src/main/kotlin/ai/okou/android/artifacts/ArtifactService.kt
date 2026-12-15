@@ -1137,15 +1137,20 @@ private val documentTypes =
         "text/tab-separated-values",
         "application/json",
     )
-private val documentExtensions = setOf("txt", "md", "markdown", "csv", "tsv", "json", "log")
+private val documentExtensionTypes =
+    mapOf(
+        "txt" to "text/plain",
+        "log" to "text/plain",
+        "md" to "text/markdown",
+        "markdown" to "text/markdown",
+        "csv" to "text/csv",
+        "tsv" to "text/tab-separated-values",
+        "json" to "application/json",
+    )
 private val markdownExtensions = setOf("md", "markdown")
 
-internal fun isPreviewableDocument(contentType: String, filename: String): Boolean {
-    val extension = filename.fileExtension()
-    val type = artifactFileType(contentType, extension)
-    return type in documentTypes ||
-        ((type == "application/octet-stream" || type.isEmpty()) && extension in documentExtensions)
-}
+internal fun isPreviewableDocument(contentType: String, filename: String): Boolean =
+    artifactFileType(contentType, filename.fileExtension()) in documentTypes
 
 internal fun isMarkdownDocument(contentType: String, filename: String): Boolean {
     val extension = filename.fileExtension()
@@ -1206,6 +1211,7 @@ internal fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
     return mediaExtensionTypes[extension]
+        ?: documentExtensionTypes[extension]
         ?: runCatching { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(extension) }
             .getOrNull()
             ?.takeIf {

@@ -10,6 +10,12 @@ default with a later `SET LOCAL` statement in that migration. Non-transactional
 migrations do not receive these defaults and must manage their own timeout
 requirements.
 
+For custom SQL such as a rename or data transform, run
+`pnpm -F @okouai/db db:generate --custom --name=describe_change` from `turbo`.
+Write the SQL in the generated file, align the schema exports, and verify the
+migration against a development database with `pnpm -F @okouai/db db:migrate`.
+Keep external API calls in [separate operators](../../../docs/api/database.md#select-the-matching-guidance).
+
 ## PostgreSQL validation versions
 
 Development and CI use PostgreSQL 17. The migration wrapper can also be run

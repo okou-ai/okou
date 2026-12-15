@@ -92,6 +92,36 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Choosing a Test Wait
+
+- **Compose lifecycle.** `runOnIdle`, `waitForIdle` and `awaitIdle` expect a
+  registered Compose root. Before content is mounted or while the Activity is
+  paused, use `runOnUiThread` for synchronous fixture updates and state reads.
+  It does not wait for asynchronous work. Deliver any required frame explicitly
+  and check the UI after resume. Keep idle synchronization for mounted UI.
+  A `waitUntil` condition runs immediately, so an idle wait inside it still
+  needs a root. For a paused Robolectric Activity, drain the main looper in
+  the condition if it must deliver the result.
+- **Retries.** If a test needs the result after retries, a fixture can return
+  `Retry-After: 0` when the client supports it. Keep the failure, attempt limit
+  and write-count checks. To exercise backoff itself, advance the clock that
+  schedules the retry. In Robolectric, `waitThroughRetries` advances the main
+  looper in steps while polling a bounded condition. Observe intermediate
+  states before advancing past them. Keep real socket deadlines and intentional
+  throttling when they define the behavior under test.
+- **External work.** Use a completion signal or a bounded wait for an observable
+  result. The Compose frame clock cannot complete a network request. Avoid
+  blocking sleeps in local, shared and device tests.
+- **MockWebServer.** Use `server.requireRequest()` in app and core API JVM tests
+  to consume an expected request. It fails after five seconds if the request
+  never arrives. For a different deadline or an expected absence, use
+  `takeRequest(timeout, unit)` and check the nullable result explicitly.
+
+The [test wait lint check](../../android/README.md#test-wait-check) catches
+direct blocking sleeps, zero-argument `takeRequest()` calls and idle waits
+before an explicit mount or during a known pause. Review helper calls,
+lifecycle transitions and clock ownership in context.
+
 ### Local Sandbox Verification
 
 If no Android SDK is installed locally (neither an existing `ANDROID_HOME` or

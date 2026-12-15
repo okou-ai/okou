@@ -412,13 +412,9 @@ const allEventDrivenChatThreads$ = computed((get) => {
 
 /** Persisted membership only; optimistic moves cannot invalidate server directories early. */
 export const canonicalProjectChatThreads$ = computed((get) => {
-  return get(persistedThreads$)
-    .filter((thread) => {
-      return !thread.hidden;
-    })
-    .map((thread) => {
-      return { id: thread.id, projectId: thread.projectId };
-    });
+  return get(persistedThreads$).filter((thread) => {
+    return !thread.hidden;
+  });
 });
 
 export const eventDrivenChatThreads$ = computed((get) => {

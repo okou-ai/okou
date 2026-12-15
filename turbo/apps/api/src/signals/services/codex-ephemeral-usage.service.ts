@@ -9,15 +9,7 @@ import {
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { command } from "ccstate";
 import { and, asc, desc, eq, gt } from "drizzle-orm";
-import {
-  boolean,
-  literal,
-  number,
-  object,
-  string,
-  enum as zEnum,
-  type infer as zInfer,
-} from "zod";
+import type { infer as zInfer } from "zod";
 
 import { env, optionalEnv } from "../../lib/env";
 import { now, nowDate } from "../../lib/time";
@@ -28,28 +20,25 @@ import {
   type RunnerControlTarget,
 } from "../external/runner-control";
 import {
-  safeJsonParse,
   settle,
   startUntrackedBestEffortCleanup,
   throwIfAbort,
 } from "../utils";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
-import type { prepareCodexEphemeralResetCreditExpiry } from "./codex-reset-credit-expiry.service";
-import { createCodexUsageRequestError } from "./codex-usage.service";
-import type {
-  SubscriptionCreditsMetadata,
-  SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
-} from "./model-provider-subscription-usage.types";
+import {
+  parseCodexResetCreditDetailsJson,
+  type prepareCodexEphemeralResetCreditExpiry,
+} from "./codex-reset-credit-expiry.service";
+import {
+  createCodexUsageRequestError,
+  parseCodexUsageResponseJson,
+  type CodexUsageMetadata,
+} from "./codex-usage.service";
 import { runSubscriptionQuery$ } from "./personal-subscription-refresh-persistence.service";
 import {
   isOfficialRunnerGroup,
   runnerReuseStateFreshAfter,
 } from "./runner-reuse-preference";
-import {
-  codexResetWindow,
-  codexWindowPeriod,
-} from "./subscription-usage-windows";
 
 const CHATGPT_HOST = "chatgpt.com";
 const CHATGPT_USAGE_PATH = "/backend-api/wham/usage";
@@ -65,8 +54,6 @@ const TASK_OVERHEAD_MARGIN_MS = 4000;
 const GUEST_OVERHEAD_MARGIN_MS = 3000;
 const MIN_RETRY_REMAINING_MS = 5000;
 const MIN_TIMEOUT_MS = 1000;
-const CAPTURE_STDOUT_MAX_BYTES = 64 * 1024;
-const CAPTURE_STDERR_MAX_BYTES = 4 * 1024;
 const MAX_ACCOUNT_ID_BYTES = 256;
 const BEARER_HEADER_PREFIX = "Bearer ";
 const MAX_ACCESS_TOKEN_BYTES =
@@ -77,90 +64,19 @@ function isRetryablePreAdmissionStatus(status: number): boolean {
   return status === 409 || status === 429 || status === 503;
 }
 
-const rfc3339UtcSchema = string().regex(
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u,
-);
-
-const guestUsageWindowSchema = object({
-  usedPercent: number().min(0).max(100).nullable(),
-  remainingPercent: number().min(0).max(100).nullable(),
-  resetAt: rfc3339UtcSchema.nullable(),
-  windowSeconds: number().int().positive().nullable(),
-}).strict();
-
-const guestUsageWindowsSchema = object({
-  fiveHour: guestUsageWindowSchema.nullable(),
-  weekly: guestUsageWindowSchema.nullable(),
-}).strict();
-
-const guestUsageCreditsSchema = object({
-  balance: number().nonnegative().nullable(),
-  unlimited: boolean(),
-}).strict();
-
-const guestResetCreditsSchema = object({
-  availableCount: number().int().nonnegative().nullable(),
-  nextExpiresAt: rfc3339UtcSchema.nullable(),
-  detailsStatus: zEnum(["fetched", "excluded", "unavailable"]),
-}).strict();
-
-const guestUsageSnapshotSchema = object({
-  planType: string().min(1).max(64).nullable(),
-  usage: guestUsageWindowsSchema.nullable(),
-  credits: guestUsageCreditsSchema.nullable(),
-  resetCredits: guestResetCreditsSchema.nullable(),
-}).strict();
-
-const guestUsageFailureCodeSchema = zEnum([
-  "invalid_request",
-  "setup_failed",
-  "spawn_failed",
-  "timeout",
-  "cancelled",
-  "output_limit_exceeded",
-  "protocol_error",
-  "child_exited",
-  "upstream_auth",
-  "upstream_rate_limited",
-  "upstream_unavailable",
-  "upstream_error",
-  "rpc_error",
-]);
-
-const guestUsageFailureSchema = object({
-  code: guestUsageFailureCodeSchema,
-  upstreamStatus: number().int().min(100).max(599).nullable(),
-}).strict();
-
-const guestUsageResultSchema = object({
-  provider: literal("codex"),
-  status: zEnum(["ok", "error"]),
-  snapshot: guestUsageSnapshotSchema.nullable(),
-  failure: guestUsageFailureSchema.nullable(),
-}).strict();
-
 type EphemeralEgressObservation = zInfer<
   typeof ephemeralEgressObservationSchema
 >;
 type EphemeralEgressRule = zInfer<typeof ephemeralEgressRuleSchema>;
 type EphemeralTaskRequest = zInfer<typeof ephemeralTaskRequestSchema>;
-type GuestUsageWindow = zInfer<typeof guestUsageWindowSchema>;
+type EphemeralTaskResponse = zInfer<typeof ephemeralTaskResponseSchema>;
+type CodexEphemeralExpiry = ReturnType<
+  typeof prepareCodexEphemeralResetCreditExpiry
+>;
 
 export interface CodexEphemeralUsageMetrics {
   isolatedLaunches: number;
   providerCalls: number;
-}
-
-export interface CodexEphemeralUsageMetadata {
-  readonly accountEmail: string | null;
-  readonly workspaceName: null;
-  readonly planType: string | null;
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-  readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
-  readonly subscriptionResetCredits: number | null;
-  readonly subscriptionResetCreditsNextExpiresAt: Date | null;
 }
 
 function isValidAccountId(value: string): boolean {
@@ -211,32 +127,6 @@ function shuffleTargets(
   return result;
 }
 
-function parseIsoDate(value: string | null): Date | null {
-  if (value === null) {
-    return null;
-  }
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function mapGuestWindow(
-  window: GuestUsageWindow | null,
-): SubscriptionUsageWindowMetadata | null {
-  if (!window) {
-    return null;
-  }
-  const resetAt = parseIsoDate(window.resetAt);
-  if (window.resetAt !== null && resetAt === null) {
-    throw new Error("Codex ephemeral usage window resetAt is invalid");
-  }
-  return {
-    usedPercent: window.usedPercent,
-    remainingPercent: window.remainingPercent,
-    resetAt,
-    windowSeconds: window.windowSeconds,
-  };
-}
-
 function lastObservationForPath(
   requests: readonly EphemeralEgressObservation[],
   path: string,
@@ -275,6 +165,7 @@ function buildEphemeralTaskRequest(args: {
       exactPaths: [exactPath],
       injectHeaders,
       stripHeaders: ["cookie"],
+      captureResponseBody: true,
     };
   };
   const rules: EphemeralEgressRule[] = [baseRule(CHATGPT_USAGE_PATH)];
@@ -303,8 +194,8 @@ function buildEphemeralTaskRequest(args: {
       rules,
     },
     capture: {
-      stdoutMaxBytes: CAPTURE_STDOUT_MAX_BYTES,
-      stderrMaxBytes: CAPTURE_STDERR_MAX_BYTES,
+      stdoutMaxBytes: 0,
+      stderrMaxBytes: 0,
     },
   };
 }
@@ -351,12 +242,6 @@ export const selectOfficialEphemeralRunnerTargets$ = command(
     });
   },
 );
-
-type EphemeralTaskResponse = zInfer<typeof ephemeralTaskResponseSchema>;
-type GuestUsageSnapshot = zInfer<typeof guestUsageSnapshotSchema>;
-type CodexEphemeralExpiry = ReturnType<
-  typeof prepareCodexEphemeralResetCreditExpiry
->;
 
 async function dispatchEphemeralTaskAttempt(
   args: {
@@ -525,24 +410,8 @@ function recordFailedDetailsObservation(
   }
 }
 
-function hasValidExitEnvelope(
-  exitCode: number | null,
-  guest: zInfer<typeof guestUsageResultSchema>,
-): boolean {
-  return (
-    (exitCode === 0 &&
-      guest.status === "ok" &&
-      guest.snapshot !== null &&
-      guest.failure === null) ||
-    (exitCode === 1 &&
-      guest.status === "error" &&
-      guest.snapshot === null &&
-      guest.failure !== null)
-  );
-}
-
 // Trust only the Runner host proxy observation for upstream HTTP status so
-// untrusted guest stdout cannot spoof 401 token invalidation or backoff.
+// untrusted guest output never affects auth backoff or cache state.
 function resolveErrorUpstreamStatus(
   usageObservation: EphemeralEgressObservation | null,
 ): number | null {
@@ -556,107 +425,103 @@ function resolveErrorUpstreamStatus(
   return null;
 }
 
-function decodeGuestUsageSnapshot(args: {
+function decodeObservedUsageResponse(args: {
   readonly task: EphemeralTaskResponse;
   readonly usageObservation: EphemeralEgressObservation | null;
   readonly detailsObservation: EphemeralEgressObservation | null;
   readonly excludeDetails: boolean;
   readonly expiry: CodexEphemeralExpiry;
-}): GuestUsageSnapshot {
-  const { task, usageObservation, detailsObservation, excludeDetails, expiry } =
-    args;
+  readonly idToken?: string | null;
+}): CodexUsageMetadata {
+  const {
+    task,
+    usageObservation,
+    detailsObservation,
+    excludeDetails,
+    expiry,
+    idToken,
+  } = args;
   const recordDetailsFailure = () => {
     recordFailedDetailsObservation(expiry, excludeDetails, detailsObservation);
   };
 
-  if (
-    task.status !== "completed" ||
-    task.stdoutTruncated ||
-    task.stderrTruncated ||
-    (task.exitCode !== 0 && task.exitCode !== 1)
-  ) {
+  if (task.status !== "completed") {
     recordDetailsFailure();
     throw new Error(
       `Codex ephemeral usage task did not complete cleanly (status=${task.status}, exitCode=${String(task.exitCode)})`,
     );
   }
 
-  const parsedGuest = guestUsageResultSchema.safeParse(
-    safeJsonParse(task.stdout),
-  );
-  if (!parsedGuest.success) {
+  const upstreamErrorStatus = resolveErrorUpstreamStatus(usageObservation);
+  if (upstreamErrorStatus !== null) {
     recordDetailsFailure();
-    throw new Error("Codex ephemeral usage guest stdout shape is unrecognized");
-  }
-  const guest = parsedGuest.data;
-
-  if (!hasValidExitEnvelope(task.exitCode, guest)) {
-    recordDetailsFailure();
-    throw new Error(
-      "Codex ephemeral usage guest exit code and JSON envelope disagree",
-    );
+    throw createCodexUsageRequestError(upstreamErrorStatus);
   }
 
-  if (guest.status === "error") {
+  if (task.exitCode !== 0) {
     recordDetailsFailure();
-    const upstreamStatus = resolveErrorUpstreamStatus(usageObservation);
-    if (upstreamStatus !== null) {
-      throw createCodexUsageRequestError(upstreamStatus);
-    }
     throw new Error(
-      `Codex ephemeral usage probe failed (${guest.failure?.code ?? "unknown"})`,
+      `Codex ephemeral usage task exited with code ${String(task.exitCode)}`,
     );
   }
 
   if (usageObservation?.status !== 200) {
     recordDetailsFailure();
     throw new Error(
-      "Codex ephemeral usage response missing corroborated upstream 200",
+      "Codex ephemeral usage task completed without host-observed usage 200",
     );
   }
 
-  if (!guest.snapshot) {
-    throw new Error("Codex ephemeral usage ok response missing snapshot");
+  if (
+    usageObservation.responseBodyTruncated ||
+    usageObservation.responseBody === undefined
+  ) {
+    recordDetailsFailure();
+    throw new Error(
+      "Codex ephemeral usage response body was unavailable or truncated",
+    );
   }
-  return guest.snapshot;
-}
 
-function mapSnapshotToMetadata(args: {
-  readonly snapshot: GuestUsageSnapshot;
-  readonly idToken?: string | null;
-  readonly excludeDetails: boolean;
-  readonly detailsObservation: EphemeralEgressObservation | null;
-  readonly expiry: CodexEphemeralExpiry;
-}): CodexEphemeralUsageMetadata {
-  const { snapshot, idToken, excludeDetails, detailsObservation, expiry } =
-    args;
-  const fiveHour = mapGuestWindow(snapshot.usage?.fiveHour ?? null);
-  const weekly = mapGuestWindow(snapshot.usage?.weekly ?? null);
-  const subscriptionUsage: SubscriptionUsageMetadata | null =
-    fiveHour || weekly ? { fiveHour, weekly } : null;
-  const resetWindow = codexResetWindow(fiveHour, weekly);
+  const observedAtMs = now();
+  const parsedUsage = parseCodexUsageResponseJson(
+    usageObservation.responseBody,
+    observedAtMs,
+    observedAtMs,
+  );
+  if (!parsedUsage) {
+    recordDetailsFailure();
+    throw new Error("Codex ephemeral usage response body shape unrecognized");
+  }
+
+  let detailsObserved = false;
+  let parsedExpiresAt: Date | null = null;
+  if (
+    !excludeDetails &&
+    detailsObservation?.status === 200 &&
+    !detailsObservation.responseBodyTruncated &&
+    detailsObservation.responseBody !== undefined
+  ) {
+    const parsedDetails = parseCodexResetCreditDetailsJson(
+      detailsObservation.responseBody,
+      observedAtMs,
+    );
+    if (parsedDetails.ok) {
+      detailsObserved = true;
+      parsedExpiresAt = parsedDetails.expiresAt;
+    }
+  }
+
   const nextExpiresAt = expiry.afterDispatch({
     excludeDetails,
-    detailsStatus: snapshot.resetCredits?.detailsStatus,
-    nextExpiresAt: snapshot.resetCredits?.nextExpiresAt,
-    availableCount: snapshot.resetCredits?.availableCount,
+    availableCount: parsedUsage.subscriptionResetCredits,
     egressObservation: detailsObservation,
+    detailsObserved,
+    parsedExpiresAt,
   });
 
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(idToken),
-    workspaceName: null,
-    planType: snapshot.planType,
-    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
-    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
-    subscriptionUsage,
-    subscriptionCredits: snapshot.credits
-      ? {
-          balance: snapshot.credits.balance,
-          unlimited: snapshot.credits.unlimited,
-        }
-      : null,
-    subscriptionResetCredits: snapshot.resetCredits?.availableCount ?? null,
+    ...parsedUsage,
     subscriptionResetCreditsNextExpiresAt: nextExpiresAt,
   };
 }
@@ -673,7 +538,7 @@ export const readCodexEphemeralUsage$ = command(
       readonly metrics?: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
-  ): Promise<CodexEphemeralUsageMetadata> => {
+  ): Promise<CodexUsageMetadata> => {
     signal.throwIfAborted();
     if (!isValidAccountId(args.accountId)) {
       throw new Error("Codex accountId is invalid for ephemeral usage task");
@@ -723,20 +588,13 @@ export const readCodexEphemeralUsage$ = command(
         signal,
       );
 
-    const snapshot = decodeGuestUsageSnapshot({
+    return decodeObservedUsageResponse({
       task,
       usageObservation,
       detailsObservation,
       excludeDetails,
       expiry: args.expiry,
-    });
-
-    return mapSnapshotToMetadata({
-      snapshot,
       idToken: args.idToken,
-      excludeDetails,
-      detailsObservation,
-      expiry: args.expiry,
     });
   },
 );

@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -201,4 +201,31 @@ test("chat-engagement-telemetry-004 unavailable follow-up reports zero-count pla
     ]);
   });
   expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
+});
+
+test("global-shortcut-telemetry-001 reports the registered shortcut once and skips repeats and dialog keydowns", async () => {
+  const analytics = context.mocks.posthog();
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  await setupPage({ context, host: "app.okou.ai", path: "/" });
+  await findComposer();
+  const toggle = { key: "b", code: "KeyB", metaKey: true };
+  fireEvent.keyDown(document.body, toggle);
+  fireEvent.keyDown(document.body, { ...toggle, repeat: true });
+  fireEvent.keyDown(document.body, { key: "?", code: "Slash", shiftKey: true });
+  const help = await screen.findByRole("dialog", {
+    name: /Keyboard shortcuts/i,
+  });
+  fireEvent.keyDown(help, toggle);
+
+  expect(
+    analytics.events
+      .filter((event) => {
+        return event.name === "keyboard_shortcut_used";
+      })
+      .map((event) => {
+        return event.properties;
+      }),
+  ).toStrictEqual([{ shortcut: "mod+b" }, { shortcut: "shift+/" }]);
 });

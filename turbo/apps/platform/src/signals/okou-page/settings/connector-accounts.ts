@@ -1,3 +1,4 @@
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -216,6 +217,9 @@ export function createConnectorAccountAccessSettingsSignals(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
+      if (policy !== "deny") {
+        await set(reverify$, signal);
+      }
       // A committed policy must refresh the Chat's cached overview even if
       // the account manager closes while the response is in flight.
       await accept(

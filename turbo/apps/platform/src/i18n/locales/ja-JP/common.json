@@ -34,13 +34,12 @@
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
-    "instruction": "追加指示",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "サンドボックス往復時間",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
+    "statsForNerds": "詳細統計情報",
     "title": "コンテキスト使用率",
     "total": "合計トークン数"
   },
@@ -97,7 +96,6 @@
         "works": "{{assistantName}}の連携先"
       },
       "rail": {
-        "audit": "監査",
         "workflows": "ワークフロー",
         "works": "連携先"
       },
@@ -557,9 +555,9 @@
       "deviceCreated": "デバイスを追加しました",
       "deviceDeleted": "デバイスを削除しました",
       "deviceRenamed": "デバイス名を変更しました",
-      "nodeAdded": "ノードを追加",
-      "nodeRemoved": "ノードを削除",
-      "nodeShared": "ノードを共有",
+      "nodeAdded": "コンピュータを追加しました",
+      "nodeRemoved": "コンピュータを削除しました",
+      "nodeShared": "コンピュータを共有しました",
       "operationCompleted": "リモート操作が完了しました",
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
@@ -581,15 +579,15 @@
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
+    "description": "アクセスを許可したコネクターの権限、アカウント、デバイスです。このワークスペース内のあなたのアクティビティのみ表示されます。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
       "accessBlocked": "無効",
+      "account": "アカウント",
       "actor": "実行者",
-      "ariaLabel": "監査イベントの詳細",
       "authMethod": "認証方式",
       "changedFields": "変更フィールド",
-      "close": "イベントの詳細を閉じる",
       "conversation": "会話",
       "copyEventId": "イベント ID をコピー",
       "copyRequestId": "リクエスト ID をコピー",
@@ -597,18 +595,19 @@
       "copySessionId": "セッション ID をコピー",
       "eventId": "イベント ID",
       "exitCode": "終了コード",
+      "expired": "期限切れ",
       "expiresAt": "期限: {{date}}",
-      "occurredAt": "発生日時",
+      "filterByRun": "この実行でアクティビティを絞り込む",
+      "manageConnector": "コネクターで管理",
+      "manageDevice": "デバイスを管理",
+      "occurredAt": "日時",
       "operation": "操作",
       "permission": "権限",
-      "permissionGrantItem": "{{permission}}（{{action}}）",
-      "permissions": "権限変更",
+      "permissions": "権限",
       "reason": "理由",
       "request": "リクエスト",
       "requestId": "リクエスト ID",
-      "resource": "リソース",
       "run": "実行",
-      "scopeNotice": "このワークスペース内のあなたのアクティビティのみ表示されます。",
       "sessionId": "セッション ID",
       "status": "ステータス",
       "technicalDetails": "技術情報"
@@ -632,19 +631,22 @@
       "conversation": "会話 {{id}}",
       "remoteDevice": "リモートデバイス"
     },
-    "inspectEventAriaLabel": "{{resource}} の {{event}}",
+    "filters": {
+      "allEvents": "すべてのイベント",
+      "allResources": "すべてのリソース",
+      "clearRunFilter": "実行フィルターをクリア",
+      "deletedResourceOption": "{{name}}（削除済み）",
+      "eventLabel": "イベント",
+      "resourceLabel": "コネクターまたはデバイス",
+      "runChip": "実行 {{id}}",
+      "timeRangeLabel": "期間",
+      "typeAriaLabel": "種類"
+    },
+    "loadMore": "さらに読み込む",
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
       "success": "成功"
-    },
-    "pagination": {
-      "loading": "イベントを読み込み中…",
-      "next": "次へ",
-      "previous": "前へ",
-      "rows": "表示件数",
-      "rowsPerPage": "1 ページあたりの件数",
-      "showing": "{{start}}–{{end}} 件を表示"
     },
     "permissionActions": {
       "allow": "許可",
@@ -652,24 +654,34 @@
       "deny": "拒否"
     },
     "states": {
-      "emptyDescription": "アカウントの変更や、コネクタとリモートデバイスのアクセス権限の記録がここに表示されます。",
-      "emptyFooter": "結果なし",
-      "emptyTitle": "セキュリティイベントはまだありません",
-      "errorDescription": "もう一度お試しください。",
-      "errorFooter": "ログを利用できません",
-      "errorTitle": "セキュリティ監査ログを読み込めませんでした",
-      "loadingFooter": "イベントを読み込み中…",
-      "noResultsTitle": "一致するイベントはありません",
-      "showAll": "すべてのセキュリティイベントを表示",
+      "clearFilters": "フィルターをクリア",
+      "emptyDescription": "アカウントやデバイスを接続したり権限を許可したりすると、ここに表示されます。",
+      "emptyTitle": "アクティビティはまだありません",
+      "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
+      "errorTitle": "アクティビティを読み込めませんでした",
+      "loading": "アクティビティを読み込み中…",
+      "noResultsDescription": "期間やフィルターを変えてお試しください。",
+      "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
     },
-    "title": "セキュリティ監査ログ",
+    "tabs": {
+      "all": "すべてのアクティビティ",
+      "connectors": "コネクター",
+      "remoteDevices": "リモートデバイス"
+    },
+    "timeRanges": {
+      "any": "すべての期間",
+      "last24Hours": "過去 24 時間",
+      "last30Days": "過去 30 日間",
+      "last7Days": "過去 7 日間"
+    },
+    "title": "アクセス許可の履歴",
     "upgrade": {
       "action": "Team にアップグレード",
       "description": "現在のプランでは直近の 3 件のみ表示されます。",
       "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
-      "title": "監査ログをすべて表示"
+      "title": "アクセス許可の履歴をすべて表示"
     }
   },
   "auth": {
@@ -1628,6 +1640,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "チャット、プロジェクト、成果物を検索…",
+      "mentionComputersHint": "チャット、プロジェクト、コンピューターを検索…",
       "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
@@ -2789,7 +2802,7 @@
     "mine": "自分のコンピューター",
     "noneShared": "共有されたコンピューターはありません",
     "okou": "Okou コンピューター",
-    "one": "1 つのタスクで 1 台を使用します",
+    "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
     "others": "他のメンバー",
     "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
@@ -4894,7 +4907,6 @@
     "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "ローカルフォルダ（任意）",
     "localFolderAccessActive": "アクセス有効",
     "localFolderNeedsAccess": "アクセス許可が必要",
@@ -5004,6 +5016,7 @@
     "latency": "往復遅延",
     "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
+    "options": "デスクトップのオプション",
     "popout": "新しいタブで開く",
     "received": "受信済み",
     "release": "操作を終了",
@@ -5011,8 +5024,9 @@
     "sent": "送信済み",
     "stats": "接続統計",
     "title": "デスクトップ",
-    "unsupported": "Okou Desktop を更新してください。",
+    "unsupported": "リモートデスクトップを使用するには、このコンピューターの Okou Node または Okou Desktop を更新してください。",
     "upload": "アップロード",
+    "visibility": "このコンピューターにアクセスできる人は誰でも、このデスクトップの内容を見ることができます。",
     "watching": "表示のみ"
   },
   "remoteDevices": {
@@ -5044,6 +5058,7 @@
     "deleteTitle": "{{device}} を削除しますか？",
     "devicePermissions": "デバイスの権限",
     "empty": "リモートデバイスはまだありません。",
+    "extendAccess": "アクセスを延長",
     "fair": "普通",
     "fast": "快適",
     "fileAccessWarning": "ファイルアクセスをオフにしても、コマンドでファイルの読み書きができます。",
@@ -5070,6 +5085,7 @@
     "onlyMe": "自分のみ",
     "policy": "{{device}} へのアクセス、{{status}}",
     "quickAccess": "エージェントのアクセス",
+    "removeReference": "参照を削除",
     "rename": "名前を変更",
     "renameDevice": "デバイス名を変更",
     "retry": "再試行",
@@ -5092,6 +5108,7 @@
     "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "slow": "遅延大",
     "specificMembers": "指定したメンバー",
+    "taskHint": "このコンピュータで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
@@ -5828,6 +5845,13 @@
         },
         "sectionTitle": "プロフィール"
       },
+      "security": {
+        "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "sectionTitle": "セキュリティ",
+        "title": "重要な操作で再認証を求める",
+        "upgrade": "Team にアップグレード",
+        "upgradeDescription": "Team にアップグレードすると、重要な操作で再認証を必須にできます。"
+      },
       "toasts": {
         "deleted": "ワークスペースが削除されました",
         "invitationAlreadyAccepted": "この招待はすでに承諾されています。",
@@ -6024,6 +6048,7 @@
     "take": "操作を引き継ぐ",
     "title": "ターミナル",
     "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。",
+    "visibility": "このコンピューターにアクセスできる人は誰でも、このターミナルの内容を見ることができます。",
     "watching": "閲覧中"
   },
   "workflows": {
@@ -6520,6 +6545,13 @@
         "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
       "notFound": "ワークフローが見つかりません。",
+      "overview": {
+        "flow": "フロー",
+        "showFewerSteps": "折りたたむ",
+        "showMoreSteps": "残り {{remaining}} ステップを表示",
+        "tab": "概要",
+        "triggers": "トリガー"
+      },
       "refineWith": "{{assistantName}} で絞り込む",
       "sectionNavigation": "ワークフロー詳細セクション",
       "visibility": {
@@ -6603,7 +6635,6 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
-      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }
@@ -6710,7 +6741,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "これらのチャネルを通じて {{displayName}} に接続します",
       "title": "{{displayName}}の連携先"
     },
     "slack": {

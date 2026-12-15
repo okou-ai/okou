@@ -207,10 +207,11 @@ export const setChatConnectorCurrent$ = command(
     if (!saved.ok) {
       // A concurrent deletion can win after the statement has read the account.
       if (
-        owner.target.kind === "custom" &&
         isForeignKeyViolation(
           saved.error,
-          "fk_chat_thread_connector_selections_custom_connector",
+          owner.target.kind === "builtin"
+            ? "fk_chat_thread_connector_selections_connector_slug"
+            : "fk_chat_thread_connector_selections_custom_connector",
         )
       ) {
         return false;

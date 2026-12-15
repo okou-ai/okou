@@ -44,29 +44,16 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
-    maintainer: "yuma@okou.ai",
-    description: "Accept promotion codes in saved-card subscription previews.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChannelAppDownloads]: {
-    maintainer: "yuma@okou.ai",
-    description: "Show the iOS and macOS app download entries in Channels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  [FeatureSwitchKey.OrgReverification]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show the option to enable sensitive action verification for Team workspaces.",
+    enabled: true,
   },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:
       "Review your connector and remote device audit history in the current workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ComposerSkipFolders]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Skip folders pasted or dropped into chat and explain that only files can be uploaded.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -81,8 +68,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -165,8 +151,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
@@ -198,7 +183,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.WorkflowRecap]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show workflow recap cards instead of Mermaid diagrams in chat and enable the workflow Visualization tab.",
+      "Show workflow recap cards instead of Mermaid diagrams in chat and an overview with triggers and the recap flow on workflow detail pages.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -304,12 +289,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the Zoom connector (OAuth 2.0) for meetings, past participants, and cloud recordings access",
     enabled: false,
   },
-  [FeatureSwitchKey.LiveAgentControl]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Probe the active sandbox and send live instructions from the run panel.",
-    enabled: false,
-  },
   [FeatureSwitchKey.RealAgentInPreview]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -322,10 +301,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
+  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
+      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {

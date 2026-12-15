@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.127.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.8...guest-agent-v0.127.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+## [0.126.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.7...guest-agent-v0.126.8) (2026-12-15)
+
+
+### Performance Improvements
+
+* **guest-agent:** bound tool result copies during activity projection ([#56551](https://github.com/okou-ai/okou/issues/56551)) ([0617238](https://github.com/okou-ai/okou/commit/06172386c7eb4c88dc6e2e47cccd4802ea178645))
+
+## [0.126.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.6...guest-agent-v0.126.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
 ## [0.126.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.5...guest-agent-v0.126.6) (2026-12-15)
 
 ## [0.126.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.4...guest-agent-v0.126.5) (2026-12-15)

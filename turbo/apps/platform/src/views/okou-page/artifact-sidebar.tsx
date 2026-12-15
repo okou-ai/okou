@@ -5,7 +5,8 @@ import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
-import { ArrowLeft, Maximize2, Minimize2, ExternalLink, X } from "lucide-react";
+import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
+import { ArrowLeft, ExternalLink, X } from "lucide-react";
 import {
   useGet,
   useLastLoadable,
@@ -409,7 +410,8 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
-        <ArtifactFullscreenAction
+        <SidebarFullscreenAction
+          testId="artifact-sidebar-fullscreen-toggle"
           fullscreen={fullscreen}
           onToggleFullscreen={onToggleFullscreen}
         />
@@ -494,38 +496,6 @@ function ArtifactOpenExternalAction({ url }: { url: string }) {
         <ExternalLink size={16} />
       </a>
     </ArtifactActionTooltip>
-  );
-}
-
-function ArtifactFullscreenAction({
-  fullscreen,
-  onToggleFullscreen,
-}: {
-  fullscreen: boolean;
-  onToggleFullscreen: () => void;
-}) {
-  const { t } = useTranslation();
-  const label = fullscreen
-    ? t(($) => {
-        return $.artifacts.actions.exitFullscreen;
-      })
-    : t(($) => {
-        return $.artifacts.actions.enterFullscreen;
-      });
-  return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      type="button"
-      onClick={onToggleFullscreen}
-      aria-label={label}
-      data-testid="artifact-sidebar-fullscreen-toggle"
-      variant="quiet"
-      size="icon-sm"
-      className="hidden xl:inline-flex"
-    >
-      {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-    </Button>
   );
 }
 

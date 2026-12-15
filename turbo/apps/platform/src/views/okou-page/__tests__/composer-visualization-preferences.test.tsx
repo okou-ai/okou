@@ -144,7 +144,7 @@ test.each([
     await fill(await findComposerEditor(), second);
     await clickComposerAddMenuItem("Create");
     if (path === "/") {
-      const types = await screen.findByRole("radiogroup", { name: "Create" });
+      const types = await screen.findByRole("tablist", { name: "Create" });
       click(within(types).getByText("Chart"));
       await option("Spreadsheet");
       await option("Bar chart");

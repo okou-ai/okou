@@ -28,6 +28,7 @@ const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
 const AUTO: &str = ".okou-node-auto-update";
 const REQUEST: &str = ".okou-node-update-request";
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const METADATA_LIMIT: usize = 1024 * 1024;
 
 fn stable(raw: &str) -> io::Result<Version> {
@@ -266,7 +267,13 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
 }
 
 pub(crate) async fn supervise(exe: PathBuf, node: Arc<NodeContext>) -> io::Result<()> {
-    let _lock = service_lock(&exe)?.ok_or_else(|| io::Error::other("Another updater is active"))?;
+    // A manual update can already be running when the service starts.
+    let _lock = loop {
+        if let Some(lock) = service_lock(&exe)? {
+            break lock;
+        }
+        sleep(POLL_INTERVAL).await;
+    };
     let mut next = Instant::now();
     let mut rollback = None;
     let mut active: Option<Arc<Worker>> = None;
@@ -313,13 +320,58 @@ async fn next_worker(
                 Err(error) => tracing::warn!(%error, "Update failed, keeping current node"),
             }
         }
-        sleep(Duration::from_secs(5)).await;
+        sleep(POLL_INTERVAL).await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::directories::DirectoryBrowser;
+    use crate::node::context::{NodeContextOptions, NodeKind};
+    use crate::node::ticket::TicketKeys;
+    use futures_util::poll;
+
+    fn test_node(home: &Path) -> Arc<NodeContext> {
+        NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: TicketKeys::from_static(Default::default()),
+            directories: Arc::new(DirectoryBrowser::new(home.to_owned())),
+            node_id: None,
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn supervisor_takes_over_after_manual_update_releases_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("okou-node");
+        let manual = service_lock(&exe).unwrap().unwrap();
+        let mut supervisor = Box::pin(supervise(exe.clone(), test_node(dir.path())));
+        assert!(poll!(&mut supervisor).is_pending());
+
+        drop(manual);
+        sleep(POLL_INTERVAL).await;
+        assert!(poll!(&mut supervisor).is_pending());
+        // Even with automatic updates disabled, the service owns live requests.
+        assert!(service_lock(&exe).unwrap().is_none());
+        drop(supervisor);
+        assert!(service_lock(&exe).unwrap().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_a_waiting_supervisor_leaves_the_lock_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("okou-node");
+        let manual = service_lock(&exe).unwrap().unwrap();
+        let mut supervisor = Box::pin(supervise(exe.clone(), test_node(dir.path())));
+        assert!(poll!(&mut supervisor).is_pending());
+
+        drop(supervisor);
+        drop(manual);
+        sleep(POLL_INTERVAL).await;
+        assert!(service_lock(&exe).unwrap().is_some());
+    }
 
     #[test]
     fn restore_only_replaces_the_failed_release() {

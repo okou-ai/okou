@@ -48,6 +48,7 @@ import {
   FileText,
   History,
   Info,
+  LayoutPanelTop,
   Link as LinkIcon,
   Loader2,
   Mail,
@@ -62,7 +63,6 @@ import {
   EllipsisVertical,
   Eye,
   Video,
-  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -104,7 +104,10 @@ import { useTranslation } from "react-i18next";
 
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { WorkflowRecapView } from "../components/workflow-recap-card.tsx";
+import {
+  WorkflowRecapFlow,
+  WorkflowRecapIcon,
+} from "../components/workflow-recap-card.tsx";
 import { currentLocale, i18n } from "../../i18n/index.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { user$ } from "../../signals/auth.ts";
@@ -153,6 +156,8 @@ import {
   workflowAutomationPickerOpen$,
   workflowFileDraft$,
   workflowFileEditorRevision$,
+  workflowRecapStepsExpanded$,
+  setWorkflowRecapStepsExpanded$,
   currentWorkflowDetail$,
   type WorkflowCronFields,
   type WorkflowCronFrequency,
@@ -365,6 +370,9 @@ function workflowWebhookCopy() {
     }),
   };
 }
+
+/** Visualization links resolve to another tab, so it is never rendered. */
+type WorkflowDetailVisibleTab = Exclude<WorkflowDetailTab, "visualization">;
 
 type GmailWorkflowAutomationSummary = Extract<
   WorkflowAutomationSummary,
@@ -719,12 +727,16 @@ function WorkflowDetailContent() {
       ? detailLoadable.data
       : (lastResolvedDetail ?? null);
   const requestedTab = useGet(workflowDetailActiveTab$);
-  const showVisualization =
+  const overviewLayout =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.WorkflowRecap] ===
-      true && Boolean(detail?.recap);
-  const activeTab =
-    requestedTab === "visualization" && !showVisualization
-      ? "instructions"
+    true;
+  // The overview now carries the recap flow, so old visualization links land
+  // there; without the switch they keep opening the instructions.
+  const activeTab: WorkflowDetailVisibleTab =
+    requestedTab === "visualization"
+      ? overviewLayout
+        ? "automations"
+        : "instructions"
       : requestedTab;
   const setActiveTab = useSet(setWorkflowDetailActiveTab$);
 
@@ -756,7 +768,7 @@ function WorkflowDetailContent() {
           detail={detail}
           activeTab={activeTab}
           onTabChange={setActiveTab}
-          showVisualization={showVisualization}
+          overviewLayout={overviewLayout}
         />
       )}
       <DetailPageMain>
@@ -766,7 +778,11 @@ function WorkflowDetailContent() {
           ) : detail.official ? (
             <AutomationsSection detail={detail} readOnly />
           ) : (
-            <WorkflowTabContent activeTab={activeTab} detail={detail} />
+            <WorkflowTabContent
+              activeTab={activeTab}
+              detail={detail}
+              overviewLayout={overviewLayout}
+            />
           )
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -833,12 +849,12 @@ function DetailHeader({
   detail,
   activeTab,
   onTabChange,
-  showVisualization,
+  overviewLayout,
 }: {
   readonly detail: WorkflowDetailResponse | null;
-  readonly activeTab: WorkflowDetailTab;
+  readonly activeTab: WorkflowDetailVisibleTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
-  readonly showVisualization: boolean;
+  readonly overviewLayout: boolean;
 }) {
   return (
     <DetailPageHeader>
@@ -846,7 +862,15 @@ function DetailHeader({
         <>
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <WorkflowHeaderIcon automation={detail.automations[0]} />
+              {overviewLayout && detail.recap ? (
+                <WorkflowRecapIcon
+                  icon={detail.recap.icon}
+                  size={28}
+                  className="h-14 w-14 rounded-2xl sm:h-16 sm:w-16"
+                />
+              ) : (
+                <WorkflowHeaderIcon automation={detail.automations[0]} />
+              )}
               <div className="flex min-w-0 flex-col justify-center">
                 <WorkflowTooltip workflow={detail}>
                   <h1
@@ -867,9 +891,11 @@ function DetailHeader({
             <WorkflowTabNav
               activeTab={activeTab}
               onTabChange={onTabChange}
-              showVisualization={showVisualization}
+              overviewLayout={overviewLayout}
             />
-            {activeTab === "automations" ? <AutomationCreateAction /> : null}
+            {activeTab === "automations" && !overviewLayout ? (
+              <AutomationCreateAction />
+            ) : null}
             {activeTab === "instructions" ? (
               <WorkflowFilePicker detail={detail} />
             ) : null}
@@ -889,31 +915,32 @@ function DetailHeader({
 function WorkflowTabNav({
   activeTab,
   onTabChange,
-  showVisualization,
+  overviewLayout,
 }: {
-  readonly activeTab: WorkflowDetailTab;
+  readonly activeTab: WorkflowDetailVisibleTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
-  readonly showVisualization: boolean;
+  readonly overviewLayout: boolean;
 }) {
-  const sections: {
-    value: WorkflowDetailTab;
+  const tabItems: {
+    value: WorkflowDetailVisibleTab;
     label: string;
     icon: LucideIcon;
   }[] = [
-    {
-      value: "automations",
-      icon: Clock,
-      label: i18n.t(($) => {
-        return $.workflows.list.automations;
-      }),
-    },
-    {
-      value: "visualization",
-      icon: Workflow,
-      label: i18n.t(($) => {
-        return $.workflows.workspace.recapVisualization;
-      }),
-    },
+    overviewLayout
+      ? {
+          value: "automations",
+          icon: LayoutPanelTop,
+          label: i18n.t(($) => {
+            return $.workflows.detail.overview.tab;
+          }),
+        }
+      : {
+          value: "automations",
+          icon: Clock,
+          label: i18n.t(($) => {
+            return $.workflows.list.automations;
+          }),
+        },
     {
       value: "instructions",
       icon: FileText,
@@ -929,9 +956,6 @@ function WorkflowTabNav({
       }),
     },
   ];
-  const tabItems = sections.filter((section) => {
-    return showVisualization || section.value !== "visualization";
-  });
   return (
     <Tabs
       value={activeTab}
@@ -1040,35 +1064,26 @@ function WorkflowChatButton({
 function WorkflowTabContent({
   activeTab,
   detail,
+  overviewLayout,
 }: {
-  readonly activeTab: WorkflowDetailTab;
+  readonly activeTab: WorkflowDetailVisibleTab;
   readonly detail: WorkflowDetailResponse;
+  readonly overviewLayout: boolean;
 }) {
   const content = (() => {
     switch (activeTab) {
       case "automations": {
-        return <AutomationsSection detail={detail} />;
-      }
-      case "visualization": {
-        return detail.recap ? (
-          <div className="mx-auto max-w-[900px]">
-            <WorkflowRecapView
-              card={{
-                version: 1,
-                name: detail.name,
-                displayName: detail.displayName,
-                recap: detail.recap,
-              }}
-              source="detail"
-            />
-          </div>
-        ) : null;
+        return overviewLayout ? (
+          <WorkflowOverviewTab detail={detail} />
+        ) : (
+          <AutomationsSection detail={detail} />
+        );
       }
       case "instructions": {
         return <WorkflowInstructionsTab detail={detail} />;
       }
       case "info": {
-        return <WorkflowInfoTab detail={detail} />;
+        return <WorkflowInfoTab detail={detail} merged={overviewLayout} />;
       }
     }
   })();
@@ -1081,7 +1096,107 @@ function WorkflowTabContent({
   );
 }
 
-function WorkflowInfoTab({
+function WorkflowOverviewTab({
+  detail,
+}: {
+  readonly detail: WorkflowDetailResponse;
+}) {
+  const stepsExpanded = useGet(workflowRecapStepsExpanded$);
+  const setStepsExpanded = useSet(setWorkflowRecapStepsExpanded$);
+  return (
+    <div className="mx-auto flex max-w-[900px] flex-col gap-6">
+      <section
+        aria-labelledby="workflow-overview-triggers"
+        className="flex flex-col gap-3"
+      >
+        <div className="flex min-h-9 items-center justify-between gap-3">
+          <h2
+            id="workflow-overview-triggers"
+            className="text-sm font-semibold text-foreground"
+          >
+            {i18n.t(($) => {
+              return $.workflows.detail.overview.triggers;
+            })}
+          </h2>
+          <AutomationCreateAction />
+        </div>
+        <AutomationsSection detail={detail} compactEmpty />
+      </section>
+      {detail.recap ? (
+        <section
+          aria-labelledby="workflow-overview-flow"
+          className="flex flex-col gap-3"
+        >
+          <h2
+            id="workflow-overview-flow"
+            className="text-sm font-semibold text-foreground"
+          >
+            {i18n.t(($) => {
+              return $.workflows.detail.overview.flow;
+            })}
+          </h2>
+          <WorkflowRecapFlow
+            recap={detail.recap}
+            expanded={stepsExpanded}
+            onExpandedChange={setStepsExpanded}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function WorkflowCopyRow() {
+  const setActionDialog = useSet(setWorkflowActionDialog$);
+  return (
+    <InlineSettingsRow
+      label={i18n.t(($) => {
+        return $.workflows.workspace.makePrivateCopy;
+      })}
+      description={i18n.t(($) => {
+        return $.workflows.workspace.copyDescription;
+      })}
+      alignControls="center"
+    >
+      <Button
+        type="button"
+        variant="neutral"
+        size="sm"
+        className="h-9 gap-2 rounded-lg"
+        onClick={() => {
+          setActionDialog("copy");
+        }}
+      >
+        <Copy size={14} />
+        {i18n.t(($) => {
+          return $.workflows.workspace.makePrivateCopy;
+        })}
+      </Button>
+    </InlineSettingsRow>
+  );
+}
+
+function WorkflowDeleteButton() {
+  const setActionDialog = useSet(setWorkflowActionDialog$);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-9 gap-2 rounded-lg border-destructive/40 px-4 text-destructive hover:bg-destructive/10 hover:text-destructive"
+      onClick={() => {
+        setActionDialog("delete");
+      }}
+    >
+      <Trash size={14} />
+      {i18n.t(($) => {
+        return $.workflows.common.deleteWorkflow;
+      })}
+    </Button>
+  );
+}
+
+function WorkflowActionDialogs({
   detail,
 }: {
   readonly detail: WorkflowDetailResponse;
@@ -1089,35 +1204,69 @@ function WorkflowInfoTab({
   const actionDialog = useGet(workflowActionDialog$);
   const setActionDialog = useSet(setWorkflowActionDialog$);
   return (
+    <>
+      <WorkflowCopyDialog
+        detail={detail}
+        open={actionDialog === "copy"}
+        onOpenChange={(open) => {
+          setActionDialog(open ? "copy" : null);
+        }}
+      />
+      <WorkflowDeleteDialog
+        detail={detail}
+        open={actionDialog === "delete"}
+        onOpenChange={(open) => {
+          setActionDialog(open ? "delete" : null);
+        }}
+      />
+    </>
+  );
+}
+
+function WorkflowInfoTab({
+  detail,
+  merged,
+}: {
+  readonly detail: WorkflowDetailResponse;
+  readonly merged: boolean;
+}) {
+  if (merged) {
+    return (
+      <div className="mx-auto flex max-w-[900px] flex-col gap-4">
+        <div
+          className={surfaceVariants({
+            className: "overflow-hidden p-4 sm:p-5",
+          })}
+        >
+          <WorkflowMetadataForm detail={detail} embedded />
+          <WorkflowAccessSetting detail={detail} />
+          <WorkflowCopyRow />
+          {detail.canManage ? (
+            <InlineSettingsRow
+              label={i18n.t(($) => {
+                return $.workflows.detail.delete.dangerTitle;
+              })}
+              description={i18n.t(($) => {
+                return $.workflows.detail.delete.dangerDescription;
+              })}
+              alignControls="center"
+            >
+              <WorkflowDeleteButton />
+            </InlineSettingsRow>
+          ) : null}
+        </div>
+        <WorkflowActionDialogs detail={detail} />
+      </div>
+    );
+  }
+
+  return (
     <div className="mx-auto flex max-w-[900px] flex-col gap-4">
       <WorkflowMetadataForm detail={detail} />
       <div className={surfaceVariants({ className: "overflow-hidden" })}>
         <div className="p-4 sm:p-5">
           <WorkflowAccessSetting detail={detail} />
-          <InlineSettingsRow
-            label={i18n.t(($) => {
-              return $.workflows.workspace.makePrivateCopy;
-            })}
-            description={i18n.t(($) => {
-              return $.workflows.workspace.copyDescription;
-            })}
-            alignControls="center"
-          >
-            <Button
-              type="button"
-              variant="neutral"
-              size="sm"
-              className="h-9 gap-2 rounded-lg"
-              onClick={() => {
-                setActionDialog("copy");
-              }}
-            >
-              <Copy size={14} />
-              {i18n.t(($) => {
-                return $.workflows.workspace.makePrivateCopy;
-              })}
-            </Button>
-          </InlineSettingsRow>
+          <WorkflowCopyRow />
         </div>
       </div>
       {detail.canManage ? (
@@ -1137,39 +1286,13 @@ function WorkflowInfoTab({
                 </p>
               </div>
               <div className="flex w-full shrink-0 justify-end sm:w-auto">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9 gap-2 rounded-lg border-destructive/40 px-4 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => {
-                    setActionDialog("delete");
-                  }}
-                >
-                  <Trash size={14} />
-                  {i18n.t(($) => {
-                    return $.workflows.common.deleteWorkflow;
-                  })}
-                </Button>
+                <WorkflowDeleteButton />
               </div>
             </div>
           </div>
         </div>
       ) : null}
-      <WorkflowCopyDialog
-        detail={detail}
-        open={actionDialog === "copy"}
-        onOpenChange={(open) => {
-          setActionDialog(open ? "copy" : null);
-        }}
-      />
-      <WorkflowDeleteDialog
-        detail={detail}
-        open={actionDialog === "delete"}
-        onOpenChange={(open) => {
-          setActionDialog(open ? "delete" : null);
-        }}
-      />
+      <WorkflowActionDialogs detail={detail} />
     </div>
   );
 }
@@ -1209,7 +1332,7 @@ function WorkflowMetadataFields({
   const slugCommand = `/${values.name.trim() || "slug"}`;
 
   return (
-    <div className="p-4 sm:p-5">
+    <>
       <InlineSettingsRow
         label={copy.name}
         description={copy.nameHelp}
@@ -1292,14 +1415,17 @@ function WorkflowMetadataFields({
           className={WORKFLOW_EDIT_TEXTAREA_CLASS}
         />
       </InlineSettingsRow>
-    </div>
+    </>
   );
 }
 
 function WorkflowMetadataForm({
   detail,
+  embedded = false,
 }: {
   readonly detail: WorkflowDetailResponse;
+  /** Render the fields as rows of an enclosing settings card. */
+  readonly embedded?: boolean;
 }) {
   const copy = workflowMetadataCopy();
   const pageSignal = useGet(pageSignal$);
@@ -1358,7 +1484,11 @@ function WorkflowMetadataForm({
     <>
       <form
         aria-label={copy.aria}
-        className={surfaceVariants({ className: "overflow-hidden" })}
+        className={
+          embedded
+            ? "border-b border-border/50"
+            : surfaceVariants({ className: "overflow-hidden p-4 sm:p-5" })
+        }
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
           if (!event.currentTarget.checkValidity()) {
@@ -3069,9 +3199,12 @@ function buildChatRunFinishedEventConfig(
 function AutomationsSection({
   detail,
   readOnly = false,
+  compactEmpty = false,
 }: {
   readonly detail: WorkflowDetailResponse;
   readonly readOnly?: boolean;
+  /** Keep the empty state short when the flow follows it on the overview. */
+  readonly compactEmpty?: boolean;
 }) {
   const userLoadable = useLoadable(user$);
   const currentUserId =
@@ -3079,7 +3212,7 @@ function AutomationsSection({
   const automations = detail.automations;
 
   return (
-    <section className="mx-auto flex max-w-[900px] flex-col gap-3">
+    <section className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
       <div className="flex flex-col gap-2">
         {automations.length > 0 ? (
           <div className={surfaceVariants({ className: "overflow-visible" })}>
@@ -3099,8 +3232,10 @@ function AutomationsSection({
         ) : (
           <div
             className={surfaceVariants({
-              className:
-                "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
+              className: cn(
+                "flex flex-col items-center justify-center px-6 text-center",
+                compactEmpty ? "py-8" : "min-h-[20rem]",
+              ),
             })}
           >
             <img

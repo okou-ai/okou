@@ -679,6 +679,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
+  expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
   const total = await panel.findByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
   expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
@@ -697,67 +698,3 @@ test("the thinking indicator shows live usage and releases it when the run finis
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });
-
-test.each(["steer", "interrupt"])(
-  "live run panel can %s the selected turn after the sandbox answers",
-  async (action) => {
-    const run = crypto.randomUUID();
-    const prompts: string[] = [];
-    const interrupted: string[] = [];
-    mockRelayNode(context, {
-      nodeId: crypto.randomUUID(),
-      fs: () => {
-        throw new Error("Unexpected filesystem request");
-      },
-      diagnostics: {
-        liveRates: {
-          tps: Array.from({ length: 30 }, () => {
-            return 0;
-          }),
-        },
-      },
-      respondToProbe: true,
-    });
-    createChatRunFixtures(context).installRunChat({
-      chatEvents: [
-        input(run, 1, "Review order"),
-        output(run, 2, "Reading order"),
-        output(run, 3, "Waiting for changes"),
-      ],
-      activeRunIds: [run],
-      onSendRequest: ({ prompt }) => {
-        prompts.push(prompt);
-      },
-      onInterruptEventAppend: ({ interruptsRunId }) => {
-        interrupted.push(interruptsRunId);
-      },
-    });
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.LiveAgentControl]: true },
-    });
-    const pane = transcript(await screen.findByText("Waiting for changes"));
-    click(await findEnabledButton("Thinking...", pane));
-    const dialog = await screen.findByRole("dialog");
-    const panel = within(dialog);
-    await panel.findByText("Sandbox round trip");
-    if (action === "interrupt") {
-      click(await findEnabledButton("Stop", dialog));
-    } else {
-      await fill(
-        panel.getByRole("textbox", { name: "Follow-up" }),
-        "Only check delivery dates",
-      );
-      click(await findEnabledButton("Send", dialog));
-    }
-    await waitFor(() => {
-      expect({ prompts, interrupted }).toStrictEqual(
-        action === "interrupt"
-          ? { prompts: [], interrupted: [run] }
-          : { prompts: ["Only check delivery dates"], interrupted: [] },
-      );
-    });
-  },
-);

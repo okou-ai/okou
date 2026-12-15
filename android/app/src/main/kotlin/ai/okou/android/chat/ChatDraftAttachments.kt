@@ -6,20 +6,25 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.asPreviewPickerTarget
+import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberPreviewExportController
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
+import ai.okou.android.state.rememberLocalFileSaveTarget
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.text.format.Formatter
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +62,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +90,6 @@ import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -212,15 +217,13 @@ internal fun ChatDraftAttachments(
         }
         cached?.let { available ->
             ChatAttachmentFilePreview(
-                preview.filename,
-                preview.resolvedContentType(),
-                preview.size,
-                file,
-                available,
+                filename = preview.filename,
+                contentType = preview.resolvedContentType(),
+                size = preview.size,
+                file = if (available) LocalFileState.Ready(file) else LocalFileState.Unavailable,
                 tooLarge = preview.failure == AttachmentFailure.TooLarge,
-            ) {
-                openFileKey = null
-            }
+                close = { openFileKey = null },
+            )
         }
     }
 }
@@ -590,14 +593,16 @@ internal fun attachmentIcon(type: String) =
         else -> R.drawable.ic_folder
     }
 
+private const val AttachmentExportKey = "attachment"
+
 @Composable
 internal fun ChatAttachmentFilePreview(
     filename: String,
     contentType: String,
     size: Long?,
-    file: File,
-    cached: Boolean,
+    file: LocalFileState,
     tooLarge: Boolean = false,
+    loadingKey: String? = null,
     close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -606,35 +611,47 @@ internal fun ChatAttachmentFilePreview(
     val savedMessage = stringResource(R.string.artifact_saved)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
-    var unavailable by remember(cached) { mutableStateOf(!cached) }
-    val save =
-        rememberLauncherForActivityResult(CreateDocument(mediaType)) { uri ->
-            if (uri != null)
-                scope.launch {
-                    unavailable =
-                        withContext(Dispatchers.IO) {
-                            try {
-                                file.inputStream().use { source ->
-                                    context.contentResolver.openOutputStream(uri, "wt")?.use {
-                                        output ->
-                                        source.copyTo(output)
-                                    } ?: throw IOException("No writable attachment destination")
-                                }
-                                false
-                            } catch (_: IOException) {
-                                true
-                            } catch (_: SecurityException) {
-                                true
-                            }
-                        }
-                    if (!unavailable) snackbar.showFeedbackResult(savedMessage)
+    val readyFile = (file as? LocalFileState.Ready)?.file?.takeUnless { tooLarge }
+    val currentReadyFile by rememberUpdatedState(readyFile)
+    var exportFailed by remember(file) { mutableStateOf(false) }
+    val loading = !tooLarge && file is LocalFileState.Loading
+    val unavailable = !tooLarge && (file is LocalFileState.Unavailable || exportFailed)
+    val pickerTargetState = rememberLocalFileSaveTarget()
+    val pickerTarget = remember(pickerTargetState) { pickerTargetState.asPreviewPickerTarget() }
+    val export =
+        rememberPreviewExportController(
+            activeKey = AttachmentExportKey,
+            pickerTarget = pickerTarget,
+            snackbar = snackbar,
+            canStartExport = { currentReadyFile != null },
+            onBeforeExport = { snackbar.currentSnackbarData?.dismiss() },
+            requireContentScheme = false,
+            writeSave = { _, uri ->
+                val targetFile = currentReadyFile
+                if (targetFile == null) {
+                    ArtifactSaveResult.Failed
+                } else {
+                    copyLocalFileToOutput(targetFile) {
+                        context.contentResolver.openDocumentOutputStream(uri)
+                    }
                 }
-        }
+            },
+            showSavingStatus = false,
+            shouldPublishSaveResult = { _, _ -> false },
+            onSaveCompleted = { _, outcome ->
+                exportFailed = outcome != ArtifactSaveResult.Saved
+                if (outcome == ArtifactSaveResult.Saved) {
+                    scope.launch { snackbar.showFeedbackResult(savedMessage) }
+                }
+            },
+            manageFeedback = false,
+        )
     SettingsSheet(
         title = filename,
         onDismiss = close,
         titleMaxLines = 1,
         pinActions = true,
+        animateSize = true,
         fullScreenInShortWindow = true,
         feedback =
             SettingsSheetFeedback(
@@ -648,16 +665,10 @@ internal fun ChatAttachmentFilePreview(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (cached) {
+                readyFile?.let { targetFile ->
                     TextButton(
-                        onClick = {
-                            snackbar.currentSnackbarData?.dismiss()
-                            try {
-                                save.launch(safeFilename)
-                            } catch (_: ActivityNotFoundException) {
-                                unavailable = true
-                            }
-                        },
+                        onClick = { export.save(AttachmentExportKey, safeFilename, mediaType) },
+                        enabled = export.enabled,
                     ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
@@ -667,7 +678,7 @@ internal fun ChatAttachmentFilePreview(
                                 FileProvider.getUriForFile(
                                     context,
                                     "${context.packageName}.chat-attachments",
-                                    file,
+                                    targetFile,
                                     safeFilename,
                                 )
                             try {
@@ -677,9 +688,9 @@ internal fun ChatAttachmentFilePreview(
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                 )
                             } catch (_: ActivityNotFoundException) {
-                                unavailable = true
+                                exportFailed = true
                             } catch (_: SecurityException) {
-                                unavailable = true
+                                exportFailed = true
                             }
                         },
                     ) {
@@ -695,15 +706,18 @@ internal fun ChatAttachmentFilePreview(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (tooLarge)
-            Text(
-                stringResource(R.string.chat_attachment_too_large),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        else if (unavailable)
-            Text(
-                stringResource(R.string.chat_attachment_preview_unavailable),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        when {
+            tooLarge ->
+                Text(
+                    stringResource(R.string.chat_attachment_too_large),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            unavailable ->
+                Text(
+                    stringResource(R.string.chat_attachment_preview_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            loading -> ConversationActionSkeleton(loadingKey ?: filename, "mail-part-skeleton")
+        }
     }
 }

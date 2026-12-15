@@ -4,7 +4,6 @@ import type {
   ConcurrencyMemberUsage,
   QueueResponse,
 } from "@okouai/api-contracts/contracts/runs";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
@@ -13,6 +12,7 @@ import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { db$ } from "../external/db";
 import {
   activePaidConcurrencySlots,
+  occupiesOrgSlot,
   cappedBaseConcurrencyLimit,
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
@@ -40,7 +40,6 @@ function effectiveConcurrencyLimit(
   });
 }
 
-/** One `active_agent_runs` row is one occupied slot; see the admission count. */
 function concurrencyUsage(orgId: string): Computed<
   Promise<{
     readonly memberUsage: ConcurrencyMemberUsage[];
@@ -57,7 +56,7 @@ function concurrencyUsage(orgId: string): Computed<
       const rows = await db
         .select({ userId: activeAgentRuns.userId, active })
         .from(activeAgentRuns)
-        .where(eq(activeAgentRuns.orgId, orgId))
+        .where(occupiesOrgSlot(orgId))
         .groupBy(activeAgentRuns.userId)
         .orderBy(desc(active), asc(activeAgentRuns.userId));
       const users =
@@ -107,12 +106,7 @@ function runningRunRows(orgId: string): Computed<Promise<RunningRunRow[]>> {
         startedAt: activeAgentRuns.startedAt,
       })
       .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.orgId, orgId),
-          eq(activeAgentRuns.status, "running"),
-        ),
-      )
+      .where(and(occupiesOrgSlot(orgId), eq(activeAgentRuns.status, "running")))
       .orderBy(asc(activeAgentRuns.startedAt));
   });
 }
@@ -174,48 +168,11 @@ export function organizationTier(orgId: string): Computed<Promise<OrgTier>> {
   });
 }
 
-// Include pending and finishing runs: each still occupies an admission slot.
-// A detached run still counts, but never links to a thread outside this owner.
-function activeComputers(orgId: string, userId: string) {
-  return computed(async (get) => {
-    const rows = await get(db$)
-      .select({
-        runId: activeAgentRuns.runId,
-        threadId: chatThreads.id,
-        title: chatThreads.title,
-        createdAt: activeAgentRuns.createdAt,
-      })
-      .from(activeAgentRuns)
-      .leftJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, activeAgentRuns.chatThreadId),
-          eq(chatThreads.orgId, orgId),
-          eq(chatThreads.userId, userId),
-        ),
-      )
-      .where(
-        and(
-          eq(activeAgentRuns.orgId, orgId),
-          eq(activeAgentRuns.userId, userId),
-        ),
-      )
-      .orderBy(asc(activeAgentRuns.createdAt));
-    return rows.map(({ createdAt, ...row }) => {
-      return { ...row, activeSince: createdAt.toISOString() };
-    });
-  });
-}
-
 export function agentRunQueueStatus(args: {
   readonly userId: string;
   readonly orgId: string;
   readonly orgTier: OrgTier;
-  readonly computers: boolean;
 }): Computed<Promise<QueueResponse>> {
-  const computers$ = args.computers
-    ? activeComputers(args.orgId, args.userId)
-    : null;
   const usage$ = concurrencyUsage(args.orgId);
   const runningRuns$ = runningRunRows(args.orgId);
   const paidSlots$ = activePaidConcurrencySlots(args.orgId);
@@ -228,7 +185,6 @@ export function agentRunQueueStatus(args: {
       get(paidSlots$),
       get(capabilities$),
     ]);
-    const myComputers = computers$ ? await get(computers$) : undefined;
     const { memberUsage } = usage;
     const limit = effectiveConcurrencyLimit(
       capabilities?.baseConcurrencyLimit ?? 0,
@@ -247,7 +203,6 @@ export function agentRunQueueStatus(args: {
         available: limit === 0 ? -1 : Math.max(0, limit - active),
         memberUsage,
       },
-      ...(myComputers ? { myComputers } : {}),
       runningTasks: runningRuns.map((run) => {
         return runningTaskItem(run, args.userId, emails);
       }),

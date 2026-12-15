@@ -65,7 +65,9 @@ export const ephemeralTaskTypeBindings = [
       {
         rustTypeName: "RequestEgress",
         rustDoc: ["Policy installed in the Runner's host proxy."],
-        fields: { rules: ["Allowed HTTPS destinations, checked in order."] },
+        fields: {
+          rules: ["Allowed HTTPS destinations, checked in order."],
+        },
       },
       {
         rustTypeName: "RequestEgressRule",
@@ -79,6 +81,9 @@ export const ephemeralTaskTypeBindings = [
           exactPaths: ["Allowed paths matched literally without descendants."],
           injectHeaders: ["Host-only headers injected into matched requests."],
           stripHeaders: ["Headers stripped from matched requests."],
+          captureResponseBody: [
+            "Whether the host proxy should capture a bounded UTF-8 response body for matched requests.",
+          ],
         },
       },
       {
@@ -171,6 +176,12 @@ export const ephemeralTaskTypeBindings = [
           status: ["Observed HTTP status, or null without a response."],
           retryAfterSeconds: [
             "Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.",
+          ],
+          responseBody: [
+            "Optional bounded UTF-8 response body captured when the matched rule opted in.",
+          ],
+          responseBodyTruncated: [
+            "Whether response body capture was omitted because the response exceeded capture bounds, failed decoding, or ended incomplete.",
           ],
         },
       },

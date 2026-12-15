@@ -81,36 +81,7 @@ export function DesktopStatistics({
   const name = t(($) => {
     return $.remoteDesktop.stats;
   });
-  const latency =
-    !stats || stats.latency === null ? "—" : `${stats.latency} ms`;
-  const fps = !stats || stats.fps === null ? "—" : `${stats.fps} FPS`;
-  const download = bandwidth(stats?.download);
-  const rows = [
-    [
-      t(($) => {
-        return $.remoteDesktop.latency;
-      }),
-      latency,
-    ],
-    [
-      t(($) => {
-        return $.remoteDesktop.frames;
-      }),
-      fps,
-    ],
-    [
-      t(($) => {
-        return $.remoteDesktop.download;
-      }),
-      download,
-    ],
-    [
-      t(($) => {
-        return $.remoteDesktop.upload;
-      }),
-      bandwidth(stats?.upload),
-    ],
-  ];
+  const { latency, fps, download } = summary(stats);
   return (
     <div ref={monitor} className="shrink-0">
       <Popover>
@@ -150,16 +121,7 @@ export function DesktopStatistics({
               <X size={16} aria-hidden />
             </PopoverClose>
           </div>
-          <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
-            {rows.map(([label, value]) => {
-              return (
-                <div className="contents" key={label}>
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="text-right font-mono tabular-nums">{value}</dd>
-                </div>
-              );
-            })}
-          </dl>
+          <DesktopMenuStats signals={signals} />
           {stats?.fps === 0 && (
             <p className="text-xs text-muted-foreground">
               {t(($) => {
@@ -194,5 +156,61 @@ export function DesktopStatistics({
         </PopoverContent>
       </Popover>
     </div>
+  );
+}
+
+function summary(stats: DesktopStats | null) {
+  const latency =
+    !stats || stats.latency === null ? "—" : `${stats.latency} ms`;
+  const fps = !stats || stats.fps === null ? "—" : `${stats.fps} FPS`;
+  const download = bandwidth(stats?.download);
+  return { latency, fps, download };
+}
+
+export function DesktopMenuStats({
+  signals,
+}: {
+  readonly signals: DesktopSignals;
+}) {
+  const { t } = useTranslation();
+  const stats = useGet(signals.stats$);
+  const { latency, fps, download } = summary(stats);
+  const rows = [
+    [
+      t(($) => {
+        return $.remoteDesktop.latency;
+      }),
+      latency,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.frames;
+      }),
+      fps,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.download;
+      }),
+      download,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.upload;
+      }),
+      bandwidth(stats?.upload),
+    ],
+  ];
+  return (
+    <dl className="grid grid-cols-[1fr_auto] gap-2 px-2 py-1.5 text-xs">
+      {rows.map(([label, value]) => {
+        return (
+          <div className="contents" key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-right font-mono tabular-nums">{value}</dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

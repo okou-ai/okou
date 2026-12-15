@@ -280,6 +280,7 @@ class SessionModel(
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
+    internal val verification = SessionVerificationPrompt()
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
     val uiState = mutable.asStateFlow()
@@ -1092,6 +1093,17 @@ class SessionModel(
                 object : WorkspaceTokenProvider {
                     private val renewal = Mutex()
 
+                    override suspend fun reverify(required: suspend () -> Boolean) {
+                        verification?.await()
+                        requireCurrent(ticket, snapshot)
+                        val needsVerification = required()
+                        requireCurrent(ticket, snapshot)
+                        if (needsVerification)
+                            this@SessionModel.verification.verify(authentication, session)
+                        currentCoroutineContext().ensureActive()
+                        requireCurrent(ticket, snapshot)
+                    }
+
                     override suspend fun token(): String? = whileCurrent {
                         authentication.token(session)
                     }
@@ -1482,7 +1494,18 @@ class SessionModel(
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
-        var clearWorkspaceArtifacts: () -> Unit = {}
+        lateinit var evictCatalogs: () -> Unit
+        val onCatalogDenied = { evictCatalogs() }
+        val search = workspaceModel {
+            WorkspaceSearchModel(
+                owner,
+                identity,
+                searchRecents,
+                { current(ticket, snapshot) },
+                { workspaceFailure(ticket, snapshot, it) },
+                onCatalogDenied = onCatalogDenied,
+            )
+        }
         val chatArtifacts =
             workspaceModel("chat-artifacts") {
                 ArtifactCatalogModel(
@@ -1490,7 +1513,7 @@ class SessionModel(
                     cache = chats.cache,
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
-                    onCatalogDenied = { clearWorkspaceArtifacts() },
+                    onCatalogDenied = onCatalogDenied,
                 ) {
                     workspaceFailure(ticket, snapshot, it)
                 }
@@ -1498,14 +1521,19 @@ class SessionModel(
         val artifacts = workspaceModel {
             ArtifactCatalogModel(
                 owner.artifacts,
-                onCatalogDenied = chatArtifacts::evictDeniedCatalogs,
+                onCatalogDenied = onCatalogDenied,
+                onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
                 sharedLinkEditors = chatArtifacts.linkEditors,
             ) {
                 workspaceFailure(ticket, snapshot, it)
             }
         }
-        clearWorkspaceArtifacts = artifacts::evictDeniedCatalogs
+        evictCatalogs = {
+            search.evictDeniedArtifacts()
+            artifacts.evictDeniedCatalogs()
+            chatArtifacts.evictDeniedCatalogs()
+        }
         val instructions = workspaceModel {
             PersonalInstructionsModel(
                 owner,
@@ -1561,15 +1589,6 @@ class SessionModel(
                     )
                 }
             }
-        val search = workspaceModel {
-            WorkspaceSearchModel(
-                owner,
-                identity,
-                searchRecents,
-                { current(ticket, snapshot) },
-                { workspaceFailure(ticket, snapshot, it) },
-            )
-        }
         return WorkspaceEntryModels(
             artifacts,
             chatArtifacts,

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
+
+
+### Documentation
+
+* consolidate coding practices and retire repository agent skills ([#56676](https://github.com/okou-ai/okou/issues/56676)) ([1d311e8](https://github.com/okou-ai/okou/commit/1d311e8572ba2c70d3b0541fb181a3f3c3d7d615))
+
+## [0.99.0](https://github.com/okou-ai/okou/compare/ios-v0.98.0...ios-v0.99.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+* start chats from computers and mention them in messages ([#56526](https://github.com/okou-ai/okou/issues/56526)) ([f0a432e](https://github.com/okou-ai/okou/commit/f0a432ee5e7f9de50d6a949fedaef920c9c941f6))
+
 ## [0.98.0](https://github.com/okou-ai/okou/compare/ios-v0.97.0...ios-v0.98.0) (2026-12-15)
 
 

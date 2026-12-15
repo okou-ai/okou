@@ -106,6 +106,9 @@ enum Command {
         dev_ticket_keys: Option<PathBuf>,
     },
     /// Install and start a user background service, then verify the connection
+    ///
+    /// Interactive Linux installs can enable the GDM X11 login screen with sudo.
+    /// In Linux containers without a systemd user manager, run in the foreground instead.
     Install {
         /// Write the service definition without enabling or starting it
         #[arg(long)]
@@ -357,14 +360,27 @@ async fn run_foreground(
     service: bool,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
-    let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     let credential = cfg.resolved_credential().ok_or_else(|| {
         "Not enrolled. Run `okou-node login` (or set OKOU_NODE_TOKEN).".to_string()
     })?;
+    if let Some(api_url) = api_url_override {
+        cfg.api_url = api_url;
+    }
+    let host_name = cfg.resolved_host_name(name_override.as_deref());
+    start_node(path, cfg, credential, host_name, shareable, service).await
+}
+
+async fn start_node(
+    path: PathBuf,
+    cfg: NodeConfig,
+    credential: String,
+    host_name: String,
+    shareable: bool,
+    service: bool,
+) -> Result<(), String> {
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
-    let api_url = api_url_override.unwrap_or_else(|| cfg.api_url.clone());
-    let host_name = cfg.resolved_host_name(name_override.as_deref());
     let home = home_dir().map_err(|err| err.to_string())?;
 
     let shutdown = CancellationToken::new();
@@ -380,7 +396,7 @@ async fn run_foreground(
         NodeRuntimeOptions {
             config_path: path,
             shareable,
-            api_url,
+            api_url: cfg.api_url,
             token_manager,
             installation_id: cfg.installation_id,
             host_name,
@@ -460,7 +476,15 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
         service_status(&path, &identity)?;
         println!("✓ Device enrolled: {}", identity.name);
         #[cfg(not(target_os = "macos"))]
-        manager::preflight()?;
+        if manager::preflight()? == Instance::Foreground {
+            eprintln!(
+                "Container detected without a systemd user manager. Starting in the foreground. Keep this terminal open or supervise `okou-node run`."
+            );
+            okou_node::configure_activity_log(false, true);
+            // Use the enrollment checked above, even if the shell overrides the run token.
+            let credential = credential.to_owned();
+            return start_node(path, config, credential, identity.name, true, false).await;
+        }
         Some(identity)
     };
     let executable = std::env::current_exe()

@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.151.1](https://github.com/okou-ai/okou/compare/android-v0.151.0...android-v0.151.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **android:** bound reply credit revisions to cached runs and active reads ([#56637](https://github.com/okou-ai/okou/issues/56637)) ([f52126e](https://github.com/okou-ai/okou/commit/f52126e5b82108885cd08c38e1dd8d075e269359))
+* **android:** invalidate artifact search results on catalog refresh and denial ([#56636](https://github.com/okou-ai/okou/issues/56636)) ([29f148a](https://github.com/okou-ai/okou/commit/29f148a760f979e6b1ceb2c7354302913acc6f1f))
+* **android:** keep automatic reads active when a chat reopens during mark unread ([#56631](https://github.com/okou-ai/okou/issues/56631)) ([fe7e79f](https://github.com/okou-ai/okou/commit/fe7e79f705c24467bed3eb81d6ea44272c734399))
+* **android:** skip stale unread undo failures after a confirmed read ([#56635](https://github.com/okou-ai/okou/issues/56635)) ([534e8b8](https://github.com/okou-ai/okou/commit/534e8b805d284bef7368e2ed99a8f653b482ce18))
+
+
+### Documentation
+
+* **android:** clarify data tools catalog expiry on reentry ([#56687](https://github.com/okou-ai/okou/issues/56687)) ([df14085](https://github.com/okou-ai/okou/commit/df140850d4f4ed697ed7f7d3f264576393b08323))
+* **android:** clarify when cached unread snapshots are usable ([#56684](https://github.com/okou-ai/okou/issues/56684)) ([1d4b3f1](https://github.com/okou-ai/okou/commit/1d4b3f133e74b08468c351755ada3aac1d4c0937))
+* **android:** clarify which composer drafts sync with web ([#56685](https://github.com/okou-ai/okou/issues/56685)) ([0b550aa](https://github.com/okou-ai/okou/commit/0b550aa1dddb3767139934aac3b36dffe7cd43c5))
+* **android:** correct composer draft patch retry guidance ([#56686](https://github.com/okou-ai/okou/issues/56686)) ([1d74ee4](https://github.com/okou-ai/okou/commit/1d74ee478a23198a960c258d6b69baede69d1ab0))
+* **android:** correct the realtime token request and renewal description ([#56681](https://github.com/okou-ai/okou/issues/56681)) ([cbc7026](https://github.com/okou-ai/okou/commit/cbc7026bc468a410542ff2f0849ae4bb5a5ffeaf))
+* **android:** update the conversation reader overview for native rendering and viewers ([#56682](https://github.com/okou-ai/okou/issues/56682)) ([84727af](https://github.com/okou-ai/okou/commit/84727af047367d94745b051f5b5d40de544e9bae))
+* consolidate coding practices and retire repository agent skills ([#56676](https://github.com/okou-ai/okou/issues/56676)) ([1d311e8](https://github.com/okou-ai/okou/commit/1d311e8572ba2c70d3b0541fb181a3f3c3d7d615))
+
+
+### Refactoring
+
+* **android:** extract shared preview export, feedback, and focus primitives ([#56661](https://github.com/okou-ai/okou/issues/56661)) ([cfc073f](https://github.com/okou-ai/okou/commit/cfc073f19170f24a2d0a0de4c9ff2824ffbc1fe7))
+
+## [0.151.0](https://github.com/okou-ai/okou/compare/android-v0.150.2...android-v0.151.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+
+### Bug Fixes
+
+* **android:** fix local preview share errors, document mime, and mail sheet ([#56585](https://github.com/okou-ai/okou/issues/56585)) ([ec013c8](https://github.com/okou-ai/okou/commit/ec013c8d14fdd52ccb3890340d14ce9c15e28d55))
+* **android:** serialize firebase message deduplication across service instances ([#56572](https://github.com/okou-ai/okou/issues/56572)) ([e4d7641](https://github.com/okou-ai/okou/commit/e4d7641211648d6bdd93a17b6d683e0a96142592))
+
+
+### Refactoring
+
+* **android:** host conversation card overlays outside message rows ([#56558](https://github.com/okou-ai/okou/issues/56558)) ([f3e29b0](https://github.com/okou-ai/okou/commit/f3e29b081e10e3e16026c66b8d98efb01f607d30))
+
+
+### Performance Improvements
+
+* **android:** pin the ndk to strip native libraries in apk builds ([#56612](https://github.com/okou-ai/okou/issues/56612)) ([1840ffa](https://github.com/okou-ai/okou/commit/1840ffa44d241b2a998f30791c4ced1c45ef56e7))
+
+## [0.150.2](https://github.com/okou-ai/okou/compare/android-v0.150.1...android-v0.150.2) (2026-12-15)
+
+
+### Refactoring
+
+* **android:** simplify local and shared preview architecture ([#56464](https://github.com/okou-ai/okou/issues/56464)) ([8179c96](https://github.com/okou-ai/okou/commit/8179c969ca2f37512d5903ddad275b3e091f5297))
+
 ## [0.150.1](https://github.com/okou-ai/okou/compare/android-v0.150.0...android-v0.150.1) (2026-12-15)
 
 

@@ -515,6 +515,14 @@ test.each([
   },
   {
     model: "gpt-6-luna",
+    input: 100_000,
+    cached: 0,
+    written: 80_000,
+    output: 10_000,
+    charged: 24,
+  },
+  {
+    model: "gpt-6-luna",
     input: 272_000,
     cached: 136_000,
     output: 10_000,
@@ -531,12 +539,13 @@ test.each([
     model: "gpt-6-luna",
     input: 800_000,
     cached: 400_000,
+    written: 200_000,
     output: 10_000,
-    charged: 103,
+    charged: 113,
   },
 ])(
-  "image-io-responses-005 bills $model at $input input tokens using its own rates",
-  async ({ model, input, cached, output, charged }) => {
+  "image-io-responses-005 bills $model for $input input and $cached cached tokens",
+  async ({ model, input, cached, written, output, charged }) => {
     const admin = await createFundedOpenAiAdmin();
     const provider = mockOpenAiImageResponses();
     const {
@@ -554,7 +563,10 @@ test.each([
       model,
       usage: {
         input_tokens: input,
-        input_tokens_details: { cached_tokens: cached },
+        input_tokens_details: {
+          cached_tokens: cached,
+          cache_write_tokens: written ?? 0,
+        },
         output_tokens: output,
         total_tokens: input + output,
       },
@@ -574,15 +586,23 @@ test.each([
       status: "completed",
       result: { creditsCharged: charged },
     });
+    const replay = await accept(builtInGeneration.reconcile(request), [200]);
+    expect(replay.body).toStrictEqual(settled.body);
     await expect(readCredits(admin)).resolves.toBe(10_000 - charged);
     expect(provider.submissions).toHaveLength(1);
     expect(provider.retrievals).toStrictEqual([submission.id]);
   },
 );
 
-test.each([undefined, "unknown-model", "gpt-4.1-mini"])(
-  "keeps an unverified orchestration model %s recoverable without charging",
-  async (model) => {
+test.each([
+  { model: undefined, writes: 0 },
+  { model: "unknown-model", writes: 0 },
+  { model: "gpt-4.1-mini", writes: 0 },
+  { model: "gpt-6-luna", writes: undefined },
+  { model: "gpt-6-luna", writes: 477 },
+])(
+  "defers unverified usage for $model with $writes cache writes without charging",
+  async ({ model, writes }) => {
     const admin = await createFundedOpenAiAdmin();
     const provider = mockOpenAiImageResponses();
     const {
@@ -595,9 +615,14 @@ test.each([undefined, "unknown-model", "gpt-4.1-mini"])(
       [202],
     );
     const submission = provider.submission();
+    const completed = completedImageResponseWithUsage(submission);
     provider.responses.set(submission.id, {
-      ...completedImageResponseWithUsage(submission),
+      ...completed,
       model,
+      usage: {
+        ...completed.usage,
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: writes },
+      },
     });
     const request = {
       headers: AUTH_HEADERS,
@@ -613,7 +638,9 @@ test.each([undefined, "unknown-model", "gpt-4.1-mini"])(
       submission.id,
       completedImageResponseWithUsage(submission),
     );
-    await accept(builtInGeneration.reconcile(request), [200]);
+    const recovered = await accept(builtInGeneration.reconcile(request), [200]);
+    expect(recovered.body.status).toBe("running");
+    await expect(readCredits(admin)).resolves.toBe(10_000);
     const settled = await accept(builtInGeneration.reconcile(request), [200]);
     expect(settled.body).toMatchObject({
       status: "completed",

@@ -1287,19 +1287,13 @@ class ArtifactCatalogKeyedObservationTest {
                         // 3. Clearing a borrowing child model does not clear the shared link
                         // cache, while clearing the owning model clears it.
                         val child =
-                            model.documentOverlayModel(
-                                ArtifactPreviewVisit(
-                                    threadId = CHAT_IN_PROJECT,
-                                    entries =
-                                        listOf(
-                                            ArtifactPreviewEntry(
-                                                source = healthy2Id,
-                                                description = "Healthy",
-                                            ),
-                                        ),
-                                    start = 0,
-                                ),
-                            )
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                sharedInlineImages = model.inlineImages,
+                                sharedLinkEditors = model.linkEditors,
+                            ) {
+                                throw AssertionError("Unexpected session failure", it)
+                            }
                         val sibling =
                             ArtifactCatalogModel(
                                 api.service.artifacts,

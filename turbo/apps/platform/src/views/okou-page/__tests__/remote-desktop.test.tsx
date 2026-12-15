@@ -18,18 +18,17 @@ import {
   TestNode,
   type TestStream,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { waitForAnimationFrame } from "../../../signals/utils.ts";
 
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
 
-// A local RFB peer with the same framing as the Desktop node. Keep the real
-// transport, cryptography, browser RFB decoder and display queue in the test.
+// A local video peer with the same framing as the Desktop node. Keep the real
+// transport, cryptography, frame parsing and input in the test.
 async function pairStream(stream: TestStream, purpose: string) {
   await stream.accept();
   const body = stream.body();
@@ -68,25 +67,48 @@ async function pairStream(stream: TestStream, purpose: string) {
     return writer.write(record);
   }
   await send(Buffer.alloc(0));
-  return { reader, send, receiveKey: key.subarray(0, 32) };
+  // The pairing confirmation consumed record zero.
+  let incoming = 1;
+  async function receive() {
+    const { value } = await reader.read();
+    if (!value) {
+      return;
+    }
+    const iv = Buffer.alloc(12);
+    iv.writeUInt32BE(incoming++, 8);
+    const decipher = createDecipheriv("aes-256-gcm", key.subarray(0, 32), iv, {
+      authTagLength: 16,
+    });
+    decipher.setAuthTag(value.subarray(-16));
+    return Buffer.concat([
+      decipher.update(value.subarray(2, -16)),
+      decipher.final(),
+    ]);
+  }
+  return { receive, send };
 }
-async function openScreen(stream: TestStream) {
-  const { reader, send } = await pairStream(stream, "okou-screen-v1");
-  // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
-  await send(Buffer.from("RFB 003.008\n"));
-  await reader.read();
-  await send(Uint8Array.of(1, 1));
-  await reader.read();
-  await send(Buffer.alloc(4));
-  await reader.read();
-  await send(
-    Buffer.from("000800082018000100ff00ff00ff1008000000000000000141", "hex"),
-  );
-  return () => {
-    // A single solid RRE rectangle, 24 bytes including the update header.
-    return send(
-      Buffer.from("000000010000000000080008000000020000000011223300", "hex"),
-    );
+async function openScreen(stream: TestStream, feedback?: Buffer[]) {
+  const { receive, send } = await pairStream(stream, "okou-screen-v2");
+  await send(Buffer.from("OKS2"));
+  await receive();
+  // Exercise both split headers and multiple packets per record.
+  await send(Buffer.of(0, 8, 0));
+  await send(Buffer.of(8, 3, Number(Boolean(feedback))));
+  await receive();
+  if (feedback) {
+    await send(Buffer.of(0, 0, 0, 0, 0, 1, 0, 0, 0, 4, 255, 216, 255, 217));
+    for (;;) {
+      const message = await receive();
+      if (!message) {
+        return;
+      }
+      feedback.push(message);
+    }
+  }
+  return async () => {
+    await send(Buffer.of(1, 0, 0, 0, 4, 255, 216, 255, 217));
+    // The peer can advance its frame window after the browser confirms decode.
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
   };
 }
 
@@ -96,32 +118,18 @@ interface TerminalPeer {
   exitOnAttach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
-  const { reader, send, receiveKey } = await pairStream(
-    stream,
-    "okou-terminal-v1",
-  );
+  const { receive, send } = await pairStream(stream, "okou-terminal-v1");
   function publish(event: unknown) {
     const payload = Buffer.from(JSON.stringify(event));
     const size = Buffer.alloc(4);
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
-  // The pairing confirmation consumed record zero.
-  for (let sequence = 1; ; sequence++) {
-    const { value } = await reader.read();
-    if (!value) {
+  for (;;) {
+    const frame = await receive();
+    if (!frame) {
       return;
     }
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(sequence, 8);
-    const decipher = createDecipheriv("aes-256-gcm", receiveKey, iv, {
-      authTagLength: 16,
-    });
-    decipher.setAuthTag(value.subarray(-16));
-    const frame = Buffer.concat([
-      decipher.update(value.subarray(2, -16)),
-      decipher.final(),
-    ]);
     const request: unknown = JSON.parse(frame.subarray(4).toString());
     if (
       typeof request === "object" &&
@@ -159,6 +167,20 @@ function arrangeDesktop(
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
 ) {
+  if (!terminal) {
+    context.mocks.browser.dedicatedWorker((message, emit) => {
+      if (
+        message &&
+        typeof message === "object" &&
+        "data" in message &&
+        message.data instanceof ArrayBuffer
+      ) {
+        emit("ack");
+        return Promise.resolve("paint");
+      }
+      return Promise.resolve(undefined);
+    });
+  }
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
@@ -249,31 +271,69 @@ function arrangeDesktop(
   };
 }
 
-test("a paired native desktop renders a frame and can switch to view only", async () => {
+test("a paired desktop acknowledges frames and takes keyboard focus only on explicit control", async () => {
   context.mocks.browser.secureContext();
-  const canvas = context.mocks.browser.canvasRendering();
   const { ready } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
   const control = await screen.findByLabelText("Remote input");
-  const before = canvas.imageDraws.length;
   await (
     await ready
   )();
-  await waitFor(() => {
-    expect(canvas.imageDraws.length).toBeGreaterThan(before);
-  });
+  const display = screen.getByRole("application");
+  expect(display).not.toHaveFocus();
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
+  click(control);
+  expect(display).toHaveFocus();
+  click(control);
+  expect(display).not.toHaveFocus();
+});
+
+test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  const feedback: Buffer[] = [];
+  arrangeDesktop(undefined, (stream) => {
+    return openScreen(stream, feedback);
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const control = await screen.findByLabelText("Remote input");
+  await waitFor(() => {
+    expect(feedback).toContainEqual(Buffer.of(1, 1));
+    expect(
+      feedback.filter((packet) => {
+        return packet.equals(Buffer.of(0));
+      }),
+    ).toHaveLength(2);
+  });
+  const display = screen.getByRole("application");
+  fireEvent.keyDown(display, { code: "ShiftLeft", key: "Shift" });
+  click(control);
+  fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+  await waitFor(() => {
+    expect(feedback).toContainEqual(Buffer.of(1, 0));
+    expect(
+      feedback.filter((packet) => {
+        return packet[0] === 2;
+      }),
+    ).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 225),
+      Buffer.of(2, 0, 0, 0, 255, 225),
+    ]);
+  });
 });
 
 test("a failed native session offers reconnection", async () => {
   context.mocks.browser.secureContext();
   context.mocks.browser.canvasRendering();
   arrangeDesktop(undefined, async (stream) => {
-    await pairStream(stream, "okou-screen-v1");
+    await pairStream(stream, "okou-screen-v2");
     stream.reset();
     return undefined;
   });
@@ -295,7 +355,6 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   }, context.signal);
   context.mocks.browser.secureContext();
   const visibility = context.mocks.browser.visibilityState("visible");
-  const canvas = context.mocks.browser.canvasRendering();
   const { ready, disconnect } = arrangeDesktop();
   await setupPage({
     context,
@@ -314,17 +373,12 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
     await screen.findByRole("dialog", { name: "Connection stats" }),
   );
   const draw = await ready;
-  const before = canvas.imageDraws.length;
   await draw();
-  await waitFor(() => {
-    expect(canvas.imageDraws.length).toBeGreaterThan(before);
-  });
-  await waitForAnimationFrame(context.signal);
   elapsed = 1000;
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
-  expect(panel.getByText("192 bps")).toBeInTheDocument();
-  expect(panel.getByText("67 B")).toBeInTheDocument();
+  expect(panel.getByText("72 bps")).toBeInTheDocument();
+  expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;
   await panel.findByText("0 FPS");
   expect(panel.getByText("No recent screen changes")).toBeInTheDocument();
@@ -334,7 +388,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   });
   elapsed = 12_000;
   visibility.changeTo("visible");
-  expect(panel.getByText("67 B")).toBeInTheDocument();
+  expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 13_000;
   await panel.findByText("0 FPS");
   click(panel.getByLabelText("Close"));
@@ -374,7 +428,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string) {
+function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -382,13 +436,14 @@ function mockDevice(connectionId: string) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
+          desktopUpdateRequired,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
               id: connectionId,
               kind: "desktop",
-              supportsRemoteDesktop: true,
+              supportsRemoteDesktop: !desktopUpdateRequired,
               supportsTerminal: true,
               displayName: "Build Mac",
               lastSeenAt: null,
@@ -400,6 +455,22 @@ function mockDevice(connectionId: string) {
     });
   });
 }
+
+test("the dashboard explains how to restore desktop on an outdated host", async () => {
+  mockDevice(crypto.randomUUID(), true);
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  click(await findFastControl("link", /Build Mac/));
+  await expect(
+    screen.findByText(
+      "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
+    ),
+  ).resolves.toBeInTheDocument();
+});
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
@@ -415,7 +486,21 @@ test("switching away from the desktop shortcut releases control without discardi
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
-  expect(input).toHaveAttribute("aria-pressed", "false");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  const notice = screen.getByText(
+    "Anyone with access to this computer can see this desktop.",
+  );
+  expect(screen.getByText("In control")).toBeVisible();
+  click(await findFastControl("button", "Desktop options"));
+  const remoteInput = await screen.findByText("Remote input");
+  expect(remoteInput).toBeChecked();
+  const stats = await findFastControl("menuitem", "Connection stats");
+  expect(stats).toHaveAttribute("aria-expanded", "false");
+  click(stats);
+  await expect(screen.findByText("Round trip")).resolves.toBeVisible();
+  click(remoteInput);
+  expect(screen.getByText("View only")).toBeVisible();
+  expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
   click(await findFastControl("button", "Dashboard"));

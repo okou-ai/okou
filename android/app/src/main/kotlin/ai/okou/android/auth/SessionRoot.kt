@@ -20,11 +20,9 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalConversationMathRenderer
-import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
@@ -204,8 +202,6 @@ internal fun SessionRoot(
             ) {
                 val presentation = rememberWorkspacePresentationState()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
-                val connectorConversation = actionCards?.connectorConversation
-                val mailDrafts = actionCards?.mailDrafts
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -234,8 +230,10 @@ internal fun SessionRoot(
                             }
                         } else null
                     val settingsModel = ready?.settings ?: entries?.settings
-                    val activeTimezone =
-                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value?.timezone
+                    val preferences =
+                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value
+                    val confirmedTimezone =
+                        preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
                             ?: java.util.TimeZone.getDefault().id
                     val switches =
@@ -260,7 +258,7 @@ internal fun SessionRoot(
                         workflowDirectoryReadAnnouncements =
                             entries?.workflowDirectoryReadAnnouncements,
                         workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
-                        workflowTimezone = activeTimezone,
+                        workflowTimezone = preferences?.timezone ?: confirmedTimezone,
                         projectExpansion =
                             ready?.projectExpansion
                                 ?: opened?.projectExpansion
@@ -279,7 +277,7 @@ internal fun SessionRoot(
                                 state,
                                 identity.workspaceId,
                                 workspace,
-                                activeTimezone,
+                                confirmedTimezone,
                                 open,
                                 close,
                                 switchWorkspace,
@@ -369,7 +367,7 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
-                            actionCards?.dismissHostOverlays()
+                            actionCards?.dismissOverlays()
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -389,10 +387,6 @@ internal fun SessionRoot(
                         LocalConversationActionCards provides actionCards,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
-                        if (connectorConversation != null) {
-                            ConnectorConversationAuthorizationHost(connectorConversation)
-                        }
-                        if (mailDrafts != null) MailReconnectAuthorizationHost(mailDrafts)
                     }
                 }
             }
@@ -522,7 +516,7 @@ private fun WorkspaceSettingsContent(
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
-    activeTimezone: String,
+    confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
     switchWorkspace: (String) -> Unit,
@@ -667,7 +661,7 @@ private fun WorkspaceSettingsContent(
                 ModelUsagePage(
                     workspaceName = workspaceName,
                     model = settings.modelUsage,
-                    timezone = activeTimezone,
+                    timezone = confirmedTimezone,
                     startupReadFailed = startupReadFailed,
                 )
             }

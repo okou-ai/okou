@@ -34,13 +34,12 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
-    "instruction": "निर्देश",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "सैंडबॉक्स विलंब",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
+    "statsForNerds": "तकनीकी आँकड़े",
     "title": "इस्तेमाल किया गया संदर्भ",
     "total": "कुल टोकन"
   },
@@ -97,7 +96,6 @@
         "works": "जहां {{assistantName}} काम करता है"
       },
       "rail": {
-        "audit": "ऑडिट",
         "workflows": "वर्कफ़्लो",
         "works": "काम करता है"
       },
@@ -558,9 +556,9 @@
       "deviceCreated": "डिवाइस जोड़ा गया",
       "deviceDeleted": "डिवाइस हटाया गया",
       "deviceRenamed": "डिवाइस का नाम बदला गया",
-      "nodeAdded": "नोड जोड़ा गया",
-      "nodeRemoved": "नोड हटाया गया",
-      "nodeShared": "नोड शेयर किया गया",
+      "nodeAdded": "कंप्यूटर जोड़ा गया",
+      "nodeRemoved": "कंप्यूटर हटाया गया",
+      "nodeShared": "कंप्यूटर साझा किया गया",
       "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
@@ -582,15 +580,15 @@
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
+    "description": "कनेक्टर अनुमतियाँ, खाते और डिवाइस जिन्हें आपने एक्सेस दिया है। इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
       "accessBlocked": "अक्षम",
-      "actor": "कर्ता",
-      "ariaLabel": "ऑडिट ईवेंट विवरण",
+      "account": "खाता",
+      "actor": "किसके द्वारा",
       "authMethod": "प्रमाणीकरण विधि",
       "changedFields": "बदले गए फ़ील्ड",
-      "close": "ईवेंट विवरण बंद करें",
       "conversation": "बातचीत",
       "copyEventId": "ईवेंट ID कॉपी करें",
       "copyRequestId": "अनुरोध आईडी कॉपी करें",
@@ -598,18 +596,19 @@
       "copySessionId": "सत्र ID कॉपी करें",
       "eventId": "ईवेंट ID",
       "exitCode": "एग्ज़िट कोड",
+      "expired": "समाप्त",
       "expiresAt": "{{date}} तक",
+      "filterByRun": "इस रन से गतिविधि फ़िल्टर करें",
+      "manageConnector": "कनेक्टर्स में प्रबंधित करें",
+      "manageDevice": "डिवाइस प्रबंधित करें",
       "occurredAt": "समय",
       "operation": "ऑपरेशन",
       "permission": "अनुमति",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "अनुमतियाँ",
       "reason": "कारण",
       "request": "अनुरोध",
       "requestId": "अनुरोध आईडी",
-      "resource": "संसाधन",
       "run": "रन",
-      "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
       "sessionId": "सत्र ID",
       "status": "स्थिति",
       "technicalDetails": "तकनीकी विवरण"
@@ -633,19 +632,22 @@
       "conversation": "बातचीत {{id}}",
       "remoteDevice": "रिमोट डिवाइस"
     },
-    "inspectEventAriaLabel": "{{resource}} पर {{event}}",
+    "filters": {
+      "allEvents": "सभी ईवेंट",
+      "allResources": "सभी संसाधन",
+      "clearRunFilter": "रन फ़िल्टर हटाएँ",
+      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "eventLabel": "इवेंट",
+      "resourceLabel": "कनेक्टर या डिवाइस",
+      "runChip": "रन {{id}}",
+      "timeRangeLabel": "समय सीमा",
+      "typeAriaLabel": "प्रकार"
+    },
+    "loadMore": "और लोड करें",
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
       "success": "सफल"
-    },
-    "pagination": {
-      "loading": "इवेंट लोड हो रहे हैं…",
-      "next": "अगला",
-      "previous": "पिछला",
-      "rows": "पंक्तियाँ",
-      "rowsPerPage": "प्रति पृष्ठ पंक्तियाँ",
-      "showing": "{{start}}–{{end}} दिखाया जा रहा है"
     },
     "permissionActions": {
       "allow": "अनुमति दें",
@@ -653,24 +655,34 @@
       "deny": "अस्वीकार करें"
     },
     "states": {
-      "emptyDescription": "खाते में बदलाव और कनेक्टर व रिमोट डिवाइस की ऐक्सेस अनुमतियाँ यहाँ दिखेंगी।",
-      "emptyFooter": "कोई परिणाम नहीं",
-      "emptyTitle": "अभी तक कोई सुरक्षा इवेंट नहीं है",
-      "errorDescription": "लॉग लोड करने के लिए फिर से कोशिश करें।",
-      "errorFooter": "लॉग उपलब्ध नहीं है",
-      "errorTitle": "सुरक्षा ऑडिट लॉग लोड नहीं हो सका",
-      "loadingFooter": "इवेंट लोड हो रहे हैं…",
-      "noResultsTitle": "कोई मेल खाता इवेंट नहीं मिला",
-      "showAll": "सभी सुरक्षा इवेंट देखें",
+      "clearFilters": "फ़िल्टर साफ़ करें",
+      "emptyDescription": "जब आप कोई खाता या डिवाइस कनेक्ट करेंगे या कोई अनुमति देंगे, तो वह यहाँ दिखाई देगा।",
+      "emptyTitle": "अभी कोई गतिविधि नहीं",
+      "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
+      "errorTitle": "गतिविधि लोड नहीं हो सकी",
+      "loading": "गतिविधि लोड हो रही है…",
+      "noResultsDescription": "कोई दूसरी समय सीमा या फ़िल्टर आज़माएँ।",
+      "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
     },
-    "title": "सुरक्षा ऑडिट लॉग",
+    "tabs": {
+      "all": "सभी गतिविधियाँ",
+      "connectors": "कनेक्टर्स",
+      "remoteDevices": "रिमोट डिवाइस"
+    },
+    "timeRanges": {
+      "any": "कभी भी",
+      "last24Hours": "पिछले 24 घंटे",
+      "last30Days": "पिछले 30 दिन",
+      "last7Days": "पिछले 7 दिन"
+    },
+    "title": "एक्सेस इतिहास",
     "upgrade": {
       "action": "Team पर अपग्रेड करें",
       "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
       "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
-      "title": "पूरा ऑडिट लॉग देखें"
+      "title": "पूरा एक्सेस इतिहास देखें"
     }
   },
   "auth": {
@@ -1634,6 +1646,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "चैट, प्रोजेक्ट और आर्टिफ़ैक्ट खोजें…",
+      "mentionComputersHint": "चैट, प्रोजेक्ट और कंप्यूटर खोजें…",
       "mentionHint": "चैट और प्रोजेक्ट खोजें…",
       "message": "संदेश",
       "modelForThisChat": "इस चैट के लिए मॉडल",
@@ -2812,7 +2825,7 @@
     "mine": "मेरे कंप्यूटर",
     "noneShared": "आपके साथ कोई कंप्यूटर शेयर नहीं किया गया है",
     "okou": "Okou कंप्यूटर",
-    "one": "हर काम के लिए एक सक्रिय कंप्यूटर",
+    "one": "हर सक्रिय काम के लिए एक Okou कंप्यूटर चाहिए। पूरे हो चुके काम सीमा में नहीं गिने जाते।",
     "others": "अन्य सदस्य",
     "plan": "अधिकतम {{slots}} सक्रिय Okou कंप्यूटर",
     "purchase": "इस वर्कस्पेस में एक साथ ज़्यादा काम चलाएँ। हर महीने बिल आएगा।",
@@ -4925,7 +4938,6 @@
     "folderAlreadyLinked": "यह फ़ोल्डर पहले से \"{{name}}\" से जुड़ा है।",
     "fromChat": "Create a Project from this chat",
     "hidePath": "पाथ छिपाएँ",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
     "localFolderAccessActive": "एक्सेस सक्रिय",
     "localFolderNeedsAccess": "एक्सेस आवश्यक",
@@ -5035,6 +5047,7 @@
     "latency": "राउंड ट्रिप समय",
     "nativeUnavailable": "स्क्रीन शेयर नहीं हो सकी। कंप्यूटर पर डेस्कटॉप सत्र और स्क्रीन नियंत्रण की अनुमतियाँ जाँचें।",
     "offline": "जाँचें कि डिवाइस ऑनलाइन है।",
+    "options": "डेस्कटॉप के विकल्प",
     "popout": "नए टैब में खोलें",
     "received": "प्राप्त",
     "release": "नियंत्रण छोड़ें",
@@ -5042,8 +5055,9 @@
     "sent": "भेजा गया",
     "stats": "कनेक्शन के आँकड़े",
     "title": "डेस्कटॉप",
-    "unsupported": "रिमोट डेस्कटॉप के लिए Okou Desktop अपडेट करें।",
+    "unsupported": "रिमोट डेस्कटॉप का उपयोग करने के लिए इस कंप्यूटर पर Okou Node या Okou Desktop अपडेट करें।",
     "upload": "अपलोड",
+    "visibility": "इस कंप्यूटर का ऐक्सेस रखने वाला कोई भी व्यक्ति यह डेस्कटॉप देख सकता है।",
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
@@ -5075,6 +5089,7 @@
     "deleteTitle": "{{device}} हटाएँ?",
     "devicePermissions": "डिवाइस की अनुमतियां",
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
+    "extendAccess": "ऐक्सेस बढ़ाएँ",
     "fair": "ठीक",
     "fast": "अच्छा",
     "fileAccessWarning": "फ़ाइल ऐक्सेस बंद होने पर भी कमांड फ़ाइलें पढ़ और लिख सकती हैं।",
@@ -5101,6 +5116,7 @@
     "onlyMe": "सिर्फ़ मैं",
     "policy": "{{device}} की पहुँच, {{status}}",
     "quickAccess": "एजेंट की पहुँच",
+    "removeReference": "संदर्भ हटाएँ",
     "rename": "नाम बदलें",
     "renameDevice": "डिवाइस का नाम बदलें",
     "retry": "फिर से कोशिश करें",
@@ -5123,6 +5139,7 @@
     "sharingHelp": "सदस्य डेस्कटॉप देख और नियंत्रित कर सकते हैं। सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
     "slow": "ज़्यादा देरी",
     "specificMembers": "चुनिंदा सदस्य",
+    "taskHint": "इस कंप्यूटर पर क्या करना है?",
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
@@ -5860,6 +5877,13 @@
         },
         "sectionTitle": "प्रोफ़ाइल"
       },
+      "security": {
+        "description": "10 मिनट बाद सदस्यों को अनुमति देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले फिर से पहचान सत्यापित करनी होगी।",
+        "sectionTitle": "सुरक्षा",
+        "title": "संवेदनशील कार्रवाइयों के लिए सत्यापन",
+        "upgrade": "Team में अपग्रेड करें",
+        "upgradeDescription": "संवेदनशील कार्रवाइयों के लिए पहचान सत्यापन अनिवार्य करने हेतु Team में अपग्रेड करें।"
+      },
       "toasts": {
         "deleted": "वर्कस्पेस हटा दिया गया",
         "invitationAlreadyAccepted": "यह निमंत्रण पहले ही स्वीकार किया जा चुका है।",
@@ -6057,6 +6081,7 @@
     "take": "नियंत्रण लें",
     "title": "टर्मिनल",
     "unavailable": "दूसरा टर्मिनल चुनें या अप्रयुक्त सत्र बंद करें।",
+    "visibility": "इस कंप्यूटर का ऐक्सेस रखने वाला कोई भी व्यक्ति यह टर्मिनल देख सकता है।",
     "watching": "देख रहे हैं"
   },
   "workflows": {
@@ -6553,6 +6578,13 @@
         "slugTitle": "केवल छोटे अक्षरों, संख्याओं और हाइफ़न का उपयोग करें"
       },
       "notFound": "वर्कफ़्लो नहीं मिला.",
+      "overview": {
+        "flow": "प्रवाह",
+        "showFewerSteps": "कम दिखाएँ",
+        "showMoreSteps": "{{remaining}} और दिखाएँ",
+        "tab": "अवलोकन",
+        "triggers": "ट्रिगर"
+      },
       "refineWith": "{{assistantName}} के साथ परिष्कृत करें",
       "sectionNavigation": "वर्कफ़्लो विवरण अनुभाग",
       "visibility": {
@@ -6636,7 +6668,6 @@
       "openPrivateCopy": "निजी कॉपी खोलें",
       "overridden": "आपका निजी संस्करण उपयोग में है",
       "overrideHelp": "/{{name}} आपकी निजी कॉपी का उपयोग करता है। आप साझा परिभाषा देख रहे हैं।",
-      "recapVisualization": "विज़ुअलाइज़ेशन",
       "sharedWith": "{{workspace}} के साथ साझा",
       "usedFor": "/{{name}} के लिए उपयोग किया जाता है"
     }
@@ -6743,7 +6774,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "इन चैनलों के माध्यम से {{displayName}} से जुड़ें",
       "title": "जहां {{displayName}} काम करता है"
     },
     "slack": {

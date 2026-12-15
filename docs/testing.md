@@ -143,10 +143,24 @@ Read only the guides matching the work:
 | Rust                     | [Rust testing](runner/rust-testing.md)            |
 | Python addon             | [Addon testing](runner/mitm-addon-testing.md)     |
 
-Select verification from the changed surface and consumers, as described in
-[the project guidelines](../CLAUDE.md#development-and-verification). Run one
-Vitest process at a time. Do not run unrelated suites or repeat passed checks
-without a new change, failure, or unresolved concern.
+## Project Verification
+
+Start from current `main`, inspect the worktree and use the
+[contribution guide](../CONTRIBUTING.md) when environment setup is needed.
+Choose checks for the changed surface and its consumers, including shared
+configuration, generated output and deployment tooling.
+
+- For TypeScript, scope formatting, lint, types, Knip and tests to affected
+  workspaces. Check affected Rust crates and use the locked Python addon
+  environment. For documentation, check formatting, links and actual consumers.
+- Run heavy checks sequentially. Run one Vitest process at a time and cap a
+  necessary full run at four workers. Diagnose resource contention before
+  changing timeouts. Repeat passed checks only for a change or unresolved risk.
+- Review the staged diff for scope. Staged-file hooks cover only part of
+  verification. Report local results separately from CI and deployment.
+- Merge only after required checks pass. Cancellation does not count as a pass.
+  After three failures of the same job, stop rerunning it and investigate
+  the logs, relevant baseline and affected consumers.
 
 ## CI Duration Warning
 

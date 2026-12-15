@@ -1351,6 +1351,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7(
     val `scope`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7Scope,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8Type {
+    @SerialName("remote_device") REMOTE_DEVICE,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8Type,
+    val `deviceId`: String,
+    val `nameSnapshot`: String,
+) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
+
 object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -1394,6 +1406,9 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("workspace_skill")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("remote_device")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -1433,6 +1448,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             6 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7.serializer(),
+                    value,
+                )
+            7 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8.serializer(),
                     value,
                 )
             else ->
@@ -1480,6 +1500,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8.serializer(),
                     value,
                 )
         }
@@ -1706,6 +1731,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant16(
     val `eventId`: String,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant17Type {
+    @SerialName("remote_device") REMOTE_DEVICE,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant17(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant17Type,
+    val `deviceId`: String,
+    val `nameSnapshot`: String,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -1870,6 +1907,14 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "chat_fork")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("remote_device")
+                } == true && value.containsKey("deviceId") && value.containsKey("nameSnapshot")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "remote_device")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -1954,6 +1999,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             15 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            16 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant17.serializer(),
                     value,
                 )
             else ->
@@ -2043,6 +2093,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant16 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant17 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant17.serializer(),
                     value,
                 )
         }

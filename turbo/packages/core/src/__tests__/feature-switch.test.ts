@@ -42,15 +42,12 @@ describe("isFeatureEnabled", () => {
     },
   );
   it.each([
-    FeatureSwitchKey.ChannelAppDownloads,
-    FeatureSwitchKey.ComposerSkipFolders,
     FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
-    FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
@@ -71,9 +68,11 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables three-point timing for everyone and honors personal overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+  it.each([
+    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.PresentationDeliveryActions, "released"],
+  ] as const)("%s defaults on and honors overrides", (key, stage) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
       {},
       { orgId: "external-org" },
@@ -204,6 +203,7 @@ describe("getAllFeatureStates", () => {
       orgId: "org_nonexistent",
     });
     expect(otherOrgStates[FeatureSwitchKey.Lab]).toBe(false);
+    expect(otherOrgStates[FeatureSwitchKey.ComposerTrayCategories]).toBe(true);
     expect(otherOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.Banking]).toBe(false);
   });
@@ -296,7 +296,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.ChannelAppDownloads].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.ComposerProjectPicker].rolloutStage).toBe(
       "beta",
     );
   });

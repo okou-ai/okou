@@ -1,4 +1,9 @@
 import {
+  createDeviceMentionNode,
+  isComputerOnly,
+  type DeviceChip,
+} from "./composer-device-mention-node.ts";
+import {
   createArtifactMentionNode,
   artifactMentionText,
 } from "./composer-artifact-mention-node.ts";
@@ -96,6 +101,7 @@ import {
 } from "./workflow-composer-domain.ts";
 import {
   ARTIFACT_MENTION_NODE_NAME,
+  DEVICE_MENTION_NODE_NAME,
   PROJECT_MENTION_NODE_NAME,
   WORKSPACE_FILE_MENTION_NODE_NAME,
   WORKSPACE_SKILL_MENTION_NODE_NAME,
@@ -243,6 +249,7 @@ export interface WorkflowComposerSignals {
   readonly focus$: Command<void, []>;
   readonly hasInput$: Computed<boolean>;
   readonly hasTemplateAttachment$: Computed<boolean>;
+  readonly deviceChips$: Computed<readonly DeviceChip[]>;
   readonly templateRequests$: Computed<readonly GenerationTemplateRequest[]>;
   readonly activeSlashRange$: Computed<SlashWorkflowRange | null>;
   readonly activeChatThreadSuggestionRange$: Computed<ChatThreadSuggestionRange | null>;
@@ -274,6 +281,7 @@ export interface WorkflowComposerSignals {
     (() => void) | undefined,
     [HTMLElement | null]
   >;
+  readonly setComputerMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   readonly setMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
@@ -1410,6 +1418,9 @@ function composerLeafText(node: ProseMirrorNode): string {
   if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
     return artifactMentionText(node);
   }
+  if (node.type.name === DEVICE_MENTION_NODE_NAME) {
+    return `@${String(node.attrs.nameSnapshot)}`;
+  }
   if (node.type.name === PROJECT_MENTION_NODE_NAME) {
     return projectMentionText(node);
   }
@@ -1714,6 +1725,7 @@ function workflowHighlightStorage(editor: Editor): WorkflowHighlightStorage {
 }
 
 interface WorkflowComposerRuntime {
+  trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
   mentionQueryChange(): void;
@@ -1864,6 +1876,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createFeedbackItemNode(runtime),
       createComposerArtifactMentionNode(),
       createComposerProjectMentionNode(),
+      createDeviceMentionNode(runtime),
       createWorkspaceFileMentionNode(),
       createWorkspaceSkillMentionNode(),
       ChatThreadMentionNode,
@@ -2236,7 +2249,7 @@ function createSuggestionMenuBoundary() {
 
 function createSuggestionHintPlugin(
   key: PluginKey<boolean>,
-  kind: "slash" | "mention" | "artifactMention",
+  kind: "slash" | "mention" | "artifactMention" | "computerMention",
 ): Plugin<boolean> {
   return new Plugin<boolean>({
     key,
@@ -2281,7 +2294,9 @@ function createSuggestionHintPlugin(
                   return $.chat.composer.mentionArtifactHint;
                 })
               : i18n.t(($) => {
-                  return $.chat.composer.mentionHint;
+                  return kind === "computerMention"
+                    ? $.chat.composer.mentionComputersHint
+                    : $.chat.composer.mentionHint;
                 });
         const attributes = {
           class:
@@ -2315,7 +2330,7 @@ function createSuggestionHintPlugin(
 function createSuggestionHintMenuRef(
   editor: Editor,
   menuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"],
-  kind: "slash" | "mention" | "artifactMention",
+  kind: "slash" | "mention" | "artifactMention" | "computerMention",
 ) {
   return onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -2343,6 +2358,11 @@ function createSuggestionMenuRefs(
       menuRef$,
       "slash",
     ),
+    setComputerMentionHintMenuRef$: createSuggestionHintMenuRef(
+      editor,
+      menuRef$,
+      "computerMention",
+    ),
     setMentionHintMenuRef$: createSuggestionHintMenuRef(
       editor,
       menuRef$,
@@ -2357,6 +2377,7 @@ function createSuggestionMenuRefs(
 }
 
 interface MountEditorOptions {
+  deviceChips$: State<readonly DeviceChip[]>;
   editor: Editor;
   draft: DraftSignals;
   runtime: WorkflowComposerRuntime;
@@ -2471,14 +2492,24 @@ function createRemoveFeedbackCommand(
   });
 }
 
-function createMountFeedback(
-  editor: Editor,
-  draft: DraftSignals,
-  feedback: ComposerFeedbackModel,
-  runtime: WorkflowComposerRuntime,
-) {
+function createMountNodeViews({
+  editor,
+  draft,
+  feedback,
+  runtime,
+  deviceChips$,
+}: MountEditorOptions) {
   const removeFeedback$ = createRemoveFeedbackCommand(editor, draft, feedback);
   return command(({ set }) => {
+    runtime.trackDevice = (chip, mounted) => {
+      set(deviceChips$, (list) => {
+        return mounted
+          ? [...list, chip]
+          : list.filter((item) => {
+              return item !== chip;
+            });
+      });
+    };
     runtime.replaceFeedbackItems = (items) => {
       set(feedback.replaceFromEditor$, items);
     };
@@ -2539,12 +2570,12 @@ function createMountEditorCommand(options: MountEditorOptions) {
     workflowNames,
     autoFocus,
   } = options;
-  const mountFeedback$ = createMountFeedback(editor, draft, feedback, runtime);
+  const mountNodeViews$ = createMountNodeViews(options);
   const mountMention$ = createMentionQueryMountCommand(options);
   return onRef(
     command(async ({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(mountMention$, signal);
-      set(mountFeedback$);
+      set(mountNodeViews$);
       runtime.update = (updatedEditor) => {
         set(legacyTemplateAttachment.sync$);
         set(templateSelection.sync$);
@@ -2743,29 +2774,34 @@ function createInsertChatThreadCommand(
     const head = editor.state.selection.head;
     const from = head - (range.end - range.start);
     const content: JSONContent[] = [
-      chatThread.kind === "workspace_file"
+      chatThread.kind === "remote_device"
         ? {
-            type: WORKSPACE_FILE_MENTION_NODE_NAME,
-            attrs: {
-              workspaceId: chatThread.workspaceId,
-              path: chatThread.path,
-              entryKind: chatThread.entryKind,
-            },
+            type: DEVICE_MENTION_NODE_NAME,
+            attrs: { deviceId: chatThread.id, nameSnapshot: chatThread.title },
           }
-        : {
-            type:
-              chatThread.kind === "artifact"
-                ? ARTIFACT_MENTION_NODE_NAME
-                : chatThread.project
-                  ? PROJECT_MENTION_NODE_NAME
-                  : CHAT_THREAD_MENTION_NODE_NAME,
-            attrs:
-              chatThread.kind === "artifact"
-                ? { artifactId: chatThread.id, title: chatThread.title }
-                : chatThread.project
-                  ? { projectId: chatThread.id, name: chatThread.title }
-                  : { threadId: chatThread.id, title: chatThread.title },
-          },
+        : chatThread.kind === "workspace_file"
+          ? {
+              type: WORKSPACE_FILE_MENTION_NODE_NAME,
+              attrs: {
+                workspaceId: chatThread.workspaceId,
+                path: chatThread.path,
+                entryKind: chatThread.entryKind,
+              },
+            }
+          : {
+              type:
+                chatThread.kind === "artifact"
+                  ? ARTIFACT_MENTION_NODE_NAME
+                  : chatThread.project
+                    ? PROJECT_MENTION_NODE_NAME
+                    : CHAT_THREAD_MENTION_NODE_NAME,
+              attrs:
+                chatThread.kind === "artifact"
+                  ? { artifactId: chatThread.id, title: chatThread.title }
+                  : chatThread.project
+                    ? { projectId: chatThread.id, name: chatThread.title }
+                    : { threadId: chatThread.id, title: chatThread.title },
+            },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
       content.push({ type: "text", text: " " });
@@ -3099,6 +3135,7 @@ function createWorkflowComposerRuntime(
   ) => string,
 ): WorkflowComposerRuntime {
   return {
+    trackDevice() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
     mentionQueryChange(): void {},
@@ -3388,6 +3425,28 @@ function createSlashExpansionSignals(
   };
 }
 
+function createHasInput(
+  editor: Editor,
+  draft: DraftSignals,
+  feedback: ComposerFeedbackModel,
+  deviceChips$: State<readonly DeviceChip[]>,
+) {
+  const onlyComputer$ = computed((get) => {
+    if (!get(deviceChips$).length) {
+      return false;
+    }
+    get(draft.input$);
+    return Boolean(isComputerOnly(editor.state.doc));
+  });
+  return computed((get) => {
+    return (
+      (get(draft.hasInput$) && !get(onlyComputer$)) ||
+      get(draft.voiceClipIds$).length > 0 ||
+      get(feedback.active$)
+    );
+  });
+}
+
 export function createWorkflowComposerSignals(
   draft: DraftSignals,
   options: WorkflowComposerOptions = {},
@@ -3446,7 +3505,9 @@ export function createWorkflowComposerSignals(
   const focus$ = command(() => {
     editor.commands.focus("end");
   });
+  const deviceChips$ = state<readonly DeviceChip[]>([]);
   const setContainerRef$ = createMountEditorCommand({
+    deviceChips$,
     editor,
     draft,
     runtime,
@@ -3479,14 +3540,11 @@ export function createWorkflowComposerSignals(
     editor,
     setContainerRef$,
     focus$,
-    hasInput$: computed((get) => {
-      return (
-        get(draft.hasInput$) ||
-        get(draft.voiceClipIds$).length > 0 ||
-        get(feedback.active$)
-      );
-    }),
+    hasInput$: createHasInput(editor, draft, feedback, deviceChips$),
     hasTemplateAttachment$: templates.legacy.active$,
+    deviceChips$: computed((get) => {
+      return get(deviceChips$);
+    }),
     templateRequests$: templates.selection.requests$,
     activeSlashRange$,
     activeChatThreadSuggestionRange$,

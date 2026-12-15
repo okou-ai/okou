@@ -1,4 +1,6 @@
-import { useLoadable, useGet, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { useLoadable, useGet, useSet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@okouai/ui";
+import { Switch } from "@okouai/ui/components/ui/switch";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -22,7 +25,10 @@ import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { i18n } from "../../../../i18n/index.ts";
 import { org$, isOrgAdmin$ } from "../../../../signals/org.ts";
 import { detach, onDomEventFn, Reason } from "../../../../signals/utils.ts";
-import { settingsDialogSignal$ } from "../../../../signals/okou-page/settings/settings-dialog.ts";
+import {
+  openSettingsBillingPlans$,
+  settingsDialogSignal$,
+} from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import {
   clearPendingLogo$,
   profileName$,
@@ -34,6 +40,7 @@ import {
   setDeleteConfirm$,
   resetDeleteConfirm$,
   saveOrgProfile$,
+  setOrgReverification$,
   leaveOrg$,
   deleteOrg$,
   WORKSPACE_DELETE_CONFIRMATION,
@@ -478,6 +485,70 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+function SecuritySection({
+  org,
+  isAdmin,
+}: {
+  org: OrgResponse;
+  isAdmin: boolean;
+}) {
+  const { t } = useTranslation();
+  const labels = t(
+    ($) => {
+      return $.settings.workspace.security;
+    },
+    { returnObjects: true },
+  );
+  const openPlans = useSet(openSettingsBillingPlans$);
+  const modalSignal = useGet(settingsDialogSignal$);
+  const [save, update] = useLoadableSet(setOrgReverification$);
+  const team = org.tier === "team";
+  const features = useLastResolved(featureSwitches$);
+  if (
+    !features?.[FeatureSwitchKey.OrgReverification] &&
+    !(team && org.requireReverification)
+  ) {
+    return null;
+  }
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium text-foreground">
+        {labels.sectionTitle}
+      </h3>
+      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
+        <SettingsCardRow
+          title={labels.title}
+          description={team ? labels.description : labels.upgradeDescription}
+          control={
+            team ? (
+              <Switch
+                aria-label={labels.title}
+                checked={org.requireReverification === true}
+                disabled={!isAdmin || !modalSignal || save.state === "loading"}
+                onCheckedChange={onDomEventFn(async (enabled: boolean) => {
+                  if (modalSignal && isAdmin) {
+                    await update(enabled, modalSignal);
+                  }
+                })}
+              />
+            ) : isAdmin ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  openPlans("billing_settings");
+                }}
+              >
+                {labels.upgrade}
+              </Button>
+            ) : null
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
 export function OrgGeneralTab() {
   const orgLoadable = useLoadable(org$);
   const org = orgLoadable.state === "hasData" ? orgLoadable.data : undefined;
@@ -493,6 +564,7 @@ export function OrgGeneralTab() {
   return (
     <div className="flex flex-col gap-8">
       <ProfileSection org={org} isAdmin={isAdmin} />
+      <SecuritySection org={org} isAdmin={isAdmin} />
       <DangerZoneSection isAdmin={isAdmin} />
     </div>
   );

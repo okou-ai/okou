@@ -20,6 +20,7 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import ai.okou.android.waitThroughRetries
 import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
@@ -928,7 +929,7 @@ class ConversationRouteTest {
         compose.mainClock.autoAdvance = false
         try {
             fixture.historyRows = historyRows
-            compose.waitUntil(10_000) {
+            compose.waitThroughRetries {
                 compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
             }
             val message = hasText("Hello history")

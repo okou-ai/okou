@@ -242,10 +242,9 @@ class BrowserUserActionServiceTest {
                             },
                         )
                     try {
-                        model.mount(browserInputRequest)
                         model.activate(browserInputRequest)
                         settled { it.action != null }
-                        model.open(browserInputRequest, "card")
+                        model.open(browserInputRequest)
                         settled { it.editor?.form != null }
                         api.beforeRead = {
                             readEntered.complete(Unit)

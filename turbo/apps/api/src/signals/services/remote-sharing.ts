@@ -2,6 +2,7 @@ import { command } from "ccstate";
 import {
   and,
   arrayContained,
+  arrayContains,
   eq,
   exists,
   inArray,
@@ -92,37 +93,63 @@ const saveAudience$ = command(
     { set },
     owner: RemoteDeviceOwner,
     policy: typeof shares.$inferInsert,
+    restrictAudience: boolean,
     signal: AbortSignal,
   ) => {
     const { connectionId, organization, members } = policy;
     const db = set(writeDb$);
+    const fields = {
+      id: shares.connectionId,
+      organization: shares.organization,
+      members: shares.members,
+    };
+    // Recheck the live row at write time. A concurrent revocation must not be
+    // undone by an edit that looked like a reduction before membership lookup.
     const saved = db.$with("saved").as(
-      db
-        .insert(shares)
-        .select(
-          db
-            .select({
-              connectionId: hosts.id,
-              organization: sql`${organization}::boolean`
-                .mapWith(shares.organization)
-                .as("organization"),
-              members: sql`${sql.param(members, shares.members)}::text[]`
-                .mapWith(shares.members)
-                .as("members"),
+      restrictAudience
+        ? db
+            .update(shares)
+            .set({ organization, members })
+            .where(
+              and(
+                eq(shares.connectionId, connectionId),
+                exists(
+                  db
+                    .select({ id: hosts.id })
+                    .from(hosts)
+                    .where(ownedShareable(owner, connectionId)),
+                ),
+                or(
+                  eq(shares.organization, true),
+                  organization
+                    ? undefined
+                    : arrayContains(shares.members, members),
+                ),
+              ),
+            )
+            .returning(fields)
+        : db
+            .insert(shares)
+            .select(
+              db
+                .select({
+                  connectionId: hosts.id,
+                  organization: sql`${organization}::boolean`
+                    .mapWith(shares.organization)
+                    .as("organization"),
+                  members: sql`${sql.param(members, shares.members)}::text[]`
+                    .mapWith(shares.members)
+                    .as("members"),
+                })
+                .from(hosts)
+                .where(ownedShareable(owner, connectionId))
+                .for("share"),
+            )
+            .onConflictDoUpdate({
+              target: shares.connectionId,
+              set: { organization, members },
             })
-            .from(hosts)
-            .where(ownedShareable(owner, connectionId))
-            .for("share"),
-        )
-        .onConflictDoUpdate({
-          target: shares.connectionId,
-          set: { organization, members },
-        })
-        .returning({
-          id: shares.connectionId,
-          organization: shares.organization,
-          members: shares.members,
-        }),
+            .returning(fields),
     );
     // Commit the new audience and grant removal together. Check the old
     // audience too, so a grant that raced a removal cannot be restored on
@@ -183,7 +210,10 @@ export const shareConnection$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     connectionId: string,
-    access: RemoteAudience,
+    {
+      access,
+      restrictAudience,
+    }: { access: RemoteAudience; restrictAudience: boolean },
     signal: AbortSignal,
   ) => {
     const [target] = await get(db$)
@@ -213,11 +243,12 @@ export const shareConnection$ = command(
         saveAudience$,
         owner,
         { connectionId, organization, members },
+        restrictAudience,
         signal,
       );
       signal.throwIfAborted();
       if (!result.length) {
-        return "missing";
+        return restrictAudience ? "verificationRequired" : "missing";
       }
     }
     signal.throwIfAborted();

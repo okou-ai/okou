@@ -161,16 +161,57 @@ const connection$ = computed(async (get): Promise<Connection | undefined> => {
   return row;
 });
 
+async function decryptLinkCredentials(
+  encryptedCredentials: string,
+): Promise<zInfer<typeof linkCredentialsSchema>> {
+  return linkCredentialsSchema.parse(
+    JSON.parse(await decryptStoredSecretValue(encryptedCredentials)) as unknown,
+  );
+}
+
+function activeAuthorizationWhere(owner: WalletOwner, authorizationId: string) {
+  return and(
+    connectionOwner(owner),
+    eq(linkWalletConnections.authorizationId, authorizationId),
+    isNull(linkWalletConnections.revokedAt),
+    isNotNull(linkWalletConnections.encryptedCredentials),
+  );
+}
+
+function buildLinkCredentials(
+  token: Awaited<ReturnType<typeof linkTokenRequest>>,
+  readOnly: boolean,
+): zInfer<typeof linkCredentialsSchema> {
+  return {
+    accessToken: token.access_token,
+    refreshToken: token.refresh_token,
+    expiresAt: now() + token.expires_in * 1000,
+    scope: token.scope,
+    authorizationDetails: token.authorization_details,
+    readOnly,
+  };
+}
+
+async function rejectPaymentScopeForReadOnly(
+  token: Awaited<ReturnType<typeof linkTokenRequest>>,
+  readOnly: boolean,
+  message: string,
+): Promise<void> {
+  if (
+    readOnly &&
+    token.scope.split(/[ ,]+/).includes("payment_methods.agentic")
+  ) {
+    await revokeWalletToken(token.refresh_token);
+    throw new LinkWalletError(403, "WALLET_SCOPE_REQUIRED", message);
+  }
+}
+
 const connectionCredentials$ = computed(async (get) => {
   const row = await get(connection$);
   if (!row?.encryptedCredentials || row.revokedAt) {
     return undefined;
   }
-  return linkCredentialsSchema.parse(
-    JSON.parse(
-      await decryptStoredSecretValue(row.encryptedCredentials),
-    ) as unknown,
-  );
+  return await decryptLinkCredentials(row.encryptedCredentials);
 });
 
 function walletStatus(
@@ -355,16 +396,7 @@ export const walletConnectStatus$ = command(
 export const startWalletOAuth$ = command(
   async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
     const config = linkWalletConfig();
-    const current = await get(connection$);
-    signal.throwIfAborted();
-    const credentials =
-      current?.encryptedCredentials && !current.revokedAt
-        ? linkCredentialsSchema.parse(
-            JSON.parse(
-              await decryptStoredSecretValue(current.encryptedCredentials),
-            ) as unknown,
-          )
-        : undefined;
+    const credentials = await get(connectionCredentials$);
     signal.throwIfAborted();
     const granted = walletAuthorization(credentials);
     const scopes = new Set([...granted.scopes, ...LINK_WALLET_OAUTH_SCOPES]);
@@ -477,17 +509,11 @@ export const completeWalletOAuth$ = command(
           },
           signal,
         );
-        if (
-          readOnly &&
-          token.scope.split(/[ ,]+/).includes("payment_methods.agentic")
-        ) {
-          await revokeWalletToken(token.refresh_token);
-          throw new LinkWalletError(
-            403,
-            "WALLET_SCOPE_REQUIRED",
-            "Link returned payment authorization for a read-only request; reconnect with read-only consent",
-          );
-        }
+        await rejectPaymentScopeForReadOnly(
+          token,
+          readOnly,
+          "Link returned payment authorization for a read-only request; reconnect with read-only consent",
+        );
         return await set(publishWalletOAuth$, {
           attempt,
           token,
@@ -548,14 +574,7 @@ const publishWalletOAuth$ = command(
   ) => {
     const { attempt, token } = input;
     const encryptedCredentials = await encryptStoredSecretValue(
-      JSON.stringify({
-        accessToken: token.access_token,
-        refreshToken: token.refresh_token,
-        expiresAt: now() + token.expires_in * 1000,
-        scope: token.scope,
-        authorizationDetails: token.authorization_details,
-        readOnly: input.readOnly,
-      }),
+      JSON.stringify(buildLinkCredentials(token, input.readOnly)),
     );
     const db = set(writeDb$);
     // Consuming the still-live OAuth attempt and publishing the grant is atomic.
@@ -650,25 +669,12 @@ const refreshWalletConnection$ = command(
         return publishWalletChanged(owner);
       },
     );
-    if (
-      input.readOnly &&
-      refreshed.scope.split(/[ ,]+/).includes("payment_methods.agentic")
-    ) {
-      await revokeWalletToken(refreshed.refresh_token);
-      throw new LinkWalletError(
-        403,
-        "WALLET_SCOPE_REQUIRED",
-        "Link changed a read-only grant to payment access; reconnect with read-only consent",
-      );
-    }
-    const credentials = {
-      accessToken: refreshed.access_token,
-      refreshToken: refreshed.refresh_token,
-      expiresAt: now() + refreshed.expires_in * 1000,
-      scope: refreshed.scope,
-      authorizationDetails: refreshed.authorization_details,
-      readOnly: input.readOnly,
-    };
+    await rejectPaymentScopeForReadOnly(
+      refreshed,
+      input.readOnly,
+      "Link changed a read-only grant to payment access; reconnect with read-only consent",
+    );
+    const credentials = buildLinkCredentials(refreshed, input.readOnly);
     const encryptedCredentials = await encryptStoredSecretValue(
       JSON.stringify(credentials),
     );
@@ -750,11 +756,8 @@ const walletAccess$ = command(
       );
     }
     const encryptedCredentials = connection.encryptedCredentials;
-    const plaintext = await decryptStoredSecretValue(encryptedCredentials);
+    const credentials = await decryptLinkCredentials(encryptedCredentials);
     signal.throwIfAborted();
-    const credentials = linkCredentialsSchema.parse(
-      JSON.parse(plaintext) as unknown,
-    );
     if (credentials.expiresAt > now() + 60_000) {
       requireWalletPermission(credentials, permission);
       return { connection, token: credentials.accessToken, credentials };
@@ -776,10 +779,8 @@ const revokeWalletConnection$ = command(
     { set },
     connection: Connection & { readonly encryptedCredentials: string },
   ) => {
-    const credentials = linkCredentialsSchema.parse(
-      JSON.parse(
-        await decryptStoredSecretValue(connection.encryptedCredentials),
-      ) as unknown,
+    const credentials = await decryptLinkCredentials(
+      connection.encryptedCredentials,
     );
     await revokeWalletToken(credentials.refreshToken);
     const db = set(writeDb$);
@@ -988,9 +989,7 @@ const saveProviderSpend$ = command(
       (saved.status !== row.status ||
         saved.actionResolution !== row.actionResolution)
     ) {
-      await publishUserSignal([saved.userId], "wallet:changed", {
-        orgId: saved.orgId,
-      } satisfies WalletChangedPayload);
+      await publishWalletChanged(saved);
     }
     return saved;
   },
@@ -1107,32 +1106,17 @@ export const createWalletSpend$ = command(
       },
       signal,
     );
-    let saved = await set(saveProviderSpend$, existing, remote);
-    signal.throwIfAborted();
-    if (
-      ["created", "pending_approval"].includes(remote.status) &&
-      !saved.approvalUrl
-    ) {
-      const approvalUrl = await requestLinkApproval(
-        access.token,
-        remote.id,
-        existing.intentId,
-        signal,
-      );
-      saved = await set(saveProviderSpend$, saved, {
-        ...remote,
-        status: "pending_approval",
-        approval_url: approvalUrl,
-      });
-      signal.throwIfAborted();
-    }
-    const spend = publicSpend(saved, {
-      ...remote,
-      status:
-        saved.status === "pending_approval"
-          ? "pending_approval"
-          : remote.status,
-    });
+    const { saved, remote: currentRemote } = await set(
+      ensureApprovalUrl$,
+      {
+        saved: await set(saveProviderSpend$, existing, remote),
+        remote,
+        token: access.token,
+        intentId: existing.intentId,
+      },
+      signal,
+    );
+    const spend = publicSpend(saved, currentRemote);
     return { ...spend, autoContinue: spend.autoContinue && autoContinue };
   },
 );
@@ -1272,14 +1256,7 @@ export const getWalletSpendCredentials$ = command(
     const [current] = await set(writeDb$)
       .select({ id: linkWalletConnections.id })
       .from(linkWalletConnections)
-      .where(
-        and(
-          connectionOwner(owner),
-          eq(linkWalletConnections.authorizationId, row.authorizationId),
-          isNull(linkWalletConnections.revokedAt),
-          isNotNull(linkWalletConnections.encryptedCredentials),
-        ),
-      )
+      .where(activeAuthorizationWhere(owner, row.authorizationId))
       .limit(1);
     signal.throwIfAborted();
     if (!current) {
@@ -1311,6 +1288,41 @@ function requireApproved(spend: LinkSpend): void {
     );
   }
 }
+
+const ensureApprovalUrl$ = command(
+  async (
+    { set },
+    args: {
+      readonly saved: Spend;
+      readonly remote: LinkSpend;
+      readonly token: string;
+      readonly intentId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<{ readonly saved: Spend; readonly remote: LinkSpend }> => {
+    signal.throwIfAborted();
+    if (
+      !["created", "pending_approval"].includes(args.remote.status) ||
+      args.saved.approvalUrl
+    ) {
+      return { saved: args.saved, remote: args.remote };
+    }
+    const approvalUrl = await requestLinkApproval(
+      args.token,
+      args.remote.id,
+      args.intentId,
+      signal,
+    );
+    const updatedRemote: LinkSpend = {
+      ...args.remote,
+      status: "pending_approval",
+      approval_url: approvalUrl,
+    };
+    const saved = await set(saveProviderSpend$, args.saved, updatedRemote);
+    signal.throwIfAborted();
+    return { saved, remote: updatedRemote };
+  },
+);
 
 const readProviderSpend$ = command(
   async (
@@ -1354,26 +1366,15 @@ const readProviderSpend$ = command(
         signal,
       );
     }
-    let saved = await set(saveProviderSpend$, row, remote);
+    const saved = await set(saveProviderSpend$, row, remote);
     signal.throwIfAborted();
-    if (
-      operation === "resume_approval" &&
-      ["created", "pending_approval"].includes(remote.status) &&
-      !saved.approvalUrl
-    ) {
-      const approvalUrl = await requestLinkApproval(
-        access.token,
-        remote.id,
-        row.intentId,
+    if (operation === "resume_approval") {
+      const ensured = await set(
+        ensureApprovalUrl$,
+        { saved, remote, token: access.token, intentId: row.intentId },
         signal,
       );
-      saved = await set(saveProviderSpend$, saved, {
-        ...remote,
-        status: "pending_approval",
-        approval_url: approvalUrl,
-      });
-      signal.throwIfAborted();
-      remote = { ...remote, status: "pending_approval" };
+      return publicSpend(ensured.saved, ensured.remote);
     }
     return publicSpend(saved, remote);
   },
@@ -1392,14 +1393,7 @@ const verifyWalletReadAccess$ = command(
         encryptedCredentials: linkWalletConnections.encryptedCredentials,
       })
       .from(linkWalletConnections)
-      .where(
-        and(
-          connectionOwner(owner),
-          eq(linkWalletConnections.authorizationId, authorizationId),
-          isNull(linkWalletConnections.revokedAt),
-          isNotNull(linkWalletConnections.encryptedCredentials),
-        ),
-      )
+      .where(activeAuthorizationWhere(owner, authorizationId))
       .limit(1);
     signal.throwIfAborted();
     if (!current?.encryptedCredentials) {
@@ -1409,10 +1403,8 @@ const verifyWalletReadAccess$ = command(
         "Wallet authorization changed during the query; check wallet status before retrying",
       );
     }
-    const credentials = linkCredentialsSchema.parse(
-      JSON.parse(
-        await decryptStoredSecretValue(current.encryptedCredentials),
-      ) as unknown,
+    const credentials = await decryptLinkCredentials(
+      current.encryptedCredentials,
     );
     signal.throwIfAborted();
     requireWalletPermission(credentials, permission);

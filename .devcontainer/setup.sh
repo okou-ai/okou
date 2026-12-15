@@ -55,7 +55,7 @@ echo "✓ Locale configured"
 # Add vm7.ai domains to /etc/hosts (Caddy reverse proxy listens on 127.0.0.1)
 echo "🌐 Configuring vm7.ai hosts..."
 if ! grep -q "vm7.ai" /etc/hosts 2>/dev/null; then
-  echo "127.0.0.1 vm7.ai www.vm7.ai app.vm7.ai platform.vm7.ai" | sudo tee -a /etc/hosts > /dev/null
+  echo "127.0.0.1 vm7.ai www.vm7.ai app.vm7.ai api.vm7.ai platform.vm7.ai" | sudo tee -a /etc/hosts > /dev/null
   echo "✓ vm7.ai domains added to /etc/hosts"
 else
   echo "✓ vm7.ai domains already in /etc/hosts"
@@ -64,20 +64,12 @@ fi
 # Setup directories - fix ownership for all mounted volumes
 sudo mkdir -p \
   /home/vscode/.local/bin \
-  /home/vscode/.local/lib \
-  /home/vscode/.pki \
-  /home/vscode/.codex \
-  /home/vscode/.codex-switch \
-  /home/vscode/.zed_server
+  /home/vscode/.local/lib
 sudo chown -R vscode:vscode \
   /home/vscode/.config \
   /home/vscode/.cache \
   /home/vscode/.local \
-  /home/vscode/.pki \
-  /home/vscode/.cloudflared \
-  /home/vscode/.codex \
-  /home/vscode/.codex-switch \
-  /home/vscode/.zed_server
+  /home/vscode/.cloudflared
 echo "✓ User-local mounted directories ready"
 
 # Install the exact uv version required by the mitm-addon project.
@@ -121,39 +113,9 @@ else
   echo "✓ uv $UV_VERSION installed"
 fi
 
-# Create ~/.claude symlink to ~/.config/claude for Claude Code IDE integration
-# The VS Code extension uses ~/.claude/ide/ while CLI respects CLAUDE_CONFIG_DIR
-if [ ! -L "$HOME/.claude" ]; then
-  rm -rf "$HOME/.claude"
-  mkdir -p "$HOME/.config/claude"
-  ln -s "$HOME/.config/claude" "$HOME/.claude"
-  echo "✓ Linked ~/.claude to ~/.config/claude"
-fi
-
-if [ ! -L "$HOME/.claude/downloads" ]; then
-  rm -rf "$HOME/.claude/downloads"
-  mkdir -p "$HOME/.cache/claude"
-  ln -s "$HOME/.cache/claude" "$HOME/.claude/downloads"
-  echo "✓ Linked ~/.claude/downloads to ~/.cache/claude"
-fi
-
 # Install lefthook git hooks for pre-commit checks
 echo "🪝 Installing lefthook git hooks..."
 cd "$WORKSPACE_DIR/turbo" && lefthook install
 echo "✓ Lefthook hooks installed"
-
-# Ensure VNC dependencies are installed (startup moved to start-vnc.sh via postStartCommand)
-echo "🖥️ Checking VNC dependencies..."
-MISSING=()
-command -v x11vnc >/dev/null 2>&1 || MISSING+=(x11vnc)
-command -v Xvfb >/dev/null 2>&1 || MISSING+=(xvfb)
-command -v i3 >/dev/null 2>&1 || MISSING+=(i3)
-command -v websockify >/dev/null 2>&1 || MISSING+=(novnc)
-command -v xrandr >/dev/null 2>&1 || MISSING+=(x11-xserver-utils)
-if [ ${#MISSING[@]} -gt 0 ]; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq "${MISSING[@]}"
-fi
-echo "✓ VNC dependencies ready"
 
 echo "✅ Dev container setup complete!"

@@ -79,13 +79,14 @@ pub async fn run_node_service(
 
     let mut capabilities = supported_capabilities();
     #[cfg(target_os = "linux")]
-    if ["DISPLAY", "WAYLAND_DISPLAY"]
-        .iter()
-        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+    if crate::node::screen::greeter_socket().is_some()
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
         || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
     {
         node.native_screen.send_replace(true);
-        capabilities.push("node.screen.v1".to_string());
+        capabilities.push("node.screen.v2".to_string());
     }
     if options.shareable {
         capabilities.push("node.team.v1".to_string());

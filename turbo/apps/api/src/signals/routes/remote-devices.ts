@@ -1,4 +1,8 @@
 import {
+  reverificationDenied$,
+  verificationRequired,
+} from "../auth/reverification";
+import {
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -291,13 +295,21 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  const restrictAudience =
+    body.data.scope !== "private" &&
+    (await get(reverificationDenied$)) !== null;
+  signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
     owner,
     deviceId,
-    body.data,
+    { access: body.data, restrictAudience },
     signal,
   );
+  signal.throwIfAborted();
+  if (outcome === "verificationRequired") {
+    return verificationRequired;
+  }
   if (outcome === "missing") {
     return missing;
   }
@@ -371,6 +383,13 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  if (body.data.action === "allow" || body.data.action === "approve") {
+    const denied = await get(reverificationDenied$);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+  }
   const result = await set(
     applyServiceChange$,
     owner,
@@ -384,6 +403,57 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
+const updatePhoneDeviceAccess$ = command(
+  async (
+    { set },
+    args: {
+      readonly where: ReturnType<typeof and>;
+      readonly allowed: boolean;
+      readonly expiresAt: Date | null | ReturnType<typeof sql>;
+      readonly expiresDistinct: ReturnType<typeof sql>;
+      readonly threadId?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const fields = connectionFields(phoneUseDevices);
+    const db = set(writeDb$);
+    const [changed] = await db
+      .update(phoneUseDevices)
+      .set({
+        accessAllowed: args.allowed,
+        accessExpiresAt: args.expiresAt,
+      })
+      .where(
+        and(
+          args.where,
+          or(
+            ne(phoneUseDevices.accessAllowed, args.allowed),
+            args.expiresDistinct,
+          ),
+        ),
+      )
+      .returning({
+        ...fields,
+        auditEventId: deviceAudit(
+          phoneUseDevices,
+          "device.access_changed",
+          args.threadId,
+        ).as("audit_event_id"),
+      });
+    signal.throwIfAborted();
+    if (changed) {
+      return changed;
+    }
+    const [existing] = await db
+      .select(fields)
+      .from(phoneUseDevices)
+      .where(args.where)
+      .limit(1);
+    signal.throwIfAborted();
+    return existing ?? null;
+  },
+);
+
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.setAccess));
@@ -392,12 +462,18 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  if (body.data.mode !== "denied") {
+    const denied = await get(reverificationDenied$);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+  }
   const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
   if (remoteDevices === computerUseHosts) {
     return badRequestMessage("Select a computer service to change its access");
   }
-  const remoteDeviceFields = connectionFields(remoteDevices);
   const expiresAt =
     body.data.mode === "until"
       ? new Date(body.data.expiresAt)
@@ -409,40 +485,16 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Remote device access expiry must be in the future",
     );
   }
-  const allowed = body.data.mode !== "denied";
-  const db = set(writeDb$);
-  const [changed] = await db
-    .update(remoteDevices)
-    .set({
-      accessAllowed: allowed,
-      accessExpiresAt: expiresAt,
-    })
-    .where(
-      and(
-        ownedConnection(remoteDevices, owner, deviceId),
-        or(
-          ne(remoteDevices.accessAllowed, allowed),
-          sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp`,
-        ),
-      ),
-    )
-    .returning({
-      ...remoteDeviceFields,
-      auditEventId: deviceAudit(remoteDevices, "device.access_changed").as(
-        "audit_event_id",
-      ),
-    });
-  signal.throwIfAborted();
-  const row =
-    changed ??
-    (
-      await db
-        .select(remoteDeviceFields)
-        .from(remoteDevices)
-        .where(ownedConnection(remoteDevices, owner, deviceId))
-        .limit(1)
-    )[0];
-  signal.throwIfAborted();
+  const row = await set(
+    updatePhoneDeviceAccess$,
+    {
+      where: ownedConnection(remoteDevices, owner, deviceId),
+      allowed: body.data.mode !== "denied",
+      expiresAt,
+      expiresDistinct: sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp`,
+    },
+    signal,
+  );
   if (!row) {
     return missing;
   }
@@ -572,7 +624,6 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  const remoteDeviceFields = connectionFields(remoteDevices);
   const ownedThread = exists(
     new QueryBuilder()
       .select({ id: chatThreads.id })
@@ -590,45 +641,20 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     THEN NULL
     ELSE GREATEST(${remoteDevices.accessExpiresAt}, ${remoteDeviceStatementTime()} + INTERVAL '1 hour')
   END`;
-  const ownedApproval = and(
-    ownedConnection(remoteDevices, owner, body.data.deviceId),
-    ownedThread,
-  );
-  const db = set(writeDb$);
-  const [changed] = await db
-    .update(remoteDevices)
-    .set({
-      accessAllowed: true,
-      accessExpiresAt: approvalExpiry,
-    })
-    .where(
-      and(
-        ownedApproval,
-        or(
-          ne(remoteDevices.accessAllowed, true),
-          sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM (${approvalExpiry})`,
-        ),
+  const row = await set(
+    updatePhoneDeviceAccess$,
+    {
+      where: and(
+        ownedConnection(remoteDevices, owner, body.data.deviceId),
+        ownedThread,
       ),
-    )
-    .returning({
-      ...remoteDeviceFields,
-      auditEventId: deviceAudit(
-        remoteDevices,
-        "device.access_changed",
-        threadId,
-      ).as("audit_event_id"),
-    });
-  signal.throwIfAborted();
-  const row =
-    changed ??
-    (
-      await db
-        .select(remoteDeviceFields)
-        .from(remoteDevices)
-        .where(ownedApproval)
-        .limit(1)
-    )[0];
-  signal.throwIfAborted();
+      allowed: true,
+      expiresAt: approvalExpiry,
+      expiresDistinct: sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM (${approvalExpiry})`,
+      threadId,
+    },
+    signal,
+  );
   if (row) {
     await Promise.all([
       publishChatThreadDetailChangedSafely(owner.userId, threadId),
@@ -710,6 +736,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.approveConnection,
-    handler: authRoute(ownerAuth, approve$),
+    handler: authRoute({ ...ownerAuth, reverify: true }, approve$),
   },
 ];

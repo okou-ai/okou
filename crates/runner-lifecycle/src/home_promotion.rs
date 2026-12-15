@@ -55,6 +55,20 @@ impl HomeTerminationTiming {
     }
 }
 
+/// Prepares the home image during terminal teardown of an active sandbox.
+///
+/// You must own the sandbox lifecycle exclusively and finish all reads of
+/// private runtime files before calling this function.
+///
+/// If `promotion` is `None`, this returns `None` without touching the sandbox.
+/// With a context, cleanup may remove the current and retained runtime
+/// directories before a capacity check or freeze fails. Returning `None`
+/// does not roll back cleanup or make the sandbox safe to reuse.
+///
+/// Terminate the sandbox even on `None`. If you receive a
+/// [`PreparedHomeImagePromotion`], [publish](PreparedHomeImagePromotion::publish)
+/// the frozen home only after successful termination or
+/// [abandon](PreparedHomeImagePromotion::abandon) it. Always destroy the sandbox.
 pub async fn prepare_home_image_from_active_sandbox(
     sandbox: &dyn Sandbox,
     promotion: Option<HomeImagePromotionContext>,
@@ -320,6 +334,20 @@ impl PreparedHomeImagePromotion {
     }
 }
 
+/// Prepares the home image during terminal teardown of a parked sandbox.
+///
+/// You must own the sandbox lifecycle exclusively and finish all reads of
+/// private runtime files before calling this function.
+///
+/// If `promotion` is `None`, this returns `None` without touching the sandbox.
+/// With a context, this can return `None` even after terminal unpark succeeds
+/// and cleanup removes the current and retained runtime directories. Failure
+/// does not roll back these operations or permit another run.
+///
+/// Terminate the sandbox even on `None`. If you receive a
+/// [`PreparedHomeImagePromotion`], [publish](PreparedHomeImagePromotion::publish)
+/// the frozen home only after successful termination or
+/// [abandon](PreparedHomeImagePromotion::abandon) it. Always destroy the sandbox.
 pub async fn prepare_home_image_from_parked_sandbox(
     sandbox: &mut dyn Sandbox,
     promotion: Option<HomeImagePromotionContext>,

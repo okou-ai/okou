@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.requireRequest
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -148,7 +149,7 @@ class BrowserSessionModelTest {
                 val service = BrowserSessionService(api)
                 server.enqueue(MockResponse().setBody(browserSessionWire()))
                 assertEquals(BrowserSessionStatus.Live, service.read(CHAT_PERSONAL).status)
-                val request = server.takeRequest()
+                val request = server.requireRequest()
                 assertEquals("GET", request.method)
                 assertEquals("/api/chat-threads/$CHAT_PERSONAL/browser", request.path)
                 assertEquals("Bearer token", request.getHeader("Authorization"))

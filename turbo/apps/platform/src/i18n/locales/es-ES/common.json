@@ -35,13 +35,12 @@
     "averageRate": "Velocidad media",
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
-    "instruction": "Instrucción",
     "now": "Ahora",
     "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latencia del entorno",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
+    "statsForNerds": "Estadísticas para nerds",
     "title": "Contexto usado",
     "total": "Tokens totales"
   },
@@ -98,7 +97,6 @@
         "works": "Dónde trabaja {{assistantName}}"
       },
       "rail": {
-        "audit": "Auditoría",
         "workflows": "Flujos de trabajo",
         "works": "Integraciones"
       },
@@ -562,9 +560,9 @@
       "deviceCreated": "Dispositivo añadido",
       "deviceDeleted": "Dispositivo eliminado",
       "deviceRenamed": "Dispositivo renombrado",
-      "nodeAdded": "Nodo añadido",
-      "nodeRemoved": "Nodo eliminado",
-      "nodeShared": "Nodo compartido",
+      "nodeAdded": "Equipo añadido",
+      "nodeRemoved": "Equipo eliminado",
+      "nodeShared": "Equipo compartido",
       "operationCompleted": "Operación remota completada",
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
@@ -586,15 +584,15 @@
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
+    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
       "accessBlocked": "Desactivado",
-      "actor": "Actor",
-      "ariaLabel": "Detalles del evento de auditoría",
+      "account": "Cuenta",
+      "actor": "Realizado por",
       "authMethod": "Método de autenticación",
       "changedFields": "Campos modificados",
-      "close": "Cerrar detalles del evento",
       "conversation": "Conversación",
       "copyEventId": "Copiar ID del evento",
       "copyRequestId": "Copiar ID de solicitud",
@@ -602,18 +600,19 @@
       "copySessionId": "Copiar ID de sesión",
       "eventId": "ID del evento",
       "exitCode": "Código de salida",
+      "expired": "Caducado",
       "expiresAt": "Hasta {{date}}",
-      "occurredAt": "Ocurrido el",
+      "filterByRun": "Filtrar actividad por esta ejecución",
+      "manageConnector": "Gestionar en Conectores",
+      "manageDevice": "Gestionar dispositivo",
+      "occurredAt": "Fecha",
       "operation": "Operación",
       "permission": "Permiso",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permisos",
       "reason": "Motivo",
       "request": "Solicitud",
       "requestId": "ID de solicitud",
-      "resource": "Recurso",
       "run": "Ejecución",
-      "scopeNotice": "Solo se muestra tu actividad en este espacio de trabajo.",
       "sessionId": "ID de sesión",
       "status": "Estado",
       "technicalDetails": "Detalles técnicos"
@@ -637,19 +636,22 @@
       "conversation": "Conversación {{id}}",
       "remoteDevice": "Dispositivo remoto"
     },
-    "inspectEventAriaLabel": "{{event}} en {{resource}}",
+    "filters": {
+      "allEvents": "Todos los eventos",
+      "allResources": "Todos los recursos",
+      "clearRunFilter": "Quitar filtro de ejecución",
+      "deletedResourceOption": "{{name}} (Eliminado)",
+      "eventLabel": "Evento",
+      "resourceLabel": "Conector o dispositivo",
+      "runChip": "Ejecución {{id}}",
+      "timeRangeLabel": "Periodo",
+      "typeAriaLabel": "Tipo"
+    },
+    "loadMore": "Cargar más",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
       "success": "Correcto"
-    },
-    "pagination": {
-      "loading": "Cargando eventos…",
-      "next": "Siguiente",
-      "previous": "Anterior",
-      "rows": "Filas",
-      "rowsPerPage": "Filas por página",
-      "showing": "Mostrando {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "permitir",
@@ -657,24 +659,34 @@
       "deny": "denegar"
     },
     "states": {
-      "emptyDescription": "Aquí aparecerán los cambios en las cuentas y los permisos de acceso a conectores y dispositivos remotos.",
-      "emptyFooter": "Sin resultados",
-      "emptyTitle": "Aún no hay eventos de seguridad",
-      "errorDescription": "Intenta cargar el registro de nuevo.",
-      "errorFooter": "Registro no disponible",
-      "errorTitle": "No se pudo cargar el registro de seguridad",
-      "loadingFooter": "Cargando eventos…",
-      "noResultsTitle": "No hay eventos que coincidan",
-      "showAll": "Ver todos los eventos de seguridad",
+      "clearFilters": "Limpiar filtros",
+      "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",
+      "emptyTitle": "Aún no hay actividad",
+      "errorDescription": "Inténtalo de nuevo para cargar tu actividad. Tus filtros se mantienen.",
+      "errorTitle": "No se pudo cargar la actividad",
+      "loading": "Cargando actividad…",
+      "noResultsDescription": "Prueba con otro periodo o filtro.",
+      "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Registro de auditoría de seguridad",
+    "tabs": {
+      "all": "Toda la actividad",
+      "connectors": "Conectores",
+      "remoteDevices": "Dispositivos remotos"
+    },
+    "timeRanges": {
+      "any": "Cualquier fecha",
+      "last24Hours": "Últimas 24 horas",
+      "last30Days": "Últimos 30 días",
+      "last7Days": "Últimos 7 días"
+    },
+    "title": "Historial de accesos",
     "upgrade": {
       "action": "Mejorar a Team",
       "description": "Tu plan solo muestra los 3 eventos más recientes.",
       "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
-      "title": "Ver el registro de auditoría completo"
+      "title": "Ver el historial de accesos completo"
     }
   },
   "auth": {
@@ -1651,6 +1663,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Buscar chats, proyectos y artefactos…",
+      "mentionComputersHint": "Buscar chats, proyectos y ordenadores…",
       "mentionHint": "Buscar chats y proyectos…",
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
@@ -2856,7 +2869,7 @@
     "mine": "Mis ordenadores",
     "noneShared": "No han compartido ordenadores contigo",
     "okou": "Ordenadores Okou",
-    "one": "Un ordenador activo por tarea",
+    "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
     "others": "Otros miembros",
     "plan": "Hasta {{slots}} ordenadores Okou activos",
     "purchase": "Ejecuta más tareas a la vez en este espacio de trabajo. Facturación mensual.",
@@ -4982,7 +4995,6 @@
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
     "localFolderNeedsAccess": "Requiere acceso",
@@ -5095,6 +5107,7 @@
     "latency": "Ida y vuelta",
     "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
+    "options": "Opciones del escritorio",
     "popout": "Abrir en otra pestaña",
     "received": "Recibido",
     "release": "Soltar control",
@@ -5102,8 +5115,9 @@
     "sent": "Enviado",
     "stats": "Estadísticas de conexión",
     "title": "Escritorio",
-    "unsupported": "Actualiza Okou Desktop para usar el escritorio remoto.",
+    "unsupported": "Actualiza Okou Node u Okou Desktop en este equipo para usar el escritorio remoto.",
     "upload": "Subida",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este escritorio.",
     "watching": "Solo ver"
   },
   "remoteDevices": {
@@ -5135,6 +5149,7 @@
     "deleteTitle": "¿Eliminar {{device}}?",
     "devicePermissions": "Permisos del dispositivo",
     "empty": "Aún no hay dispositivos remotos.",
+    "extendAccess": "Ampliar acceso",
     "fair": "Regular",
     "fast": "Buena",
     "fileAccessWarning": "Aunque desactives el acceso a archivos, los comandos pueden seguir leyendo y escribiendo archivos.",
@@ -5161,6 +5176,7 @@
     "onlyMe": "Solo yo",
     "policy": "Acceso a {{device}}, {{status}}",
     "quickAccess": "Acceso del agente",
+    "removeReference": "Eliminar referencia",
     "rename": "Cambiar nombre",
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
@@ -5183,6 +5199,7 @@
     "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
+    "taskHint": "¿Qué quieres que haga en este ordenador?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible.",
     "usage": {
@@ -5924,6 +5941,13 @@
         },
         "sectionTitle": "Perfil"
       },
+      "security": {
+        "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "sectionTitle": "Seguridad",
+        "title": "Verificación para acciones sensibles",
+        "upgrade": "Mejorar a Team",
+        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+      },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
         "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",
@@ -6124,6 +6148,7 @@
     "take": "Tomar el control",
     "title": "Terminal",
     "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este terminal.",
     "watching": "Observando"
   },
   "workflows": {
@@ -6623,6 +6648,13 @@
         "slugTitle": "Usa solo letras minúsculas, números y guiones"
       },
       "notFound": "Flujo de trabajo no encontrado.",
+      "overview": {
+        "flow": "Flujo",
+        "showFewerSteps": "Ver menos",
+        "showMoreSteps": "Ver {{remaining}} más",
+        "tab": "Resumen",
+        "triggers": "Eventos"
+      },
       "refineWith": "Refinar con {{assistantName}}",
       "sectionNavigation": "Sección de detalles del flujo de trabajo",
       "visibility": {
@@ -6706,7 +6738,6 @@
       "openPrivateCopy": "Abrir copia privada",
       "overridden": "Sustituido para ti",
       "overrideHelp": "/{{name}} usa tu copia privada. Estás viendo la definición compartida.",
-      "recapVisualization": "Visualización",
       "sharedWith": "Compartido con {{workspace}}",
       "usedFor": "Se usa para /{{name}}"
     }
@@ -6813,7 +6844,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Conecta con {{displayName}} a través de estos canales",
       "title": "Dónde trabaja {{displayName}}"
     },
     "slack": {

@@ -130,6 +130,7 @@ internal class ConnectorConversationService(
                     ApproveConnectorAccountRequestTargetVariant1Kind.BUILTIN,
                     action.connector,
                 )
+        api.reverify()
         val result = api.write {
             approveConnectorAccount(it, action.connectionId, ApproveConnectorAccountRequest(target))
         }

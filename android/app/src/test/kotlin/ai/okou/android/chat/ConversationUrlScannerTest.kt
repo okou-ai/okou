@@ -636,32 +636,59 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun permissionBatchRejectsOversizedBadUtf8ExtraFieldsAndMalformedItems() {
+    fun permissionBatchValidatesUrlBytesUtf8QueryAndOriginalRows() {
+        val origin = "https://app.okou.ai"
         val base =
-            "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Go"
+            "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId"
         val item = """{"connectorSlug":"github","permission":"read"}"""
+        fun batch(items: String) =
+            "$base&items=${java.net.URLEncoder.encode(items, "UTF-8")}&callbackPrompt=Go"
+        val valid = batch("[$item]")
+        fun classify(url: String) = classifyConversationActionUrl(url, context, webOrigin = origin)
+        fun assertBatch(url: String): ConnectorConversationRequest {
+            val request = (classify(url) as ConversationActionBlock.Connector).request
+            assertEquals(
+                ConnectorConversationAction.Permissions(
+                    listOf(Permission("github", "read")),
+                    allow = true,
+                    duration = PermissionDuration.Hour,
+                    batch = true,
+                ),
+                request.action,
+            )
+            return request
+        }
+
+        fun assertByteLimit(atLimit: String, prefix: String = "") {
+            val overLimit = "${atLimit}a"
+            assertEquals(8192, "$prefix$atLimit".encodeToByteArray().size)
+            assertEquals(8193, "$prefix$overLimit".encodeToByteArray().size)
+            assertBatch(atLimit)
+            assertTrue(classify(overLimit) is ConversationActionBlock.Unavailable)
+        }
+
+        // The default port disappears on resolution, so only the raw URL exceeds the limit.
+        assertByteLimit("$origin:443$valid".padEnd(8192, 'a'))
+        // Only the resolved URL includes the origin.
+        assertByteLimit(valid.padEnd(8192 - origin.length, 'a'), prefix = origin)
+
+        assertEquals("Go✓", assertBatch("$valid%E2%9C%93").prompt)
         val malformedDuplicate = """{"connectorSlug":"github","permission":"read","extra":1}"""
         val invalidBatchUrls =
             listOf(
-                // Malformed UTF-8 percent-encoding
-                "$base&items=%FF",
-                // Unknown query key
-                "$base&items=%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22read%22%7D%5D&foo=bar",
+                "$valid%E2%9C%FF",
+                "$valid&foo=bar",
                 // Validate the original rows and count before deduplicating.
-                "$base&items=${java.net.URLEncoder.encode("[$item,$malformedDuplicate]", "UTF-8")}",
-                "$base&items=${java.net.URLEncoder.encode(List(21) { item }.joinToString(",", "[", "]"), "UTF-8")}",
-                // Invalid expiresIn
-                "$base&expiresIn=30d&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}",
-                // Hash present
-                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}#frag",
-                // Over 8192 bytes
-                "$base&items=${"a".repeat(8200)}",
+                batch("[$item,$malformedDuplicate]"),
+                batch(List(21) { item }.joinToString(",", "[", "]")),
+                "$valid&expiresIn=30d",
+                "$valid#frag",
             )
         for (url in invalidBatchUrls) {
             assertEquals(
-                "Expected invalid batch URL: ${url.take(80)}",
+                "Expected invalid batch URL: $url",
                 ConversationActionBlock.Unavailable(url),
-                classifyConversationActionUrl(url, context),
+                classify(url),
             )
         }
     }

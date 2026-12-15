@@ -6,7 +6,9 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectedService
 import ai.okou.android.connectors.ConnectorAccountStatus
@@ -310,6 +312,13 @@ class WorkspaceSearchModelTest {
 
             model.update("release", WorkspaceSearchType.Chats, artifactsAvailable = true)
             model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
+            model.catalogRefreshed(ArtifactQuery(ArtifactFilter.Images, "release"))
+            model.catalogRefreshed(ArtifactQuery(keyword = "release", chatThreadId = "chat"))
+            model.catalogRefreshed(ArtifactQuery(keyword = "other"))
+            assertEquals(SearchRead.Ready(listOf(first), "page-two"), model.results.value.artifacts)
+
+            model.catalogRefreshed(ArtifactQuery(keyword = "release"))
+            assertEquals(SearchRead.Scheduled, model.results.value.artifacts)
             advanceTimeBy(300)
             runCurrent()
             assertEquals(listOf("release"), calls)
@@ -323,6 +332,62 @@ class WorkspaceSearchModelTest {
             )
             assertEquals(listOf("release", "history"), calls)
         } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun catalogDenialRejectsLateArtifactsAndKeepsMessagesUntilAuthorizedReentry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val message = SearchMessageHit("thread", 23, "launch", listOf(0..5))
+        val fresh = SearchArtifactHit("new", "Launch notes", ArtifactKind.File)
+        var pending: Continuation<SearchArtifactPage>? = null
+        val service =
+            object : WorkspaceSearchService {
+                override suspend fun searchMessages(keyword: String) = listOf(message)
+
+                override suspend fun searchArtifacts(keyword: String): SearchArtifactPage =
+                    suspendCoroutine {
+                        pending = it
+                    }
+            }
+        val model =
+            ViewModelProvider(
+                store,
+                viewModelFactory {
+                    initializer {
+                        WorkspaceSearchModel(service, identity, null, { true }, { throw it })
+                    }
+                },
+            )[WorkspaceSearchModel::class.java]
+        try {
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(SearchRead.Loading, model.results.value.artifacts)
+            model.update("launch", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
+            model.evictDeniedArtifacts()
+            assertEquals(SearchRead.AccessLost, model.results.value.artifacts)
+            assertNull(model.results.value.artifactsReadStartedAt)
+            assertEquals(SearchRead.Ready(listOf(message)), model.results.value.messages)
+
+            // The transport completes even though its owner cancelled the request.
+            checkNotNull(pending).resume(SearchArtifactPage(listOf(fresh.copy(id = "old")), "more"))
+            pending = null
+            runCurrent()
+            assertEquals(SearchRead.AccessLost, model.results.value.artifacts)
+
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceTimeBy(300)
+            runCurrent()
+            checkNotNull(pending).resume(SearchArtifactPage(listOf(fresh), null))
+            pending = null
+            runCurrent()
+            assertEquals(SearchRead.Ready(listOf(fresh)), model.results.value.artifacts)
+        } finally {
+            pending?.resume(SearchArtifactPage(emptyList(), null))
             store.clear()
             Dispatchers.resetMain()
         }

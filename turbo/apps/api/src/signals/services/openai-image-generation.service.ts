@@ -3,8 +3,11 @@ import { command, computed } from "ccstate";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import {
   array,
+  literal,
   number,
   object,
+  strictObject,
+  union,
   uuid,
   enum as zEnum,
   unknown as zUnknown,
@@ -42,7 +45,6 @@ import {
   retrieveOpenAiImageResponse,
   submitOpenAiImageResponse,
   type OpenAiImageMainModelUsage,
-  type OpenAiImageMainModel,
 } from "./openai-image-response";
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
@@ -58,6 +60,28 @@ const MAINLINE_CATEGORIES = [
   "tokens.cache_read",
   "tokens.output",
 ] as const;
+const LUNA_CATEGORIES = [
+  ...MAINLINE_CATEGORIES,
+  "tokens.cache_creation",
+] as const;
+
+function mainlineCategories(model: OpenAiImageMainModelUsage["model"]) {
+  return model === "gpt-6-luna" ? LUNA_CATEGORIES : MAINLINE_CATEGORIES;
+}
+
+function orchestrationQuantities(usage: OpenAiImageMainModelUsage) {
+  const writes = usage.model === "gpt-6-luna" ? usage.cacheWriteTokens : 0;
+  if (usage.inputTokens < usage.cachedInputTokens + writes) {
+    throw new Error("Invalid OpenAI cached token usage");
+  }
+  return {
+    "tokens.input": usage.inputTokens - usage.cachedInputTokens - writes,
+    "tokens.cache_read": usage.cachedInputTokens,
+    "tokens.cache_creation": writes,
+    "tokens.output": usage.outputTokens,
+  };
+}
+
 const OPENAI_IMAGE_RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const OPENAI_IMAGE_RECOVERY_EXPIRED_ERROR = Object.freeze({
   code: "OPENAI_IMAGE_RECOVERY_EXPIRED",
@@ -152,15 +176,15 @@ export const openAiImageOrchestrationPricing$ = computed(async (get) => {
         eq(usagePricing.kind, "model"),
         inArray(usagePricing.provider, ["openai/gpt-4.1", "openai/gpt-6-luna"]),
         inArray(usagePricing.category, [
-          ...MAINLINE_CATEGORIES,
-          ...MAINLINE_CATEGORIES.map((category) => {
+          ...LUNA_CATEGORIES,
+          ...LUNA_CATEGORIES.map((category) => {
             return `${category}.long_context`;
           }),
         ]),
       ),
     );
   if (
-    MAINLINE_CATEGORIES.some((category) => {
+    mainlineCategories(MAINLINE_MODEL).some((category) => {
       return !rows.some((row) => {
         return (
           row.provider === `openai/${MAINLINE_MODEL}` &&
@@ -175,26 +199,38 @@ export const openAiImageOrchestrationPricing$ = computed(async (get) => {
   return rows;
 });
 
-const settlementSchema = object({
-  // Settlements written before model tracking could only use GPT-4.1.
-  mainModel: zEnum(["gpt-4.1", "gpt-6-luna"]).default("gpt-4.1"),
-  usageKeys: array(uuid()).length(6),
-  billing: array(
-    object({
-      category: zEnum([
-        "tokens.input.text",
-        "tokens.input.image",
-        "tokens.output.image",
-      ]),
-      quantity: number().nonnegative(),
-    }),
-  ),
-  mainModelUsage: object({
-    inputTokens: number().int().nonnegative(),
-    cachedInputTokens: number().int().nonnegative(),
-    outputTokens: number().int().nonnegative(),
+const billingSchema = array(
+  object({
+    category: zEnum([
+      "tokens.input.text",
+      "tokens.input.image",
+      "tokens.output.image",
+    ]),
+    quantity: number().nonnegative(),
   }),
+);
+const tokenUsageSchema = strictObject({
+  inputTokens: number().int().nonnegative(),
+  cachedInputTokens: number().int().nonnegative(),
+  outputTokens: number().int().nonnegative(),
 });
+// GPT-4.1 writes its original six-key ledger. Luna has a distinct, tagged
+// seven-key ledger because cache creation is an independent financial event.
+const settlementSchema = union([
+  strictObject({
+    usageKeys: array(uuid()).length(6),
+    billing: billingSchema,
+    mainModelUsage: tokenUsageSchema,
+  }),
+  strictObject({
+    usageKeys: array(uuid()).length(7),
+    billing: billingSchema,
+    orchestration: tokenUsageSchema.extend({
+      model: literal("gpt-6-luna"),
+      cacheWriteTokens: number().int().nonnegative(),
+    }),
+  }),
+]);
 const storedImageSchema = object({ creditsCharged: number() }).catchall(
   zUnknown(),
 );
@@ -327,7 +363,11 @@ const settleStoredOpenAiImageJob$ = command(
     const settlement = settlementSchema.parse(
       job.request.__openAiImageSettlement,
     );
-    const expectedKeys = builtInGenerationImageUsageKeys(job.id);
+    const usage =
+      "orchestration" in settlement
+        ? settlement.orchestration
+        : { ...settlement.mainModelUsage, model: "gpt-4.1" as const };
+    const expectedKeys = builtInGenerationImageUsageKeys(job.id, usage.model);
     if (
       !settlement.usageKeys.every((key, index) => {
         return key === expectedKeys[index];
@@ -335,18 +375,11 @@ const settleStoredOpenAiImageJob$ = command(
     ) {
       throw new Error("Invalid persisted OpenAI image usage identities");
     }
-    const usage = settlement.mainModelUsage;
-    if (usage.inputTokens < usage.cachedInputTokens) {
-      throw new Error("Invalid OpenAI cached token usage");
-    }
-    const quantities = {
-      "tokens.input": usage.inputTokens - usage.cachedInputTokens,
-      "tokens.cache_read": usage.cachedInputTokens,
-      "tokens.output": usage.outputTokens,
-    };
-    const provider = `openai/${settlement.mainModel}`;
+    const quantities = orchestrationQuantities(usage);
+    const categories = mainlineCategories(usage.model);
+    const provider = `openai/${usage.model}`;
     const categorySuffix =
-      settlement.mainModel === "gpt-6-luna" && usage.inputTokens > 272_000
+      usage.model === "gpt-6-luna" && usage.inputTokens > 272_000
         ? ".long_context"
         : "";
     const prices = await get(openAiImageOrchestrationPricing$);
@@ -355,7 +388,7 @@ const settleStoredOpenAiImageJob$ = command(
       return row.provider === provider;
     });
     if (
-      MAINLINE_CATEGORIES.some((category) => {
+      categories.some((category) => {
         return !pricing.some((row) => {
           return (
             row.category === `${category}${categorySuffix}` && row.unitSize > 0
@@ -365,22 +398,24 @@ const settleStoredOpenAiImageJob$ = command(
     ) {
       throw new Error("OpenAI image orchestration pricing is not configured");
     }
-    const events = MAINLINE_CATEGORIES.filter((category) => {
-      return quantities[category] > 0;
-    }).map((category) => {
-      return {
-        idempotencyKey: builtInGenerationUsageIdempotencyKey({
-          generationId: job.id,
-          category: `orchestration:${category}`,
-        }),
-        orgId: job.orgId,
-        userId: job.userId,
-        kind: "model",
-        provider,
-        category: `${category}${categorySuffix}`,
-        quantity: quantities[category],
-      };
-    });
+    const events = categories
+      .filter((category) => {
+        return quantities[category] > 0;
+      })
+      .map((category) => {
+        return {
+          idempotencyKey: builtInGenerationUsageIdempotencyKey({
+            generationId: job.id,
+            category: `orchestration:${category}`,
+          }),
+          orgId: job.orgId,
+          userId: job.userId,
+          kind: "model",
+          provider,
+          category: `${category}${categorySuffix}`,
+          quantity: quantities[category],
+        };
+      });
     await set(
       settleGeneratedImageUsage$,
       {
@@ -443,13 +478,12 @@ const storeAndPersistOpenAiImageResult$ = command(
     args: {
       readonly job: BuiltInGenerationWebhookJob;
       readonly generation: ParsedImageGeneration;
-      readonly mainModelUsage: OpenAiImageMainModelUsage | undefined;
-      readonly mainModel: OpenAiImageMainModel | undefined;
+      readonly mainModelUsage: OpenAiImageMainModelUsage;
       readonly tracker: OpenAiImageRecoveryTracker;
     },
     signal: AbortSignal,
   ) => {
-    const { job, generation, mainModelUsage, mainModel, tracker } = args;
+    const { job, generation, mainModelUsage, tracker } = args;
     tracker.phase = "load_pricing";
     const pricing = await get(imagePricing$);
     signal.throwIfAborted();
@@ -470,11 +504,13 @@ const storeAndPersistOpenAiImageResult$ = command(
     // Publish every possible usage identity with the image, BEFORE any charge.
     // Compaction retains these exact keys while recoverable and through terminal
     // grace, including categories whose quantity is zero in this response.
+    const { model, ...tokens } = mainModelUsage;
     const settlement = {
-      usageKeys: builtInGenerationImageUsageKeys(job.id),
+      usageKeys: builtInGenerationImageUsageKeys(job.id, model),
       billing: generation.billing,
-      mainModel,
-      mainModelUsage,
+      ...(model === "gpt-4.1"
+        ? { mainModelUsage: tokens }
+        : { orchestration: mainModelUsage }),
     };
     tracker.phase = "persist_result";
     const writeDb = set(writeDb$);
@@ -599,8 +635,7 @@ const advanceOpenAiImageJob$ = command(
       {
         job,
         generation,
-        mainModel: response.mainModel,
-        mainModelUsage: response.mainModelUsage,
+        mainModelUsage: generation.mainModelUsage,
         tracker,
       },
       signal,

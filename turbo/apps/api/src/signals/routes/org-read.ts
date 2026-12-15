@@ -1,3 +1,14 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { and, eq } from "drizzle-orm";
+import { orgMetadata } from "@okouai/db/schema/org-metadata";
+import { writeDb$ } from "../external/db";
+import { recentlyVerified$ } from "../auth/clerk-session";
+import {
+  reverificationEnabled$,
+  verificationRequired,
+} from "../auth/reverification";
 import { command } from "ccstate";
 import {
   orgContract,
@@ -13,6 +24,7 @@ import {
   badRequestMessage,
   notFound,
   providerUnavailable,
+  resourceUnavailable,
 } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 import { clerkRateLimit } from "../external/clerk";
@@ -166,7 +178,87 @@ const membersInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const checkReverification$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const enabled = await get(reverificationEnabled$);
+    signal.throwIfAborted();
+    const required = enabled && !(await get(recentlyVerified$));
+    signal.throwIfAborted();
+    return { status: 200 as const, body: { enabled, required } };
+  },
+);
+
+const setReverification$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.orgRole !== "admin") {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "FORBIDDEN",
+            message: "Only organization admins can change security settings",
+          },
+        },
+      };
+    }
+    const body = await get(bodyResultOf(orgContract.setReverification));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    // Personal rollout overrides cannot suspend or lock an existing org policy.
+    if (body.data.enabled) {
+      const features = await set(
+        loadUserFeatureSwitchContext$,
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.OrgReverification, features)) {
+        return resourceUnavailable("Reverification enrollment is unavailable");
+      }
+    } else if (!(await get(recentlyVerified$))) {
+      return verificationRequired;
+    }
+    signal.throwIfAborted();
+    const [changed] = await set(writeDb$)
+      .update(orgMetadata)
+      .set({ requireReverification: body.data.enabled })
+      .where(
+        and(eq(orgMetadata.orgId, auth.orgId), eq(orgMetadata.tier, "team")),
+      )
+      .returning({ enabled: orgMetadata.requireReverification });
+    signal.throwIfAborted();
+    if (!changed) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "TEAM_REQUIRED",
+            message: "Upgrade to Team to manage reverification",
+          },
+        },
+      };
+    }
+    return { status: 200 as const, body: changed };
+  },
+);
+
 export const orgReadRoutes: readonly RouteEntry[] = [
+  {
+    route: orgContract.reverification,
+    handler: authRoute({ accept: ["session"] }, checkReverification$),
+  },
+  {
+    route: orgContract.setReverification,
+    handler: authRoute(
+      { accept: ["session"], requireOrganization: true },
+      setReverification$,
+    ),
+  },
   {
     route: orgContract.get,
     handler: authRoute({ acceptAnySandboxCapability: true }, getOrgInner$),

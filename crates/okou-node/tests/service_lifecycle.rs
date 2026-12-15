@@ -81,12 +81,12 @@ mod linux {
             // A terminal response ends the foreground process after registration.
             let screen = api.mock(|when, then| {
                 when.path("/api/computer-use/hosts/register")
-                    .body_includes("node.screen.v1");
+                    .body_includes("node.screen.v2");
                 then.status(403);
             });
             let headless = api.mock(|when, then| {
                 when.path("/api/computer-use/hosts/register")
-                    .body_excludes("node.screen.v1");
+                    .body_excludes("node.screen.v2");
                 then.status(403);
             });
             cli(home.path())
@@ -103,6 +103,8 @@ mod linux {
     fn missing_manager_and_unreachable_user_bus_offer_foreground_mode() {
         let home = tempfile::tempdir().unwrap();
         enrolled(home.path());
+        // Model a non-container host even when the test runner is a container.
+        command(home.path(), "systemd-detect-virt", "exit 1");
         for with_systemctl in [false, true] {
             if with_systemctl {
                 command(
@@ -124,6 +126,53 @@ mod linux {
     }
 
     #[test]
+    fn container_without_a_user_manager_runs_the_named_node_in_the_foreground() {
+        for with_systemctl in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let path = enrolled(home.path());
+            let api = httpmock::MockServer::start();
+            let mut config = okou_node::config::NodeConfig::load_or_default(&path).unwrap();
+            config.api_url = api.base_url();
+            config.save(&path).unwrap();
+            let registration = api.mock(|when, then| {
+                when.path("/api/computer-use/hosts/register")
+                    .header("authorization", "Bearer test")
+                    .body_includes("container-node");
+                then.status(403);
+            });
+            // A mismatched registration must also terminate instead of retrying a 404.
+            api.mock(|_, then| {
+                then.status(403);
+            });
+            let mut install = cli(home.path());
+            if with_systemctl {
+                command(
+                    home.path(),
+                    "systemctl",
+                    "echo 'No medium found' >&2; exit 1",
+                );
+                command(home.path(), "systemd-detect-virt", "echo docker");
+            } else {
+                install.env("container", "docker");
+            }
+            let out = install
+                .env("OKOU_NODE_TOKEN", "other")
+                .args(["install", "--name", "container-node"])
+                .output()
+                .unwrap();
+            registration.assert_calls(1);
+            assert!(!out.status.success(), "registration was denied");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("foreground"));
+            assert!(
+                !home
+                    .path()
+                    .join(".config/systemd/user/okou-node.service")
+                    .exists()
+            );
+        }
+    }
+
+    #[test]
     fn enabled_service_is_verified_and_linger_is_only_queried() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
@@ -132,7 +181,11 @@ mod linux {
         command(home, "loginctl", r#"echo "$*" >> "$HOME/calls"; echo no"#);
         let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
         node.set_connected(true).unwrap();
-        let output = cli(home).arg("install").output().unwrap();
+        let output = cli(home)
+            .env("container", "docker")
+            .arg("install")
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("Device enrolled: test-box"));
@@ -142,6 +195,87 @@ mod linux {
         assert!(calls.contains("--user daemon-reload\n--user enable --now okou-node.service"));
         assert!(calls.lines().last().unwrap().starts_with("show-user "));
         assert!(!calls.contains("enable-linger"));
+    }
+
+    #[test]
+    fn login_screen_requires_an_explicit_yes_on_a_supported_terminal() {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        for (session, answer, sudo, enabled) in [
+            ("greeter", "yes", Some(0), true),
+            ("user", "y", Some(0), true),
+            ("greeter", "", Some(0), false),
+            ("greeter", "n", Some(0), false),
+            ("greeter", "yes", Some(1), false),
+            ("greeter", "yes", None, false),
+            ("wayland-greeter", "yes", Some(0), false),
+            ("noninteractive", "yes", Some(0), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let path = enrolled(home);
+            let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
+            node.set_connected(true).unwrap();
+            command(
+                home,
+                "systemctl",
+                r#"echo "$*" >> "$HOME/calls"
+case "$1" in show) echo gdm.service;; esac"#,
+            );
+            command(home, "id", "echo 126");
+            command(
+                home,
+                "loginctl",
+                r#"case "$1" in
+show-seat) echo c1;;
+show-session) echo Class="$CLASS"; echo Type="$DISPLAY_TYPE";;
+show-user) echo yes;;
+esac"#,
+            );
+            if let Some(status) = sudo {
+                command(
+                    home,
+                    "sudo",
+                    &format!(r#"/bin/cat > "$HOME/bundle"; exit {status}"#),
+                );
+            }
+            let tty = nix::pty::openpty(None, None).unwrap();
+            let mut terminal = fs::File::from(tty.master);
+            writeln!(terminal, "{answer}").unwrap();
+            let mut install = cli(home);
+            install
+                .arg("install")
+                .env("CLASS", if session == "user" { "user" } else { "greeter" })
+                .env(
+                    "DISPLAY_TYPE",
+                    if session == "wayland-greeter" {
+                        "wayland"
+                    } else {
+                        "x11"
+                    },
+                )
+                .stdin(Stdio::from(tty.slave.try_clone().unwrap()));
+            if session != "noninteractive" {
+                install.stderr(Stdio::from(tty.slave));
+            }
+            let out = install.output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            assert!(String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+            let bundle = home.join("bundle");
+            assert_eq!(bundle.exists(), enabled || sudo == Some(1), "{session}");
+            let calls = fs::read_to_string(home.join("calls")).unwrap();
+            if enabled {
+                let files: [String; 3] =
+                    serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
+                assert_eq!(files[0], include_str!("../src/node/screen.py"));
+                assert_eq!(files[1], include_str!("../linux/okou-gdm-screen@.service"));
+                assert_eq!(files[2], include_str!("../linux/okou-gdm-screen.socket"));
+                assert!(calls.contains("--user restart okou-node.service"));
+            } else {
+                assert!(calls.contains("--user enable --now okou-node.service"));
+            }
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ name, it does not merely observe an error: it changes the operation's outcome.
 express operation state through loadables. Neither a non-HTTP operation nor an
 "optional" feature is, by itself, a reason to swallow an error.
 
-See [HTTP handling](../../../.claude/skills/ccstate/references/http.md),
+See [HTTP handling](../platform-ccstate.md#handling-api-responses),
 [Platform ccstate](../platform-ccstate.md), and [fallback policy](../../fallback.md).
 
 ## Misuse and Correct Alternatives

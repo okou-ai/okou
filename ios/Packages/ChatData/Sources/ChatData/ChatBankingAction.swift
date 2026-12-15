@@ -134,6 +134,7 @@ extension APIClient {
     }
     let body = try JSONEncoder().encode(
       Payload(accountIds: accountIDs, duration: duration.rawValue, purpose: purpose))
+    try await reverify()
     return try await request("/api/banking/workspace/grant", method: "POST", body: body)
   }
 

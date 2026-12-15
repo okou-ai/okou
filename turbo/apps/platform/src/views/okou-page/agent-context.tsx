@@ -8,9 +8,6 @@ import {
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
@@ -190,91 +187,6 @@ function LiveUsage({
   );
 }
 
-function LiveControls({
-  diagnostics,
-  runId,
-}: {
-  diagnostics: ChatPanelSignals["diagnostics"];
-  runId: string;
-}) {
-  const { t } = useTranslation();
-  const ms = useGet(millisecondFormat$);
-  const rtt = useGet(diagnostics.roundTrip$);
-  const signal = useGet(pageSignal$);
-  const [sending, steer] = useLoadableSet(diagnostics.steer$);
-  const [stopping, interrupt] = useLoadableSet(diagnostics.interrupt$);
-  if (rtt === null) {
-    return null;
-  }
-  return (
-    <div className="mt-2 space-y-2 border-t pt-2">
-      <div className="flex justify-between gap-2">
-        <span className="text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.roundTrip;
-          })}
-        </span>
-        {ms.format(rtt)}
-      </div>
-      <form
-        className="flex items-center gap-1"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const text = new FormData(form).get("instruction");
-          if (
-            typeof text !== "string" ||
-            !text.trim() ||
-            sending.state === "loading"
-          ) {
-            return;
-          }
-          detach(
-            steer(runId, text, signal),
-            Reason.DomCallback,
-            "Send a live follow-up",
-          );
-          form.reset();
-        }}
-      >
-        <input
-          className="w-36 min-w-0 flex-1 rounded-md border px-2 py-1"
-          required
-          name="instruction"
-          aria-label={t(($) => {
-            return $.agentContext.instruction;
-          })}
-          placeholder={t(($) => {
-            return $.agentContext.instruction;
-          })}
-        />
-        <Button type="submit" size="sm" disabled={sending.state === "loading"}>
-          {t(($) => {
-            return $.chat.actions.send;
-          })}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="quiet"
-          disabled={stopping.state === "loading"}
-          onClick={() => {
-            detach(
-              interrupt(runId, signal),
-              Reason.DomCallback,
-              "Interrupt the selected run",
-            );
-          }}
-        >
-          {t(($) => {
-            return $.chat.actions.stop;
-          })}
-        </Button>
-      </form>
-    </div>
-  );
-}
-
 export function ThinkingUsageRow({
   children,
   className,
@@ -284,11 +196,15 @@ export function ThinkingUsageRow({
   className: string;
   diagnostics: ChatPanelSignals["diagnostics"];
 }) {
+  const { t } = useTranslation();
   const runId = useGet(diagnostics.liveRunId$);
   const onOpenChange = useSet(diagnostics.openChange$);
   if (!runId) {
     return <div className={className}>{children}</div>;
   }
+  const title = t(($) => {
+    return $.agentContext.statsForNerds;
+  });
   return (
     <Popover key={runId} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -308,13 +224,14 @@ export function ThinkingUsageRow({
         {children}
       </PopoverTrigger>
       <PopoverContent
+        aria-label={title}
         align="start"
         side="bottom"
         sideOffset={8}
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
       >
+        <h2 className="mb-2 text-sm font-semibold">{title}</h2>
         <LiveUsage diagnostics={diagnostics} />
-        <LiveControls diagnostics={diagnostics} runId={runId} />
       </PopoverContent>
     </Popover>
   );

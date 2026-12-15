@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.SettledRunUsage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -18,6 +19,122 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageTest {
+    @Test
+    fun unrelatedChangesDoNotStartReadsOrSetRevisionsForUnopenedChats() = runTest {
+        val reads = mutableListOf<String>()
+        val store = usageStore { thread, _ ->
+            reads += thread
+            emptyMap()
+        }
+
+        store.invalidate()
+        val initial = showRun(store, "selected")
+        repeat(1_000) { store.invalidate("other-$it") }
+        runCurrent()
+        assertEquals(listOf("selected"), reads)
+        assertEquals(initial.revision, showRun(store, "other-0").revision)
+        assertEquals(initial.revision, showRun(store, "other-999").revision)
+        store.close()
+    }
+
+    @Test
+    fun targetedChangesExpireWithEvictedRunsButRefreshRetainedEmptyResults() = runTest {
+        var settled = false
+        val reads = mutableListOf<String>()
+        val store = usageStore { thread, _ ->
+            reads += thread
+            if (settled) mapOf("run" to usage(42)) else emptyMap()
+        }
+        val viewport = Any()
+
+        val chats = (1..2 * CHAT_THREAD_USAGE_RUN_LIMIT + 50).map { "chat-$it" }
+        for (chat in chats) {
+            showRun(store, chat, viewport)
+            store.hide(viewport)
+            store.invalidate(chat)
+        }
+        runCurrent()
+        assertEquals(chats, reads)
+
+        settled = true
+        val retained = chats[chats.lastIndex - 1]
+        store.historyChanged(retained, setOf("run"))
+        assertNull(store.state.value.results.getValue("run").usage)
+        assertEquals(usage(42), showRun(store, retained).usage)
+        store.invalidate(chats.first())
+        assertEquals(RunUsageResult(0L, usage(42)), showRun(store, chats.first()))
+        assertEquals(chats + retained + chats.first(), reads)
+        store.close()
+    }
+
+    @Test
+    fun historyPruningKeepsTheRevisionUntilTheLastDependentRunIsRemoved() = runTest {
+        var credits = 1L
+        val store = usageStore { _, ids -> ids.associateWith { usage(credits) } }
+        val viewport = Any()
+        store.historyChanged("chat", setOf("first", "second"))
+        store.show("chat", viewport, listOf("first", "second"))
+        runCurrent()
+        store.hide(viewport)
+        store.invalidate("chat")
+
+        credits = 2L
+        store.historyChanged("chat", setOf("second"))
+        store.show("chat", viewport, listOf("second"))
+        runCurrent()
+        assertEquals(usage(2), store.state.value.results.getValue("second").usage)
+
+        store.historyChanged("chat", emptySet())
+        store.historyChanged("chat", setOf("second"))
+        runCurrent()
+        assertEquals(RunUsageResult(0L, usage(2)), store.state.value.results["second"])
+        store.close()
+    }
+
+    @Test
+    fun targetedChangeSupersedesTheFirstReadBeforeAnyRunIsCached() = runTest {
+        val first = CompletableDeferred<Unit>()
+        val refresh = CompletableDeferred<Unit>()
+        var calls = 0
+        val store = usageStore { _, _ ->
+            val attempt = ++calls
+            if (attempt == 1) first.await() else refresh.await()
+            mapOf("run" to usage(attempt.toLong()))
+        }
+        store.historyChanged("chat", setOf("run"))
+        store.show("chat", Any(), listOf("run"))
+        runCurrent()
+        store.invalidate("chat")
+        first.complete(Unit)
+        runCurrent()
+        assertTrue(store.state.value.results.isEmpty())
+        refresh.complete(Unit)
+        runCurrent()
+        assertEquals(usage(2), store.state.value.results.getValue("run").usage)
+        store.close()
+    }
+
+    @Test
+    fun hidingTheOnlyPendingReadReleasesItsTargetedChange() = runTest {
+        val pending = CompletableDeferred<Unit>()
+        val store = usageStore { _, _ ->
+            pending.await()
+            mapOf("run" to usage(5))
+        }
+        val viewport = Any()
+        store.historyChanged("chat", setOf("run"))
+        store.show("chat", viewport, listOf("run"))
+        runCurrent()
+        store.invalidate("chat")
+        store.hide(viewport)
+        pending.complete(Unit)
+        runCurrent()
+
+        assertTrue(store.state.value.results.isEmpty())
+        assertEquals(RunUsageResult(0L, usage(5)), showRun(store, "chat"))
+        store.close()
+    }
+
     @Test
     fun visibleTerminatedRunsAreBatchedAndCacheIsScopedToTheirThread() = runTest {
         val visible = (1..CHAT_THREAD_USAGE_RUN_LIMIT + 2).map { "run-$it" }
@@ -209,6 +326,26 @@ class ConversationRunUsageTest {
         advanceUntilIdle()
         assertEquals(ConversationUsageSnapshot(), store.state.value)
     }
+
+    private fun TestScope.showRun(
+        store: ConversationRunUsageStore,
+        thread: String,
+        viewport: Any = Any(),
+    ): RunUsageResult {
+        store.historyChanged(thread, setOf("run"))
+        store.show(thread, viewport, listOf("run"))
+        runCurrent()
+        return store.state.value.results.getValue("run")
+    }
+
+    private fun TestScope.usageStore(service: ConversationRunUsageService) =
+        ConversationRunUsageStore(
+            service = service,
+            scope = this,
+            authorized = { true },
+            onFailure = { throw it },
+            onDenied = { _, error -> throw error },
+        )
 
     private fun usage(amount: Long) =
         SettledRunUsage(CanonicalInteger1, amount, "settled", emptyList())

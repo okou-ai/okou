@@ -13,7 +13,11 @@ REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
 UPDATES = "androidx.core.content.FileProvider"
 FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
 FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
-FIREBASE_INIT = "com.google.firebase.provider.FirebaseInitProvider"
+SDK_INIT_PROVIDERS = {
+    "com.google.firebase.provider.FirebaseInitProvider",
+    "io.sentry.android.core.SentryInitProvider",
+    "io.sentry.android.core.SentryPerformanceProvider",
+}
 
 
 def require(condition, message):
@@ -50,7 +54,7 @@ def audit(path, package):
         if component.tag not in {"activity", "activity-alias", "provider", "service", "receiver"}:
             continue
         name = component.get(A + "name")
-        require(name != FIREBASE_INIT, "FirebaseInitProvider must be removed from the merged manifest")
+        require(name not in SDK_INIT_PROVIDERS, f"{name} must be removed from the merged manifest")
         if name == FCM_SERVICE:
             require(not fcm_service_found, "Duplicate FCM messaging service")
             fcm_service_found = True

@@ -595,8 +595,12 @@ function ThreadBrowserSessionPanel({
   readonly thread: ChatPanelSignals;
 }) {
   const close = useSet(thread.sidebar.close$);
+  const fullscreen = useGet(thread.sidebar.fullscreen$);
+  const toggleFullscreen = useSet(thread.sidebar.toggleFullscreen$);
   return (
     <BrowserSessionSidebar
+      fullscreen={fullscreen}
+      onToggleFullscreen={toggleFullscreen}
       signals={thread.browserSessionSignals}
       onClose={close}
       overlay={<BrowserPresence thread={thread} />}

@@ -1,3 +1,4 @@
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -86,11 +87,12 @@ export interface ConfirmedConnectorConnection {
 
 const resolveConnectorPostConnectOptions$ = command(
   async (
-    { get },
+    { get, set },
     connectorSlug: ConnectorSlug,
     options: PostConnectOptions,
     signal: AbortSignal,
   ): Promise<PostConnectOptions> => {
+    await set(reverify$, signal);
     if (!options.useDefaultConnectorProjection) {
       return options;
     }

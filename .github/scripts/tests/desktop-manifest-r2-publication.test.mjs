@@ -94,11 +94,11 @@ async function fixture(t, options) {
   };
 }
 
-// Run cancellation before the concurrent cases so sibling AWS CLI processes
-// do not consume its deadline before the upload is ready.
+// Bound the whole scenario, but start the cancellation deadline only once
+// the real AWS CLI has reached the held PUT.
 test(
   "cancellation retires the owned upload without starting another write",
-  { timeout: 15_000 },
+  { timeout: 45_000 },
   async (t) => {
     const s3 = await fixture(t, { mode: "cancel" });
     const publication = s3.publish();
@@ -106,9 +106,15 @@ test(
       s3.currentPut,
       publication.then(() => assert.fail("Publisher exited before the upload")),
     ]);
-    publication.child.kill("SIGTERM");
-    await assert.rejects(publication, { code: 143 });
-    await s3.uploadClosed;
+    await t.test(
+      "terminate the publisher and close the upload",
+      { timeout: 15_000 },
+      async () => {
+        publication.child.kill("SIGTERM");
+        await assert.rejects(publication, { code: 143 });
+        await s3.uploadClosed;
+      },
+    );
     assert.deepEqual(s3.objects.get(currentKey), previous);
     assert.equal(
       s3.requests.filter(

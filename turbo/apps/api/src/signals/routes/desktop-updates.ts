@@ -139,32 +139,42 @@ const desktopUpdateUnavailable$ = command(
   },
 );
 
-const getDesktopReleasePage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+const redirectDesktopUpdate$ = command(
+  async (
+    { set },
+    args: {
+      readonly line: DesktopUpdateLine;
+      readonly route: string;
+      readonly load: (
+        line: Exclude<
+          DesktopUpdateLine,
+          typeof DESKTOP_UPDATE_LINE_LEGACY_OKOU
+        >,
+        signal: AbortSignal,
+      ) => Promise<string | null>;
+      readonly missingMessage: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (args.line === DESKTOP_UPDATE_LINE_LEGACY_OKOU) {
+      return notFound("This desktop update line is retired.");
+    }
     const loaded = await settleManifestLoad(
-      loadDesktopReleasePageUrl(
-        {
-          line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
-          ...get(releasePageParams$),
-        },
-        signal,
-      ),
+      args.load(args.line, signal),
       signal,
     );
     if (!loaded.ok) {
       return set(desktopUpdateUnavailable$, {
-        line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
-        route: desktopUpdatesContract.releasePage.path,
+        line: args.line,
+        route: args.route,
         unavailable: loaded.unavailable,
       });
     }
     const url = loaded.value;
     signal.throwIfAborted();
-
     if (!url) {
-      return notFound("No desktop release is available for this feed.");
+      return notFound(args.missingMessage);
     }
-
     return new Response(null, {
       status: 302,
       headers: {
@@ -175,39 +185,39 @@ const getDesktopReleasePage$ = command(
   },
 );
 
-const getDesktopDmgDownload$ = command(
+const getDesktopReleasePage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const loaded = await settleManifestLoad(
-      loadDesktopDmgDownloadUrl(
-        {
-          line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
-          ...get(dmgDownloadParams$),
+    const params = get(releasePageParams$);
+    return await set(
+      redirectDesktopUpdate$,
+      {
+        line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
+        route: desktopUpdatesContract.releasePage.path,
+        load: (line, loadSignal) => {
+          return loadDesktopReleasePageUrl({ line, ...params }, loadSignal);
         },
-        signal,
-      ),
+        missingMessage: "No desktop release is available for this feed.",
+      },
       signal,
     );
-    if (!loaded.ok) {
-      return set(desktopUpdateUnavailable$, {
+  },
+);
+
+const getDesktopDmgDownload$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const params = get(dmgDownloadParams$);
+    return await set(
+      redirectDesktopUpdate$,
+      {
         line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
         route: desktopUpdatesContract.dmgDownload.path,
-        unavailable: loaded.unavailable,
-      });
-    }
-    const url = loaded.value;
-    signal.throwIfAborted();
-
-    if (!url) {
-      return notFound("No desktop DMG is available for this feed.");
-    }
-
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: url,
-        "Cache-Control": "no-store",
+        load: (line, loadSignal) => {
+          return loadDesktopDmgDownloadUrl({ line, ...params }, loadSignal);
+        },
+        missingMessage: "No desktop DMG is available for this feed.",
       },
-    });
+      signal,
+    );
   },
 );
 
@@ -217,34 +227,18 @@ const getDesktopDmgDownload$ = command(
 const getProductDesktopReleasePage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { product, ...params } = get(productReleasePageParams$);
-    if (product === DESKTOP_UPDATE_LINE_LEGACY_OKOU) {
-      return notFound("This desktop update line is retired.");
-    }
-    const loaded = await settleManifestLoad(
-      loadDesktopReleasePageUrl({ line: product, ...params }, signal),
-      signal,
-    );
-    if (!loaded.ok) {
-      return set(desktopUpdateUnavailable$, {
+    return await set(
+      redirectDesktopUpdate$,
+      {
         line: product,
         route: desktopUpdatesContract.productReleasePage.path,
-        unavailable: loaded.unavailable,
-      });
-    }
-    const url = loaded.value;
-    signal.throwIfAborted();
-
-    if (!url) {
-      return notFound("No desktop release is available for this feed.");
-    }
-
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: url,
-        "Cache-Control": "no-store",
+        load: (line, loadSignal) => {
+          return loadDesktopReleasePageUrl({ line, ...params }, loadSignal);
+        },
+        missingMessage: "No desktop release is available for this feed.",
       },
-    });
+      signal,
+    );
   },
 );
 
@@ -354,34 +348,18 @@ const getProductDesktopAppcast$ = command(
 const getProductDesktopDmgDownload$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { product, ...params } = get(productDmgDownloadParams$);
-    if (product === DESKTOP_UPDATE_LINE_LEGACY_OKOU) {
-      return notFound("This desktop update line is retired.");
-    }
-    const loaded = await settleManifestLoad(
-      loadDesktopDmgDownloadUrl({ line: product, ...params }, signal),
-      signal,
-    );
-    if (!loaded.ok) {
-      return set(desktopUpdateUnavailable$, {
+    return await set(
+      redirectDesktopUpdate$,
+      {
         line: product,
         route: desktopUpdatesContract.productDmgDownload.path,
-        unavailable: loaded.unavailable,
-      });
-    }
-    const url = loaded.value;
-    signal.throwIfAborted();
-
-    if (!url) {
-      return notFound("No desktop DMG is available for this feed.");
-    }
-
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: url,
-        "Cache-Control": "no-store",
+        load: (line, loadSignal) => {
+          return loadDesktopDmgDownloadUrl({ line, ...params }, loadSignal);
+        },
+        missingMessage: "No desktop DMG is available for this feed.",
       },
-    });
+      signal,
+    );
   },
 );
 

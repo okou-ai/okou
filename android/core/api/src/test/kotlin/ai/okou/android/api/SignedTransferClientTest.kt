@@ -27,7 +27,7 @@ class SignedTransferClientTest {
                 transfers ->
                 transfers.upload(server.url("/upload"), "file".toRequestBody())
             }
-            assertEquals("file", server.takeRequest().body.readUtf8())
+            assertEquals("file", server.requireRequest().body.readUtf8())
         }
     }
 
@@ -40,7 +40,7 @@ class SignedTransferClientTest {
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val failure =
                     failure<SignedTransferHttpException> {
-                        transfers.download(server.url("/signed")) { it.readBytes() }
+                        val _ = transfers.download(server.url("/signed")) { it.readBytes() }
                     }
                 assertEquals(429, failure.status)
                 assertEquals(20L, failure.retryAfterSeconds())
@@ -107,8 +107,8 @@ class SignedTransferClientTest {
                     "bytes".encodeToByteArray(),
                     mapOf("Content-Type" to "text/plain", "x-amz-meta-file" to "fixture"),
                 )
-                val download = server.takeRequest()
-                val upload = server.takeRequest()
+                val download = server.requireRequest()
+                val upload = server.requireRequest()
                 for (request in listOf(download, upload)) {
                     assertNull(request.getHeader("Authorization"))
                     assertNull(request.getHeader("Cookie"))

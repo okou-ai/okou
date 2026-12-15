@@ -1159,10 +1159,9 @@ export function createRunsApi(context: TestContext) {
       return await resolveThreadRunOutcome(actor, events, runId);
     },
 
-    async readRunQueue(actor: ApiTestUser, computers = false) {
+    async readRunQueue(actor: ApiTestUser) {
       return await accept(
         runApp(context)(runsQueueContract).getQueue({
-          ...(computers ? { query: { computers: "1" } } : {}),
           headers: authenticate(context, actor),
         }),
         [200],

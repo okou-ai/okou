@@ -244,16 +244,10 @@ SH
       if .taskId != $id or .status != "completed" or .exitCode != 1 or
         .stdoutTruncated != false or .stderrTruncated != false then
         error("Unexpected ephemeral task envelope for guest-agent probe: status=\(.status), exitCode=\(.exitCode)")
-      elif .egress == null or .egress.requests != [] or .egress.requestsTruncated != false then
-        error("Unexpected egress summary when egress rules are empty: \(.egress)")
-      else . end |
-      (.stdout | fromjson) as $guest |
-      if ($guest | keys | sort) != ["failure", "provider", "snapshot", "status"] then
-        error("Guest subscription-usage JSON keys must match strict contract without schemaVersion: \($guest | keys)")
-      elif $guest.provider != "codex" or $guest.status != "error" or $guest.snapshot != null then
-        error("Expected classified error envelope from blocked preview probe: \($guest)")
-      elif ($guest.failure.code | type) != "string" or ($guest.failure.code | length) == 0 then
-        error("Expected non-empty failure code: \($guest.failure)")
+      elif .stdout != "" or .stderr != "" then
+        error("guest-agent subscription-usage probe must produce empty stdout/stderr: stdout=\(.stdout | @json), stderr=\(.stderr | @json)")
+      elif .egress == null or .egress.requests != [] or .egress.requestsTruncated != false or (.egress.deniedCount // 0) < 1 then
+        error("Expected blocked outbound probe attempt with empty allowed egress summary: \(.egress)")
       else true end
     ' <<<"$response" >/dev/null
 }

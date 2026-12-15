@@ -66,6 +66,7 @@ export const SETTINGS_SECTIONS = [
   "usage-records",
   "invoices",
   "wallet",
+  "access-history",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

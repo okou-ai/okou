@@ -336,14 +336,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             val ready = checkNotNull(model.uiState.value.ready)
             val settings = ready.settings
             val mail = checkNotNull(ready.actionCards?.mailDrafts)
-            val elicitation = checkNotNull(ready.actionCards?.elicitationActions)
+            val elicitation = checkNotNull(ready.actionCards.elicitationActions)
             assertEquals(0, reads.get())
 
             val request = elicitationFixtureRequest()
             settings.showConversation(true)
             mail.mountSwitches()
             mail.observeSwitches()
-            elicitation.mount(request)
             elicitation.activate(request)
             firstReadEntered.await()
             runCurrent()

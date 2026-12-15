@@ -33,6 +33,11 @@ const requestState$ = computed((get) => {
   return authenticateClerkSession(request.raw);
 });
 
+export const recentlyVerified$ = computed(async (get) => {
+  const { identity } = await get(requestState$);
+  return identity?.recentlyVerified === true;
+});
+
 export const clerkSessionAuth$: Computed<
   Promise<ClerkSessionAuthContext | null>
 > = computed(async (get): Promise<ClerkSessionAuthContext | null> => {

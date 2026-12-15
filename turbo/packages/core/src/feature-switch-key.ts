@@ -4,15 +4,13 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  SubscriptionPromotionCodes = "subscriptionPromotionCodes",
-  ChannelAppDownloads = "channelAppDownloads",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ComposerSkipFolders = "composerSkipFolders",
   ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",
+  OrgReverification = "orgReverification",
   AuditEvents = "auditEvents",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
@@ -32,7 +30,6 @@ export enum FeatureSwitchKey {
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
-  LiveAgentControl = "liveAgentControl",
   RealAgentInPreview = "_realAgentInPreview",
   MarkdownHtmlPreview = "markdownHtmlPreview",
   WorkflowRecap = "workflowRecap",
@@ -43,7 +40,7 @@ export enum FeatureSwitchKey {
   WechatIntegration = "wechatIntegration",
   WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
-  EphemeralSubscriptionUsage = "_ephemeralSubscriptionUsage",
+  SandboxSubscriptionUsage = "_sandboxSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",

@@ -14,6 +14,94 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1297.0](https://github.com/okou-ai/okou/compare/app-v0.1296.0...app-v0.1297.0) (2026-12-15)
+
+
+### Features
+
+* **app:** move access history into settings ([#56226](https://github.com/okou-ai/okou/issues/56226)) ([b57c53a](https://github.com/okou-ai/okou/commit/b57c53ac30bd7ec327863eb64d56b1049b552eac))
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+
+### Bug Fixes
+
+* **app:** fit the linux install command without scrollbars ([#56733](https://github.com/okou-ai/okou/issues/56733)) ([d6d6fd0](https://github.com/okou-ai/okou/commit/d6d6fd0783ed6a7dbb99eab9af00451416734667))
+* **app:** include shared computers in chat mentions ([#56728](https://github.com/okou-ai/okou/issues/56728)) ([64b3636](https://github.com/okou-ai/okou/commit/64b3636b16cc7e0161032dc9b3aacd53b3f85ff0))
+* **app:** match the credits menu skeleton to the quest list ([#56667](https://github.com/okou-ai/okou/issues/56667)) ([4420d9e](https://github.com/okou-ai/okou/commit/4420d9e6decb561b46f870cf890234c6d7a6dcc8))
+* **app:** move connection controls beside the desktop chat menu ([#56663](https://github.com/okou-ai/okou/issues/56663)) ([55d5a3c](https://github.com/okou-ai/okou/commit/55d5a3c3401ad5cba058ba0bfc40fca279dc7ce0))
+
+
+### Refactoring
+
+* **platform:** reuse active chat indicators on the computers page ([#56644](https://github.com/okou-ai/okou/issues/56644)) ([4cedf24](https://github.com/okou-ai/okou/commit/4cedf24291082934abb1aa550fb7d15c8136c1bd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.47.0
+    * @okouai/core bumped to 8.971.0
+    * @okouai/ui bumped to 1.29.33
+
+## [0.1296.0](https://github.com/okou-ai/okou/compare/app-v0.1295.0...app-v0.1296.0) (2026-12-15)
+
+
+### Features
+
+* **app:** add in-page fullscreen to the cloud browser sidebar ([#56600](https://github.com/okou-ai/okou/issues/56600)) ([77d26b5](https://github.com/okou-ai/okou/commit/77d26b58a494bcdb3fe723b2128e4fd425c53e6b))
+* **app:** enable composer tray categories for everyone ([#56605](https://github.com/okou-ai/okou/issues/56605)) ([09ad087](https://github.com/okou-ai/okou/commit/09ad087657e6df8d6645670297b6e5af3fadfd74))
+* **app:** show workflow overview with triggers and recap flow ([#56597](https://github.com/okou-ai/okou/issues/56597)) ([79d52dc](https://github.com/okou-ai/okou/commit/79d52dc7696f3d8f86dfa375dfa7dd785efd84a8))
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+
+### Bug Fixes
+
+* **app:** preserve scroll position when reopening chats with html previews ([#56590](https://github.com/okou-ai/okou/issues/56590)) ([dac127f](https://github.com/okou-ai/okou/commit/dac127fe23904f812b6b725d94536071f19503b9))
+* **app:** preview project deletion locally and reduce large test fixtures ([#56604](https://github.com/okou-ai/okou/issues/56604)) ([b8c5b13](https://github.com/okou-ai/okou/commit/b8c5b134f9a02d2abd0b17bc2ccf1bbd22eb5a73))
+
+
+### Refactoring
+
+* **platform:** always skip folders pasted or dropped into chat ([#56607](https://github.com/okou-ai/okou/issues/56607)) ([6fc5b2b](https://github.com/okou-ai/okou/commit/6fc5b2b9ac134a6898ded88aefa5201d3e1da184))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.46.0
+    * @okouai/core bumped to 8.970.0
+    * @okouai/ui bumped to 1.29.32
+
+## [0.1295.0](https://github.com/okou-ai/okou/compare/app-v0.1294.0...app-v0.1295.0) (2026-12-15)
+
+
+### Features
+
+* limit audit history to three recent events outside team plans ([#56569](https://github.com/okou-ai/okou/issues/56569)) ([cd24ee1](https://github.com/okou-ai/okou/commit/cd24ee123087bb67d26b098b1077eff1007a269b))
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Bug Fixes
+
+* **app:** make chat html preview backgrounds transparent by default ([#56563](https://github.com/okou-ai/okou/issues/56563)) ([63b46da](https://github.com/okou-ai/okou/commit/63b46da274bd19e1ec93cf07eef0c149ea5e4b87))
+* **app:** size credit expiry reminders to their content ([#56217](https://github.com/okou-ai/okou/issues/56217)) ([548d5e8](https://github.com/okou-ai/okou/commit/548d5e89291c294f5bb44835964c84bba4782600))
+
+
+### Refactoring
+
+* **platform:** keep the live usage popover read-only ([#56565](https://github.com/okou-ai/okou/issues/56565)) ([8a2e0e9](https://github.com/okou-ai/okou/commit/8a2e0e961e4ab4fe6d6b4ca2c167fd72a7e85786))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/ui bumped to 1.29.31
+
 ## [0.1294.0](https://github.com/okou-ai/okou/compare/app-v0.1293.0...app-v0.1294.0) (2026-12-15)
 
 

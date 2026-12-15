@@ -1,5 +1,44 @@
 # Changelog
 
+## [11.26.3](https://github.com/okou-ai/okou/compare/cli-v11.26.2...cli-v11.26.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **cli:** require next steps for web chat device and connector approvals ([#56677](https://github.com/okou-ai/okou/issues/56677)) ([416b8c3](https://github.com/okou-ai/okou/commit/416b8c3dd673898e8f66168508b20fb73cdb924f))
+* remove ably history polling from webrtc tunnel setup ([#56647](https://github.com/okou-ai/okou/issues/56647)) ([232006e](https://github.com/okou-ai/okou/commit/232006e1392e60dc92f778fc45d01fa87711b18f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.47.0
+    * @okouai/core bumped to 8.971.0
+    * @okouai/pi-agent-runtime bumped to 1.55.33
+
+## [11.26.2](https://github.com/okou-ai/okou/compare/cli-v11.26.1...cli-v11.26.2) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.46.0
+    * @okouai/core bumped to 8.970.0
+    * @okouai/pi-agent-runtime bumped to 1.55.32
+
+## [11.26.1](https://github.com/okou-ai/okou/compare/cli-v11.26.0...cli-v11.26.1) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/pi-agent-runtime bumped to 1.55.31
+
 ## [11.26.0](https://github.com/okou-ai/okou/compare/cli-v11.25.5...cli-v11.26.0) (2026-12-15)
 
 

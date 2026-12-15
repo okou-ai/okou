@@ -168,7 +168,7 @@ test("An empty Project composer keeps the default prompt in creation mode", asyn
   const create = within(cards).getByRole("region", { name: "Create" });
   click(await findFastControl("button", "Presentation", create));
   await expect(
-    screen.findByRole("radiogroup", { name: "Create" }),
+    screen.findByRole("heading", { name: "Presentation" }),
   ).resolves.toBeInTheDocument();
   expect(editor).toHaveAttribute(
     "placeholder",

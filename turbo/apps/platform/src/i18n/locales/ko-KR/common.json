@@ -34,13 +34,12 @@
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "instruction": "추가 지시",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "샌드박스 왕복 시간",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
+    "statsForNerds": "전문 통계",
     "title": "컨텍스트 사용률",
     "total": "총 토큰 수"
   },
@@ -97,7 +96,6 @@
         "works": "{{assistantName}}가(이) 작업하는 곳"
       },
       "rail": {
-        "audit": "감사",
         "workflows": "워크플로",
         "works": "작업"
       },
@@ -557,9 +555,9 @@
       "deviceCreated": "기기 추가됨",
       "deviceDeleted": "기기 삭제됨",
       "deviceRenamed": "기기 이름 변경됨",
-      "nodeAdded": "노드 추가됨",
-      "nodeRemoved": "노드 삭제됨",
-      "nodeShared": "노드 공유됨",
+      "nodeAdded": "컴퓨터 추가됨",
+      "nodeRemoved": "컴퓨터 제거됨",
+      "nodeShared": "컴퓨터 공유됨",
       "operationCompleted": "원격 작업 완료",
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
@@ -581,15 +579,15 @@
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
+    "description": "접근을 허용한 커넥터 권한, 계정, 기기입니다. 이 워크스페이스에서의 내 활동만 표시됩니다.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
       "accessBlocked": "비활성화됨",
+      "account": "계정",
       "actor": "수행자",
-      "ariaLabel": "감사 이벤트 세부 정보",
       "authMethod": "인증 방식",
       "changedFields": "변경된 필드",
-      "close": "이벤트 세부 정보 닫기",
       "conversation": "대화",
       "copyEventId": "이벤트 ID 복사",
       "copyRequestId": "요청 ID 복사",
@@ -597,18 +595,19 @@
       "copySessionId": "세션 ID 복사",
       "eventId": "이벤트 ID",
       "exitCode": "종료 코드",
+      "expired": "만료됨",
       "expiresAt": "{{date}}까지",
-      "occurredAt": "발생 시각",
+      "filterByRun": "이 실행으로 활동 필터링",
+      "manageConnector": "커넥터에서 관리",
+      "manageDevice": "기기 관리",
+      "occurredAt": "시간",
       "operation": "작업",
       "permission": "권한",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "권한",
       "reason": "사유",
       "request": "요청",
       "requestId": "요청 ID",
-      "resource": "리소스",
       "run": "실행",
-      "scopeNotice": "이 워크스페이스에서의 내 활동만 표시됩니다.",
       "sessionId": "세션 ID",
       "status": "상태",
       "technicalDetails": "기술 세부 정보"
@@ -632,19 +631,22 @@
       "conversation": "대화 {{id}}",
       "remoteDevice": "원격 기기"
     },
-    "inspectEventAriaLabel": "{{resource}}의 {{event}}",
+    "filters": {
+      "allEvents": "모든 이벤트",
+      "allResources": "모든 리소스",
+      "clearRunFilter": "실행 필터 지우기",
+      "deletedResourceOption": "{{name}} (삭제됨)",
+      "eventLabel": "이벤트",
+      "resourceLabel": "커넥터 또는 기기",
+      "runChip": "실행 {{id}}",
+      "timeRangeLabel": "기간",
+      "typeAriaLabel": "유형"
+    },
+    "loadMore": "더 불러오기",
     "outcomes": {
       "denied": "거부됨",
       "failure": "실패",
       "success": "성공"
-    },
-    "pagination": {
-      "loading": "이벤트 불러오는 중…",
-      "next": "다음",
-      "previous": "이전",
-      "rows": "행",
-      "rowsPerPage": "페이지당 행 수",
-      "showing": "{{start}}–{{end}} 표시 중"
     },
     "permissionActions": {
       "allow": "허용",
@@ -652,24 +654,34 @@
       "deny": "거부"
     },
     "states": {
-      "emptyDescription": "계정 변경 내역과 커넥터 및 원격 기기의 접근 권한 기록이 여기에 표시됩니다.",
-      "emptyFooter": "결과 없음",
-      "emptyTitle": "아직 보안 이벤트가 없습니다",
-      "errorDescription": "로그를 다시 불러와 주세요.",
-      "errorFooter": "로그를 사용할 수 없음",
-      "errorTitle": "보안 감사 로그를 불러올 수 없습니다",
-      "loadingFooter": "이벤트 불러오는 중…",
-      "noResultsTitle": "일치하는 이벤트가 없습니다",
-      "showAll": "모든 보안 이벤트 보기",
+      "clearFilters": "필터 지우기",
+      "emptyDescription": "계정이나 기기를 연결하거나 권한을 허용하면 여기에 표시됩니다.",
+      "emptyTitle": "아직 활동이 없습니다",
+      "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
+      "errorTitle": "활동을 불러올 수 없습니다",
+      "loading": "활동 불러오는 중…",
+      "noResultsDescription": "다른 기간이나 필터를 선택해 보세요.",
+      "noResultsTitle": "일치하는 활동 없음",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
     },
-    "title": "보안 감사 로그",
+    "tabs": {
+      "all": "전체 활동",
+      "connectors": "커넥터",
+      "remoteDevices": "원격 기기"
+    },
+    "timeRanges": {
+      "any": "전체 기간",
+      "last24Hours": "지난 24시간",
+      "last30Days": "지난 30일",
+      "last7Days": "지난 7일"
+    },
+    "title": "접근 권한 기록",
     "upgrade": {
       "action": "Team으로 업그레이드",
       "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
       "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
-      "title": "전체 감사 로그 보기"
+      "title": "전체 접근 권한 기록 보기"
     }
   },
   "auth": {
@@ -1628,6 +1640,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
+      "mentionComputersHint": "채팅, 프로젝트 및 컴퓨터 검색…",
       "mentionHint": "채팅과 프로젝트 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
@@ -2789,7 +2802,7 @@
     "mine": "내 컴퓨터",
     "noneShared": "공유받은 컴퓨터가 없습니다",
     "okou": "Okou 컴퓨터",
-    "one": "작업 하나당 컴퓨터 한 대 사용",
+    "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
     "others": "다른 멤버",
     "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
@@ -4894,7 +4907,6 @@
     "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "로컬 폴더(선택 사항)",
     "localFolderAccessActive": "액세스 활성",
     "localFolderNeedsAccess": "액세스 필요",
@@ -5004,6 +5016,7 @@
     "latency": "왕복 지연 시간",
     "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
+    "options": "데스크톱 옵션",
     "popout": "새 탭에서 열기",
     "received": "수신량",
     "release": "제어 중지",
@@ -5011,8 +5024,9 @@
     "sent": "송신량",
     "stats": "연결 통계",
     "title": "데스크톱",
-    "unsupported": "Okou Desktop을 업데이트하세요.",
+    "unsupported": "원격 데스크톱을 사용하려면 이 컴퓨터에서 Okou Node 또는 Okou Desktop을 업데이트하세요.",
     "upload": "업로드",
+    "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 데스크톱의 내용을 볼 수 있습니다.",
     "watching": "보기 전용"
   },
   "remoteDevices": {
@@ -5044,6 +5058,7 @@
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
     "devicePermissions": "기기 권한",
     "empty": "아직 원격 기기가 없습니다.",
+    "extendAccess": "액세스 연장",
     "fair": "보통",
     "fast": "원활",
     "fileAccessWarning": "파일 접근을 꺼도 명령어로 파일을 읽고 쓸 수 있습니다.",
@@ -5070,6 +5085,7 @@
     "onlyMe": "나만",
     "policy": "{{device}} 액세스, {{status}}",
     "quickAccess": "에이전트 접근 권한",
+    "removeReference": "참조 삭제",
     "rename": "이름 변경",
     "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
@@ -5092,6 +5108,7 @@
     "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "slow": "지연 높음",
     "specificMembers": "특정 멤버",
+    "taskHint": "이 컴퓨터에서 무엇을 할까요?",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
     "usage": {
@@ -5828,6 +5845,13 @@
         },
         "sectionTitle": "프로필"
       },
+      "security": {
+        "description": "마지막 인증 후 10분이 지나면 액세스를 허용하거나 터미널 또는 원격 데스크톱을 열기 전에 다시 인증해야 합니다.",
+        "sectionTitle": "보안",
+        "title": "민감한 작업 시 재인증 요구",
+        "upgrade": "Team으로 업그레이드",
+        "upgradeDescription": "Team으로 업그레이드하면 민감한 작업에 본인 인증을 요구할 수 있습니다."
+      },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
         "invitationAlreadyAccepted": "이미 수락한 초대입니다.",
@@ -6024,6 +6048,7 @@
     "take": "제어권 가져오기",
     "title": "터미널",
     "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요.",
+    "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 터미널의 내용을 볼 수 있습니다.",
     "watching": "보기 전용"
   },
   "workflows": {
@@ -6520,6 +6545,13 @@
         "slugTitle": "소문자, 숫자, 하이픈만 사용하세요"
       },
       "notFound": "워크플로를 찾을 수 없습니다.",
+      "overview": {
+        "flow": "흐름",
+        "showFewerSteps": "접기",
+        "showMoreSteps": "나머지 {{remaining}}단계 보기",
+        "tab": "개요",
+        "triggers": "트리거"
+      },
       "refineWith": "{{assistantName}}와 함께 다듬기",
       "sectionNavigation": "워크플로 상세 섹션",
       "visibility": {
@@ -6603,7 +6635,6 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
-      "recapVisualization": "시각화",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }
@@ -6710,7 +6741,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "{{displayName}}와(과) 다음 채널을 통해 연결됨",
       "title": "{{displayName}}가(이) 작동하는 곳"
     },
     "slack": {

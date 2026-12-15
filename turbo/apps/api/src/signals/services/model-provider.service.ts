@@ -176,6 +176,9 @@ export function prepareSubscriptionModelEnvironment(
   return {
     id: sourceId,
     subscriptionAccountId: accountId,
+    ...(source.identity.subscriptionUsageDue !== undefined
+      ? { subscriptionUsageDue: source.identity.subscriptionUsageDue }
+      : {}),
     type,
     credentialOwner: "member",
     environment,

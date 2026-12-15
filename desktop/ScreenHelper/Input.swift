@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// RFB uses X11 keysyms and framebuffer pixels. CGEvent uses virtual key
+/// The browser sends X11 keysyms and framebuffer pixels. CGEvent uses virtual key
 /// codes and global display points (including on Retina displays).
 final class Input {
   private let lock = NSLock()

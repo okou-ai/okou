@@ -2,20 +2,10 @@
 
 set -eu
 
-docker ps | grep vsc- | while read -r line; do
-    # Extract vm name from image name (2nd field)
-    image=$(echo "$line" | awk '{print $2}')
-    vm_name=$(echo "$image" | sed -E 's/vsc-([^-]+)-.*/\1/')
+docker ps --filter 'label=devcontainer.metadata' --format '{{.ID}}' | while read -r cid; do
+    vm_name=$(docker inspect --format '{{.Config.Hostname}}' "$cid")
 
-    # Extract port number
-    port=$(echo "$line" | ggrep -oP '0\.0\.0\.0:\K[0-9]+(?=->8443)')
-
-    # Extract creation time (between quoted string and "Up")
-    time=$(echo "$line" | gsed -E 's/.*…"[[:space:]]+([^[:space:]].*)[[:space:]]+Up.*/\1/')
-
-    # Construct URL
-    url="https://www.vm7.ai:${port}"
-
-    # Print result
-    printf "%-6s %-30s %s\n" "$vm_name" "$url" "$time"
+    port=$(docker port "$cid" 8443/tcp 2>/dev/null | head -n1)
+    [ -n "$port" ] || continue
+    printf "%-16s %s\n" "$vm_name" "https://app.vm7.ai:${port##*:}"
 done | sort -V

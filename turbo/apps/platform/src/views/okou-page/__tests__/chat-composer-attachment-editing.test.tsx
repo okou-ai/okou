@@ -18,7 +18,8 @@ import {
   ATTACHMENT_THREAD_ID,
   mockAttachmentChat,
 } from "./chat-attachment-test-helpers.ts";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
+import { reportPastedFileSize } from "../../../__tests__/pasted-text-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { captureTemplateSubmission } from "./template-submission-fixtures.ts";
@@ -387,17 +388,7 @@ test("composer-pasted-text-003 a file over five gigabytes falls back to sending 
   const { editor, user, sent } = await openComposer();
   await user.keyboard("{Control>}a{/Control}");
   const text = "p".repeat(10_001);
-  const original = Object.getOwnPropertyDescriptor(Blob.prototype, "size")?.get;
-  if (!original) {
-    throw new Error("Blob size getter missing");
-  }
-  vi.spyOn(Blob.prototype, "size", "get").mockImplementation(function (
-    this: Blob,
-  ) {
-    return this instanceof File && this.name === "Pasted text-1.txt"
-      ? 6 * 1024 ** 3
-      : Number(original.call(this));
-  });
+  reportPastedFileSize(6 * 1024 ** 3);
   await user.paste(text);
   await screen.findByText(/exceeds the 5 GB limit/);
   expect(editor.textContent).toBe(text);

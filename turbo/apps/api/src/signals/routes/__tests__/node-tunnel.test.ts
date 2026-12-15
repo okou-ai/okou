@@ -104,7 +104,7 @@ describe("node tunnel routes", () => {
       exp: ticketExp,
       access_exp: ticketExp,
       link: `relay:delegate:${grant.pipeId}`,
-      grant: { port: 16, webRtcToken: expect.any(String), exp: ticketExp },
+      grant: { port: 16, exp: ticketExp },
     });
     expect(ticketExp).toBeLessThanOrEqual(Math.floor(now() / 1000) + 300);
     const files = await accept(delegate("svc:fs"), [200]);
@@ -163,7 +163,7 @@ describe("node tunnel routes", () => {
     const capabilities = [
       "node.tunnel.v2",
       "node.resources.v1",
-      "node.screen.v1",
+      "node.screen.v2",
     ];
     const { hostId: connectionId } = await desktops.startComputerUseHost(
       owner,
@@ -297,8 +297,13 @@ describe("node tunnel routes", () => {
       `rtc-client:${owner.orgId}:${owner.userId}:${rtcSession}:${grant?.pipeId}`,
     );
     const capability = (token: string) => {
-      const jwt = object({ "x-ably-capability": string() }).parse(
-        decodeSegment(token.split(".")[1]),
+      const jwt = object({
+        "x-ably-capability": string(),
+        iat: number(),
+        exp: number(),
+      }).parse(decodeSegment(token.split(".")[1]));
+      expect(jwt.exp).toBeLessThanOrEqual(
+        Math.min(number().parse(grant?.exp), jwt.iat + 30),
       );
       return JSON.parse(jwt["x-ably-capability"]);
     };
@@ -310,6 +315,39 @@ describe("node tunnel routes", () => {
     });
   });
 
+  it("requires the paired video capability for desktop discovery and admission", async () => {
+    const owner = member();
+    const host = await createComputerUseBddApi(context).startComputerUseHost(
+      owner,
+      {
+        hostName: "Tunnel host",
+        supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
+      },
+    );
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    expect(directory.body.devices).toContainEqual(
+      expect.objectContaining({
+        desktopUpdateRequired: true,
+        connections: [
+          expect.objectContaining({
+            id: host.hostId,
+            supportsRemoteDesktop: false,
+          }),
+        ],
+      }),
+    );
+    const desktop = await accept(
+      nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
+        headers,
+        body: { connectionId: host.hostId },
+      }),
+      [409],
+    );
+    expect(desktop.body.error.code).toBe("HOST_UNSUPPORTED");
+  });
+
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
@@ -318,7 +356,7 @@ describe("node tunnel routes", () => {
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.webrtc.v1",
-        "node.screen.v1",
+        "node.screen.v2",
       ],
       localPort: 43_127,
     });
@@ -433,7 +471,6 @@ describe("node tunnel routes", () => {
     );
     expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
-    expect(pipe.body.webRtcToken).toBeTruthy();
     const wakes = publishedChannelMessages(
       context.mocks,
       computerUsePipeWakeEvent,
@@ -457,31 +494,6 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    const hostToken = object({ webRtcToken: string() }).parse(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
-        ?.payload,
-    ).webRtcToken;
-    const offer = `okou-rtc-${grant.pipeId}-offer`;
-    const answer = `okou-rtc-${grant.pipeId}-answer`;
-    const signaling = (token: string) => {
-      const claims = object({
-        "x-ably-capability": string(),
-        iat: number(),
-        exp: number(),
-      }).parse(decodeSegment(token.split(".")[1]));
-      expect(claims.exp).toBeLessThanOrEqual(
-        Math.min(grant.exp, claims.iat + 30),
-      );
-      return JSON.parse(claims["x-ably-capability"]);
-    };
-    expect(signaling(string().parse(grant.webRtcToken))).toStrictEqual({
-      [offer]: ["publish"],
-      [answer]: ["history"],
-    });
-    expect(signaling(hostToken)).toStrictEqual({
-      [offer]: ["history"],
-      [answer]: ["publish"],
-    });
     const desktopClaims = decodeSegment(authorization.ticket.split(".")[1]);
     expect(desktopClaims).toMatchObject({
       aud: nodeHost.hostId,
@@ -571,7 +583,7 @@ describe("node tunnel routes", () => {
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
+      supportedCapabilities: ["node.tunnel.v2", "node.screen.v2"],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };

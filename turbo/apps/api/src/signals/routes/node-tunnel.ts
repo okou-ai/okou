@@ -1,3 +1,7 @@
+import { reverificationDenied$ } from "../auth/reverification";
+import { sql } from "drizzle-orm";
+import { writeDb$ } from "../external/db";
+import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
 import {
   webTerminalEnabled$,
@@ -130,98 +134,80 @@ const resolveNodeAccess$ = command(
       purpose === "delegate"
         ? NODE_DELEGATE_CAPABILITY
         : NODE_TUNNEL_CAPABILITY;
-    if (
+    const isBrowserSession =
       auth.tokenType === "session" &&
-      requiredCapability !== NODE_DELEGATE_CAPABILITY
+      requiredCapability !== NODE_DELEGATE_CAPABILITY;
+    if (
+      !isBrowserSession &&
+      auth.tokenType !== "agent" &&
+      auth.tokenType !== "session"
     ) {
-      const access = await set(
-        resolveBrowserNodeAccess$,
-        {
-          orgId: auth.orgId,
-          userId: auth.userId,
-          targetHostId: connectionId,
-          terminal,
-          requiredCapability: NODE_TUNNEL_CAPABILITY,
-          services: services.length ? services : ["fs"],
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      switch (access.status) {
-        case "not_found": {
-          return {
-            status: "denied",
-            response: notFound("Remote Device connection not found"),
-          };
-        }
-        case "host_offline": {
-          return { status: "denied", response: hostOffline };
-        }
-        case "host_unsupported": {
-          return { status: "denied", response: hostUnsupported };
-        }
-        case "allowed": {
-          return {
-            status: "allowed",
-            hostId: access.hostId,
-            connectionGeneration: access.connectionGeneration,
-            ownerId: access.ownerId,
-            managed: access.managed,
-            services: services.length ? services : ["fs"],
-            webRtc: access.webRtc,
-            trickle: access.trickle,
-            maxTtlSeconds: undefined,
-            accessDeadline: undefined,
-            browser: true,
-            terminal,
-            ownerSession: access.ownerSession,
-            runId: null,
-          };
-        }
-      }
-    }
-
-    if (auth.tokenType !== "agent" && auth.tokenType !== "session") {
       return { status: "denied", response: deviceAccessRequired };
     }
-    const runId = auth.tokenType === "agent" ? auth.runId : null;
-    const targetHostId = connectionId.toLowerCase();
-    const access = await set(
-      resolveGrantedNodeAccess$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        runId,
-        terminal,
-        services,
-        targetHostId,
-        requiredCapability,
-      },
-      signal,
-    );
+    const effectiveServices =
+      isBrowserSession && services.length === 0 ? (["fs"] as const) : services;
+    const runId =
+      !isBrowserSession && auth.tokenType === "agent" ? auth.runId : null;
+    const access = isBrowserSession
+      ? await set(
+          resolveBrowserNodeAccess$,
+          {
+            orgId: auth.orgId,
+            userId: auth.userId,
+            targetHostId: connectionId,
+            terminal,
+            requiredCapability: NODE_TUNNEL_CAPABILITY,
+            services: effectiveServices,
+          },
+          signal,
+        )
+      : await set(
+          resolveGrantedNodeAccess$,
+          {
+            orgId: auth.orgId,
+            userId: auth.userId,
+            runId,
+            terminal,
+            services: effectiveServices,
+            targetHostId: connectionId.toLowerCase(),
+            requiredCapability,
+          },
+          signal,
+        );
     signal.throwIfAborted();
-    switch (access.status) {
-      case "not_authorized": {
-        return { status: "denied", response: deviceAccessRequired };
-      }
-      case "host_offline": {
-        return { status: "denied", response: hostOffline };
-      }
-      case "host_unsupported": {
-        return { status: "denied", response: hostUnsupported };
-      }
-      case "allowed": {
-        return {
-          ...access,
-          services,
-          maxTtlSeconds: access.maxTtlSeconds,
-          accessDeadline: access.accessDeadline,
-          browser: false,
-          runId,
-          terminal,
-        };
-      }
+    if (access.status === "not_found") {
+      return {
+        status: "denied",
+        response: notFound("Remote Device connection not found"),
+      };
     }
+    if (access.status === "not_authorized") {
+      return { status: "denied", response: deviceAccessRequired };
+    }
+    if (access.status === "host_offline") {
+      return { status: "denied", response: hostOffline };
+    }
+    if (access.status === "host_unsupported") {
+      return { status: "denied", response: hostUnsupported };
+    }
+    return {
+      status: "allowed",
+      hostId: access.hostId,
+      connectionGeneration: access.connectionGeneration,
+      ownerId: access.ownerId,
+      managed: access.managed,
+      services: effectiveServices,
+      webRtc: access.webRtc,
+      trickle: access.trickle,
+      maxTtlSeconds:
+        "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
+      accessDeadline:
+        "accessDeadline" in access ? access.accessDeadline : undefined,
+      browser: isBrowserSession,
+      terminal,
+      ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
+      runId,
+    };
   },
 );
 
@@ -259,6 +245,29 @@ function managedPort(access: NodeAccess) {
   );
 }
 
+function mapNodeTunnelServices(
+  services: readonly NodeTunnelService[] | undefined,
+): RemoteService[] {
+  return (
+    services?.map((service) => {
+      return serviceForScope[service];
+    }) ?? []
+  );
+}
+
+function hasDisallowedBrowserServices(
+  tokenType: string,
+  services: readonly NodeTunnelService[] | undefined,
+): boolean {
+  return (
+    tokenType !== "agent" &&
+    (services?.some((service) => {
+      return !isBrowserService(service);
+    }) ??
+      false)
+  );
+}
+
 const createTicketBody$ = bodyResultOf(nodeTunnelContract.createTicket);
 
 const createTicketInner$ = command(
@@ -271,12 +280,7 @@ const createTicketInner$ = command(
     }
 
     const auth = get(organizationAuthContext$);
-    if (
-      auth.tokenType !== "agent" &&
-      body.data.services.some((service) => {
-        return !isBrowserService(service);
-      })
-    ) {
+    if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
       return servicesNotAllowed;
     }
 
@@ -284,21 +288,19 @@ const createTicketInner$ = command(
       resolveNodeAccess$,
       body.data.connectionId,
       signal,
-      body.data.services.map((scope) => {
-        return serviceForScope[scope];
-      }),
+      mapNodeTunnelServices(body.data.services),
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
       return access.response;
     }
 
-    const runId = access.status === "allowed" ? access.runId : null;
+    const port = managedPort(access);
     const thread =
-      runId && !managedPort(access)
+      access.runId && !port
         ? await set(
             resolveRunThreadContext$,
-            { orgId: auth.orgId, userId: auth.userId, runId },
+            { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
             signal,
           )
         : null;
@@ -308,26 +310,19 @@ const createTicketInner$ = command(
       orgId: auth.orgId,
       userId: auth.userId,
       scope: body.data.services,
-      managedPort: managedPort(access),
+      managedPort: port,
       ownerSession: access.ownerSession === true,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
     // Only a browser opening the resource monitor needs a wake with its ticket.
+    const query = get(queryOf(nodeTunnelContract.createTicket));
     const pipe =
       access.browser &&
       body.data.services.length === 1 &&
       body.data.services[0] === "svc:resources" &&
-      get(queryOf(nodeTunnelContract.createTicket)).wake === "resources"
-        ? await set(
-            wakePipe$,
-            access,
-            {
-              rtcSession: get(queryOf(nodeTunnelContract.createTicket))
-                .rtcSession,
-            },
-            signal,
-          )
+      query.wake === "resources"
+        ? await set(wakePipe$, access, { rtcSession: query.rtcSession }, signal)
         : undefined;
     signal.throwIfAborted();
     if (pipe && pipe.status !== 200) {
@@ -341,7 +336,7 @@ const createTicketInner$ = command(
         ticketExp,
         nodeId: access.hostId,
         localPort: null,
-        ...(managedPort(access) ? { managed: true as const } : {}),
+        ...(port ? { managed: true as const } : {}),
         ...(thread ? { threadId: thread.threadId } : {}),
         ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
       },
@@ -359,15 +354,11 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const requested =
-    body.data.services?.map((service) => {
-      return serviceForScope[service];
-    }) ?? [];
   if (
-    get(organizationAuthContext$).tokenType !== "agent" &&
-    body.data.services?.some((service) => {
-      return !isBrowserService(service);
-    })
+    hasDisallowedBrowserServices(
+      get(organizationAuthContext$).tokenType,
+      body.data.services,
+    )
   ) {
     return servicesNotAllowed;
   }
@@ -375,7 +366,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveNodeAccess$,
     body.data.connectionId,
     signal,
-    requested,
+    mapNodeTunnelServices(body.data.services),
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -408,6 +399,43 @@ function pairedService(terminal: boolean) {
     if (!body.ok) {
       return body.response;
     }
+    const auth = get(organizationAuthContext$);
+    // The API observes pairing issuance, not subsequent RTC or relay activity.
+    const recordAccess = async (status: number) => {
+      if (auth.tokenType !== "session") {
+        return;
+      }
+      const event = auditEventSql({
+        orgId: auth.orgId,
+        userId: auth.userId,
+        type: "remote_device",
+        action: "connection.accessed",
+        outcome:
+          status === 200
+            ? "success"
+            : status === 403 || status === 404
+              ? "denied"
+              : "failure",
+        deviceId: body.data.connectionId,
+        connectionId: body.data.connectionId,
+        connectionKind: "desktop",
+        details: auditDetailsSql({
+          operation: terminal ? "terminal" : "remote_desktop",
+          status,
+        }),
+      });
+      await set(writeDb$).execute(sql`SELECT ${event}`);
+      signal.throwIfAborted();
+    };
+    if (auth.tokenType === "session") {
+      const denied = await get(reverificationDenied$);
+      signal.throwIfAborted();
+      if (denied) {
+        await recordAccess(denied.status);
+        signal.throwIfAborted();
+        return denied;
+      }
+    }
     const access = await set(
       resolveNodeAccess$,
       body.data.connectionId,
@@ -417,10 +445,11 @@ function pairedService(terminal: boolean) {
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
+      await recordAccess(access.response.status);
+      signal.throwIfAborted();
       return access.response;
     }
 
-    const auth = get(organizationAuthContext$);
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
     const ticket = signNodeTicket({
@@ -447,6 +476,8 @@ function pairedService(terminal: boolean) {
       { desktop: { ticketId, pairingKey }, rtcSession },
       signal,
     );
+    signal.throwIfAborted();
+    await recordAccess(pipe.status);
     signal.throwIfAborted();
     if (pipe.status !== 200) {
       return pipe;
@@ -484,17 +515,12 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveNodeAccess$,
     connectionId,
     signal,
-    services.map((scope) => {
-      return serviceForScope[scope];
-    }),
+    mapNodeTunnelServices(services),
     "delegate",
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;
-  }
-  if (access.status !== "allowed") {
-    return deviceAccessRequired;
   }
   const pipe = await set(wakePipe$, access, { delegated: true }, signal);
   signal.throwIfAborted();
@@ -614,7 +640,7 @@ const wakePipe$ = command(
           }
         : undefined;
     signal.throwIfAborted();
-    const rtc = access.webRtc
+    const rtc = realtime
       ? await createNodeWebRtcTokens(grant.pipeId, grant.exp, realtime)
       : undefined;
     signal.throwIfAborted();
@@ -680,6 +706,12 @@ const nodeTunnelAuth = {
   requiredCapability: "computer-use:shell:write",
 } as const;
 
+const sessionTunnelAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
+
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
   {
@@ -689,14 +721,7 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
     route: nodeTunnelContract.relayCity,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        accept: ["session"],
-      },
-      relayCityInner$,
-    ),
+    handler: authRoute(sessionTunnelAuth, relayCityInner$),
   },
   {
     route: nodeTunnelContract.createTicket,
@@ -708,14 +733,7 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   },
   {
     route: nodeTunnelContract.openDesktop,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        accept: ["session"],
-      },
-      openDesktopInner$,
-    ),
+    handler: authRoute(sessionTunnelAuth, openDesktopInner$),
   },
   {
     route: nodeTunnelContract.createPipe,

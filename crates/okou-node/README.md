@@ -47,6 +47,56 @@ to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
 `openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
 support. The node only spawns the helper for an authenticated session.
 
+### Optional X11 login screen on a dedicated Ubuntu workstation
+
+This requires GDM on seat0, a running X11 greeter on display `:0` and
+systemd with a lingering user manager. The Linux node advertises paired
+video before login when its account owns the private systemd socket.
+The socket activates a separate helper as `gdm`. The node stays under
+its normal account and never receives GDM's Xauthority.
+
+**Review sharing first.** All processes running as the selected account,
+including anyone with shell access, can view and control the greeter.
+Anyone authorized to control this node's desktop can interact with the
+login screen. Use a dedicated, trusted account on a single-user machine.
+Leave this disabled on multi-user or untrusted shared hosts.
+
+After installing the dependencies above, run `okou-node install` as the
+enrolled user in an interactive terminal. On a machine with GDM and sudo,
+the installer offers to enable remote access to the X11 login screen.
+Choose **yes** to authorize setup through sudo. The command installs
+the bundled helper and systemd units, limits the socket to your
+account, enables lingering and restarts the node. Restarting interrupts
+active node connections. The node continues running as your user.
+
+Press Enter to skip this step. Without sudo, on authorization failure,
+or during a noninteractive install, ordinary user service installation
+continues. Run `okou-node install` interactively later to opt in.
+`install --no-start` only writes the user service definition.
+An existing private socket for your account skips the prompt.
+
+A seat change closes the video stream. Reopen Desktop after login to
+pair with the enrolled user's active session. Other accounts are refused.
+The user manager must have the current graphical environment. A Wayland
+greeter is unsupported. The node still uses the portal for a logged-in
+Wayland session.
+
+If the dashboard requests an update, update the installed node and restart
+the resident service. The browser requires the v2 screen protocol. A worker
+update alone cannot change the resident process's advertised capabilities.
+
+To revoke login screen access, run
+`sudo systemctl disable --now okou-gdm-screen.socket` and restart the user
+service. Removing the user service alone leaves system-level access in
+place. Disable lingering only if no other services need it.
+
+Run the login screen tests on Ubuntu with the capture dependencies,
+`python3-dbus`, `dbus-daemon`, `xvfb` and `xauth` installed.
+
+```sh
+dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py
+```
+
 ## Delegated pipe (beta)
 
 An authorized Sandbox can stream a JWT to a trusted client on A. Set `B` to
@@ -79,8 +129,8 @@ Both nodes need delegation support. Older managed nodes support direct delegatio
 ## Install
 
 Run these commands on the target Mac or Linux machine as the account that
-will run the node. No root access is required. Use the browser link printed
-by `login` to authorize the device.
+will run the node. The ordinary user service needs no root access. Use the
+browser link printed by `login` to authorize the device.
 
 ```sh
 curl -fsSL https://node.okou.ai | sh
@@ -103,9 +153,13 @@ can have an installed service file while the process is stopped.
   installations. If logout stops the service, check
   `loginctl show-user "$USER" -p Linger`. Where permitted,
   `loginctl enable-linger "$USER"` keeps the user manager available after
-  logout and starts it at boot. The installer never changes this setting.
-- **No user manager** (for example Alpine, many containers or WSL without
-  systemd): use `~/.local/bin/okou-node run` in the foreground or supervise
+  logout and starts it at boot. Only the optional login screen setup enables lingering.
+- **Linux containers without a systemd user manager**: when `install` detects
+  a container, it starts the enrolled node in the foreground. It writes no
+  service file and stays attached until stopped. Keep the terminal open or
+  use `okou-node run` as the container command with the same configuration.
+- **Other hosts without a user manager** (for example WSL without systemd):
+  use `~/.local/bin/okou-node run` in the foreground or supervise
   that command with the environment's process manager. Keep the terminal
   open for a foreground run. Stop the foreground node before installing a
   background service.
@@ -146,8 +200,8 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 The official unpinned installer enables background updates for the user service.
 For older versions, stop the old foreground process or unload the old
 service before running `okou-node install`. Older processes cannot report
-their connection to the new CLI. Reinstalling does not force a running node
-to restart or release its connections. Pinned and custom-source
+their connection to the new CLI. Reinstalling preserves active connections
+unless you opt into login screen setup. Pinned and custom-source
 installations default to manual updates. Foreground runs never replace themselves.
 
 ```sh

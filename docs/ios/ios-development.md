@@ -238,10 +238,10 @@ event wording, useful context, severity, and privacy remain review decisions.
 ## Verification and Review
 
 Use [iOS testing](ios-testing.md) for production entry points, external fixtures,
-causal waits, isolation, and native acceptance. Use the [README](../../ios/README.md)
-for commands and [Swift checks](../../ios/AGENTS.md#swift-checks) for formatter
-and lint ownership. Keep existing safety rules; a new baseline, suppression, or
-excluded directory is not a repair.
+causal waits, isolation, and native acceptance. After Swift changes, run
+`bash ios/scripts/lint.sh` with the [pinned SwiftLint build](../../ios/README.md#swiftlint).
+Follow the [native lint rules](ios-lint.md) and leave formatting to `swift-format`.
+Fix findings at their source without new baselines, suppressions or exclusions.
 
 For an optimization, record a reproducible interaction, source revision,
 toolchain/runtime/device, fixture or data scope, and comparable before/after

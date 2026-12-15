@@ -123,14 +123,7 @@ internal fun ArtifactReadingPreviewFrame(
 ) {
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide) 32.dp else 20.dp
-    val feedback =
-        when (saveResult) {
-            ArtifactSaveResult.Saving -> R.string.artifact_saving
-            ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-            ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-            ArtifactSaveResult.Saved,
-            null -> null
-        }
+    val feedback = saveResult?.toMessageRes()
     CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(

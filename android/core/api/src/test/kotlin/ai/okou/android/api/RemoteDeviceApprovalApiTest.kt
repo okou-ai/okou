@@ -22,6 +22,29 @@ class RemoteDeviceApprovalApiTest {
     private val phoneId = "22222222-2222-4222-8222-222222222222"
 
     @Test
+    fun declinedReverificationStopsApprovalAfterCheckingPolicy() = runTest {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token(): String = "test-session"
+
+                override suspend fun reverify(required: suspend () -> Boolean) {
+                    check(required())
+                    throw IllegalArgumentException("cancelled")
+                }
+            }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
+            ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
+                .use { api ->
+                    val result = runCatching { api.approveRemoteConnection(threadId, deviceId) }
+                    assertEquals("cancelled", result.exceptionOrNull()?.message)
+                    assertEquals(1, server.requestCount)
+                    assertEquals("/api/org/reverification", server.requireRequest().path)
+                }
+        }
+    }
+
+    @Test
     fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() = runTest {
         MockWebServer().use { server ->
             val expiry = "2026-12-13T12:00:00.000Z"
@@ -131,7 +154,7 @@ class RemoteDeviceApprovalApiTest {
                     assertNull(phone.services)
                     assertNull(phone.resourcePolicy)
                 }
-            val recorded = server.takeRequest()
+            val recorded = server.requireRequest()
             assertEquals("GET", recorded.method)
             assertEquals("/api/remote-devices/directory", recorded.path)
             assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
@@ -159,7 +182,7 @@ class RemoteDeviceApprovalApiTest {
                     val device = api.approveRemoteConnection(threadId, deviceId)
                     assertEquals(RemoteDevice(deviceId, "Build Mac", true, expiry), device)
                 }
-            val recorded = server.takeRequest()
+            val recorded = server.requireRequest()
             assertEquals("POST", recorded.method)
             assertEquals("/api/chat-threads/$threadId/remote-connection-approval", recorded.path)
             assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
@@ -191,7 +214,7 @@ class RemoteDeviceApprovalApiTest {
                 .use { api ->
                     for ((target, wireValue) in cases) {
                         api.approveRemoteDeviceService(deviceId, target, threadId)
-                        val recorded = server.takeRequest()
+                        val recorded = server.requireRequest()
                         assertEquals("PUT", recorded.method)
                         assertEquals("/api/remote-devices/$deviceId/service-access", recorded.path)
                         assertEquals("Bearer test-token", recorded.getHeader("Authorization"))

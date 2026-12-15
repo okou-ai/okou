@@ -7,12 +7,11 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LivePageHost
-import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
@@ -328,26 +327,40 @@ internal fun WorkflowDetailHost(
         }
     }
 
-    LivePageHost(
-        WorkflowPage(route.id, editing.takeUnless { waitingForDetail }),
-        viewport,
-        modifier.fillMaxSize(),
-        predictiveBack =
-            if (cleanEditorBack) LivePredictiveBackSpec(WorkflowPage(route.id, null), ::exitEditor)
-            else null,
+    val activeEditor = editing.takeUnless { waitingForDetail }
+    val activeEditorKey = activeEditor?.draft?.pageKey
+    val backStack =
+        if (activeEditorKey != null) {
+            listOf(WorkflowPage(route.id, null), WorkflowPage(route.id, activeEditorKey))
+        } else {
+            listOf(WorkflowPage(route.id, null))
+        }
+
+    OkouNavDisplay(
+        backStack = backStack,
+        modifier = modifier.fillMaxSize(),
+        viewport = viewport,
+        onBack = if (cleanEditorBack) ::exitEditor else null,
         transition = { from, to ->
             when {
                 from.workflowId != to.workflowId -> null
-                from.editor == null && to.editor != null ->
+                from.editorPageKey == null && to.editorPageKey != null ->
                     WorkspacePageTransition(WorkspacePageDirection.Push)
-                from.editor != null && to.editor == null ->
+                from.editorPageKey != null && to.editorPageKey == null ->
                     WorkspacePageTransition(WorkspacePageDirection.Pop)
                 else -> null
             }
         },
-        contentKey = { it.workflowId to it.editor?.draft?.pageKey },
     ) { page ->
-        val editor = page.editor
+        val editor =
+            if (page.editorPageKey != null) {
+                retainLivePageContent(
+                    activeEditorKey == page.editorPageKey && route.id == page.workflowId,
+                    activeEditor,
+                )
+            } else {
+                null
+            }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
@@ -434,7 +447,7 @@ internal fun WorkflowDetailHost(
     }
 }
 
-private data class WorkflowPage(val workflowId: String?, val editor: WorkflowEditSession?)
+private data class WorkflowPage(val workflowId: String?, val editorPageKey: String?)
 
 private val WorkflowEdit.pageKey: String
     get() =
