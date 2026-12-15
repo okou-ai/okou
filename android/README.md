@@ -775,6 +775,36 @@ back, revert the cache change without modifying the shared R2 settings.
 Run `python3 android/scripts/gradle-cache.test.py`
 from the repository root with GNU tar and zstd for offline transfer tests.
 
+### Gradle Build Cache
+
+Only Android validation opts into cross-run task reuse with
+`OKOU_ANDROID_CI_BUILD_CACHE`. Gradle matches its own cache keys. Kotlin and
+Java compilation, KSP and cacheable Gradle work such as artifact transforms
+can be reused. Other tasks, including tests, lint and APK packaging, cannot
+load or store task results in this mode. Local, screenshot and signing builds
+keep their existing behavior.
+
+On a main push, `build` and `release-smoke` start with empty task stores.
+After their checks, each uploads one snapshot of hash-named files from
+`caches/build-cache-1` to the development bucket under
+`android-gradle-dependencies/build-v1/<debug|release>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
+The same 14-day lifecycle applies. Only after all jobs and native coverage
+pass does `ci-gate-android` save both SHA-256 values in Actions cache. A
+failed upload or gate leaves the previous pair in place. No job republishes
+restored entries.
+
+Eligible validation jobs use the trusted dependency helper and credentials
+to fetch one snapshot, Release for smoke and Debug for other jobs. The
+helper checks the independent digest before staging files. The limits are
+256 MiB compressed and 512 MiB expanded per snapshot. An absent, expired,
+invalid or unavailable snapshot leaves Gradle to build normally. Dependency
+and task cache misses are independent.
+
+After rollout, compare `Android Build Cache` bytes and times, compilation
+tasks marked `FROM-CACHE`, test counts, total runner minutes and gate P50/P90
+on similar changes. Include cold main uploads. Revert this integration if
+the overhead outweighs reuse. No bucket or credential changes are needed.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through
