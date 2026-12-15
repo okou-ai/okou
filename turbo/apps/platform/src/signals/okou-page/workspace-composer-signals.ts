@@ -56,10 +56,10 @@ const noOpEventAction$ = command(
 interface WorkspaceComposerOptions {
   readonly forward?: ChatForwardContext;
   /**
-   * A dialog composer sends from its own unsaved draft and keeps the current
-   * page, leaving the Agent's saved composer untouched.
+   * Dialog composers keep their own unsaved drafts. Only computer chats
+   * navigate to the new thread after sending.
    */
-  readonly inPlace?: boolean;
+  readonly dialog?: "stay" | "navigate";
   /** The initial Project for a page's new chat or an in-place fork. */
   readonly projectId?: string;
   /** Names the new thread instead of deriving its title from the message. */
@@ -85,9 +85,10 @@ function createSubmitMessage(
         return false;
       }
       signal.throwIfAborted();
-      const send = options.inPlace
-        ? sendNewThreadWithoutNavigation$
-        : sendNewThread$;
+      const send =
+        options.dialog === "stay"
+          ? sendNewThreadWithoutNavigation$
+          : sendNewThread$;
       const sent = await set(
         send,
         {
@@ -97,7 +98,7 @@ function createSubmitMessage(
           prompt: submission.prompt,
           generationTemplate: submission.generationTemplate,
           editorDocument: submission.editorDocument,
-          ...(options.inPlace ? { preserveWorkspaceDraft: true } : {}),
+          ...(options.dialog ? { preserveWorkspaceDraft: true } : {}),
           ...(options.forward ? { forward: options.forward } : {}),
           onOptimisticSend: options.onOptimisticSend
             ? (threadId) => {
@@ -124,7 +125,7 @@ function createComposerSignalsWithDraft(
 
   // The Project picker navigates, so an in-place composer only uses its
   // initial Project for creation without exposing that picker.
-  const project = options.inPlace
+  const project = options.dialog
     ? undefined
     : createComposerProjectSignals(options.projectId ?? null);
   const composer = createComposerSignals({
@@ -132,13 +133,13 @@ function createComposerSignalsWithDraft(
     connector,
     draft: {
       signals: workspaceDraft.draft,
-      load$: options.inPlace ? noOpAction$ : workspaceDraft.load$,
-      save$: options.inPlace ? noOpAction$ : workspaceDraft.queueDraftSync$,
+      load$: options.dialog ? noOpAction$ : workspaceDraft.load$,
+      save$: options.dialog ? noOpAction$ : workspaceDraft.queueDraftSync$,
     },
     eventSignals: createChatEventProjectionSignals(chatEvents$, chatEvents$),
     voiceDraftTarget: "new-chat",
     singleLineOnMobile: false,
-    forwardComposer: options.inPlace === true,
+    forwardComposer: Boolean(options.dialog),
     modelSelection$: chatPageModelSelection$,
     selectedModelOauthAvailable$: chatPageSelectedModelOauthAvailable$,
     setModelSelection$,
@@ -150,6 +151,12 @@ function createComposerSignalsWithDraft(
   return project ? { ...composer, project } : composer;
 }
 
+export function createComputerChatComposer() {
+  return createComposerSignalsWithDraft(createWorkspaceDraftSignals(), {
+    dialog: "navigate",
+  });
+}
+
 export function createForwardChatComposerSignals(
   forward: ChatForwardContext,
   onOptimisticSend: () => void,
@@ -157,7 +164,7 @@ export function createForwardChatComposerSignals(
 ) {
   return createComposerSignalsWithDraft(createWorkspaceDraftSignals(), {
     forward,
-    inPlace: true,
+    dialog: "stay",
     onOptimisticSend,
     projectId,
   });
@@ -172,7 +179,7 @@ export function createInPlaceChatComposerSignals(
   title: string,
 ) {
   return createComposerSignalsWithDraft(createWorkspaceDraftSignals(), {
-    inPlace: true,
+    dialog: "stay",
     onOptimisticSend,
     title,
   });

@@ -1,20 +1,16 @@
 import { command } from "ccstate";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { userTemplates } from "@okouai/db/schema/user-template";
-import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { createClerkReadContext } from "../external/clerk";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
-  publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForUserSafely,
-} from "../external/realtime";
-import {
-  parseUserTemplatePreviewAssetId,
+  USER_TEMPLATE_PREVIEW_ASSET_PREFIX,
   userTemplateCoverKeys,
   userTemplatePageKeys,
   userTemplatePreviewAssetId,
@@ -22,7 +18,6 @@ import {
   userTemplateSummary,
   type UserTemplateRow,
 } from "../services/user-template-data.service";
-import { deleteUserTemplate$ } from "../services/user-template-delete.service";
 import { publishUserTemplate$ } from "../services/user-template-publish.service";
 import { replaceUserTemplatePackage$ } from "../services/user-template-repackage.service";
 import { templateArtifactBucket } from "../services/private-artifact-storage.service";
@@ -32,23 +27,20 @@ import {
   resolvedTemplatePreviewAssets,
   resolveTemplateCoverUrl$,
   resolveTemplatePreviewAssets$,
-  type AccessibleTemplatePreviewAsset,
   type PresentationTemplatePreviewPresignedUrlRequest,
 } from "../services/system-storage-presigned-url-cache.service";
+import {
+  accessibleTemplatePreviewAssets,
+  deleteOwnedUserTemplate$,
+  publishTemplateCatalogChangedSafely,
+  resolveCatalogPreviewAssets$,
+  templatePreviewAssetsForRow,
+  templateReadAuth,
+  templateWriteAuth,
+  updateOwnedUserTemplateMetadata$,
+} from "../services/template-package.service";
 import { loadUserDisplayNames$ } from "../services/user-profile-directory.service";
 import type { RouteEntry } from "../route-entry";
-
-const templateReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
 
 /** Publishing is done by the reverse run, not by the browser session. */
 const templatePublishAuth = {
@@ -97,58 +89,15 @@ const findVisibleUserTemplate$ = command(
   },
 );
 
-async function publishUserTemplatesCatalogChangedSafely(
-  organizationVisible: boolean,
-  auth: { readonly orgId: string; readonly userId: string },
-) {
-  if (organizationVisible) {
-    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
-  } else {
-    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
-  }
-}
-
-/**
- * Presigned page URLs reuse the template-preview cache scope.
- *
- * The cache is keyed on the storage object — bucket, key, version and resolving
- * organization — and never on the row that points at it, and a user template's
- * pages are the same kind of object in the same bucket. A parallel scope would
- * duplicate the cache plumbing to produce identical URLs. The public asset id
- * is separate and does carry the row, which is what keeps the two tables' ids
- * from resolving against each other.
- */
-function userTemplatePreviewAsset(args: {
-  readonly row: UserTemplateRow;
-  readonly objectKey: string;
-  readonly orgId: string;
-}): AccessibleTemplatePreviewAsset {
-  const previewAssetId = userTemplatePreviewAssetId(
-    args.row.id,
-    args.objectKey,
-  );
-  const identity = parseUserTemplatePreviewAssetId(previewAssetId);
-  if (identity === null) {
-    throw new Error(`Invalid generated preview asset id: ${previewAssetId}`);
-  }
-  return {
-    previewAssetId,
-    request: {
-      bucket: templateArtifactBucket(args.objectKey),
-      objectKey: args.objectKey,
-      storageVersionId: identity.storageVersionId,
-      resolvedOrgId: args.orgId,
-      publicEndpoint: true,
-    },
-  };
-}
-
 function userTemplatePreviewAssetsForRow(args: {
   readonly row: UserTemplateRow;
   readonly orgId: string;
-}): readonly AccessibleTemplatePreviewAsset[] {
-  return userTemplateCoverKeys(args.row).map((objectKey) => {
-    return userTemplatePreviewAsset({ ...args, objectKey });
+}) {
+  return templatePreviewAssetsForRow({
+    prefix: USER_TEMPLATE_PREVIEW_ASSET_PREFIX,
+    templateId: args.row.id,
+    objectKeys: userTemplateCoverKeys(args.row),
+    orgId: args.orgId,
   });
 }
 
@@ -172,32 +121,6 @@ function userTemplateSourceRequest(args: {
     resolvedOrgId: args.orgId,
     publicEndpoint: true,
   };
-}
-
-function accessibleUserTemplatePreviewAssets(args: {
-  readonly rows: readonly UserTemplateRow[];
-  readonly previewAssetIds: readonly string[];
-  readonly orgId: string;
-}): readonly AccessibleTemplatePreviewAsset[] {
-  const rowById = new Map(
-    args.rows.map((row) => {
-      return [row.id, row];
-    }),
-  );
-  return [...new Set(args.previewAssetIds)].flatMap((previewAssetId) => {
-    const identity = parseUserTemplatePreviewAssetId(previewAssetId);
-    const row = identity ? rowById.get(identity.templateId) : undefined;
-    const objectKey = row
-      ? userTemplateCoverKeys(row).find((coverKey) => {
-          return (
-            userTemplatePreviewAssetId(row.id, coverKey) === previewAssetId
-          );
-        })
-      : undefined;
-    return identity === null || row === undefined || objectKey === undefined
-      ? []
-      : [userTemplatePreviewAsset({ row, objectKey, orgId: args.orgId })];
-  });
 }
 
 /**
@@ -238,19 +161,6 @@ const ownerDisplayNameFor$ = command(
   },
 );
 
-/** One cover URL, for the summary shapes that carry a cover and nothing else. */
-const coverUrlFor$ = command(
-  async (
-    { set },
-    args: { readonly row: UserTemplateRow; readonly orgId: string },
-  ): Promise<string | null> => {
-    return await set(
-      resolveTemplateCoverUrl$,
-      userTemplatePreviewAssetsForRow(args)[0],
-    );
-  },
-);
-
 const userTemplateSummaryResponse$ = command(
   async (
     { get, set },
@@ -261,17 +171,14 @@ const userTemplateSummaryResponse$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    const coverUrl = await set(coverUrlFor$, {
-      row: args.row,
-      orgId: auth.orgId,
-    });
+    const coverUrl = await set(
+      resolveTemplateCoverUrl$,
+      userTemplatePreviewAssetsForRow({ row: args.row, orgId: auth.orgId })[0],
+    );
     signal.throwIfAborted();
     const ownerDisplayName = await set(ownerDisplayNameFor$, args.row, signal);
     signal.throwIfAborted();
-    await publishUserTemplatesCatalogChangedSafely(
-      args.organizationVisible,
-      auth,
-    );
+    await publishTemplateCatalogChangedSafely(args.organizationVisible, auth);
     signal.throwIfAborted();
     return {
       status: 200 as const,
@@ -303,15 +210,10 @@ const publishInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.kind === "rejected") {
     return result.response;
   }
-  const row = await set(findVisibleUserTemplate$, result.templateId);
-  signal.throwIfAborted();
-  if (!row) {
-    throw new Error(`Published template not found: ${result.templateId}`);
-  }
   // A fresh template is private, so only its owner needs to learn about it.
   return await set(
     userTemplateSummaryResponse$,
-    { row, organizationVisible: false },
+    { row: result.row, organizationVisible: false },
     signal,
   );
 });
@@ -321,32 +223,21 @@ const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const rows = await set(listVisibleUserTemplates$);
   signal.throwIfAborted();
-  const previewAssetsByTemplateId = new Map(
-    rows.map((row) => {
-      return [
-        row.id,
-        userTemplatePreviewAssetsForRow({ row, orgId: auth.orgId }),
-      ] as const;
-    }),
-  );
-  const urlsByCacheKey = await set(
-    resolvePresentationTemplatePreviewPresignedUrls$,
-    {
-      requests: [...previewAssetsByTemplateId.values()].flatMap((assets) => {
-        return assets.map((asset) => {
-          return asset.request;
-        });
+  const resolvedByTemplateId = await set(resolveCatalogPreviewAssets$, {
+    assetsByTemplateId: new Map(
+      rows.map((row) => {
+        return [
+          row.id,
+          userTemplatePreviewAssetsForRow({ row, orgId: auth.orgId }),
+        ] as const;
       }),
-    },
-  );
+    ),
+  });
   signal.throwIfAborted();
   const ownerNames = await set(ownerDisplayNames$, rows, signal);
   signal.throwIfAborted();
   const catalog = rows.map((row) => {
-    const previewAssets = resolvedTemplatePreviewAssets(
-      previewAssetsByTemplateId.get(row.id) ?? [],
-      urlsByCacheKey,
-    );
+    const previewAssets = resolvedByTemplateId.get(row.id) ?? [];
     return {
       ...userTemplateSummary({
         row,
@@ -445,10 +336,12 @@ const resolvePreviewUrlsInner$ = command(
     signal.throwIfAborted();
     const assets = await set(
       resolveTemplatePreviewAssets$,
-      accessibleUserTemplatePreviewAssets({
+      accessibleTemplatePreviewAssets({
+        prefix: USER_TEMPLATE_PREVIEW_ASSET_PREFIX,
         rows,
         previewAssetIds: bodyResult.data.previewAssetIds,
         orgId: auth.orgId,
+        objectKeysForRow: userTemplateCoverKeys,
       }),
     );
     signal.throwIfAborted();
@@ -516,48 +409,21 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const db = set(writeDb$);
-  const whereOwner = and(
-    eq(userTemplates.id, params.templateId),
-    eq(userTemplates.orgId, auth.orgId),
-    eq(userTemplates.ownerUserId, auth.userId),
-  );
-  // PG17 RETURNING exposes only the updated row. Keep the existing lock in
-  // this dependent read so a concurrent edit cannot leave the prior visibility
-  // at the statement snapshot and miss an organization-to-private retraction.
-  const previous = db
-    .$with("previous_template")
-    .as(
-      db
-        .select({ id: userTemplates.id, visibility: userTemplates.visibility })
-        .from(userTemplates)
-        .where(whereOwner)
-        .for("update")
-        .limit(1),
-    );
-  const [mutation] = await db
-    .with(previous)
-    .update(userTemplates)
-    .set({
+  const mutation = await set(
+    updateOwnedUserTemplateMetadata$,
+    {
+      orgId: auth.orgId,
+      ownerUserId: auth.userId,
+      templateId: params.templateId,
       title: bodyResult.data.title,
       visibility: bodyResult.data.visibility,
-      // Sample after the dependent lock-read, since clients use updatedAt to
-      // reject older edit responses. A bound request time can predate a writer
-      // this statement waited for.
-      updatedAt: sql`timezone('UTC', clock_timestamp())`,
-      updatedBy: auth.userId,
-    })
-    .from(previous)
-    .where(and(whereOwner, eq(userTemplates.id, previous.id)))
-    .returning({
-      ...getTableColumns(userTemplates),
-      previousVisibility: previous.visibility,
-    });
-  signal.throwIfAborted();
+    },
+    signal,
+  );
   if (!mutation) {
     return templateNotFound(params.templateId);
   }
-  const { previousVisibility, ...row } = mutation;
+  const { row, previousVisibility } = mutation;
   // Either side of a visibility change has to reach the organization: making
   // a template private must retract it from members who can still see it.
   return await set(
@@ -578,7 +444,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const params = get(deleteParams$);
   const deleted = await set(
-    deleteUserTemplate$,
+    deleteOwnedUserTemplate$,
     {
       orgId: auth.orgId,
       ownerUserId: auth.userId,
@@ -589,7 +455,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  await publishUserTemplatesCatalogChangedSafely(
+  await publishTemplateCatalogChangedSafely(
     deleted.visibility === "organization",
     auth,
   );

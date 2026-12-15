@@ -11,6 +11,7 @@ import {
   ChatPageHeader,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
+import { DeviceReference } from "./device-reference.tsx";
 import { ProjectReference } from "../projects/project-reference.tsx";
 import {
   MessageShareMenu,
@@ -6028,7 +6029,9 @@ function UserMessageArtifactReference({
 
 function UserMessageFeedbackNote({
   note,
+  threadId,
 }: {
+  threadId: string;
   note: readonly FeedbackNotePart[];
 }) {
   const partOccurrences = new Map<string, number>();
@@ -6039,7 +6042,9 @@ function UserMessageFeedbackNote({
         const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
         partOccurrences.set(identity, occurrence);
         const key = `${identity}:${String(occurrence)}`;
-        return <UserMessageInlinePart key={key} part={part} />;
+        return (
+          <UserMessageInlinePart threadId={threadId} key={key} part={part} />
+        );
       })}
     </div>
   );
@@ -6136,9 +6141,11 @@ function userMessageFeedbackHeading(
 }
 
 function UserMessageFeedbackGroup({
+  threadId,
   parts,
   chatRunSourceTitle,
 }: {
+  threadId: string;
   parts: readonly UserMessageFeedbackRenderPart[];
   chatRunSourceTitle: string | undefined;
 }) {
@@ -6177,7 +6184,10 @@ function UserMessageFeedbackGroup({
                 <QuotedMathText text={renderPart.part.quote} />
               )}
             </blockquote>
-            <UserMessageFeedbackNote note={renderPart.part.note} />
+            <UserMessageFeedbackNote
+              threadId={threadId}
+              note={renderPart.part.note}
+            />
           </div>
         );
       })}
@@ -6192,7 +6202,13 @@ type UserMessageContentRenderPart = Exclude<
   }
 >;
 
-function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
+function UserMessageInlinePart({
+  part,
+  threadId,
+}: {
+  part: FeedbackNotePart;
+  threadId: string;
+}) {
   switch (part.type) {
     case "text": {
       return <PlainTextWithLinks text={part.text} chatThreadChips />;
@@ -6207,6 +6223,9 @@ function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
     }
     case "artifact": {
       return <UserMessageArtifactReference part={part} />;
+    }
+    case "remote_device": {
+      return <DeviceReference part={part} threadId={threadId} />;
     }
     case "project": {
       return (
@@ -6246,8 +6265,10 @@ function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
 
 function UserMessageView({
   document,
+  threadId,
   bodyParts,
 }: {
+  threadId: string;
   document: UserMessageRenderDocument;
   bodyParts: readonly UserMessageContentRenderPart[];
 }) {
@@ -6278,6 +6299,7 @@ function UserMessageView({
       }
       renderedParts.push(
         <UserMessageFeedbackGroup
+          threadId={threadId}
           key={`feedback:${String(index)}`}
           parts={feedbackParts}
           chatRunSourceTitle={chatRunSourceTitle}
@@ -6291,7 +6313,11 @@ function UserMessageView({
     partOccurrences.set(identity, occurrence);
     const key = `${identity}:${String(occurrence)}`;
     renderedParts.push(
-      <UserMessageInlinePart key={key} part={renderPart.part} />,
+      <UserMessageInlinePart
+        threadId={threadId}
+        key={key}
+        part={renderPart.part}
+      />,
     );
     index += 1;
   }
@@ -6397,7 +6423,11 @@ function UserMessageContent({
         {leading}
         <ChatUserMessageBubble>
           <div className="px-4 py-3">
-            <UserMessageView document={document} bodyParts={bodyParts} />
+            <UserMessageView
+              threadId={threadId}
+              document={document}
+              bodyParts={bodyParts}
+            />
           </div>
         </ChatUserMessageBubble>
       </div>

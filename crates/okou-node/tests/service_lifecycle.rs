@@ -81,12 +81,12 @@ mod linux {
             // A terminal response ends the foreground process after registration.
             let screen = api.mock(|when, then| {
                 when.path("/api/computer-use/hosts/register")
-                    .body_includes("node.screen.v1");
+                    .body_includes("node.screen.v2");
                 then.status(403);
             });
             let headless = api.mock(|when, then| {
                 when.path("/api/computer-use/hosts/register")
-                    .body_excludes("node.screen.v1");
+                    .body_excludes("node.screen.v2");
                 then.status(403);
             });
             cli(home.path())

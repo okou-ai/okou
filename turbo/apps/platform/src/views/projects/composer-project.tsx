@@ -77,7 +77,7 @@ function resolveLocalFolderDevice(
   };
 }
 
-function LocalFolderStatusDot({
+export function LocalFolderStatusDot({
   status,
 }: {
   readonly status: LocalFolderAccessStatus;

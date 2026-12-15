@@ -1307,7 +1307,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithText(error).assertDoesNotExist()
         val use = compose.onNodeWithTag("workflow_use").assertIsEnabled()
         use.pressEnter()
-        waitFor(error)
+        compose.waitForRetryError(error)
         val notice = compose.onNodeWithText(error).assertIsDisplayed().getUnclippedBoundsInRoot()
         val action = use.assertIsEnabled().assertIsFocused().getUnclippedBoundsInRoot()
         assertTrue(notice.bottom <= action.top)
@@ -1353,12 +1353,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         } finally {
             releaseDraft.countDown()
         }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodesWithText("Couldn’t open the new chat draft", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        compose.waitForRetryError(app.getString(R.string.workflow_draft_unavailable))
         use.assertIsEnabled()
         automations.assertIsFocused()
     }
@@ -2525,8 +2520,14 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val sendRecorded = CountDownLatch(1)
         val releaseSend = CountDownLatch(1)
         try {
+            val api = app.fixture.chats
             val started =
-                holdStartedChatDeletion(requested, releaseDelete) {
+                holdStartedChatDeletion(
+                    requested,
+                    releaseDelete,
+                    // A persisted first input would confirm the chat even with the receipt held.
+                    beforeChatRecorded = { api.setHistoryEvents(it, emptyList()) },
+                ) {
                     sendRecorded.countDown()
                     releaseSend.await()
                 }
@@ -2539,12 +2540,16 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 checkNotNull(session.uiState.value.ready).chats
             }
             compose.waitUntil(10_000) { sendRecorded.count == 0L }
-            compose.runOnIdle { chats.refreshList() }
-            compose.waitUntil(10_000) {
-                val id = started.get()
-                id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
-            }
             val chat = checkNotNull(started.get())
+            compose.runOnIdle { chats.refreshList() }
+            compose.waitUntil("workflow chat listed with its initial history loaded", 10_000) {
+                compose.runOnIdle {
+                    val history = chats.history.uiState.value
+                    chats.uiState.value.threads.any { it.id == chat } &&
+                        history.thread?.id == chat &&
+                        history.confirmation != null
+                }
+            }
             waitForTag("conversation")
             compose.onNodeWithTag("conversation").assertIsDisplayed()
             compose.onNodeWithContentDescription("Chat actions").assertDoesNotExist()
@@ -2572,6 +2577,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         requested: CountDownLatch,
         releaseDelete: CountDownLatch,
         failDetailRefresh: AtomicBoolean = AtomicBoolean(false),
+        beforeChatRecorded: (String) -> Unit = {},
         afterChatRecorded: () -> Unit = {},
     ): AtomicReference<String?> {
         val started = AtomicReference<String?>(null)
@@ -2589,6 +2595,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                             started.compareAndSet(null, it.jsonPrimitive.content)
                         } == true
                 } else false
+            if (recorded) beforeChatRecorded(checkNotNull(started.get()))
             when {
                 request.method == "DELETE" &&
                     started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
@@ -3150,7 +3157,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val error = app.getString(R.string.workflow_draft_unavailable)
         compose.onNodeWithTag("workflow_create").performClick()
-        waitFor(error)
+        compose.waitForRetryError(error)
 
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched-item")
         waitFor("No matching workflows")

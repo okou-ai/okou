@@ -40,7 +40,7 @@ public actor CommandExecutor {
   public func supportedCapabilities() async -> [String] {
     guard node.isAvailable, await node.isReady else { return [] }
     var capabilities = Self.capabilities
-    if await node.nativeScreenEnabled { capabilities.append("node.screen.v1") }
+    if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if await node.supportsTrickle { capabilities.append("node.webrtc.trickle.v1") }
     return capabilities
   }

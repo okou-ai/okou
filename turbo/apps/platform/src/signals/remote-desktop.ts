@@ -14,7 +14,7 @@ import {
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { onRef } from "./utils.ts";
+import { onRef, resetSignal } from "./utils.ts";
 
 export const standaloneDesktopId$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("desktop")).data;
@@ -59,6 +59,7 @@ export function createDesktopSignals() {
       );
     }),
   );
+  const resetSession$ = resetSignal();
   const mount$ = onRef(
     command(
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
@@ -127,11 +128,19 @@ export function createDesktopSignals() {
           return;
         }
         const expiresAt = issued.body.authorization.ticketExp * 1000;
+        const lifetime = set(resetSession$, signal);
         await runDesktopClient(
           { ...issued.body, rtc },
           __OKOU_APP_VERSION__,
           element,
-          signal,
+          {
+            lifetime,
+            stop() {
+              if (!lifetime.aborted) {
+                set(resetSession$, signal);
+              }
+            },
+          },
           (phase, client) => {
             update(now() >= expiresAt ? "expired" : phase, client);
           },

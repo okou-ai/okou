@@ -476,6 +476,30 @@ until native navigation opens the authoritative thread. Parallel targets cannot
 replace each other's handoff; late text before that handoff follows its created
 thread instead of becoming an unrelated new-chat draft.
 
+### Test wait check
+
+`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait)
+and its regression tests in the JVM-only `:checks` module. With the Android
+build environment configured, run just this check from the repository root.
+
+```bash
+bash android/scripts/gradle.sh :checks:test
+```
+
+The check uses the project's Kotlin compiler to parse syntax trees (PSI)
+in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
+the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
+`TimeUnit.SECONDS.sleep` (including other units). It also flags Compose idle
+waits in the same block after moving the rule's Activity to `STARTED`,
+`CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
+`val` aliases, using the last state in a chain of `moveToState` calls. A move
+to a dynamic state clears the known pause. Local functions and lambdas stored
+in local properties track lifecycle moves separately. A local declaration or
+explicit parameter can shadow a rule or scenario without changing the outer
+binding. The check visits calls in string templates and ignores literal text.
+It does not resolve types or follow control flow across blocks and helpers.
+Review those transitions manually.
+
 ### Saved-state policy
 
 `state/SavedUiState.kt` owns first-party Bundle metadata and both journal-backed
@@ -629,6 +653,8 @@ and emulator diagnostics captured during the run.
   confirmed chat-list storage, member preferences and the shared native theme.
   Plain business logic can stay
   free of Android UI types without needing a separate Gradle module.
+- `checks`: test source policies. The embedded Kotlin compiler stays on this
+  module's test classpath.
 - `scripts`: SDK setup, verification, shared-token synchronization and CI selection.
 
 [CCState principles on Android](../docs/android/android-ccstate.md) covers

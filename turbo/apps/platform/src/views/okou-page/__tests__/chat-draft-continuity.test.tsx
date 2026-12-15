@@ -1,3 +1,4 @@
+import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -425,7 +426,7 @@ async function newChat() {
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     server = {
-      draftUserMessage: body.draftUserMessage,
+      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     };
     return respond(204);
@@ -552,7 +553,7 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     saved.resolve({
-      draftUserMessage: body.draftUserMessage,
+      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     });
     return respond(204);

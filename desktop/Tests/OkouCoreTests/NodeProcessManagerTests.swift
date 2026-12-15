@@ -206,7 +206,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.setHostId(UUID().uuidString)
     XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
     let advertised = await executor.supportedCapabilities()
-    XCTAssertTrue(advertised.contains("node.screen.v1"))
+    XCTAssertTrue(advertised.contains("node.screen.v2"))
 
     for recording in [true, false] {
       await manager.updatePermissions(.object([
@@ -214,7 +214,7 @@ final class NodeProcessManagerTests: XCTestCase {
       ]))
       XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
       let capabilities = await executor.supportedCapabilities()
-      XCTAssertFalse(capabilities.contains("node.screen.v1"))
+      XCTAssertFalse(capabilities.contains("node.screen.v2"))
     }
     await manager.stop()
   }

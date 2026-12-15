@@ -127,7 +127,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(1, players.maxActiveCount)
 
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue(compose.runOnIdle { !player.isPlaying })
+        assertTrue(compose.runOnUiThread { !player.isPlaying })
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
     }

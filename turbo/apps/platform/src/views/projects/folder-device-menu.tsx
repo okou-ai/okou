@@ -18,6 +18,7 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
+  X,
   SlidersHorizontal,
   ArrowLeft,
   ChevronRight,
@@ -57,6 +58,9 @@ interface Props {
   readonly threadId: string | undefined;
   readonly connectionId: string;
   readonly path?: string;
+  readonly inline?: boolean;
+  readonly onRemove?: () => void;
+  readonly accessOnly?: boolean;
 }
 
 export function FolderDeviceMenu({
@@ -65,7 +69,11 @@ export function FolderDeviceMenu({
 }: Props & { readonly children: ReactNode }) {
   return (
     <Popover>
-      {props.path ? (
+      {props.inline || props.accessOnly ? (
+        <PopoverTrigger className="group inline-flex max-w-full rounded-md align-middle">
+          {children}
+        </PopoverTrigger>
+      ) : props.path ? (
         <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-lg p-1 hover:bg-state-hover data-[popup-open]:bg-state-hover">
           {children}
         </PopoverTrigger>
@@ -77,7 +85,7 @@ export function FolderDeviceMenu({
         </TooltipTrigger>
       )}
       <PopoverContent
-        side="top"
+        side={props.accessOnly ? "bottom" : "top"}
         align="start"
         sideOffset={5}
         className="w-64 max-w-[calc(100vw-1rem)] overflow-y-auto p-1"
@@ -94,6 +102,9 @@ function DeviceMenuContent({
   threadId,
   connectionId,
   path,
+  inline,
+  onRemove,
+  accessOnly,
 }: Props) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
@@ -101,9 +112,10 @@ function DeviceMenuContent({
   const open = useSet(openThreadRemote$);
   const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
-  const show = useSet(signals.show$);
+
   const time = useGet(signals.time$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebarEnabled = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = inline || sidebarEnabled;
   const paired = device.connections.find((c) => {
     return c.kind === "desktop" && c.id === connectionId;
   });
@@ -118,8 +130,6 @@ function DeviceMenuContent({
       className="min-w-0 flex-1"
     />
   );
-  const individual = device.services && !device.unifiedAccess;
-  const status = useAccessSummary(device, time);
   return (
     <div ref={mount}>
       {expiry}
@@ -153,7 +163,14 @@ function DeviceMenuContent({
           <div className="p-2">{identity}</div>
         )}
       </div>
-      {pane === "actions" ? (
+      {accessOnly ? (
+        <AccessChoices
+          accessOnly
+          signals={signals}
+          device={device}
+          time={time}
+        />
+      ) : pane === "actions" ? (
         <>
           {!offline && paired && (
             <div className="mb-1 border-b border-divider pb-1 empty:hidden">
@@ -174,40 +191,21 @@ function DeviceMenuContent({
               </NodeActions>
             </div>
           )}
-          {sidebar && device.services ? (
-            <Dialog>
-              <DialogTrigger
-                render={<PopoverItem disabled={!device.services.length} />}
-              >
-                <SlidersHorizontal />
+          <DevicePermissions
+            device={device}
+            signals={signals}
+            time={time}
+            dialog={Boolean(sidebar && !inline)}
+          />
+          {onRemove && (
+            <div className="mt-1 border-t border-divider pt-1">
+              <PopoverClose render={<PopoverItem />} onClick={onRemove}>
+                <X />
                 {t(($) => {
-                  return $.connectors.permissions.permissions;
+                  return $.remoteDevices.removeReference;
                 })}
-              </DialogTrigger>
-              <ServiceDialogContent device={device} />
-            </Dialog>
-          ) : (
-            <PopoverItem
-              disabled={device.services?.length === 0}
-              onClick={() => {
-                show(
-                  individual
-                    ? "services"
-                    : device.unifiedAccess
-                      ? "mac"
-                      : "device",
-                );
-              }}
-            >
-              <Clock />
-              {t(($) => {
-                return $.remoteDevices.quickAccess;
-              })}
-              <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                {status}
-              </span>
-              <ChevronRight />
-            </PopoverItem>
+              </PopoverClose>
+            </div>
           )}
         </>
       ) : (
@@ -217,27 +215,77 @@ function DeviceMenuContent({
   );
 }
 
+// The clicked row is disabled or removed when the pane changes. Keep the
+// popup as the keyboard owner so Escape dismisses only this layer.
+function focusAccessPopup(button: HTMLButtonElement) {
+  button
+    .closest<HTMLElement>('[data-slot="popover-content"]')
+    ?.focus({ preventScroll: true });
+}
+
+function DevicePermissions({
+  device,
+  signals,
+  time,
+  dialog,
+}: Pick<Props, "device" | "signals"> & {
+  readonly time: number;
+  readonly dialog: boolean;
+}) {
+  const { t } = useTranslation();
+  const show = useSet(signals.show$);
+  const status = useAccessSummary(device, time);
+  return dialog && device.services ? (
+    <Dialog>
+      <DialogTrigger
+        render={<PopoverItem disabled={!device.services.length} />}
+      >
+        <SlidersHorizontal />
+        {t(($) => {
+          return $.connectors.permissions.permissions;
+        })}
+      </DialogTrigger>
+      <ServiceDialogContent device={device} />
+    </Dialog>
+  ) : (
+    <PopoverItem
+      disabled={device.services?.length === 0}
+      onClick={(event) => {
+        focusAccessPopup(event.currentTarget);
+        show(accessPane(device));
+      }}
+    >
+      <Clock />
+      {t(($) => {
+        return $.remoteDevices.quickAccess;
+      })}
+      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+        {status}
+      </span>
+      <ChevronRight />
+    </PopoverItem>
+  );
+}
+
 const durations = [
   ["1h", 1],
   ["2h", 2],
   ["24h", 24],
   ["7d", 168],
 ] as const;
-function AccessChoices({
+function AccessBack({
   device,
   signals,
-  time,
-}: Pick<Props, "device" | "signals"> & { readonly time: number }) {
+  pending,
+}: Pick<Props, "device" | "signals"> & { readonly pending: boolean }) {
   const { t } = useTranslation();
   const pane = useGet(signals.pane$);
   const show = useSet(signals.show$);
-  const page = useGet(pageSignal$);
-  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
-  const back = (
+  return (
     <PopoverItem
       disabled={pending}
-      onClick={() => {
+      onClick={(event) => {
+        focusAccessPopup(event.currentTarget);
         show(
           pane === "services" || device.unifiedAccess || !device.services
             ? "actions"
@@ -251,13 +299,54 @@ function AccessChoices({
       })}
     </PopoverItem>
   );
+}
+function accessPane(device: RemoteDeviceDirectoryItem) {
+  return device.unifiedAccess ? "mac" : device.services ? "services" : "device";
+}
+
+function useAccessNavigation(
+  device: RemoteDeviceDirectoryItem,
+  signals: Props["signals"],
+  accessOnly: boolean | undefined,
+  pending: boolean,
+) {
+  const selected = useGet(signals.pane$);
+  const root = accessOnly && selected === "actions";
+  return {
+    pane: root ? accessPane(device) : selected,
+    back: root ? null : (
+      <AccessBack device={device} signals={signals} pending={pending} />
+    ),
+  };
+}
+
+function AccessChoices({
+  device,
+  signals,
+  time,
+  accessOnly,
+}: Pick<Props, "device" | "signals" | "accessOnly"> & {
+  readonly time: number;
+}) {
+  const { t } = useTranslation();
+  const show = useSet(signals.show$);
+  const page = useGet(pageSignal$);
+  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
+  const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
+  const { pane, back } = useAccessNavigation(
+    device,
+    signals,
+    accessOnly,
+    pending,
+  );
   if (pane === "services") {
     return (
       <>
         {back}
         {device.batchAccess && (
           <PopoverItem
-            onClick={() => {
+            onClick={(event) => {
+              focusAccessPopup(event.currentTarget);
               show("all");
             }}
           >
@@ -271,7 +360,8 @@ function AccessChoices({
           return (
             <PopoverItem
               key={policy.service}
-              onClick={() => {
+              onClick={(event) => {
+                focusAccessPopup(event.currentTarget);
                 show(policy.service);
               }}
             >
@@ -316,6 +406,38 @@ function AccessChoices({
   return (
     <>
       {back}
+      <AccessScope device={device} pane={pane} />
+      <DurationOptions
+        extendFrom={
+          accessOnly && allowed
+            ? (policy?.expiresAt ?? device.accessExpiresAt)
+            : null
+        }
+        time={time}
+        pending={pending}
+        allowed={allowed}
+        change={change}
+      />
+      {result.state === "hasError" && (
+        <p role="alert" className="px-2 py-1 text-xs text-destructive">
+          {t(($) => {
+            return $.remoteDevices.saveFailed;
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AccessScope({
+  device,
+  pane,
+}: Pick<Props, "device"> & {
+  readonly pane: RemoteServiceChange["service"] | "device";
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <div className="mb-1 border-b border-divider px-2 pb-1.5 text-xs text-muted-foreground">
         {pane === "device" || pane === "mac" || pane === "all"
           ? t(($) => {
@@ -330,16 +452,10 @@ function AccessChoices({
           })}
         </p>
       )}
-      <DurationOptions
-        time={time}
-        pending={pending}
-        allowed={allowed}
-        change={change}
-      />
-      {result.state === "hasError" && (
-        <p role="alert" className="px-2 py-1 text-xs text-destructive">
+      {pane === "mac" && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
           {t(($) => {
-            return $.remoteDevices.saveFailed;
+            return $.remoteDevices.macAccessScope;
           })}
         </p>
       )}
@@ -401,6 +517,7 @@ function accessChange(
 }
 
 function DurationOptions({
+  extendFrom,
   time,
   pending,
   allowed,
@@ -408,6 +525,7 @@ function DurationOptions({
 }: {
   readonly time: number;
   readonly pending: boolean;
+  readonly extendFrom: string | null | undefined;
   readonly allowed: boolean;
   readonly change: (
     value: (typeof durations)[number] | "always" | "revoke",
@@ -424,8 +542,15 @@ function DurationOptions({
         return (
           <PopoverItem
             key={value}
-            disabled={pending}
-            onClick={() => {
+            disabled={
+              pending ||
+              Boolean(
+                extendFrom &&
+                time + hours * 3_600_000 <= Date.parse(extendFrom),
+              )
+            }
+            onClick={(event) => {
+              focusAccessPopup(event.currentTarget);
               detach(change(duration), Reason.DomCallback);
             }}
           >
@@ -443,7 +568,8 @@ function DurationOptions({
       })}
       <PopoverItem
         disabled={pending}
-        onClick={() => {
+        onClick={(event) => {
+          focusAccessPopup(event.currentTarget);
           detach(change("always"), Reason.DomCallback);
         }}
       >
@@ -455,7 +581,8 @@ function DurationOptions({
         <PopoverItem
           className="text-destructive"
           disabled={pending}
-          onClick={() => {
+          onClick={(event) => {
+            focusAccessPopup(event.currentTarget);
             detach(change("revoke"), Reason.DomCallback);
           }}
         >

@@ -14,9 +14,9 @@ export type UserTemplateRow = typeof userTemplates.$inferSelect;
  * id spaces, so an asset id minted for one must never resolve against the
  * other while both exist.
  */
-const USER_TEMPLATE_PREVIEW_ASSET_PREFIX = "utp:";
+export const USER_TEMPLATE_PREVIEW_ASSET_PREFIX = "utp:";
 
-interface UserTemplatePreviewAssetIdentity {
+interface TemplatePreviewAssetIdentity {
   readonly templateId: string;
   readonly storageVersionId: string;
 }
@@ -31,26 +31,22 @@ export function userTemplateStorageVersionId(objectKey: string): string {
   return createHash("sha256").update(objectKey).digest("base64url");
 }
 
-/**
- * Give a rendered page a stable public identity without exposing its object
- * key. The hash follows the immutable page object if page order changes.
- */
-export function userTemplatePreviewAssetId(
+export function formatTemplatePreviewAssetId(
+  prefix: string,
   templateId: string,
   objectKey: string,
 ): string {
-  return `${USER_TEMPLATE_PREVIEW_ASSET_PREFIX}${templateId}:${userTemplateStorageVersionId(objectKey)}`;
+  return `${prefix}${templateId}:${userTemplateStorageVersionId(objectKey)}`;
 }
 
-export function parseUserTemplatePreviewAssetId(
+export function parseTemplatePreviewAssetId(
+  prefix: string,
   previewAssetId: string,
-): UserTemplatePreviewAssetIdentity | null {
-  if (!previewAssetId.startsWith(USER_TEMPLATE_PREVIEW_ASSET_PREFIX)) {
+): TemplatePreviewAssetIdentity | null {
+  if (!previewAssetId.startsWith(prefix)) {
     return null;
   }
-  const identity = previewAssetId.slice(
-    USER_TEMPLATE_PREVIEW_ASSET_PREFIX.length,
-  );
+  const identity = previewAssetId.slice(prefix.length);
   const separator = identity.indexOf(":");
   const templateId = identity.slice(0, separator);
   const storageVersionId = identity.slice(separator + 1);
@@ -62,6 +58,21 @@ export function parseUserTemplatePreviewAssetId(
     return null;
   }
   return { templateId, storageVersionId };
+}
+
+/**
+ * Give a rendered page a stable public identity without exposing its object
+ * key. The hash follows the immutable page object if page order changes.
+ */
+export function userTemplatePreviewAssetId(
+  templateId: string,
+  objectKey: string,
+): string {
+  return formatTemplatePreviewAssetId(
+    USER_TEMPLATE_PREVIEW_ASSET_PREFIX,
+    templateId,
+    objectKey,
+  );
 }
 
 /**

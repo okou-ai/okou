@@ -2733,6 +2733,7 @@ function restoreChatClipboardPayload({
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
+      part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||
       part.type === "feedback" ||

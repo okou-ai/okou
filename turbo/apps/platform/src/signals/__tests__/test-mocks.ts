@@ -653,7 +653,7 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         return mockClipboardWrite();
       },
       dedicatedWorker: (
-        respond: (message: unknown) => Promise<unknown>,
+        respond: Parameters<typeof mockDedicatedWorker>[0],
       ): void => {
         const signal = getSignal();
         restoreOnAbort(signal, mockDedicatedWorker(respond, signal));

@@ -86,10 +86,11 @@ pub(super) struct IdleSandboxMetadata {
     /// never used for scheduling affinity or original resource ownership.
     pub(super) native_generation_run_id: Option<RunId>,
     pub(super) guest_timezone_intent: GuestTimezoneIntent,
-    /// Local terminal timestamp for this parked sandbox.
+    /// Local completion time of the producing Run.
     ///
-    /// `None` is reserved for synthetic test entries and means the sandbox is not
-    /// advertised as reusable.
+    /// This stays `None` for blanks. For a new exact candidate, it is `None`
+    /// until finalization records the time. Heartbeat reuse entries require
+    /// both a source Run and a completion time.
     pub(super) last_completed_at: Option<String>,
 }
 
@@ -158,11 +159,16 @@ pub(super) enum HomePromotionPolicy {
     AbandonUnpublished(&'static str),
 }
 
-/// Active-owned sandbox after `Sandbox::park()` succeeds, before idle-pool
-/// ownership is accepted.
+/// A parked sandbox owned by the caller before idle pool admission.
 ///
-/// This state proves only same-reuse-key idle park. It does not imply clean
-/// cross-run reuse, snapshot readiness, or any broader sandbox correctness.
+/// An exact candidate carries a reuse key and the ID of the producing Run.
+/// A [blank](Self::blank) is identified by sandbox ID alone and has neither
+/// a reuse key nor a producing Run. The pool lists blanks in local status
+/// and omits them from the heartbeat's list of reusable sandboxes. Use
+/// [`reserve_blank`](super::IdlePool::reserve_blank) with a matching profile
+/// and device rate limits to reserve one.
+///
+/// Parking alone does not guarantee clean cross-run reuse or snapshot readiness.
 #[must_use = "parked idle candidates must be accepted by the idle pool or explicitly destroyed"]
 pub struct ParkedIdleCandidate {
     pub(super) resources: IdleSandboxResources,
@@ -215,6 +221,9 @@ impl ParkedIdleCandidate {
         self
     }
 
+    /// Wrap a tenant-free sandbox that the caller has already prepared and
+    /// parked. The caller must check that `Sandbox::park_for_blank_pool`
+    /// returned `SandboxParkOutcome::Reusable`.
     pub fn blank(
         sandbox: Box<dyn Sandbox>,
         factory: Arc<Box<dyn SandboxFactory>>,
