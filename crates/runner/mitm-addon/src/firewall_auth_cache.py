@@ -393,8 +393,6 @@ def _build_token_meta(
         token_meta["query"] = dict(payload.query)
     if payload.aws_sigv4 is not None:
         token_meta["aws_sigv4"] = payload.aws_sigv4
-    if payload.network_admission is not None:
-        token_meta["network_admission"] = payload.network_admission
     return token_meta
 
 

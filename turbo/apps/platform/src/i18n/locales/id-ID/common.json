@@ -664,7 +664,13 @@
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
     },
-    "title": "Log audit keamanan"
+    "title": "Log audit keamanan",
+    "upgrade": {
+      "action": "Tingkatkan ke Team",
+      "description": "Paket Anda hanya menampilkan 3 peristiwa terbaru.",
+      "memberHint": "Minta admin ruang kerja untuk meningkatkan paket ke Team.",
+      "title": "Lihat log audit lengkap"
+    }
   },
   "auth": {
     "documentTitles": {

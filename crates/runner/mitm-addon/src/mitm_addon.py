@@ -2353,7 +2353,7 @@ def _finish_response_handling(
     response_streaming.finalize_connector_response_state(flow)
     usage.report_connector_usage(flow, run_id)
 
-    handle_response_auth_failure(flow, proxy_log_path=proxy_log_path)
+    handle_response_auth_failure(flow)
 
     # Log HTTP error responses to the per-job proxy JSONL log.
     if flow.response and flow.response.status_code >= _HTTP_STATUS_ERROR_MIN:

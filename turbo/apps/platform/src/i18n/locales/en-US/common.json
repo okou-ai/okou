@@ -665,7 +665,13 @@
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
     },
-    "title": "Security audit log"
+    "title": "Security audit log",
+    "upgrade": {
+      "action": "Upgrade to Team",
+      "description": "Your plan shows only the 3 most recent events.",
+      "memberHint": "Ask a workspace admin to upgrade to Team.",
+      "title": "See the full audit log"
+    }
   },
   "auth": {
     "documentTitles": {

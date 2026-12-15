@@ -664,7 +664,13 @@
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
     },
-    "title": "セキュリティ監査ログ"
+    "title": "セキュリティ監査ログ",
+    "upgrade": {
+      "action": "Team にアップグレード",
+      "description": "現在のプランでは直近の 3 件のみ表示されます。",
+      "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
+      "title": "監査ログをすべて表示"
+    }
   },
   "auth": {
     "documentTitles": {

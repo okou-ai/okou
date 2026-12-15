@@ -2,6 +2,7 @@ import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-event
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsRoutes } from "../audit-events";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -94,6 +95,7 @@ describe("member connector permissions", () => {
   it("keeps each Slack approval together across one-row history pages", async () => {
     const orgId = `org_${randomUUID()}`;
     const owner = bdd.user({ orgId });
+    await publicPlanLifecycle(context, owner, "team").update("active");
     await connectSlack(owner);
     await updateFeatureSwitchesForUser(
       context,
