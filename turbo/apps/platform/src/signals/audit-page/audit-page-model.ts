@@ -4,9 +4,7 @@ import {
 } from "@okouai/api-contracts/validators/audit-events";
 import type {
   AuditAction,
-  AuditActorType,
   AuditEvent,
-  AuditOutcome,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
@@ -14,10 +12,7 @@ import { uuid } from "zod";
 
 export type AuditTypeFilter = "all" | AuditType;
 export type AuditActionFilter = "all" | AuditAction;
-export type AuditOutcomeFilter = "all" | AuditOutcome;
-export type AuditActorFilter = "all" | AuditActorType;
 export type AuditTimeRange = "any" | "24h" | "7d" | "30d";
-export type AuditPageSize = 25 | 50 | 100;
 
 type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
 
@@ -32,21 +27,19 @@ export interface AuditResourceOption extends AuditResourceSelection {
   readonly deleted: boolean;
 }
 
+// History lists only what a member allowed and the accounts and devices they
+// added or removed, so there is no outcome or actor to choose between.
 export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
-  readonly outcome: AuditOutcomeFilter;
-  readonly actorType: AuditActorFilter;
   readonly timeRange: AuditTimeRange;
   readonly resourceKey: string;
   readonly threadId: string | null;
   readonly runId: string | null;
-  readonly limit: AuditPageSize;
 }
 
-const DEFAULT_AUDIT_PAGE_SIZE: AuditPageSize = 25;
-
-export const AUDIT_PAGE_SIZES: readonly AuditPageSize[] = [25, 50, 100];
+/** Rows fetched per request; "Load more" appends the next page. */
+export const AUDIT_PAGE_LIMIT = 25;
 
 export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
   "any",
@@ -79,22 +72,6 @@ export function parseAuditActionFilter(
   return "all";
 }
 
-export function parseAuditOutcomeFilter(
-  value: string | null,
-): AuditOutcomeFilter {
-  if (value === "success" || value === "failure" || value === "denied") {
-    return value;
-  }
-  return "all";
-}
-
-export function parseAuditActorFilter(value: string | null): AuditActorFilter {
-  if (value === "user" || value === "agent" || value === "system") {
-    return value;
-  }
-  return "all";
-}
-
 function parseAuditTypeFilter(value: string | null): AuditTypeFilter {
   if (value === "connector" || value === "remote_device") {
     return value;
@@ -105,13 +82,10 @@ function parseAuditTypeFilter(value: string | null): AuditTypeFilter {
 export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   type: "all",
   action: "all",
-  outcome: "all",
-  actorType: "all",
   timeRange: "any",
   resourceKey: "all",
   threadId: null,
   runId: null,
-  limit: DEFAULT_AUDIT_PAGE_SIZE,
 });
 
 export function actionsForAuditType(
@@ -190,16 +164,6 @@ function parseTimeRange(value: string | null): AuditTimeRange {
   return "any";
 }
 
-function parsePageSize(value: string | null): AuditPageSize {
-  if (value === "50") {
-    return 50;
-  }
-  if (value === "100") {
-    return 100;
-  }
-  return 25;
-}
-
 function parseOptionalUuid(value: string | null): string | null {
   if (!value) {
     return null;
@@ -215,8 +179,6 @@ export function parseAuditFilterSearchParams(
   const action = isActionCompatibleWithType(rawAction, type)
     ? rawAction
     : "all";
-  const outcome = parseAuditOutcomeFilter(params.get("outcome"));
-  const actorType = parseAuditActorFilter(params.get("actor"));
 
   const rawResource = params.get("resource") ?? "all";
   const resourceKey =
@@ -229,56 +191,17 @@ export function parseAuditFilterSearchParams(
   return {
     type,
     action,
-    outcome,
-    actorType,
     timeRange: parseTimeRange(params.get("range")),
     resourceKey,
     threadId: parseOptionalUuid(params.get("threadId")),
     runId: parseOptionalUuid(params.get("runId")),
-    limit: parsePageSize(params.get("limit")),
   };
-}
-
-export function buildAuditFilterSearchParams(
-  filters: AuditFilters,
-): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filters.type !== "all") {
-    params.set("type", filters.type);
-  }
-  if (filters.action !== "all") {
-    params.set("action", filters.action);
-  }
-  if (filters.outcome !== "all") {
-    params.set("outcome", filters.outcome);
-  }
-  if (filters.actorType !== "all") {
-    params.set("actor", filters.actorType);
-  }
-  if (filters.timeRange !== "any") {
-    params.set("range", filters.timeRange);
-  }
-  if (filters.resourceKey !== "all") {
-    params.set("resource", filters.resourceKey);
-  }
-  if (filters.threadId) {
-    params.set("threadId", filters.threadId);
-  }
-  if (filters.runId) {
-    params.set("runId", filters.runId);
-  }
-  if (filters.limit !== DEFAULT_AUDIT_PAGE_SIZE) {
-    params.set("limit", String(filters.limit));
-  }
-  return params;
 }
 
 export function hasActiveAuditFilters(filters: AuditFilters): boolean {
   return (
     filters.type !== "all" ||
     filters.action !== "all" ||
-    filters.outcome !== "all" ||
-    filters.actorType !== "all" ||
     filters.timeRange !== "any" ||
     filters.resourceKey !== "all" ||
     filters.threadId !== null ||

@@ -372,7 +372,6 @@
       },
       "navigation": {
         "artifacts": "Artifacts",
-        "audit": "Audit",
         "connectors": "Connectors",
         "settings": "Settings",
         "workflows": "Workflows",
@@ -839,9 +838,9 @@
       "deviceCreated": "Device added",
       "deviceDeleted": "Device deleted",
       "deviceRenamed": "Device renamed",
-      "nodeAdded": "Node added",
-      "nodeRemoved": "Node removed",
-      "nodeShared": "Node shared",
+      "nodeAdded": "Computer added",
+      "nodeRemoved": "Computer removed",
+      "nodeShared": "Computer shared",
       "operationCompleted": "Remote operation completed",
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
@@ -863,16 +862,15 @@
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Review your connector and remote device activity.",
+    "description": "Connector permissions, accounts and devices you've given access to. Only your activity in this workspace is shown.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
       "accessBlocked": "Disabled",
-      "actor": "Actor",
-      "ariaLabel": "Audit event details",
+      "account": "Account",
+      "actor": "Done by",
       "authMethod": "Auth method",
       "changedFields": "Changed fields",
-      "close": "Close event details",
       "conversation": "Conversation",
       "copyEventId": "Copy event ID",
       "copyRequestId": "Copy request ID",
@@ -880,19 +878,19 @@
       "copySessionId": "Copy session ID",
       "eventId": "Event ID",
       "exitCode": "Exit code",
+      "expired": "Expired",
       "expiresAt": "Until {{date}}",
       "filterByRun": "Filter activity by this run",
-      "occurredAt": "Occurred at",
+      "manageConnector": "Manage in Connectors",
+      "manageDevice": "Manage device",
+      "occurredAt": "Time",
       "operation": "Operation",
       "permission": "Permission",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permissions",
       "reason": "Reason",
       "request": "Request",
       "requestId": "Request ID",
-      "resource": "Resource",
       "run": "Run",
-      "scopeNotice": "Only your activity in this workspace is shown.",
       "sessionId": "Session ID",
       "status": "Status",
       "technicalDetails": "Technical details"
@@ -917,33 +915,23 @@
       "remoteDevice": "Remote device"
     },
     "filters": {
-      "allActors": "All actors",
       "allEvents": "All events",
       "allResources": "All resources",
-      "allResults": "All results",
-      "anyTime": "Any time",
       "clearRunFilter": "Clear run filter",
       "clearThreadFilter": "Clear conversation filter",
       "deletedResourceOption": "{{name}} (Deleted)",
-      "refresh": "Refresh history",
+      "eventLabel": "Event",
+      "resourceLabel": "Connector or device",
       "runChip": "Run {{id}}",
-      "showFilters": "Filters",
       "threadChip": "Conversation {{id}}",
-      "typeAriaLabel": "Audit type"
+      "timeRangeLabel": "Time range",
+      "typeAriaLabel": "Type"
     },
-    "inspectEventAriaLabel": "{{event}} on {{resource}}",
+    "loadMore": "Load more",
     "outcomes": {
       "denied": "Denied",
       "failure": "Failed",
       "success": "Succeeded"
-    },
-    "pagination": {
-      "loading": "Loading matching activity",
-      "next": "Next",
-      "previous": "Previous",
-      "rows": "Rows",
-      "rowsPerPage": "Rows per page",
-      "showing": "Showing {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "allow",
@@ -952,11 +940,12 @@
     },
     "states": {
       "clearFilters": "Clear filters",
-      "emptyDescription": "Your connector and remote device activity will appear here.",
+      "emptyDescription": "When you connect an account or device or allow a permission, it will appear here.",
       "emptyTitle": "No activity yet",
       "errorDescription": "Try again to load your activity. Your filters are saved.",
       "errorTitle": "Couldn’t load activity",
       "loading": "Loading activity…",
+      "noResultsDescription": "Try a different time range or filter.",
       "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
@@ -972,7 +961,7 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Activity history"
+    "title": "Access history"
   },
   "auth": {
     "documentTitles": {

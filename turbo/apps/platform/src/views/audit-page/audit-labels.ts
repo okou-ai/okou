@@ -152,7 +152,7 @@ function connectionActionLabel(
   }
 }
 
-export function auditActionFilterLabel(action: AuditAction): string {
+function auditActionFilterLabel(action: AuditAction): string {
   switch (action) {
     case "device.created": {
       return i18n.t(($) => {
@@ -206,6 +206,38 @@ export function auditActionFilterLabel(action: AuditAction): string {
     }
     default: {
       return otherActionLabel(action);
+    }
+  }
+}
+
+/**
+ * History lists a permission or access change only when something was
+ * allowed, so the event filter uses the same words as the rows it selects.
+ */
+export function auditFilterActionLabel(action: AuditAction): string {
+  switch (action) {
+    case "permission.changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.permissionGranted;
+      });
+    }
+    case "account.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.accountAccessAllowed;
+      });
+    }
+    case "device.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.deviceAccessApproved;
+      });
+    }
+    case "connection.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.connectionAccessAllowed;
+      });
+    }
+    default: {
+      return auditActionFilterLabel(action);
     }
   }
 }

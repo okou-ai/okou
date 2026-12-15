@@ -372,7 +372,6 @@
       },
       "navigation": {
         "artifacts": "आर्टिफ़ैक्ट्स",
-        "audit": "ऑडिट",
         "connectors": "कनेक्टर्स",
         "settings": "सेटिंग्स",
         "workflows": "वर्कफ़्लो",
@@ -839,9 +838,9 @@
       "deviceCreated": "डिवाइस जोड़ा गया",
       "deviceDeleted": "डिवाइस हटाया गया",
       "deviceRenamed": "डिवाइस का नाम बदला गया",
-      "nodeAdded": "नोड जोड़ा गया",
-      "nodeRemoved": "नोड हटाया गया",
-      "nodeShared": "नोड शेयर किया गया",
+      "nodeAdded": "कंप्यूटर जोड़ा गया",
+      "nodeRemoved": "कंप्यूटर हटाया गया",
+      "nodeShared": "कंप्यूटर साझा किया गया",
       "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
@@ -863,16 +862,15 @@
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
-    "description": "अपने कनेक्टर और रिमोट डिवाइस की गतिविधि देखें।",
+    "description": "कनेक्टर अनुमतियाँ, खाते और डिवाइस जिन्हें आपने एक्सेस दिया है। इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
       "accessBlocked": "अक्षम",
-      "actor": "कर्ता",
-      "ariaLabel": "ऑडिट ईवेंट विवरण",
+      "account": "खाता",
+      "actor": "किसके द्वारा",
       "authMethod": "प्रमाणीकरण विधि",
       "changedFields": "बदले गए फ़ील्ड",
-      "close": "ईवेंट विवरण बंद करें",
       "conversation": "बातचीत",
       "copyEventId": "ईवेंट ID कॉपी करें",
       "copyRequestId": "अनुरोध आईडी कॉपी करें",
@@ -880,19 +878,19 @@
       "copySessionId": "सत्र ID कॉपी करें",
       "eventId": "ईवेंट ID",
       "exitCode": "एग्ज़िट कोड",
+      "expired": "समाप्त",
       "expiresAt": "{{date}} तक",
       "filterByRun": "इस रन से गतिविधि फ़िल्टर करें",
+      "manageConnector": "कनेक्टर्स में प्रबंधित करें",
+      "manageDevice": "डिवाइस प्रबंधित करें",
       "occurredAt": "समय",
       "operation": "ऑपरेशन",
       "permission": "अनुमति",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "अनुमतियाँ",
       "reason": "कारण",
       "request": "अनुरोध",
       "requestId": "अनुरोध आईडी",
-      "resource": "संसाधन",
       "run": "रन",
-      "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
       "sessionId": "सत्र ID",
       "status": "स्थिति",
       "technicalDetails": "तकनीकी विवरण"
@@ -917,33 +915,23 @@
       "remoteDevice": "रिमोट डिवाइस"
     },
     "filters": {
-      "allActors": "सभी कर्ता",
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
-      "allResults": "सभी परिणाम",
-      "anyTime": "कभी भी",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
       "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
       "deletedResourceOption": "{{name}} (हटाया गया)",
-      "refresh": "इतिहास रीफ़्रेश करें",
+      "eventLabel": "इवेंट",
+      "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",
-      "showFilters": "फ़िल्टर",
       "threadChip": "बातचीत {{id}}",
-      "typeAriaLabel": "ऑडिट प्रकार"
+      "timeRangeLabel": "समय सीमा",
+      "typeAriaLabel": "प्रकार"
     },
-    "inspectEventAriaLabel": "{{resource}} पर {{event}}",
+    "loadMore": "और लोड करें",
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
       "success": "सफल"
-    },
-    "pagination": {
-      "loading": "मिलती गतिविधि लोड हो रही है",
-      "next": "अगला",
-      "previous": "पिछला",
-      "rows": "पंक्तियाँ",
-      "rowsPerPage": "प्रति पृष्ठ पंक्तियाँ",
-      "showing": "{{start}}–{{end}} दिखाया जा रहा है"
     },
     "permissionActions": {
       "allow": "अनुमति दें",
@@ -952,11 +940,12 @@
     },
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
-      "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
+      "emptyDescription": "जब आप कोई खाता या डिवाइस कनेक्ट करेंगे या कोई अनुमति देंगे, तो वह यहाँ दिखाई देगा।",
       "emptyTitle": "अभी कोई गतिविधि नहीं",
       "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
       "errorTitle": "गतिविधि लोड नहीं हो सकी",
       "loading": "गतिविधि लोड हो रही है…",
+      "noResultsDescription": "कोई दूसरी समय सीमा या फ़िल्टर आज़माएँ।",
       "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
@@ -972,7 +961,7 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "गतिविधि का इतिहास"
+    "title": "एक्सेस इतिहास"
   },
   "auth": {
     "documentTitles": {

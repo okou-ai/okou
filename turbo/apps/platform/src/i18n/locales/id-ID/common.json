@@ -372,7 +372,6 @@
       },
       "navigation": {
         "artifacts": "Artifact",
-        "audit": "Audit",
         "connectors": "Konektor",
         "settings": "Pengaturan",
         "workflows": "Alur kerja",
@@ -838,9 +837,9 @@
       "deviceCreated": "Perangkat ditambahkan",
       "deviceDeleted": "Perangkat dihapus",
       "deviceRenamed": "Nama perangkat diubah",
-      "nodeAdded": "Node ditambahkan",
-      "nodeRemoved": "Node dihapus",
-      "nodeShared": "Node dibagikan",
+      "nodeAdded": "Komputer ditambahkan",
+      "nodeRemoved": "Komputer dihapus",
+      "nodeShared": "Komputer dibagikan",
       "operationCompleted": "Operasi jarak jauh selesai",
       "permissionChanged": "Izin diperbarui",
       "requestCompleted": "Permintaan konektor selesai",
@@ -862,16 +861,15 @@
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
-    "description": "Tinjau aktivitas konektor dan perangkat jarak jauh Anda.",
+    "description": "Izin konektor, akun, dan perangkat yang telah kamu beri akses. Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
       "accessBlocked": "Dinonaktifkan",
-      "actor": "Pelaku",
-      "ariaLabel": "Detail peristiwa audit",
+      "account": "Akun",
+      "actor": "Dilakukan oleh",
       "authMethod": "Metode autentikasi",
       "changedFields": "Bidang yang diubah",
-      "close": "Tutup detail peristiwa",
       "conversation": "Percakapan",
       "copyEventId": "Salin ID peristiwa",
       "copyRequestId": "Salin ID permintaan",
@@ -879,19 +877,19 @@
       "copySessionId": "Salin ID sesi",
       "eventId": "ID peristiwa",
       "exitCode": "Kode keluar",
+      "expired": "Kedaluwarsa",
       "expiresAt": "Hingga {{date}}",
       "filterByRun": "Filter aktivitas berdasarkan run ini",
-      "occurredAt": "Terjadi pada",
+      "manageConnector": "Kelola di Konektor",
+      "manageDevice": "Kelola perangkat",
+      "occurredAt": "Waktu",
       "operation": "Operasi",
       "permission": "Izin",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Izin",
       "reason": "Alasan",
       "request": "Permintaan",
       "requestId": "ID permintaan",
-      "resource": "Sumber daya",
       "run": "Run",
-      "scopeNotice": "Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
       "sessionId": "ID sesi",
       "status": "Status",
       "technicalDetails": "Detail teknis"
@@ -916,33 +914,23 @@
       "remoteDevice": "Perangkat jarak jauh"
     },
     "filters": {
-      "allActors": "Semua pelaku",
       "allEvents": "Semua peristiwa",
       "allResources": "Semua sumber daya",
-      "allResults": "Semua hasil",
-      "anyTime": "Kapan saja",
       "clearRunFilter": "Hapus filter run",
       "clearThreadFilter": "Hapus filter percakapan",
       "deletedResourceOption": "{{name}} (Dihapus)",
-      "refresh": "Segarkan riwayat",
+      "eventLabel": "Peristiwa",
+      "resourceLabel": "Konektor atau perangkat",
       "runChip": "Run {{id}}",
-      "showFilters": "Filter",
       "threadChip": "Percakapan {{id}}",
-      "typeAriaLabel": "Jenis audit"
+      "timeRangeLabel": "Rentang waktu",
+      "typeAriaLabel": "Jenis"
     },
-    "inspectEventAriaLabel": "{{event}} pada {{resource}}",
+    "loadMore": "Muat lebih banyak",
     "outcomes": {
       "denied": "Ditolak",
       "failure": "Gagal",
       "success": "Berhasil"
-    },
-    "pagination": {
-      "loading": "Memuat aktivitas yang cocok",
-      "next": "Berikutnya",
-      "previous": "Sebelumnya",
-      "rows": "Baris",
-      "rowsPerPage": "Baris per halaman",
-      "showing": "Menampilkan {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "izinkan",
@@ -951,11 +939,12 @@
     },
     "states": {
       "clearFilters": "Hapus filter",
-      "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
+      "emptyDescription": "Saat kamu menghubungkan akun atau perangkat atau memberikan izin, catatannya akan muncul di sini.",
       "emptyTitle": "Belum ada aktivitas",
       "errorDescription": "Coba lagi untuk memuat aktivitas Anda. Filter Anda tetap tersimpan.",
       "errorTitle": "Tidak dapat memuat aktivitas",
       "loading": "Memuat aktivitas…",
+      "noResultsDescription": "Coba rentang waktu atau filter lain.",
       "noResultsTitle": "Tidak ada aktivitas yang cocok",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
@@ -971,7 +960,7 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat aktivitas"
+    "title": "Riwayat akses"
   },
   "auth": {
     "documentTitles": {

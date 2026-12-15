@@ -9,13 +9,11 @@ import { formatAuditDayHeading } from "./audit-labels.ts";
 export function AuditResourceView({
   events,
   formatters,
-  activeRowId,
-  onSelectEvent,
+  onFilterByRun,
 }: {
   readonly events: readonly AuditEvent[];
   readonly formatters: AuditFormatters;
-  readonly activeRowId: string | null;
-  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
+  readonly onFilterByRun: (runId: string) => void;
 }) {
   const current = nowDate();
   const sections = groupEventsByDay(events, (date) => {
@@ -29,23 +27,24 @@ export function AuditResourceView({
           <section key={section.dayKey}>
             {/* The artifact library's day heading and the workflow list's
               inset rows, divided by hairlines that stop short of the edge. */}
-            <h2 className="mb-3 text-sm font-medium text-muted-foreground">
+            <h3 className="mb-3 text-sm font-medium text-muted-foreground">
               {formatAuditDayHeading(section.sampleDate, current, formatters)}
-            </h2>
+            </h3>
             <div
-              className={surfaceVariants({ className: "overflow-hidden p-2" })}
+              className={surfaceVariants({
+                className: "overflow-hidden p-2 max-sm:p-1",
+              })}
             >
               {section.events.map((event, index) => {
                 return (
                   <div key={event.id}>
                     {index > 0 ? (
-                      <div className="mx-3 h-px bg-divider/50" />
+                      <div className="mx-3 h-px bg-divider/50 max-sm:mx-2.5" />
                     ) : null}
                     <AuditEventRow
                       event={event}
                       formatters={formatters}
-                      selected={activeRowId === event.id}
-                      onSelect={onSelectEvent}
+                      onFilterByRun={onFilterByRun}
                     />
                   </div>
                 );

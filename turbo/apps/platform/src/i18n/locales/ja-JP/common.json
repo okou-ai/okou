@@ -372,7 +372,6 @@
       },
       "navigation": {
         "artifacts": "アーティファクト",
-        "audit": "監査",
         "connectors": "コネクター",
         "settings": "設定",
         "workflows": "ワークフロー",
@@ -838,9 +837,9 @@
       "deviceCreated": "デバイスを追加しました",
       "deviceDeleted": "デバイスを削除しました",
       "deviceRenamed": "デバイス名を変更しました",
-      "nodeAdded": "ノードを追加",
-      "nodeRemoved": "ノードを削除",
-      "nodeShared": "ノードを共有",
+      "nodeAdded": "コンピュータを追加しました",
+      "nodeRemoved": "コンピュータを削除しました",
+      "nodeShared": "コンピュータを共有しました",
       "operationCompleted": "リモート操作が完了しました",
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
@@ -862,16 +861,15 @@
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
-    "description": "コネクターとリモートデバイスのアクティビティを確認します。",
+    "description": "アクセスを許可したコネクターの権限、アカウント、デバイスです。このワークスペース内のあなたのアクティビティのみ表示されます。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
       "accessBlocked": "無効",
+      "account": "アカウント",
       "actor": "実行者",
-      "ariaLabel": "監査イベントの詳細",
       "authMethod": "認証方式",
       "changedFields": "変更フィールド",
-      "close": "イベントの詳細を閉じる",
       "conversation": "会話",
       "copyEventId": "イベント ID をコピー",
       "copyRequestId": "リクエスト ID をコピー",
@@ -879,19 +877,19 @@
       "copySessionId": "セッション ID をコピー",
       "eventId": "イベント ID",
       "exitCode": "終了コード",
+      "expired": "期限切れ",
       "expiresAt": "期限: {{date}}",
       "filterByRun": "この実行でアクティビティを絞り込む",
-      "occurredAt": "発生日時",
+      "manageConnector": "コネクターで管理",
+      "manageDevice": "デバイスを管理",
+      "occurredAt": "日時",
       "operation": "操作",
       "permission": "権限",
-      "permissionGrantItem": "{{permission}}（{{action}}）",
-      "permissions": "権限変更",
+      "permissions": "権限",
       "reason": "理由",
       "request": "リクエスト",
       "requestId": "リクエスト ID",
-      "resource": "リソース",
       "run": "実行",
-      "scopeNotice": "このワークスペース内のあなたのアクティビティのみ表示されます。",
       "sessionId": "セッション ID",
       "status": "ステータス",
       "technicalDetails": "技術情報"
@@ -916,33 +914,23 @@
       "remoteDevice": "リモートデバイス"
     },
     "filters": {
-      "allActors": "すべての実行者",
       "allEvents": "すべてのイベント",
       "allResources": "すべてのリソース",
-      "allResults": "すべての結果",
-      "anyTime": "すべての期間",
       "clearRunFilter": "実行フィルターをクリア",
       "clearThreadFilter": "会話フィルターをクリア",
       "deletedResourceOption": "{{name}}（削除済み）",
-      "refresh": "履歴を更新",
+      "eventLabel": "イベント",
+      "resourceLabel": "コネクターまたはデバイス",
       "runChip": "実行 {{id}}",
-      "showFilters": "フィルター",
       "threadChip": "会話 {{id}}",
-      "typeAriaLabel": "監査タイプ"
+      "timeRangeLabel": "期間",
+      "typeAriaLabel": "種類"
     },
-    "inspectEventAriaLabel": "{{resource}} の {{event}}",
+    "loadMore": "さらに読み込む",
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
       "success": "成功"
-    },
-    "pagination": {
-      "loading": "該当するアクティビティを読み込み中",
-      "next": "次へ",
-      "previous": "前へ",
-      "rows": "表示件数",
-      "rowsPerPage": "1 ページあたりの件数",
-      "showing": "{{start}}–{{end}} 件を表示"
     },
     "permissionActions": {
       "allow": "許可",
@@ -951,11 +939,12 @@
     },
     "states": {
       "clearFilters": "フィルターをクリア",
-      "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
+      "emptyDescription": "アカウントやデバイスを接続したり権限を許可したりすると、ここに表示されます。",
       "emptyTitle": "アクティビティはまだありません",
       "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
       "errorTitle": "アクティビティを読み込めませんでした",
       "loading": "アクティビティを読み込み中…",
+      "noResultsDescription": "期間やフィルターを変えてお試しください。",
       "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
@@ -971,7 +960,7 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "アクティビティ履歴"
+    "title": "アクセス許可の履歴"
   },
   "auth": {
     "documentTitles": {

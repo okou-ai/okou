@@ -389,7 +389,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.audit,
-    setup: setupAuthSidebarPageWrapper(setupAuditPage$),
+    setup: setupAuthPageWrapper(setupAuditPage$),
   },
   {
     path: ROUTES.settingsSlack,

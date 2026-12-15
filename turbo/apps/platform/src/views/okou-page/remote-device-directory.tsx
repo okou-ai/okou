@@ -1,5 +1,6 @@
 import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
+import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
 import {
   nodeSidebarEnabled$,
   dashboardConnection$,
@@ -619,20 +620,24 @@ function useManagementLinks(device: RemoteDeviceDirectoryItem) {
   const shortcuts = useDeviceLinks(device, true);
   const sidebar = useLastResolved(nodeSidebarEnabled$);
   const audit = useLastResolved(auditEventsEnabled$);
+  const pageSignal = useGet(pageSignal$);
+  const openHistory = useSet(openAuditHistory$);
   return sidebar
     ? audit && (
         <DropdownMenuItem
-          render={
-            <Link
-              pathname="/audit"
-              options={{
-                searchParams: new URLSearchParams({
+          onClick={() => {
+            detach(
+              openHistory(
+                {
                   type: "remote_device",
-                  resource: encodeResourceKey("remote_device", device.id),
-                }),
-              }}
-            />
-          }
+                  resourceKey: encodeResourceKey("remote_device", device.id),
+                },
+                pageSignal,
+              ),
+              Reason.DomCallback,
+              "open device access history",
+            );
+          }}
         >
           <History aria-hidden />
           {t(($) => {

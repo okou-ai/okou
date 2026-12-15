@@ -386,7 +386,6 @@
       },
       "navigation": {
         "artifacts": "Artefactos",
-        "audit": "Auditoría",
         "connectors": "Conectores",
         "settings": "Configuración",
         "workflows": "Flujos de trabajo",
@@ -856,9 +855,9 @@
       "deviceCreated": "Dispositivo añadido",
       "deviceDeleted": "Dispositivo eliminado",
       "deviceRenamed": "Dispositivo renombrado",
-      "nodeAdded": "Nodo añadido",
-      "nodeRemoved": "Nodo eliminado",
-      "nodeShared": "Nodo compartido",
+      "nodeAdded": "Equipo añadido",
+      "nodeRemoved": "Equipo eliminado",
+      "nodeShared": "Equipo compartido",
       "operationCompleted": "Operación remota completada",
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
@@ -880,16 +879,15 @@
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Revisa la actividad de tus conectores y dispositivos remotos.",
+    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
       "accessBlocked": "Desactivado",
-      "actor": "Actor",
-      "ariaLabel": "Detalles del evento de auditoría",
+      "account": "Cuenta",
+      "actor": "Realizado por",
       "authMethod": "Método de autenticación",
       "changedFields": "Campos modificados",
-      "close": "Cerrar detalles del evento",
       "conversation": "Conversación",
       "copyEventId": "Copiar ID del evento",
       "copyRequestId": "Copiar ID de solicitud",
@@ -897,19 +895,19 @@
       "copySessionId": "Copiar ID de sesión",
       "eventId": "ID del evento",
       "exitCode": "Código de salida",
+      "expired": "Caducado",
       "expiresAt": "Hasta {{date}}",
       "filterByRun": "Filtrar actividad por esta ejecución",
-      "occurredAt": "Ocurrido el",
+      "manageConnector": "Gestionar en Conectores",
+      "manageDevice": "Gestionar dispositivo",
+      "occurredAt": "Fecha",
       "operation": "Operación",
       "permission": "Permiso",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permisos",
       "reason": "Motivo",
       "request": "Solicitud",
       "requestId": "ID de solicitud",
-      "resource": "Recurso",
       "run": "Ejecución",
-      "scopeNotice": "Solo se muestra tu actividad en este espacio de trabajo.",
       "sessionId": "ID de sesión",
       "status": "Estado",
       "technicalDetails": "Detalles técnicos"
@@ -934,33 +932,23 @@
       "remoteDevice": "Dispositivo remoto"
     },
     "filters": {
-      "allActors": "Todos los actores",
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
-      "allResults": "Todos los resultados",
-      "anyTime": "Cualquier fecha",
       "clearRunFilter": "Quitar filtro de ejecución",
       "clearThreadFilter": "Quitar filtro de conversación",
       "deletedResourceOption": "{{name}} (Eliminado)",
-      "refresh": "Actualizar historial",
+      "eventLabel": "Evento",
+      "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",
-      "showFilters": "Filtros",
       "threadChip": "Conversación {{id}}",
-      "typeAriaLabel": "Tipo de auditoría"
+      "timeRangeLabel": "Periodo",
+      "typeAriaLabel": "Tipo"
     },
-    "inspectEventAriaLabel": "{{event}} en {{resource}}",
+    "loadMore": "Cargar más",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
       "success": "Correcto"
-    },
-    "pagination": {
-      "loading": "Cargando actividad coincidente",
-      "next": "Siguiente",
-      "previous": "Anterior",
-      "rows": "Filas",
-      "rowsPerPage": "Filas por página",
-      "showing": "Mostrando {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "permitir",
@@ -969,11 +957,12 @@
     },
     "states": {
       "clearFilters": "Limpiar filtros",
-      "emptyDescription": "La actividad de tus conectores y dispositivos remotos aparecerá aquí.",
+      "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",
       "emptyTitle": "Aún no hay actividad",
       "errorDescription": "Inténtalo de nuevo para cargar tu actividad. Tus filtros se mantienen.",
       "errorTitle": "No se pudo cargar la actividad",
       "loading": "Cargando actividad…",
+      "noResultsDescription": "Prueba con otro periodo o filtro.",
       "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
@@ -989,7 +978,7 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de actividad"
+    "title": "Historial de accesos"
   },
   "auth": {
     "documentTitles": {

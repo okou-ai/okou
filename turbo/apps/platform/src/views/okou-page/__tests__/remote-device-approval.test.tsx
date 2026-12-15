@@ -1,3 +1,4 @@
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
@@ -1530,13 +1531,18 @@ test("an offline node opens last seen information and its history stays scoped t
   const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
   expect(within(dialog).getByText(/Last seen/)).toBeInTheDocument();
   click(await findFastControl("button", "Close", dialog));
+  const historyQueries: { type?: string; deviceId?: string }[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    historyQueries.push({ type: query.type, deviceId: query.deviceId });
+    return respond(200, { events: [], nextCursor: null });
+  });
   click(await screen.findByLabelText("More options for Build Mac"));
-  await expect(
-    findFastControl("menuitem", "Activity history"),
-  ).resolves.toHaveAttribute(
-    "href",
-    "/audit?type=remote_device&resource=remote_device%3A" + deviceId,
-  );
+  click(await findFastControl("menuitem", "Access history"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByRole("heading", { name: "Access history" });
+  await waitFor(() => {
+    expect(historyQueries).toStrictEqual([{ type: "remote_device", deviceId }]);
+  });
 });
 
 test("a malformed device approval URL explains why access cannot be granted", async () => {

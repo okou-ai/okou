@@ -22,6 +22,7 @@ import {
   History,
   MessageCircle,
   ReceiptText,
+  ShieldCheck,
   SlidersHorizontal,
   UserRound,
   Users,
@@ -59,6 +60,7 @@ import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
+import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
@@ -95,6 +97,7 @@ const SECTION_COMPONENTS = {
   "usage-records": UsageRecordsSection,
   invoices: InvoicesSection,
   wallet: WalletSection,
+  "access-history": AuditHistorySection,
 } as const satisfies Record<SettingsSection, () => ReactNode>;
 
 function SectionContent({ section }: { section: SettingsSection }) {
@@ -148,6 +151,22 @@ function SettingsDialogSession() {
   );
 }
 
+// A section whose feature switch is off is left out of the sidebar, and a link
+// that names it opens Preference instead.
+function switchedOffSections(
+  showDebug: boolean,
+  showAccessHistory: boolean,
+): ReadonlySet<SettingsSection> {
+  const hidden = new Set<SettingsSection>();
+  if (!showDebug) {
+    hidden.add("debug");
+  }
+  if (!showAccessHistory) {
+    hidden.add("access-history");
+  }
+  return hidden;
+}
+
 function SettingsDialog({
   open,
   onOpenChange,
@@ -162,6 +181,10 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
+  const hiddenSections = switchedOffSections(
+    showDebug,
+    features?.[FeatureSwitchKey.AuditEvents] ?? false,
+  );
 
   const sectionMeta = {
     "my-okou": {
@@ -276,6 +299,14 @@ function SettingsDialog({
         return $.settings.dialog.sections.invoices.description;
       }),
     },
+    "access-history": {
+      title: t(($) => {
+        return $.auditHistory.title;
+      }),
+      description: t(($) => {
+        return $.auditHistory.description;
+      }),
+    },
   } satisfies Record<SettingsSection, { title: string; description: string }>;
   const personalItems: readonly SidebarItem[] = [
     {
@@ -298,6 +329,11 @@ function SettingsDialog({
       label: sectionMeta.tools.title,
       icon: Wrench,
     },
+    {
+      id: "access-history",
+      label: sectionMeta["access-history"].title,
+      icon: ShieldCheck,
+    },
     { id: "debug", label: sectionMeta.debug.title, icon: Bug },
     {
       id: "wallet",
@@ -310,7 +346,7 @@ function SettingsDialog({
       return $.settings.dialog.groups.personal;
     }),
     items: personalItems.filter((item) => {
-      return item.id !== "debug" || showDebug;
+      return !hiddenSections.has(item.id);
     }),
   };
   const workspaceGroup: SidebarGroup = {
@@ -381,10 +417,9 @@ function SettingsDialog({
     activeSection,
     isAdmin,
   );
-  const resolvedSection: SettingsSection =
-    !showDebug && availableSection === "debug"
-      ? "preference"
-      : availableSection;
+  const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
+    ? "preference"
+    : availableSection;
   const meta = sectionMeta[resolvedSection];
 
   const handleSectionChange = (section: SettingsSection) => {
