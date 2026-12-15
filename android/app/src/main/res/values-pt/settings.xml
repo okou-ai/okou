@@ -61,6 +61,7 @@
     <string name="settings_minute_quota">Cota de %1$d min</string>
     <string name="settings_day_quota">Cota de %1$d dias</string>
     <string name="settings_weekly_quota">Cota semanal</string>
+    <string name="settings_model_weekly_quota">Cota semanal de %1$s</string>
     <string name="settings_quota_unavailable">Cota temporariamente indisponível</string>
     <string name="settings_quota_resets_today">É redefinida hoje às %1$s</string>
     <string name="settings_quota_resets">É redefinida em %1$s às %2$s</string>

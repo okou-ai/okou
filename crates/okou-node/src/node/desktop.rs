@@ -1,4 +1,4 @@
-//! A dedicated, single-use encrypted byte stream to local Screen Sharing.
+//! A dedicated, single-use encrypted byte stream to the native screen helper.
 //! The private wake and HTTPS response pair the two endpoints independently
 //! of the Yamux carrier. Never put pairing material in the ticket or relay URL.
 use aws_lc_rs::{
@@ -13,7 +13,6 @@ use serde::Deserialize;
 use std::{collections::HashMap, fmt, io, sync::Mutex, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpStream,
     sync::Notify,
     time::{Instant, timeout},
 };
@@ -166,19 +165,24 @@ async fn handshake(
     Ok((rx, tx))
 }
 
+/// A native session never listens on a port. Authenticate before launching
+/// capture and close the private stream on either transport or helper exit.
 pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     secret: [u8; 32],
     opened: impl FnOnce(),
 ) -> io::Result<()> {
-    let (rx, tx, socket) = timeout(Duration::from_secs(10), async {
-        let (rx, tx) = handshake(&mut stream, secret, b"okou-vnc-v1").await?;
-        let socket = TcpStream::connect(("127.0.0.1", 5900)).await?;
-        Ok::<_, io::Error>((rx, tx, socket))
-    })
+    let (rx, tx) = timeout(
+        Duration::from_secs(10),
+        handshake(&mut stream, secret, b"okou-screen-v1"),
+    )
     .await??;
+    let (client, host) = tokio::io::duplex(64 * 1024);
     opened();
-    bridge(stream, rx, tx, socket).await
+    tokio::select! {
+        result = bridge(stream, rx, tx, client) => result,
+        result = super::screen::serve(host) => result,
+    }
 }
 
 pub(super) async fn terminal_link(

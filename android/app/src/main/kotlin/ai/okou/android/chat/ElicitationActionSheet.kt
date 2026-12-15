@@ -79,7 +79,7 @@ internal fun ElicitationActionSheet(
     val unconfirmed = entry.receipt == ElicitationReceipt.Unconfirmed
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
-    val check = stringResource(R.string.banking_check)
+    val check = stringResource(R.string.conversation_action_check_status)
     val dismiss = { model.dismiss(request, source) }
     SettingsSheet(
         title = request.payload.title ?: stringResource(R.string.elicitation_title),
@@ -141,6 +141,6 @@ private val elicitationFormStatusLabels =
     listOf(
         R.string.elicitation_submitted,
         R.string.elicitation_unconfirmed,
-        R.string.chat_remote_check_failed,
+        R.string.conversation_action_check_failed,
         R.string.elicitation_write_failed,
     )

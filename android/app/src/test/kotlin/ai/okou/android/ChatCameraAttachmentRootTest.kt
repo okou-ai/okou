@@ -733,7 +733,7 @@ class ChatCameraAttachmentRootTest {
         }
 
         // Return updated membership access during refresh so SessionModel retires the cached
-        // composer with reauthorizing = true and replaces it for the same workspace.
+        // composer and replaces it for the same workspace.
         val refreshGate = CompletableDeferred<Unit>()
         auth.refreshedMembership = { MembershipAccess("org-a", "org:admin", emptyList()) }
         auth.refreshAction = { refreshGate.await() }

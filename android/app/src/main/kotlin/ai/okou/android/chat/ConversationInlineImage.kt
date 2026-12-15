@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.isExternalVideoSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -87,10 +88,11 @@ private val imageCorner = 12.dp
 @Composable
 internal fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
+    fetch: Boolean = true,
 ): InlineImageState? {
-    val interactive = LocalDestinationInteractive.current
-    return remember(this, request, interactive) {
-            if (interactive) observe(request) else observeCached(request)
+    val resumed = rememberDestinationResumed()
+    return remember(this, request, resumed, fetch) {
+            if (resumed && fetch) observe(request) else observeCached(request)
         }
         .collectAsStateWithLifecycle(initialValue = get(request))
         .value
@@ -164,6 +166,7 @@ internal fun ConversationInlineImage(
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
                 }
+                !artifacts.canOpenInlineMedia -> null
                 isVideo -> {
                     {
                         (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(
@@ -240,6 +243,8 @@ internal fun ConversationInlineImage(
             }
         }
         val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
+        val interactive = LocalDestinationInteractive.current
+        val latestInteractive by rememberUpdatedState(interactive)
         val visibility = state?.visibility ?: Modifier
         val activation =
             if (action != null)
@@ -249,7 +254,7 @@ internal fun ConversationInlineImage(
                     role = if (opensLink) null else Role.Button,
                     onClickLabel =
                         actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
-                    onClick = action,
+                    onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
         Box(
@@ -261,7 +266,7 @@ internal fun ConversationInlineImage(
                     else Modifier,
                 )
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {

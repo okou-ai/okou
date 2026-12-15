@@ -5,16 +5,9 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { orgInvoices } from "../services/billing-invoices.service";
 import type { RouteEntry } from "../route-entry";
+import { billingAdminRequired } from "./billing-clerk-rate-limit";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can view invoices",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+const adminRequired = billingAdminRequired("Only org admins can view invoices");
 
 const getInvoicesInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);

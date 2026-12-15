@@ -130,9 +130,9 @@
     <string name="connector_access_policy">Kebijakan akses</string>
     <string name="connector_access_timed">Diizinkan · tersisa %1$s</string>
     <string name="connector_access_deny">Tolak</string>
-    <string name="connector_access_expired">Akses kedaluwarsa</string>
     <string name="connector_access_allow_always">Selalu izinkan</string>
     <string name="connector_access_allow_hour">Izinkan selama 1 jam</string>
     <string name="connector_access_allow_day">Izinkan selama 24 jam</string>
     <string name="connector_access_allow_week">Izinkan selama 7 hari</string>
+    <string name="connector_field_configured">Terkonfigurasi</string>
 </resources>

@@ -21,6 +21,8 @@ import ai.okou.android.api.generated.ConnectorAccountPolicyRequestTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestTargetVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountQueryVariant1Kind
+import ai.okou.android.api.generated.ConnectorAccountQueryVariant2
+import ai.okou.android.api.generated.ConnectorAccountQueryVariant2Kind
 import ai.okou.android.api.generated.ConnectorAccountRenameRequest
 import ai.okou.android.api.generated.ConnectorAccountRenameRequestTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountRenameRequestTargetVariant1Kind
@@ -28,13 +30,17 @@ import ai.okou.android.api.generated.ConnectorAccountTargetRequest
 import ai.okou.android.api.generated.ConnectorAccountTargetRequestTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountTargetRequestTargetVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountTargetVariant1
+import ai.okou.android.api.generated.ConnectorAccountTargetVariant2
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionTargetVariant1
+import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionTargetVariant2
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1IncludeScopeMismatch
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1Kind
+import ai.okou.android.api.generated.ConnectorAccountsQueryVariant2
+import ai.okou.android.api.generated.ConnectorAccountsQueryVariant2Kind
 import ai.okou.android.api.generated.ConnectorAutomaticStartRequest
 import ai.okou.android.api.generated.ConnectorAutomaticStartRequestAccountVariant1
 import ai.okou.android.api.generated.ConnectorAutomaticStartRequestAccountVariant1Intent
@@ -74,6 +80,8 @@ import ai.okou.android.api.generated.ConnectorNoAuthRequestAccountVariant2
 import ai.okou.android.api.generated.ConnectorNoAuthRequestAccountVariant2Intent
 import ai.okou.android.api.generated.ConnectorOauthCompletionQueryVariant1
 import ai.okou.android.api.generated.ConnectorOauthCompletionQueryVariant1Kind
+import ai.okou.android.api.generated.ConnectorOauthCompletionQueryVariant2
+import ai.okou.android.api.generated.ConnectorOauthCompletionQueryVariant2Kind
 import ai.okou.android.api.generated.ConnectorOauthStartRequest
 import ai.okou.android.api.generated.ConnectorOauthStartRequestAccountVariant1
 import ai.okou.android.api.generated.ConnectorOauthStartRequestAccountVariant1Intent
@@ -86,6 +94,23 @@ import ai.okou.android.api.generated.ConnectorOpenIdStartRequestAccountVariant2
 import ai.okou.android.api.generated.ConnectorOpenIdStartRequestAccountVariant2Intent
 import ai.okou.android.api.generated.ConnectorOverviewItem
 import ai.okou.android.api.generated.ConnectorOverviewItemTargetVariant1
+import ai.okou.android.api.generated.CustomConnector
+import ai.okou.android.api.generated.CustomConnectorAuthMode
+import ai.okou.android.api.generated.CustomConnectorField
+import ai.okou.android.api.generated.CustomConnectorOauthConfigProviderAdapter
+import ai.okou.android.api.generated.CustomConnectorOauthStartRequest
+import ai.okou.android.api.generated.CustomConnectorOauthStartRequestAccountVariant1
+import ai.okou.android.api.generated.CustomConnectorOauthStartRequestAccountVariant1Intent
+import ai.okou.android.api.generated.CustomConnectorOauthStartRequestAccountVariant2
+import ai.okou.android.api.generated.CustomConnectorOauthStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.CustomConnectorOauthStartVariant1
+import ai.okou.android.api.generated.CustomConnectorOauthStartVariant2
+import ai.okou.android.api.generated.CustomConnectorValuesRequest
+import ai.okou.android.api.generated.CustomConnectorValuesRequestAccountVariant1
+import ai.okou.android.api.generated.CustomConnectorValuesRequestAccountVariant1Intent
+import ai.okou.android.api.generated.CustomConnectorValuesRequestAccountVariant2
+import ai.okou.android.api.generated.CustomConnectorValuesRequestAccountVariant2Intent
+import ai.okou.android.api.generated.CustomConnectorValuesRequestValuesItem
 import ai.okou.android.api.generated.connectorAccount
 import ai.okou.android.api.generated.connectorAccountImpact
 import ai.okou.android.api.generated.connectorAccountInspect
@@ -165,6 +190,54 @@ internal data class ConnectorConnectionReview(
     val label: String?,
     val authMethod: String,
     val connected: Boolean,
+)
+
+internal data class CustomConnectorManagedStatus(
+    val connected: Boolean,
+    val connectedAccountId: String?,
+    val missingRequiredFields: List<String>,
+    val configuredFieldKeys: List<String>,
+)
+
+internal data class CustomConnectorDefinition(
+    val id: String,
+    val slug: String,
+    val displayName: String,
+    val iconDataUrl: String?,
+    val authMode: CustomConnectorAuthMode,
+    val fields: List<CustomConnectorField>,
+    val integrationManaged: Boolean,
+    val managedStatus: CustomConnectorManagedStatus?,
+) {
+    fun requireManagedStatus(): CustomConnectorManagedStatus =
+        managedStatus ?: throw ApiFailure.IncompatibleResponse()
+}
+
+internal data class CustomConnectorAccountReview(
+    val id: String,
+    val label: String?,
+    val connected: Boolean,
+    val missingRequiredFields: List<String>,
+    val configuredFieldKeys: List<String>,
+)
+
+internal sealed interface CustomConnectorOAuthStartResult {
+    data class Authorization(
+        val url: HttpUrl,
+        val attemptId: String,
+        val connectionId: String?,
+    ) : CustomConnectorOAuthStartResult
+
+    data class Connected(
+        val connectionId: String,
+        val connector: CustomConnectorDefinition,
+    ) : CustomConnectorOAuthStartResult
+}
+
+internal data class CustomConnectorBranding(
+    val id: String,
+    val displayName: String,
+    val iconDataUrl: String?,
 )
 
 internal data class ConnectorPermission(val name: String, val description: String?)
@@ -744,6 +817,175 @@ class ConnectorService(private val api: ApiClient) {
             if (error.status == 404) null else throw error
         }
 
+    internal suspend fun customConnectors(): List<CustomConnectorDefinition> =
+        api.read { customConnectors(it) }.connectors.map(CustomConnector::toDefinition)
+
+    internal suspend fun customConnectorBySlug(slug: String): CustomConnectorDefinition? =
+        customConnectors().firstOrNull { it.slug.equals(slug, ignoreCase = true) }
+
+    internal suspend fun customConnectorById(id: String): CustomConnectorDefinition? =
+        customConnectors().firstOrNull { it.id.equals(id, ignoreCase = true) }
+
+    internal suspend fun customConnection(
+        customConnectorId: String,
+        connectionId: String?,
+    ): CustomConnectorAccountReview? {
+        if (connectionId != null) {
+            val account = api.read {
+                connectorAccount(
+                    it,
+                    connectionId,
+                    ConnectorAccountQueryVariant2(
+                        ConnectorAccountQueryVariant2Kind.CUSTOM,
+                        customConnectorId,
+                    ),
+                )
+            }
+            val target = account.target as? ConnectorAccountTargetVariant2
+            if (
+                !account.id.equals(connectionId, ignoreCase = true) ||
+                    target?.customConnectorId?.equals(customConnectorId, ignoreCase = true) != true
+            ) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            return CustomConnectorAccountReview(
+                id = account.id,
+                label =
+                    account.displayName?.takeIf(String::isNotBlank)
+                        ?: account.externalEmail?.takeIf(String::isNotBlank)
+                        ?: account.externalUsername?.takeIf(String::isNotBlank),
+                connected =
+                    account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
+                        account.scopeMismatch != true,
+                missingRequiredFields = account.missingRequiredFields,
+                configuredFieldKeys = account.configuredFieldKeys,
+            )
+        }
+        val account =
+            api.read {
+                    connectorAccounts(
+                        it,
+                        ConnectorAccountsQueryVariant2(
+                            ConnectorAccountsQueryVariant2Kind.CUSTOM,
+                            customConnectorId,
+                            limit = 1,
+                        ),
+                    )
+                }
+                .defaultConnection ?: return null
+        val target = account.target as? ConnectorAccountsDefaultConnectionTargetVariant2
+        if (target?.customConnectorId?.equals(customConnectorId, ignoreCase = true) != true) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return CustomConnectorAccountReview(
+            id = account.id,
+            label =
+                account.displayName?.takeIf(String::isNotBlank)
+                    ?: account.externalEmail?.takeIf(String::isNotBlank)
+                    ?: account.externalUsername?.takeIf(String::isNotBlank),
+            connected =
+                account.connectionStatus ==
+                    ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
+                    account.scopeMismatch != true,
+            missingRequiredFields = account.missingRequiredFields,
+            configuredFieldKeys = account.configuredFieldKeys,
+        )
+    }
+
+    internal suspend fun customAccountIsConnected(
+        customConnectorId: String,
+        connectionId: String,
+    ): Boolean = customConnection(customConnectorId, connectionId)?.connected == true
+
+    internal suspend fun startCustomOAuth(
+        customConnectorId: String,
+        connectionId: String?,
+    ): CustomConnectorOAuthStartResult {
+        val account =
+            if (connectionId == null)
+                CustomConnectorOauthStartRequestAccountVariant1(
+                    CustomConnectorOauthStartRequestAccountVariant1Intent.ADD,
+                )
+            else
+                CustomConnectorOauthStartRequestAccountVariant2(
+                    CustomConnectorOauthStartRequestAccountVariant2Intent.RECONNECT,
+                    connectionId,
+                )
+        return when (
+            val response = api.write {
+                customConnectorOauthStart(
+                    it,
+                    customConnectorId,
+                    CustomConnectorOauthStartRequest(account),
+                )
+            }
+        ) {
+            is CustomConnectorOauthStartVariant1 ->
+                CustomConnectorOAuthStartResult.Authorization(
+                    authorizationUrl(response.authorizationUrl),
+                    response.oauthAttemptId,
+                    response.connectionId,
+                )
+            is CustomConnectorOauthStartVariant2 -> {
+                if (!response.connector.id.equals(customConnectorId, ignoreCase = true)) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                CustomConnectorOAuthStartResult.Connected(
+                    response.connectionId,
+                    response.connector.toDefinition(),
+                )
+            }
+        }
+    }
+
+    internal suspend fun setCustomValues(
+        customConnectorId: String,
+        connectionId: String?,
+        values: List<CustomConnectorValuesRequestValuesItem>,
+    ): String {
+        val account =
+            if (connectionId == null)
+                CustomConnectorValuesRequestAccountVariant1(
+                    CustomConnectorValuesRequestAccountVariant1Intent.ADD,
+                )
+            else
+                CustomConnectorValuesRequestAccountVariant2(
+                    CustomConnectorValuesRequestAccountVariant2Intent.RECONNECT,
+                    connectionId,
+                )
+        val response = api.write {
+            customConnectorValuesSet(
+                it,
+                customConnectorId,
+                CustomConnectorValuesRequest(values, account),
+            )
+        }
+        if (!response.id.equals(customConnectorId, ignoreCase = true)) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return response.connectionId
+    }
+
+    internal suspend fun customOAuthCompletion(
+        customConnectorId: String,
+        attemptId: String,
+    ): String? =
+        try {
+            api.read {
+                    connectorOauthCompletion(
+                        it,
+                        attemptId,
+                        ConnectorOauthCompletionQueryVariant2(
+                            ConnectorOauthCompletionQueryVariant2Kind.CUSTOM,
+                            customConnectorId,
+                        ),
+                    )
+                }
+                .connectionId
+        } catch (error: ApiFailure.Http) {
+            if (error.status == 404) null else throw error
+        }
+
     internal suspend fun pollDevice(
         slug: String,
         step: ConnectorAuthorization.Device,
@@ -834,3 +1076,30 @@ private fun status(reconnect: Boolean, scopeMismatch: Boolean) =
 internal fun authorizationUrl(value: String): HttpUrl =
     value.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
         ?: throw ApiFailure.IncompatibleResponse()
+
+private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
+    val integrationManaged =
+        oauthConfig?.providerAdapter == CustomConnectorOauthConfigProviderAdapter.FEISHU
+    val isConnected = connected
+    val missing = missingRequiredFields
+    val configured = configuredFieldKeys
+    val managedStatus =
+        if (integrationManaged && isConnected != null && missing != null && configured != null) {
+            CustomConnectorManagedStatus(
+                connected = isConnected,
+                connectedAccountId = connectedAccountId,
+                missingRequiredFields = missing,
+                configuredFieldKeys = configured,
+            )
+        } else null
+    return CustomConnectorDefinition(
+        id = id,
+        slug = slug,
+        displayName = displayName,
+        iconDataUrl = iconDataUrl,
+        authMode = authMode,
+        fields = fields,
+        integrationManaged = integrationManaged,
+        managedStatus = managedStatus,
+    )
+}

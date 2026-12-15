@@ -7,7 +7,7 @@ import { object, string } from "zod";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
-import { authorization$, request$ } from "../context/hono";
+import { request$ } from "../context/hono";
 import { queryOf } from "../context/request";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import {
@@ -21,15 +21,14 @@ import { safeJsonParse, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import { requiredAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
 import {
   checkOAuthCallbackActor$,
   checkOAuthEntryActor$,
 } from "../services/oauth-callback-actor";
 import {
-  integrationOAuthAppRedirect,
-  integrationOAuthCallbackResponse,
-  setIntegrationOAuthCallbackHeaders$,
+  createIntegrationOAuthCallbackHandler,
+  jsonErrorMessageResponse,
+  noStoreRedirect,
 } from "../services/integration-oauth-callback";
 import {
   claimTeamsOAuthState$,
@@ -83,20 +82,6 @@ function redirectResponse(url: string): Response {
   return new Response(null, {
     status: REDIRECT_STATUS,
     headers: { location: url },
-  });
-}
-
-function noStoreRedirect(url: string): Response {
-  return new Response(null, {
-    status: REDIRECT_STATUS,
-    headers: { location: url, "Cache-Control": "no-store" },
-  });
-}
-
-function jsonErrorResponse(error: string, status: number): Response {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { "Content-Type": "application/json" },
   });
 }
 
@@ -285,7 +270,7 @@ const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   const origin = getOAuthApiOrigin(request);
   const credentials = microsoftCredentials();
   if (!credentials) {
-    return jsonErrorResponse(
+    return jsonErrorMessageResponse(
       "Microsoft Teams integration is not configured",
       503,
     );
@@ -430,7 +415,7 @@ const completeCallbackOauth$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const credentials = microsoftCredentials();
     if (!credentials) {
-      return jsonErrorResponse(
+      return jsonErrorMessageResponse(
         "Microsoft Teams integration is not configured",
         503,
       );
@@ -451,7 +436,7 @@ const completeCallbackOauth$ = command(
       return settingsErrorRedirect(query.error_description ?? query.error);
     }
     if (!query.code) {
-      return jsonErrorResponse("Missing authorization code", 400);
+      return jsonErrorMessageResponse("Missing authorization code", 400);
     }
 
     if (!state?.orgId || !state.userId) {
@@ -501,29 +486,13 @@ const completeCallbackOauth$ = command(
   },
 );
 
-const callbackAuthenticated$ = authRoute(
-  { requireOrganization: true, missingOrganizationStatus: 401 },
-  command(async ({ get, set }, signal: AbortSignal) => {
-    const response = await set(completeCallbackOauth$, signal);
-    return integrationOAuthCallbackResponse(
-      response,
-      get(queryOf(teamsOauthContract.callback)).responseMode,
-    );
-  }),
-);
-
-const callbackOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setIntegrationOAuthCallbackHeaders$);
-  const query = get(queryOf(teamsOauthContract.callback));
-  if (query.responseMode === "json") {
-    return await set(callbackAuthenticated$, signal);
-  }
-  if (!query.state?.startsWith("teams-callback.")) {
-    return await set(completeCallbackOauth$, signal);
-  }
-  return get(authorization$)
-    ? await set(callbackAuthenticated$, signal)
-    : integrationOAuthAppRedirect("teams", query);
+const callbackOauth$ = createIntegrationOAuthCallbackHandler({
+  integration: "teams",
+  query$: queryOf(teamsOauthContract.callback),
+  requiresAppAuthState: (state) => {
+    return Boolean(state?.startsWith("teams-callback."));
+  },
+  complete$: completeCallbackOauth$,
 });
 
 export const teamsOauthRoutes: readonly RouteEntry[] = [

@@ -254,6 +254,7 @@ export interface ApiTestMocks {
     readonly events: {
       readonly list: AsyncMock;
     };
+    readonly promotionCodes: { readonly list: AsyncMock };
     readonly paymentMethods: {
       readonly list: AsyncMock;
       readonly retrieve: AsyncMock;
@@ -281,7 +282,6 @@ export interface ApiTestMocks {
       readonly list: AsyncMock;
       readonly preview: AsyncMock;
       readonly create: AsyncMock;
-      readonly retrieve: AsyncMock;
     };
     readonly customers: {
       readonly retrieve: AsyncMock;
@@ -482,6 +482,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     events: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
+    promotionCodes: { list: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     paymentMethods: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -509,7 +510,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       preview: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-      retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     customers: {
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1250,6 +1250,7 @@ vi.mock("stripe", async (importOriginal) => {
         events: {
           list: apiTestMocks.stripe.events.list,
         },
+        promotionCodes: { list: apiTestMocks.stripe.promotionCodes.list },
         paymentMethods: {
           list: apiTestMocks.stripe.paymentMethods.list,
           retrieve: apiTestMocks.stripe.paymentMethods.retrieve,
@@ -1277,7 +1278,6 @@ vi.mock("stripe", async (importOriginal) => {
           list: apiTestMocks.stripe.creditNotes.list,
           preview: apiTestMocks.stripe.creditNotes.preview,
           create: apiTestMocks.stripe.creditNotes.create,
-          retrieve: apiTestMocks.stripe.creditNotes.retrieve,
         },
         customers: {
           retrieve: apiTestMocks.stripe.customers.retrieve,
@@ -1745,7 +1745,6 @@ export function resetApiTestMocks(): void {
   });
   apiTestMocks.stripe.creditNotes.preview.mockReset();
   apiTestMocks.stripe.creditNotes.create.mockReset();
-  apiTestMocks.stripe.creditNotes.retrieve.mockReset();
   apiTestMocks.stripe.customers.retrieve.mockReset();
   apiTestMocks.stripe.customers.create
     .mockReset()

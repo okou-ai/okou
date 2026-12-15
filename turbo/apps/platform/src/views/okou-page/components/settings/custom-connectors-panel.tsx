@@ -1,6 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
-import type { ReactNode } from "react";
 import { EllipsisVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -34,182 +33,61 @@ import {
   type ConnectorInventoryStatus,
 } from "./connector-card.tsx";
 import {
+  accountMutationIntent,
   closeCustomAccountManager$,
   customAccountConnectDialog$,
   customAccountManager$,
   openCustomAccountConnectDialog$,
   openCustomAccountManager$,
+  type ConnectorAccountConnectMode,
 } from "../../../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { focusCreatedDirectoryConnector$ } from "../../../../signals/okou-page/settings/connector-directory-route.ts";
 import { connectCustomConnectorAuthorizationAndContinue$ } from "../../../../signals/okou-page/settings/connector-connect-continuation.ts";
 
-function connectsDirectlyWithAuthorization(
-  connector: CustomConnectorResponse,
-): boolean {
-  return connector.authMode === "oauth" || connector.authMode === "automatic";
-}
-
-interface CustomConnectorRowProps {
-  readonly connector: CustomConnectorResponse;
-  readonly isAdmin: boolean;
-  readonly onConnect: () => void;
-  readonly onEdit: () => void;
-  readonly onDelete: () => void;
-  readonly hasAccounts: boolean;
-  readonly inventoryStatus: ConnectorInventoryStatus;
-  readonly onManageAccounts: () => void;
-  readonly connecting: boolean;
-}
-
-interface CustomConnectorCardContentProps {
-  readonly connector: CustomConnectorResponse;
-  readonly hasActions: boolean;
-  readonly hasAccounts: boolean;
-  readonly inventoryStatus: ConnectorInventoryStatus;
-}
-
-function CustomConnectorHeaderContent({
-  connector,
-}: {
-  readonly connector: CustomConnectorResponse;
-}) {
-  const { t } = useTranslation();
-  const connectorType =
-    connector.kind === "mcp"
-      ? t(($) => {
-          return $.connectors.custom.mcpType;
-        })
-      : t(($) => {
-          return $.connectors.custom.create.httpType;
-        });
-  const connectorTarget = customConnectorTarget(connector);
-  return (
-    <>
-      <CustomConnectorIcon
-        id={connector.id}
-        iconDataUrl={connector.iconDataUrl}
-        displayName={connector.displayName}
-        size={20}
-      />
-      <span className="min-w-0 flex-1">
-        <span
-          data-testid="connector-card-label"
-          className="block truncate text-sm font-medium text-foreground"
-        >
-          {connector.displayName}
-        </span>
-        <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <span className="shrink-0">{connectorType}</span>
-          <span aria-hidden="true">·</span>
-          <span className="min-w-0 truncate font-mono text-muted-foreground/60">
-            {connectorTarget}
-          </span>
-        </span>
-      </span>
-    </>
+function useCustomConnectorAccountConnect() {
+  const [connection, connectAuthorization] = useLoadableSet(
+    connectCustomConnectorAuthorizationAndContinue$,
   );
-}
+  const openAccountConnect = useSet(openCustomAccountConnectDialog$);
+  const closeAccountManager = useSet(closeCustomAccountManager$);
+  const signal = useGet(pageSignal$);
 
-function CustomConnectorCardHeader({
-  connector,
-}: Pick<CustomConnectorCardContentProps, "connector">) {
-  return (
-    <div className="flex h-14 items-center gap-2.5 px-5">
-      <CustomConnectorHeaderContent connector={connector} />
-    </div>
-  );
-}
+  const launch = (
+    connector: CustomConnectorResponse,
+    mode: ConnectorAccountConnectMode,
+    options?: { readonly closeManager?: boolean },
+  ) => {
+    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
+      if (options?.closeManager) {
+        closeAccountManager();
+      }
+      detach(
+        connectAuthorization(
+          {
+            connector,
+            account: accountMutationIntent(mode),
+            origin: { kind: "account", mode },
+          },
+          signal,
+        ),
+        Reason.DomCallback,
+      );
+      return;
+    }
+    openAccountConnect(connector, mode);
+  };
 
-function CustomConnectorCardFooter({
-  hasActions,
-  hasAccounts,
-  inventoryStatus,
-}: Omit<CustomConnectorCardContentProps, "connector">) {
-  return (
-    <div
-      className={`flex h-11 items-center justify-between gap-2 border-t border-border/50 pl-5 ${
-        hasActions ? "pr-12" : "pr-2"
-      }`}
-    >
-      <ConnectorMembershipText
-        connected={hasAccounts}
-        status={inventoryStatus}
-      />
-    </div>
-  );
-}
-
-function CustomConnectorCardContent(props: CustomConnectorCardContentProps) {
-  return (
-    <>
-      <CustomConnectorCardHeader connector={props.connector} />
-      <CustomConnectorCardFooter {...props} />
-    </>
-  );
-}
-
-function CustomConnectorActivationCard({
-  connectorLabel,
-  canActivate,
-  connecting,
-  managesAccounts,
-  onActivate,
-  children,
-}: {
-  readonly connectorLabel: string;
-  readonly canActivate: boolean;
-  readonly connecting: boolean;
-  readonly managesAccounts: boolean;
-  readonly onActivate: () => void;
-  readonly children: ReactNode;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-slot="connector-card"
-      className={surfaceVariants({
-        interactive: canActivate && !connecting,
-        className: "relative flex flex-col",
-      })}
-    >
-      {canActivate ? (
-        <button
-          type="button"
-          disabled={connecting}
-          aria-label={t(
-            ($) => {
-              return managesAccounts
-                ? $.connectors.accounts.managerTitle
-                : $.connectors.card.connectAria;
-            },
-            { connector: connectorLabel },
-          )}
-          className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          onClick={onActivate}
-        />
-      ) : null}
-      {children}
-    </div>
-  );
+  return { launch, connecting: connection.state === "loading" };
 }
 
 function CustomConnectorActions({
-  hasActions,
-  adminCanEdit,
-  adminCanDelete,
   onEdit,
   onDelete,
 }: {
-  readonly hasActions: boolean;
-  readonly adminCanEdit: boolean;
-  readonly adminCanDelete: boolean;
   readonly onEdit: () => void;
   readonly onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  if (!hasActions) {
-    return null;
-  }
   return (
     <div className="absolute bottom-2 right-2 z-20">
       <DropdownMenu>
@@ -229,23 +107,19 @@ function CustomConnectorActions({
           <EllipsisVertical size={14} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
-          {adminCanEdit ? (
-            <DropdownMenuItem onClick={onEdit}>
-              {t(($) => {
-                return $.connectors.actions.edit;
-              })}
-            </DropdownMenuItem>
-          ) : null}
-          {adminCanDelete ? (
-            <DropdownMenuItem
-              onClick={onDelete}
-              className="text-destructive focus:text-destructive"
-            >
-              {t(($) => {
-                return $.connectors.actions.delete;
-              })}
-            </DropdownMenuItem>
-          ) : null}
+          <DropdownMenuItem onClick={onEdit}>
+            {t(($) => {
+              return $.connectors.actions.edit;
+            })}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={onDelete}
+            className="text-destructive focus:text-destructive"
+          >
+            {t(($) => {
+              return $.connectors.actions.delete;
+            })}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -262,21 +136,28 @@ function CustomConnectorRow({
   hasAccounts,
   inventoryStatus,
   onManageAccounts,
-}: CustomConnectorRowProps) {
+}: {
+  readonly connector: CustomConnectorResponse;
+  readonly isAdmin: boolean;
+  readonly onConnect: () => void;
+  readonly onEdit: () => void;
+  readonly onDelete: () => void;
+  readonly hasAccounts: boolean;
+  readonly inventoryStatus: ConnectorInventoryStatus;
+  readonly onManageAccounts: () => void;
+  readonly connecting: boolean;
+}) {
+  const { t } = useTranslation();
   const focusCreated = useSet(focusCreatedDirectoryConnector$);
-  const adminCanDelete = isAdmin;
   const canActivate = inventoryStatus === "ready";
-  const activate = hasAccounts ? onManageAccounts : onConnect;
-  const managesAccounts = hasAccounts;
-  const hasActions = adminCanDelete;
-  const cardContent = (
-    <CustomConnectorCardContent
-      connector={connector}
-      hasActions={hasActions}
-      hasAccounts={hasAccounts}
-      inventoryStatus={inventoryStatus}
-    />
-  );
+  const connectorType =
+    connector.kind === "mcp"
+      ? t(($) => {
+          return $.connectors.custom.mcpType;
+        })
+      : t(($) => {
+          return $.connectors.custom.create.httpType;
+        });
 
   // Keep the More trigger above the whole-card action within this card.
   return (
@@ -286,41 +167,67 @@ function CustomConnectorRow({
       ref={focusCreated}
       tabIndex={-1}
     >
-      <CustomConnectorActivationCard
-        connectorLabel={connector.displayName}
-        canActivate={canActivate}
-        connecting={connecting}
-        managesAccounts={managesAccounts}
-        onActivate={activate}
+      <div
+        data-slot="connector-card"
+        className={surfaceVariants({
+          interactive: canActivate && !connecting,
+          className: "relative flex flex-col",
+        })}
       >
-        {cardContent}
-      </CustomConnectorActivationCard>
-      <CustomConnectorActions
-        hasActions={hasActions}
-        adminCanEdit={isAdmin}
-        adminCanDelete={adminCanDelete}
-        onEdit={onEdit}
-        onDelete={onDelete}
-      />
+        {canActivate ? (
+          <button
+            type="button"
+            disabled={connecting}
+            aria-label={t(
+              ($) => {
+                return hasAccounts
+                  ? $.connectors.accounts.managerTitle
+                  : $.connectors.card.connectAria;
+              },
+              { connector: connector.displayName },
+            )}
+            className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            onClick={hasAccounts ? onManageAccounts : onConnect}
+          />
+        ) : null}
+        <div className="flex h-14 items-center gap-2.5 px-5">
+          <CustomConnectorIcon
+            id={connector.id}
+            iconDataUrl={connector.iconDataUrl}
+            displayName={connector.displayName}
+            size={20}
+          />
+          <span className="min-w-0 flex-1">
+            <span
+              data-testid="connector-card-label"
+              className="block truncate text-sm font-medium text-foreground"
+            >
+              {connector.displayName}
+            </span>
+            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              <span className="shrink-0">{connectorType}</span>
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 truncate font-mono text-muted-foreground/60">
+                {customConnectorTarget(connector)}
+              </span>
+            </span>
+          </span>
+        </div>
+        <div
+          className={`flex h-11 items-center justify-between gap-2 border-t border-border/50 pl-5 ${
+            isAdmin ? "pr-12" : "pr-2"
+          }`}
+        >
+          <ConnectorMembershipText
+            connected={hasAccounts}
+            status={inventoryStatus}
+          />
+        </div>
+      </div>
+      {isAdmin ? (
+        <CustomConnectorActions onEdit={onEdit} onDelete={onDelete} />
+      ) : null}
     </div>
-  );
-}
-
-function CustomConnectorDialogs() {
-  const dialog = useGet(customConnectorDialog$);
-  return (
-    <>
-      {dialog.kind === "create" && <CustomConnectorCreateDialog />}
-      {dialog.kind === "edit" && (
-        <CustomConnectorCreateDialog connector={dialog.connector} />
-      )}
-      {dialog.kind === "delete" && (
-        <CustomConnectorDeleteConfirm
-          id={dialog.connector.id}
-          displayName={dialog.connector.displayName}
-        />
-      )}
-    </>
   );
 }
 
@@ -345,55 +252,35 @@ export function CustomConnectorGrid({
   );
   const openEdit = useSet(openCustomConnectorEditDialog$);
   const openDelete = useSet(openCustomConnectorDeleteDialog$);
-  const [connection, connectAccountAuthorization] = useLoadableSet(
-    connectCustomConnectorAuthorizationAndContinue$,
-  );
+  const { launch, connecting } = useCustomConnectorAccountConnect();
   const signal = useGet(pageSignal$);
   const openAccountManager = useSet(openCustomAccountManager$);
-  const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const handleConnect = (connector: CustomConnectorResponse) => {
-    if (connectsDirectlyWithAuthorization(connector)) {
-      detach(
-        connectAccountAuthorization(
-          {
-            connector,
-            account: { intent: "add" },
-            origin: { kind: "account", mode: { kind: "add" } },
-          },
-          signal,
-        ),
-        Reason.DomCallback,
-      );
-      return;
-    }
-    openAccountConnect(connector, { kind: "add" });
-  };
+
   return (
     <div className={className}>
       {connectors.map((connector) => {
-        const hasAccount =
-          connectedTargetsLoadable.state === "hasData"
-            ? connectedTargetsLoadable.data.has(`custom:${connector.id}`)
-            : undefined;
+        const hasAccounts =
+          connectedTargetsLoadable.state === "hasData" &&
+          connectedTargetsLoadable.data.has(`custom:${connector.id}`);
         return (
           <CustomConnectorRow
             key={connector.id}
             connector={connector}
             isAdmin={isAdmin}
-            connecting={connection.state === "loading"}
+            connecting={connecting}
             onConnect={() => {
-              return handleConnect(connector);
+              launch(connector, { kind: "add" });
             }}
             onEdit={() => {
-              return openEdit(connector);
+              openEdit(connector);
             }}
             onDelete={() => {
-              return openDelete(connector);
+              openDelete(connector);
             }}
-            hasAccounts={hasAccount === true}
+            hasAccounts={hasAccounts}
             inventoryStatus={inventoryStatus}
             onManageAccounts={() => {
-              return openAccountManager(connector, signal);
+              openAccountManager(connector, signal);
             }}
           />
         );
@@ -410,11 +297,7 @@ export function CustomAccountDialogs({
   const managedAccounts = useGet(customAccountManager$);
   const accountConnect = useGet(customAccountConnectDialog$);
   const closeAccountManager = useSet(closeCustomAccountManager$);
-  const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const connectAccountAuthorization = useSet(
-    connectCustomConnectorAuthorizationAndContinue$,
-  );
-  const signal = useGet(pageSignal$);
+  const { launch } = useCustomConnectorAccountConnect();
   return (
     <>
       {accountConnect ? (
@@ -422,13 +305,7 @@ export function CustomAccountDialogs({
           connector={accountConnect.connector}
           accountMode={accountConnect.mode}
           accountOptions={{
-            account:
-              accountConnect.mode.kind === "add"
-                ? { intent: "add" }
-                : {
-                    intent: "reconnect",
-                    connectionId: accountConnect.mode.connectionId,
-                  },
+            account: accountMutationIntent(accountConnect.mode),
           }}
           origin={{ kind: "account", mode: accountConnect.mode }}
         />
@@ -448,47 +325,14 @@ export function CustomAccountDialogs({
           }
           onClose={closeAccountManager}
           onAdd={() => {
-            closeAccountManager();
-            if (connectsDirectlyWithAuthorization(managedAccounts)) {
-              detach(
-                connectAccountAuthorization(
-                  {
-                    connector: managedAccounts,
-                    account: { intent: "add" },
-                    origin: { kind: "account", mode: { kind: "add" } },
-                  },
-                  signal,
-                ),
-                Reason.DomCallback,
-              );
-              return;
-            }
-            openAccountConnect(managedAccounts, { kind: "add" });
+            launch(managedAccounts, { kind: "add" }, { closeManager: true });
           }}
           onReconnect={(account) => {
-            if (connectsDirectlyWithAuthorization(managedAccounts)) {
-              closeAccountManager();
-              detach(
-                connectAccountAuthorization(
-                  {
-                    connector: managedAccounts,
-                    account: { intent: "reconnect", connectionId: account.id },
-                    origin: {
-                      kind: "account",
-                      mode: { kind: "reconnect", connectionId: account.id },
-                    },
-                  },
-                  signal,
-                ),
-                Reason.DomCallback,
-              );
-              return;
-            }
-            openAccountConnect(managedAccounts, {
-              kind: "reconnect",
-              connectionId: account.id,
-              account,
-            });
+            launch(
+              managedAccounts,
+              { kind: "reconnect", connectionId: account.id, account },
+              { closeManager: true },
+            );
           }}
         />
       ) : null}
@@ -497,9 +341,19 @@ export function CustomAccountDialogs({
 }
 
 export function CustomConnectorDirectoryDialogs() {
+  const dialog = useGet(customConnectorDialog$);
   return (
     <>
-      <CustomConnectorDialogs />
+      {dialog.kind === "create" && <CustomConnectorCreateDialog />}
+      {dialog.kind === "edit" && (
+        <CustomConnectorCreateDialog connector={dialog.connector} />
+      )}
+      {dialog.kind === "delete" && (
+        <CustomConnectorDeleteConfirm
+          id={dialog.connector.id}
+          displayName={dialog.connector.displayName}
+        />
+      )}
       <CustomAccountDialogs />
     </>
   );

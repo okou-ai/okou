@@ -36,9 +36,9 @@ Give the whole SDK view a bounded window.
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App launch                         | Use Android SplashScreen for brief local initialization. Restore the known signed-in account and start session renewal in the background. Show Clerk when sign-in or verification is required. Explain a terminal initialization failure.                                                                                                                                                                                                     |
 | Active workspace restored          | Apply local appearance and resume the last page with available account- and access-scoped persisted data. Verify access and sync in the background. Use the destination's own loading and access recovery.                                                                                                                                                                                                                                    |
-| Signed in, no active workspace     | Show `Preparing workspace…` and read memberships for this session. Show the picker when there are authorized workspaces. Show the no-workspace page after confirmation that the result is empty.                                                                                                                                                                                                                                              |
-| Pick and prepare                   | Show accessible workspaces and `Sign out`. The full row opens preparation and blocks duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the selected workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                                                                                               |
-| Confirmed empty membership         | Show `No workspace access yet` and filled action `Set up a workspace on the web` using the [external link rule](../shared/layout-and-navigation.md#external-links). Keep `Check workspaces` and `Sign out` as secondary text actions. Return from Web triggers a read on the same page. A user can also run the existing check action. Show failures below the action group. |
+| Signed in, no active workspace     | Show `Preparing workspace…` and read memberships, pending workspace invitations, and organization-creation eligibility for this session. When pending invitations exist, always show the picker so the user can accept an invitation or pick/create a workspace. With no invitations and one membership on initial entry, auto-select that workspace. With no invitations, no memberships, and creation enabled on initial entry, automatically create and activate the localized default workspace (`My Workspace`) using a deterministic slug matching iOS, converging with any racing device on slug conflict. Otherwise show the picker or the confirmed empty-access screen.                                                                        |
+| Pick, join, or create              | Show pending invitations above any accessible workspaces, with `Create workspace` (when permitted) and `Sign out` below. Tapping an invitation accepts it and activates the workspace; tapping a workspace opens it; tapping `Create workspace` creates and activates a new workspace. Full rows open preparation and block duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                                                                                                                                                                          |
+| Confirmed empty membership         | When initial automatic creation is not permitted, fails, or follows access removal / a manual check, show `No workspace access yet`. Offer `Create workspace` as the filled primary action when creation is permitted, with `Check workspaces` and `Sign out` as secondary text actions; when creation is not permitted, keep `Check workspaces` as the filled primary action and `Sign out` as secondary. Show failures below the action group.                                                                                                                                                                                                                                                                                           |
 | Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback.                                                         |
 | Confirmed loss of workspace access | Remove the affected content on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                                                                                       |
 
@@ -112,10 +112,19 @@ It opens on release with the default ripple clipped to the
 circle. Use the same panel from Settings. Current workspace uses the shared
 selected-row treatment.
 
-Selecting a different authorized workspace switches the session scope.
-On confirmation, update Logo, list, search and appearance together, show
-available new-scope cache and sync. Focus the new Logo. On failure retain the
-original workspace and open panel, with `Couldn’t switch to this workspace.` in the
+The switcher refreshes memberships, pending invitations, and creation eligibility
+when opened. Existing workspaces appear first, followed by an optional divider and
+pending invitations (40dp circular avatar, wrapping workspace name, trailing `Join`
+label or 20dp progress indicator while joining), followed by an optional divider
+and `Create workspace` (40dp leading slot with a centered 24dp add icon, 20dp
+progress indicator while creating) when the user may create workspaces.
+
+Selecting a different authorized workspace, joining a pending invitation, or
+creating a workspace switches the session scope. On confirmation, update Logo,
+list, search and appearance together, show available new-scope cache and sync.
+Focus the new Logo. On failure retain the original workspace and open panel,
+with the matching inline failure message (`Couldn’t switch to this workspace.`,
+`Couldn’t join this workspace.`, or `Couldn’t create a workspace.`) in the
 panel's operation feedback position. Membership revocation leads to access
 recovery. Selecting the current workspace or cancelling closes the panel
 and returns focus to its trigger. Switching back restores that workspace's
@@ -132,9 +141,18 @@ the initiating page and explain the result.
 
 ## Acceptance scenarios
 
-- With confirmed empty membership, open workspace setup in a Custom Tab.
-  If Android cannot launch the link, verify the existing error area below
-  the action group and keep the setup and membership-check actions available.
+- Sign in with no memberships, no pending invitations, and creation enabled:
+  verify automatic creation and activation of the localized default workspace,
+  including convergence when a racing device creates the deterministic slug
+  first. With pending invitations, verify invitations appear above existing
+  workspaces without automatic creation, and joining activates the workspace.
+  With no memberships and creation disabled, verify the empty recovery screen
+  keeps `Check workspaces` and `Sign out` available without a browser fallback.
+- Open the workspace switcher from both the toolbar Logo and Settings with
+  pending invitations and workspace creation enabled. Verify pending
+  invitations join and activate, `Create workspace` creates and activates a
+  new workspace, and failures show inline feedback while keeping the original
+  workspace active.
 - Hold startup after the account and active workspace are restored. Open the
   workspace search hub and switch across `All`, `Artifacts`, `Workflows`, and
   `Connectors`, plus Settings, the workspace picker and the New Project form.

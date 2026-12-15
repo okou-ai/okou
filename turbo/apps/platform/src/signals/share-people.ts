@@ -144,9 +144,7 @@ function createPeopleList(
           [200],
           signal,
         );
-        // New App -> old API during deployment/rollback. Remove with #55732
-        // once no serving or retained rollback API omits invitations.
-        return [...response.body.shares, ...(response.body.invitations ?? [])];
+        return [...response.body.shares, ...response.body.invitations];
       };
     });
   });

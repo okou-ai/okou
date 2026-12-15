@@ -418,4 +418,24 @@ class ChatActionContinuationTest {
             assertEquals(1, api.inputs.size)
         }
     }
+
+    @Test
+    fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() = runTest {
+        ComposerApiFixture().use { api ->
+            val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+            val history =
+                MutableStateFlow(
+                    historyWithInput(
+                        CHAT_PERSONAL.uppercase(),
+                        mixedActionId.lowercase(),
+                        FollowupDelivery.Sent,
+                    ),
+                )
+            val continuation = ChatActionContinuation(api.service, history)
+            assertEquals(
+                FollowupDelivery.Sent,
+                continuation.recorded(CHAT_PERSONAL, mixedActionId),
+            )
+        }
+    }
 }

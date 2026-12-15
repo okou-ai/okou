@@ -54,8 +54,8 @@ pub enum LinkKind {
 struct ForwardActivity(HashMap<String, PipeActivityRecord>);
 
 impl ForwardActivity {
-    fn opened(&mut self, host: &str, port: u16, labels: ActivityLabels) {
-        let key = format!("{host}:{port}");
+    fn opened(&mut self, host: &str, port: Option<u16>, labels: ActivityLabels) {
+        let key = format!("{host}:{port:?}");
         if self.0.contains_key(&key) {
             return;
         }
@@ -70,7 +70,7 @@ impl ForwardActivity {
                 ip if ip.contains(':') => format!("[{ip}]"),
                 name => name.to_string(),
             }),
-            port: Some(port),
+            port,
             started_at: now_iso8601(),
             ..Default::default()
         };
@@ -355,7 +355,7 @@ async fn serve_stream(
                 .unwrap_or_else(|err| err.into_inner())
                 .opened(
                     host,
-                    port,
+                    Some(port),
                     ActivityLabels::new(
                         open.reason.as_deref(),
                         open.thread_id.as_deref(),
@@ -369,7 +369,7 @@ async fn serve_stream(
             };
             tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
         }
-        Target::Service(scope @ (super::ticket::SCOPE_VNC | super::ticket::SCOPE_TERMINAL)) => {
+        Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             let claims = policy.claims();
             let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
             let _ = timeout(remaining, async {
@@ -381,17 +381,24 @@ async fn serve_stream(
                 if scope == super::ticket::SCOPE_TERMINAL {
                     return super::terminal::serve(stream, secret, &ctx.terminals).await;
                 }
-                super::desktop::serve(stream, secret, || {
+                let mut enabled = ctx.native_screen.subscribe();
+                if !*enabled.borrow_and_update() {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                let capture = super::desktop::serve(stream, secret, || {
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())
                         .opened(
-                            "localhost",
-                            5900,
-                            ActivityLabels::new(Some("Remote desktop"), None, None),
+                            "native-screen",
+                            None,
+                            ActivityLabels::new(Some("Native desktop"), None, None),
                         );
-                })
-                .await
+                });
+                tokio::select! {
+                    result = capture => result,
+                    _ = enabled.changed() => Ok(()),
+                }
             })
             .await;
         }

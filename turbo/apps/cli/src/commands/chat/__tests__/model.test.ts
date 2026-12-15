@@ -94,6 +94,7 @@ describe("okou chat model command", () => {
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("Usage: chat model");
     expect(output).toContain("Switchable models:");
+    expect(output).toContain("in-flight run");
     expect(output).toContain("Claude Sonnet 5");
     expect(output).toContain("claude-sonnet-5");
     expect(output).toContain("--thread <id>");

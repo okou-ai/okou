@@ -7,7 +7,6 @@ import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -27,6 +26,7 @@ import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -253,7 +253,6 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
 ) {
-    val interactive = LocalDestinationInteractive.current
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
@@ -288,7 +287,7 @@ internal fun WorkspaceSearchScreen(
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
     val keyword = search.keyword
-    val untitled = stringResource(R.string.chat_untitled)
+    val untitled = stringResource(R.string.composer_new)
     val matchingChats =
         remember(resultList.threadsByRecency, keyword, untitled, search.type) {
             if (keyword.isEmpty() || !search.type.includes(WorkspaceSearchType.Chats)) emptyList()
@@ -390,8 +389,9 @@ internal fun WorkspaceSearchScreen(
                 if (onOpenArtifact != null) add(WorkspaceSearchDirectory.Artifacts)
             }
             val returnType = search.directoryCardReturnType
+            val resumed = rememberDestinationResumed()
             if (
-                interactive &&
+                resumed &&
                     returnType != null &&
                     (!typesEnabled || directories.none { it.type == returnType })
             ) {
@@ -744,7 +744,7 @@ private fun SearchResults(
 ) {
     val keyword = search.keyword
     val type = search.type
-    val untitled = stringResource(R.string.chat_untitled)
+    val untitled = stringResource(R.string.composer_new)
     val archived = stringResource(R.string.chat_archived)
     val visibleChats =
         remember(list.threadsByRecency) { list.threadsByRecency.filter { it.hidden != true } }
@@ -810,7 +810,6 @@ private fun SearchResults(
         remember(messageHits, chatsById) {
             messageHits.asSequence().map { it.threadId }.filterNot(chatsById::containsKey).toSet()
         }
-    val interactive = LocalDestinationInteractive.current
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
     if (missingMessageChats.isNotEmpty()) {
@@ -993,7 +992,8 @@ private fun SearchResults(
     val readNotice =
         if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
-    SideEffect { if (interactive) search.updateReadFailure(showReadNotice) }
+    val resumed = rememberDestinationResumed()
+    SideEffect { if (resumed) search.updateReadFailure(showReadNotice) }
     val snackbar =
         rememberPaneReadFeedback(
             search.readAnnouncements,
@@ -1004,7 +1004,7 @@ private fun SearchResults(
     val resultFocus = remember { FocusRequester() }
     val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
-    val activeRestoreResultFocus = restoreResultFocus && interactive
+    val activeRestoreResultFocus = restoreResultFocus && resumed
     val request = search.returnFocus.pending.takeIf { activeRestoreResultFocus }
     val pendingFocus = request?.rowKey
     val position = search.position

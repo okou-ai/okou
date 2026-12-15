@@ -16,6 +16,7 @@ enum MessageActionBody {
     case computerAuthorization(ChatComputerAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
+    case elicitation(ChatElicitation?)
     case bankingAction(ChatBankingAction)
     case walletAction(ChatWalletAction)
     case subscriptionReset(ChatSubscriptionResetAction)
@@ -40,7 +41,7 @@ enum MessageActionBody {
   }
   static func blocks(
     _ content: AttributedString, webURL: URL, threadID: String,
-    permissionMember: WorkspaceMemberID?, allowsMailBatch: Bool = true
+    permissionMember: WorkspaceMemberID?, isStreaming: Bool = false
   )
     -> [Block]
   {
@@ -60,8 +61,15 @@ enum MessageActionBody {
         candidates = [(run.range, link.absoluteString)]
       } else {
         let text = String(content[run.range].characters)
+        // Bare form links can end immediately before prose, including CJK punctuation.
+        // Keep explicit Markdown destinations and other actions' queries intact.
         let matches = text.ranges(
-          of: #/https?://[^\s<>"`]+|/connectors/[^\s<>"`]+|/mail/drafts/batch\?[^\s<>"`]+/#)
+          of:
+            #/
+            (?:https?://[^\s/?\#<>"`]+)?/elicitation/[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
+            | (?:https?://|/connectors/|/mail/drafts/batch\?)[^\s<>"`]+
+            /#
+        )
         candidates = matches.map { range in
           let value = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
           let start = content.characters.index(
@@ -74,9 +82,14 @@ enum MessageActionBody {
       for (range, value) in candidates {
         guard range.lowerBound >= cursor else { continue }
         let block: Block
-        if let action = otherAction(value, webURL: webURL, threadID: threadID) {
+        if ChatElicitation.trustedURL(value, webURL: webURL) != nil {
+          guard run.link != nil || standaloneActionURL(content, before: range.lowerBound)
+          else { continue }
+          block = .elicitation(
+            isStreaming ? nil : ChatElicitation(value: value, webURL: webURL, threadID: threadID))
+        } else if let action = otherAction(value, webURL: webURL, threadID: threadID) {
           if case .mailDraftBatch = action {
-            guard allowsMailBatch,
+            guard !isStreaming,
               run.link != nil || standaloneActionURL(content, before: range.lowerBound)
             else { continue }
           }
@@ -85,15 +98,8 @@ enum MessageActionBody {
           let url = ChatPermissionAction.trustedURL(value, webURL: webURL)
             ?? ChatPermissionBatchAction.trustedURL(value, webURL: webURL)
         {
-          if run.link == nil, range.lowerBound > content.startIndex {
-            let previous = content.characters[content.characters.index(before: range.lowerBound)]
-            // A path inside an identifier or a protocol-relative foreign URL is not an action.
-            let prefix = content[..<range.lowerBound]
-            if prefix.runs.last?.presentationIntent == run.presentationIntent {
-              guard previous.isWhitespace || permissionURLDelimiter(previous) else { continue }
-            }
-            guard !permissionURLIsInMarkup(String(prefix.characters)) else { continue }
-          }
+          guard run.link != nil || standaloneActionURL(content, before: range.lowerBound)
+          else { continue }
           if let batch = ChatPermissionBatchAction(
             value: value, webURL: webURL, threadID: threadID),
             batch.member == permissionMember

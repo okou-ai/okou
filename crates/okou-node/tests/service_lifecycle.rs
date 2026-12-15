@@ -67,6 +67,39 @@ mod linux {
     }
 
     #[test]
+    fn registration_offers_native_screen_only_for_graphical_sessions() {
+        for (key, value, graphical) in [
+            ("DISPLAY", ":1", true),
+            ("WAYLAND_DISPLAY", "wayland-0", true),
+            ("XDG_SESSION_TYPE", "wayland", true),
+            ("DISPLAY", "", false),
+            ("XDG_SESSION_TYPE", "tty", false),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            enrolled(home.path());
+            let api = httpmock::MockServer::start();
+            // A terminal response ends the foreground process after registration.
+            let screen = api.mock(|when, then| {
+                when.path("/api/computer-use/hosts/register")
+                    .body_includes("node.screen.v1");
+                then.status(403);
+            });
+            let headless = api.mock(|when, then| {
+                when.path("/api/computer-use/hosts/register")
+                    .body_excludes("node.screen.v1");
+                then.status(403);
+            });
+            cli(home.path())
+                .env(key, value)
+                .args(["run", "--api-url", &api.base_url()])
+                .output()
+                .unwrap();
+            screen.assert_calls(usize::from(graphical));
+            headless.assert_calls(usize::from(!graphical));
+        }
+    }
+
+    #[test]
     fn missing_manager_and_unreachable_user_bus_offer_foreground_mode() {
         let home = tempfile::tempdir().unwrap();
         enrolled(home.path());

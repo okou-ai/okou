@@ -9,16 +9,9 @@ import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { badRequestMessage, providerUnavailable } from "../../lib/error";
 import { createBillingPortalSession$ } from "../services/billing.service";
 import type { RouteEntry } from "../route-entry";
+import { billingAdminRequired } from "./billing-clerk-rate-limit";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can manage billing",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+const adminRequired = billingAdminRequired();
 
 const portalInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!optionalEnv("STRIPE_SECRET_KEY")) {

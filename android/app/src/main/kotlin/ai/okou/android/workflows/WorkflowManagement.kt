@@ -3,7 +3,6 @@ package ai.okou.android.workflows
 import ai.okou.android.FormFieldValidation
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
@@ -30,6 +29,7 @@ import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
@@ -1210,7 +1210,7 @@ private fun WorkflowTime(
     val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) showing = false }
-    if (showing && enabled && LocalDestinationInteractive.current) {
+    if (showing && enabled && rememberDestinationResumed()) {
         DisposableEffect(context, dark) {
             val (hour, minute) = value.split(":").map(String::toInt)
             val theme =

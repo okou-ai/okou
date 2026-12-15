@@ -74,7 +74,11 @@ async fn active_write_is_dropped_before_close_is_returned() {
 
 fn test_event_loop_state(event_tx: EventSender) -> EventLoopState {
     let timing = TimingConfig::default();
+    let (requests, rx) = tokio::sync::mpsc::unbounded_channel();
     EventLoopState {
+        requests: rx,
+        request_tx: requests.downgrade(),
+        transient: Default::default(),
         transport: None,
         event_tx,
         session: SessionState::connected(ConnState {

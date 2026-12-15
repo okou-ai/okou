@@ -460,38 +460,34 @@ export function createPublicArtifactObjectReads(
   };
 }
 
-interface PublicArtifactLookup {
-  readonly reads: PublicArtifactObjectReads;
-  readonly userId: string;
-  readonly id: string;
-}
-
-const resolveExactV2ArtifactObject$ = command(
+export const resolvedArtifactObject$ = command(
   async (
     { get },
-    args: PublicArtifactLookup & {
-      readonly filenameHint: string;
-      readonly variant: string | undefined;
+    args: {
+      readonly userId: string;
+      readonly id: string;
+      readonly filenameHint?: string;
+      readonly variant?: string;
+      readonly reads?: PublicArtifactObjectReads;
     },
     signal: AbortSignal,
   ): Promise<ResolvedArtifactObject | null> => {
-    const { reads, userId, id, filenameHint, variant } = args;
-    const key = buildArtifactKeyV2(id, filenameHint, variant);
-    const head = await get(reads.head(key));
-    signal.throwIfAborted();
-    return resolvedV2ArtifactObjectFromHead({ userId, id, key, head });
-  },
-);
-
-const resolveV2ArtifactObject$ = command(
-  async (
-    { get },
-    { reads, userId, id }: PublicArtifactLookup,
-    signal: AbortSignal,
-  ): Promise<ResolvedArtifactObject | null> => {
-    const objects = await get(reads.list(buildArtifactPrefixV2(id)));
-    signal.throwIfAborted();
-    for (const object of objects) {
+    const { userId, id, filenameHint, variant } = args;
+    const reads = args.reads ?? publicArtifactObjectReads(undefined, signal);
+    if (filenameHint !== undefined) {
+      const key = buildArtifactKeyV2(id, filenameHint, variant);
+      const head = await get(reads.head(key));
+      signal.throwIfAborted();
+      const exact = resolvedV2ArtifactObjectFromHead({ userId, id, key, head });
+      if (exact) {
+        return exact;
+      }
+    }
+    if (variant !== undefined) {
+      return null;
+    }
+    for (const object of await get(reads.list(buildArtifactPrefixV2(id)))) {
+      signal.throwIfAborted();
       const head = await get(reads.head(object.key));
       signal.throwIfAborted();
       const resolved = resolvedV2ArtifactObjectFromHead({
@@ -505,73 +501,24 @@ const resolveV2ArtifactObject$ = command(
         return resolved;
       }
     }
-    return null;
-  },
-);
-
-const resolveV1ArtifactObject$ = command(
-  async (
-    { get },
-    { reads, userId, id }: PublicArtifactLookup,
-    signal: AbortSignal,
-  ): Promise<ResolvedArtifactObject | null> => {
     // V1 objects predate the layout marker and keep their legacy links for the
     // persisted object's lifetime. Remove with V1 reads once no V1 object
     // remains reachable; tracked by #28449.
-    const objects = await get(reads.list(buildArtifactPrefix(userId, id)));
+    const [legacy] = await get(reads.list(buildArtifactPrefix(userId, id)));
     signal.throwIfAborted();
-    const object = objects[0];
-    if (!object) {
+    if (!legacy) {
       return null;
     }
-    const filename = filenameFromLegacyKey(object.key);
+    const filename = filenameFromLegacyKey(legacy.key);
     return {
-      key: object.key,
-      url: buildFileUrlFromKey(object.key, "legacy"),
+      key: legacy.key,
+      url: buildFileUrlFromKey(legacy.key, "legacy"),
       layout: "legacy",
       filename,
       contentType: inferMimetype(filename),
-      size: object.size,
-      lastModified: object.lastModified,
+      size: legacy.size,
+      lastModified: legacy.lastModified,
     };
-  },
-);
-
-export const resolvedArtifactObject$ = command(
-  async (
-    { set },
-    args: {
-      readonly userId: string;
-      readonly id: string;
-      readonly filenameHint?: string;
-      readonly variant?: string;
-      readonly reads?: PublicArtifactObjectReads;
-    },
-    signal: AbortSignal,
-  ): Promise<ResolvedArtifactObject | null> => {
-    const { userId, id, filenameHint, variant } = args;
-    const lookup = {
-      userId,
-      id,
-      reads: args.reads ?? publicArtifactObjectReads(undefined, signal),
-    };
-    if (filenameHint !== undefined) {
-      const exact = await set(
-        resolveExactV2ArtifactObject$,
-        { ...lookup, filenameHint, variant },
-        signal,
-      );
-      if (exact) {
-        return exact;
-      }
-    }
-    if (variant !== undefined) {
-      return null;
-    }
-    return (
-      (await set(resolveV2ArtifactObject$, lookup, signal)) ??
-      (await set(resolveV1ArtifactObject$, lookup, signal))
-    );
   },
 );
 

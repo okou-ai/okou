@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CHANNEL_ID, MESSAGE_ID, createRelay } from "./relay-fixture";
+import { CHANNEL_ID, MESSAGE_ID, useRelay } from "./relay-fixture";
 
 describe("Discord Gateway session start limits", () => {
-  it("starts with a zero reset delay and relays mentions and DMs", async () => {
-    const relay = await createRelay();
+  const sharedRelay = useRelay();
+
+  it("starts with a zero reset delay and relays mentions and DMs", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.gatewayMetadata.session_start_limit.reset_after = 0;
 
     const gateway = await relay.start();
@@ -35,66 +37,33 @@ describe("Discord Gateway session start limits", () => {
         payload: { id },
       });
     }
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({
-        connected: true,
-        resumable: true,
-        pending: 0,
-        connection: { stage: "ready", failures: 0, lastFailure: null },
-      });
+    await relay.waitForHealth({
+      connected: true,
+      resumable: true,
+      pending: 0,
+      connection: { stage: "ready", failures: 0, lastFailure: null },
+    });
   });
 
-  it("waits for available sessions even when the reset delay is zero", async () => {
-    const relay = await createRelay();
+  it("waits for available sessions even when the reset delay is zero", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.gatewayMetadata.session_start_limit.remaining = 0;
     relay.gatewayMetadata.session_start_limit.reset_after = 0;
     expect((await relay.request("/start")).status).toBe(200);
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({
-        connected: false,
-        connection: { stage: "session-limit-wait", lastFailure: null },
-      });
+    await relay.discoveries.next();
+    await relay.waitForHealth({
+      connected: false,
+      connection: { stage: "session-limit-wait", lastFailure: null },
+    });
 
     relay.gatewayMetadata.session_start_limit.remaining = 1;
     const gateway = await relay.connections.next();
     gateway.hello();
     await gateway.next(2);
     gateway.ready();
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({ connected: true, connection: { stage: "ready" } });
+    await relay.waitForHealth({
+      connected: true,
+      connection: { stage: "ready" },
+    });
   });
-
-  it.each([-1, 0.5])(
-    "rejects an invalid reset delay of %s",
-    async (resetAfter) => {
-      const relay = await createRelay();
-      relay.gatewayMetadata.session_start_limit.reset_after = resetAfter;
-      expect((await relay.request("/start")).status).toBe(200);
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({
-          connected: false,
-          resumable: false,
-          connection: {
-            stage: "backoff",
-            lastFailure: {
-              stage: "gateway-discovery",
-              httpStatus: 200,
-              exceptionType: "ValidationError",
-            },
-          },
-        });
-    },
-  );
 });

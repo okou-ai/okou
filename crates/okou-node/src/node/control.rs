@@ -3,7 +3,8 @@
 //! prompts; it streams NDJSON control messages on stdin and the node reports
 //! readiness on stdout. stdin EOF means the parent exited.
 
-use std::collections::HashSet;
+use futures_util::{StreamExt, stream::FuturesUnordered};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,9 +39,16 @@ enum ControlMessage {
         host_id: Option<String>,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
+        #[serde(default)]
+        native_screen: bool,
     },
     PipeWake {
         payload: serde_json::Value,
+    },
+    #[serde(rename_all = "camelCase")]
+    RtcSignal {
+        pipe_id: String,
+        data: serde_json::Value,
     },
     PrepareUpdate,
     AccessRevoked,
@@ -65,6 +73,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     });
     let ready = serde_json::json!({
         "type": "ready",
+        "trickle": true,
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
     let mut stdout = tokio::io::stdout();
@@ -75,6 +84,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     stdout.flush().await.map_err(|err| err.to_string())?;
 
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
+    let mut signals = HashMap::new();
+    let mut completed = FuturesUnordered::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut preparing = false;
     let mut update_ready = false;
@@ -85,6 +96,13 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 Ok(Some(line)) => line,
                 _ => break,
             },
+            Some((pipe_id, channel)) = completed.next(), if !completed.is_empty() => {
+                signals.remove(&pipe_id);
+                let done = serde_json::json!({"type": "rtcDone", "channel": channel});
+                stdout.write_all(format!("{done}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             _ = retry.tick(), if preparing => {
                 if wakes.idle() && !ctx.has_active_sessions()
                     && ctx.terminals.is_empty() && super::exec_job::idle() {
@@ -111,7 +129,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 host_id,
                 workspaces,
                 permissions,
+                native_screen,
             } => {
+                let enabled =
+                    native_screen && permissions.screen_recording && permissions.accessibility;
+                ctx.native_screen.send_if_modified(|active| {
+                    let changed = *active != enabled;
+                    *active = enabled;
+                    changed
+                });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
                         state.node_id = host_id;
@@ -123,7 +149,18 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             ControlMessage::PrepareUpdate => preparing = !update_ready,
             ControlMessage::PipeWake { payload } => {
                 if !update_ready {
-                    wakes.dispatch(&payload);
+                    wakes.dispatch(&payload, |pipe_id, channel, sender| {
+                        signals.insert(pipe_id.clone(), sender.clone());
+                        completed.push(async move {
+                            sender.closed().await;
+                            (pipe_id, channel)
+                        });
+                    });
+                }
+            }
+            ControlMessage::RtcSignal { pipe_id, data } => {
+                if let Some(sender) = signals.get(&pipe_id) {
+                    let _ = sender.try_send(data);
                 }
             }
             ControlMessage::AgentAccessRevoked => {

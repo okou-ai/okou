@@ -29,7 +29,7 @@ import {
 } from "../workspace-mention.service";
 
 const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
-  "If you use the built-in image generation tool and it saves generated output image file(s) to local paths, upload each output file you intend to show with `okou web upload-file -f <path>` before telling the web chat user the image is available. Quote the path when needed. Do not provide only sandbox-local paths, because users cannot open local files.";
+  "For locally generated images, upload each output you show via `okou web upload-file -f <path>`.";
 
 // Only claimed user messages and visible assistant output belong in a fork.
 // Read newest-first so long histories retain the reply the member chose.
@@ -234,11 +234,10 @@ function buildProjectContext(context: ThreadProjectContext | null): string {
   const { current } = context;
   return [
     "# Current Run Project context",
-    "This block replaces Project context from earlier rounds. Membership is resolved for this Run; later changes apply to the next Run.",
     current
       ? `Current Project: ${JSON.stringify(current.name)} (PROJECT_ID=${current.id})`
       : "This conversation is currently unassigned to a Project.",
-    "Discover all related conversations with `okou chat list --project-id <PROJECT_ID> --limit all --json`, including your authorized archived and muted chats. Read relevant history with `okou chat messages --thread-id <id> --output-dir /tmp/okou-chat-history`. Check current availability with `okou project get <PROJECT_ID> --json`. Each call checks ownership and membership. A mention does not move this conversation, change its execution context, or grant access to accounts, credentials, Instructions or private data.",
+    "For related chats use `okou chat list --project-id <PROJECT_ID> --limit all --json`. A mention does not move a chat or grant access.",
   ].join("\n\n");
 }
 

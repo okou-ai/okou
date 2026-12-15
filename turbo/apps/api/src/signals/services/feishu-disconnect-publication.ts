@@ -1,17 +1,19 @@
 import { feishuAccountConnectorId } from "./feishu-account-owner";
-import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { connectors } from "@okouai/db/runtime/connector";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
-import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, count, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
+  feishuAccessTokenJoinCondition,
+  feishuAccountCleanupCtes,
+  feishuCustomConnectorJoinCondition,
   feishuDisconnectInstallationFilter,
+  feishuEligibleAccountCondition,
+  feishuEligibleConnectorColumns,
   type FeishuDisconnectArgs,
 } from "./feishu-disconnect-plan";
 
@@ -68,13 +70,7 @@ function feishuAccountDeletionPlan(
   const singleMember = eq(query.select({ total: count() }).from(observed), 1);
   const eligible = query.$with("eligible_feishu_account").as(
     query
-      .select({
-        id: connectors.id,
-        customConnectorId: connectors.customConnectorId,
-        authMethod: connectors.authMethod,
-        storageVersion: connectors.storageVersion,
-        externalId: connectors.externalId,
-      })
+      .select(feishuEligibleConnectorColumns)
       .from(connectors)
       .innerJoin(removed, eq(connectors.id, removed.connectorId))
       .innerJoin(observed, eq(removed.id, observed.id))
@@ -88,22 +84,8 @@ function feishuAccountDeletionPlan(
           ),
         ),
       )
-      .innerJoin(
-        orgCustomConnectors,
-        and(
-          eq(connectors.customConnectorId, orgCustomConnectors.id),
-          eq(connectors.orgId, orgCustomConnectors.orgId),
-          eq(connectors.authMethod, orgCustomConnectors.authMode),
-          eq(connectors.storageVersion, orgCustomConnectors.storageVersion),
-        ),
-      )
-      .innerJoin(
-        secrets,
-        and(
-          eq(secrets.connectorId, connectors.id),
-          eq(secrets.name, "access_token"),
-        ),
-      )
+      .innerJoin(orgCustomConnectors, feishuCustomConnectorJoinCondition())
+      .innerJoin(secrets, feishuAccessTokenJoinCondition())
       .where(
         and(
           singleMember,
@@ -115,24 +97,10 @@ function feishuAccountDeletionPlan(
         ),
       ),
   );
-  const accountCondition = and(
-    eq(connectors.orgId, args.orgId),
-    eq(connectors.userId, args.userId),
-    eq(connectors.needsReconnect, false),
-    exists(
-      query
-        .select({ id: eligible.id })
-        .from(eligible)
-        .where(
-          and(
-            eq(connectors.id, eligible.id),
-            eq(connectors.customConnectorId, eligible.customConnectorId),
-            eq(connectors.authMethod, eligible.authMethod),
-            eq(connectors.storageVersion, eligible.storageVersion),
-            eq(connectors.externalId, eligible.externalId),
-          ),
-        ),
-    ),
+  const accountCondition = feishuEligibleAccountCondition(
+    query,
+    args,
+    eligible,
   );
   // Existing owner FKs cascade credentials and OAuth bindings. NO ACTION thread
   // references are removed in this same statement, before constraint checking.
@@ -148,35 +116,11 @@ export function feishuDisconnectPublicationSql(args: FeishuDisconnectArgs) {
   const members = feishuMemberDeletionPlan(args);
   const { observed, removed } = members;
   const { eligible, deleted } = feishuAccountDeletionPlan(args, members);
-  const selections = inArray(
-    chatThreadConnectorSelections.connectorId,
-    query.select({ id: deleted.id }).from(deleted),
+  const { cleared, discarded } = feishuAccountCleanupCtes(
+    query,
+    deleted,
+    "feishu",
   );
-  const cleared = query.$with("cleared_feishu_selections", {
-    id: chatThreadConnectorSelections.connectorId,
-  }).as(sql`DELETE FROM ${chatThreadConnectorSelections} WHERE ${selections}
-    RETURNING connector_id`);
-  const cursors = inArray(
-    googleFormsAutomationCursors.automationId,
-    query
-      .select({ id: workflowAutomations.id })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
-          inArray(
-            sql`${workflowAutomations.eventConfig}->>'connectorId'`,
-            query
-              .select({ id: sql`${deleted.id}::text`.mapWith(connectors.id) })
-              .from(deleted),
-          ),
-        ),
-      ),
-  );
-  const discarded = query.$with("discarded_feishu_cursors", {
-    id: googleFormsAutomationCursors.automationId,
-  }).as(sql`DELETE FROM ${googleFormsAutomationCursors} WHERE ${cursors}
-    RETURNING automation_id`);
   const membersUnchanged = or(
     eq(query.select({ total: count() }).from(removed), 0),
     eq(

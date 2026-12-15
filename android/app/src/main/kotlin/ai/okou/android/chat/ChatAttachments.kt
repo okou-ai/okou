@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9Type
 import ai.okou.android.artifacts.artifactFileType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
@@ -24,23 +22,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 internal const val AttachmentOnlyPrompt = "(see attached files)"
-
-@Serializable
-data class ChatAttachmentReference(
-    val id: String,
-    val filename: String,
-    val contentType: String,
-    val size: Long? = null,
-    val url: String? = null,
-) {
-    internal fun part() =
-        SendRequestVariant1UserMessagePartsItemVariant9(
-            SendRequestVariant1UserMessagePartsItemVariant9Type.FILE,
-            id,
-            filename,
-            contentType,
-        )
-}
 
 @Serializable
 data class DraftChatAttachment(

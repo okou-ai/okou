@@ -75,14 +75,8 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
       });
       const prompt = execution.appendSystemPrompt ?? "";
 
-      // The domain workflow lives in `okou host domain --help` (pinned by the
-      // CLI help test); the prompt keeps the trigger and the replay rule.
-      expect(prompt).toContain(
-        "when the user asks to connect their domain, read `okou host domain --help` and follow its workflow",
-      );
-      expect(prompt).toContain(
-        "never automatically replay add, verify, select, or remove",
-      );
+      expect(prompt).toContain("okou host domain --help");
+      expect(prompt).toContain("Never repeat a write with an unknown outcome");
     },
   );
 });

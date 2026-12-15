@@ -37,7 +37,12 @@ class MailDraftBindingsTest {
                     """"provider":"outlook","outlookMessageId":"message","outlookConversationId":"conversation"""",
             )
         MockWebServer().use { server ->
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     val service = CanonicalMailDraftService(api)
                     for ((provider, providerJson) in providerFields) {
@@ -119,7 +124,12 @@ class MailDraftBindingsTest {
                 .trimIndent()
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(body))
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     val response = CanonicalMailDraftService(api).sendBatch(ids)
                     val request = server.takeRequest()

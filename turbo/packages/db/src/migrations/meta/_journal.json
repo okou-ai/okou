@@ -4803,6 +4803,13 @@
       "when": 1797234587632,
       "tag": "1764_workflow_recap",
       "breakpoints": true
+    },
+    {
+      "idx": 1765,
+      "version": "7",
+      "when": 1797248092414,
+      "tag": "1765_subscription_change_promotion",
+      "breakpoints": true
     }
   ]
 }

@@ -95,6 +95,9 @@ async function printModelHelp(command: Command): Promise<void> {
   const { models } = await listV2Models();
   console.log(command.helpInformation().trimEnd());
   console.log();
+  console.log(
+    "This sets a thread preference. A changed preference does not confirm that an in-flight run switched models. For provider defaults see okou subscription --help.",
+  );
   console.log(chalk.bold("Switchable models:"));
   printSwitchableModels(models);
   console.log();

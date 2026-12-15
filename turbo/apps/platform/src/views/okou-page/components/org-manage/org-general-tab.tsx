@@ -1,7 +1,6 @@
-// TODO(#8609): split large components to comply with max-lines-per-function (128)
-// oxlint-disable max-lines-per-function
 import { useLoadable, useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Upload } from "lucide-react";
 import {
@@ -20,6 +19,7 @@ import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import { i18n } from "../../../../i18n/index.ts";
 import { org$, isOrgAdmin$ } from "../../../../signals/org.ts";
 import { detach, onDomEventFn, Reason } from "../../../../signals/utils.ts";
 import { settingsDialogSignal$ } from "../../../../signals/okou-page/settings/settings-dialog.ts";
@@ -85,6 +85,141 @@ function ProfileLogoFace({
   );
 }
 
+function validateLogoDimensions(
+  dimensions: { width: number; height: number } | null,
+): string | null {
+  if (!dimensions) {
+    return i18n.t(($) => {
+      return $.settings.workspace.validation.imageUnreadable;
+    });
+  }
+  const { width, height } = dimensions;
+  if (width < MIN_LOGO_DIMENSION || height < MIN_LOGO_DIMENSION) {
+    return i18n.t(
+      ($) => {
+        return $.settings.workspace.validation.logoTooSmall;
+      },
+      { width, height, minimum: MIN_LOGO_DIMENSION },
+    );
+  }
+  if (width > MAX_LOGO_DIMENSION || height > MAX_LOGO_DIMENSION) {
+    return i18n.t(
+      ($) => {
+        return $.settings.workspace.validation.logoTooLarge;
+      },
+      { width, height, maximum: MAX_LOGO_DIMENSION },
+    );
+  }
+  return null;
+}
+
+function SettingsCardRow({
+  title,
+  description,
+  descriptionRole,
+  control,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly descriptionRole?: "alert";
+  readonly control: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-5 py-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p
+          role={descriptionRole}
+          className="text-[13px] text-muted-foreground mt-0.5"
+        >
+          {description}
+        </p>
+      </div>
+      {control}
+    </div>
+  );
+}
+
+function ProfileLogoRow({
+  org,
+  isAdmin,
+}: {
+  org: OrgResponse;
+  isAdmin: boolean;
+}) {
+  const { t } = useTranslation();
+  const labels = t(
+    ($) => {
+      return $.settings.workspace.profile.logo;
+    },
+    { returnObjects: true },
+  );
+  const logoLoadable = useLoadable(profileLogoUrl$);
+  const logoUrl = logoLoadable.state === "hasData" ? logoLoadable.data : null;
+  const pendingLogoPreview = useGet(pendingLogoPreview$);
+  const setPendingLogo = useSet(setPendingLogo$);
+  const modalSignal = useGet(settingsDialogSignal$);
+  const logoFailed = logoLoadable.state === "hasError" && !pendingLogoPreview;
+
+  const handleFileSelect = async (file: File) => {
+    if (!modalSignal) {
+      return;
+    }
+    const dimensions = await readImageDimensions(file, modalSignal);
+    modalSignal.throwIfAborted();
+    const error = validateLogoDimensions(dimensions);
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    setPendingLogo(file, modalSignal);
+  };
+
+  return (
+    <SettingsCardRow
+      title={labels.title}
+      description={logoFailed ? labels.loadError : labels.description}
+      descriptionRole={logoFailed ? "alert" : undefined}
+      control={
+        <label
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "icon" }),
+            "group relative h-9 w-9 shrink-0 overflow-hidden has-[:disabled]:pointer-events-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+          )}
+        >
+          <input
+            type="file"
+            aria-label={labels.upload}
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            className="sr-only"
+            disabled={!isAdmin}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                detach(handleFileSelect(file), Reason.DomCallback);
+              }
+              e.target.value = "";
+            }}
+          />
+          <ProfileLogoFace
+            orgId={org.id}
+            name={org.name || labels.fallbackAlt}
+            logoUrl={pendingLogoPreview ?? logoUrl}
+            loading={logoLoadable.state === "loading"}
+            failed={logoFailed}
+            loadingLabel={labels.loading}
+          />
+          {isAdmin && (
+            <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
+              <Upload size={14} className="text-white" />
+            </span>
+          )}
+        </label>
+      }
+    />
+  );
+}
+
 function ProfileSection({
   org,
   isAdmin,
@@ -101,91 +236,12 @@ function ProfileSection({
   );
   const name = useGet(profileName$);
   const setName = useSet(setProfileName$);
-
   const [saveLoadable, saveProfile] = useLoadableSet(saveOrgProfile$);
   const saving = saveLoadable.state === "loading";
-
-  const logoLoadable = useLoadable(profileLogoUrl$);
-  const logoUrl = logoLoadable.state === "hasData" ? logoLoadable.data : null;
-
   const pendingLogoFile = useGet(pendingLogoFile$);
-  const pendingLogoPreview = useGet(pendingLogoPreview$);
-  const displayedLogoUrl = pendingLogoPreview ?? logoUrl;
-  const logoLoading = logoLoadable.state === "loading";
-  const logoFailed = logoLoadable.state === "hasError" && !pendingLogoPreview;
-  const setPendingLogo = useSet(setPendingLogo$);
   const clearPendingLogo = useSet(clearPendingLogo$);
-
   const modalSignal = useGet(settingsDialogSignal$);
-
-  const hasNameChange = name !== (org.name ?? "");
-  const hasChanges = hasNameChange || !!pendingLogoFile;
-
-  const handleFileSelect = async (file: File) => {
-    if (!modalSignal) {
-      return;
-    }
-    const dimensions = await readImageDimensions(file, modalSignal);
-    modalSignal.throwIfAborted();
-    if (!dimensions) {
-      toast.error(
-        t(($) => {
-          return $.settings.workspace.validation.imageUnreadable;
-        }),
-      );
-      return;
-    }
-    const { width, height } = dimensions;
-    if (width < MIN_LOGO_DIMENSION || height < MIN_LOGO_DIMENSION) {
-      toast.error(
-        t(
-          ($) => {
-            return $.settings.workspace.validation.logoTooSmall;
-          },
-          {
-            width,
-            height,
-            minimum: MIN_LOGO_DIMENSION,
-          },
-        ),
-      );
-      return;
-    }
-    if (width > MAX_LOGO_DIMENSION || height > MAX_LOGO_DIMENSION) {
-      toast.error(
-        t(
-          ($) => {
-            return $.settings.workspace.validation.logoTooLarge;
-          },
-          {
-            width,
-            height,
-            maximum: MAX_LOGO_DIMENSION,
-          },
-        ),
-      );
-      return;
-    }
-    setPendingLogo(file, modalSignal);
-  };
-
-  const handleDiscard = () => {
-    setName(org.name ?? "");
-    clearPendingLogo();
-  };
-
-  const handleSave = async () => {
-    if (!hasChanges || saving || !modalSignal) {
-      return;
-    }
-    await saveProfile(
-      {
-        name,
-        logoFile: pendingLogoFile,
-      },
-      modalSignal,
-    );
-  };
+  const hasChanges = name !== (org.name ?? "") || !!pendingLogoFile;
 
   return (
     <section className="flex flex-col gap-3">
@@ -193,116 +249,148 @@ function ProfileSection({
         {labels.sectionTitle}
       </h3>
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        <div className="flex items-center justify-between gap-4 px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">
-              {labels.logo.title}
-            </p>
-            <p
-              role={logoFailed ? "alert" : undefined}
-              className="text-[13px] text-muted-foreground mt-0.5"
-            >
-              {logoFailed ? labels.logo.loadError : labels.logo.description}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <label
-              className={cn(
-                buttonVariants({ variant: "quiet", size: "icon" }),
-                "group relative h-9 w-9 shrink-0 overflow-hidden has-[:disabled]:pointer-events-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
-              )}
-            >
-              <input
-                type="file"
-                aria-label={labels.logo.upload}
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                className="sr-only"
-                disabled={!isAdmin}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    detach(handleFileSelect(file), Reason.DomCallback);
-                  }
-                  e.target.value = "";
-                }}
-              />
-              <ProfileLogoFace
-                orgId={org.id}
-                name={org.name || labels.logo.fallbackAlt}
-                logoUrl={displayedLogoUrl}
-                loading={logoLoading}
-                failed={logoFailed}
-                loadingLabel={labels.logo.loading}
-              />
-              {isAdmin && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
-                  <Upload size={14} className="text-white" />
-                </span>
-              )}
-            </label>
-          </div>
-        </div>
+        <ProfileLogoRow org={org} isAdmin={isAdmin} />
         <div className="h-0 border-t border-t-gray-400 mx-5" />
-
-        <div className="flex items-center justify-between gap-4 px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">
-              {labels.name.title}
-            </p>
-            <p className="text-[13px] text-muted-foreground mt-0.5">
-              {labels.name.description}
-            </p>
-          </div>
-          {isAdmin ? (
-            <Input
-              id="org-name"
-              value={name}
-              onChange={(e) => {
-                return setName(e.target.value);
-              }}
-              placeholder={labels.name.placeholder}
-              className="w-[220px] shrink-0"
-            />
-          ) : (
-            <span className="text-sm text-foreground shrink-0">
-              {org.name ?? ""}
-            </span>
-          )}
-        </div>
+        <SettingsCardRow
+          title={labels.name.title}
+          description={labels.name.description}
+          control={
+            isAdmin ? (
+              <Input
+                id="org-name"
+                value={name}
+                onChange={(e) => {
+                  return setName(e.target.value);
+                }}
+                placeholder={labels.name.placeholder}
+                className="w-[220px] shrink-0"
+              />
+            ) : (
+              <span className="text-sm text-foreground shrink-0">
+                {org.name ?? ""}
+              </span>
+            )
+          }
+        />
       </div>
 
       {hasChanges && isAdmin && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              className="rounded-lg"
-              onClick={onDomEventFn(handleSave)}
-              disabled={saving}
-            >
-              {saving
-                ? t(($) => {
-                    return $.settings.shared.saving;
-                  })
-                : t(($) => {
-                    return $.settings.shared.saveChanges;
-                  })}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-lg text-muted-foreground"
-              onClick={handleDiscard}
-              disabled={saving}
-            >
-              {t(($) => {
-                return $.settings.shared.discard;
-              })}
-            </Button>
-          </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            className="rounded-lg"
+            onClick={onDomEventFn(async () => {
+              if (!saving && modalSignal) {
+                await saveProfile(
+                  { name, logoFile: pendingLogoFile },
+                  modalSignal,
+                );
+              }
+            })}
+            disabled={saving}
+          >
+            {saving
+              ? t(($) => {
+                  return $.settings.shared.saving;
+                })
+              : t(($) => {
+                  return $.settings.shared.saveChanges;
+                })}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-lg text-muted-foreground"
+            onClick={() => {
+              setName(org.name ?? "");
+              clearPendingLogo();
+            }}
+            disabled={saving}
+          >
+            {t(($) => {
+              return $.settings.shared.discard;
+            })}
+          </Button>
         </div>
       )}
     </section>
+  );
+}
+
+function DangerActionRow({
+  title,
+  description,
+  triggerLabel,
+  dialogTitle,
+  dialogDescription,
+  confirmLabel,
+  confirmDisabled,
+  onConfirm,
+  onOpenChange,
+  children,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly triggerLabel: string;
+  readonly dialogTitle: string;
+  readonly dialogDescription: string;
+  readonly confirmLabel: string;
+  readonly confirmDisabled: boolean;
+  readonly onConfirm: () => Promise<void>;
+  readonly onOpenChange?: () => void;
+  readonly children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <SettingsCardRow
+      title={title}
+      description={description}
+      control={
+        <Dialog onOpenChange={onOpenChange}>
+          <DialogTrigger
+            render={
+              <Button
+                variant="destructive"
+                size="sm"
+                className="shrink-0 gap-1.5"
+              >
+                {triggerLabel}
+              </Button>
+            }
+          />
+          <DialogContent
+            closeLabel={t(($) => {
+              return $.settings.shared.close;
+            })}
+          >
+            <DialogHeader>
+              <DialogTitle>{dialogTitle}</DialogTitle>
+              <DialogDescription>{dialogDescription}</DialogDescription>
+            </DialogHeader>
+            {children}
+            <DialogFooter>
+              <DialogClose
+                render={
+                  <Button variant="outline" size="sm">
+                    {t(($) => {
+                      return $.settings.shared.cancel;
+                    })}
+                  </Button>
+                }
+              />
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={onDomEventFn(onConfirm)}
+                disabled={confirmDisabled}
+              >
+                {confirmLabel}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      }
+    />
   );
 }
 
@@ -314,34 +402,14 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
     },
     { returnObjects: true },
   );
-  const canLeave = !isAdmin;
   const modalSignal = useGet(settingsDialogSignal$);
   const [leaveLoadable, leave] = useLoadableSet(leaveOrg$);
   const [deleteLoadable, deleteWorkspace] = useLoadableSet(deleteOrg$);
   const leaving = leaveLoadable.state === "loading";
   const deleting = deleteLoadable.state === "loading";
-
   const deleteConfirm = useGet(deleteConfirm$);
   const setDeleteConfirm = useSet(setDeleteConfirm$);
   const resetDeleteConfirm = useSet(resetDeleteConfirm$);
-
-  const handleLeave = async () => {
-    if (leaving || !modalSignal) {
-      return;
-    }
-    await leave(modalSignal);
-  };
-
-  const handleDelete = async () => {
-    if (
-      deleting ||
-      deleteConfirm !== WORKSPACE_DELETE_CONFIRMATION ||
-      !modalSignal
-    ) {
-      return;
-    }
-    await deleteWorkspace(modalSignal);
-  };
 
   return (
     <section className="flex flex-col gap-3">
@@ -349,137 +417,61 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
         {labels.sectionTitle}
       </h3>
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        {canLeave && (
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                {labels.leave.title}
-              </p>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {labels.leave.description}
-              </p>
-            </div>
-            <Dialog>
-              <DialogTrigger
-                render={
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    className="shrink-0 gap-1.5"
-                  >
-                    {labels.leave.title}
-                  </Button>
-                }
-              />
-              <DialogContent
-                closeLabel={t(($) => {
-                  return $.settings.shared.close;
-                })}
-              >
-                <DialogHeader>
-                  <DialogTitle>{labels.leave.titleQuestion}</DialogTitle>
-                  <DialogDescription>
-                    {labels.leave.confirmDescription}
-                  </DialogDescription>
-                </DialogHeader>
-                <DialogFooter>
-                  <DialogClose
-                    render={
-                      <Button variant="outline" size="sm">
-                        {t(($) => {
-                          return $.settings.shared.cancel;
-                        })}
-                      </Button>
-                    }
-                  />
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={onDomEventFn(handleLeave)}
-                    disabled={leaving}
-                  >
-                    {leaving ? labels.leave.progress : labels.leave.title}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
-        )}
-        {isAdmin && (
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                {labels.delete.title}
-              </p>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {labels.delete.description}
-              </p>
-            </div>
-            <Dialog
-              onOpenChange={() => {
-                // Opening also resets after an org refresh unmounts the dialog.
-                resetDeleteConfirm();
+        {isAdmin ? (
+          <DangerActionRow
+            title={labels.delete.title}
+            description={labels.delete.description}
+            triggerLabel={t(($) => {
+              return $.settings.shared.delete;
+            })}
+            dialogTitle={labels.delete.titleQuestion}
+            dialogDescription={labels.delete.confirmDescription}
+            confirmLabel={
+              deleting ? labels.delete.progress : labels.delete.button
+            }
+            confirmDisabled={
+              deleting || deleteConfirm !== WORKSPACE_DELETE_CONFIRMATION
+            }
+            onOpenChange={() => {
+              // Opening also resets after an org refresh unmounts the dialog.
+              resetDeleteConfirm();
+            }}
+            onConfirm={async () => {
+              if (
+                !deleting &&
+                deleteConfirm === WORKSPACE_DELETE_CONFIRMATION &&
+                modalSignal
+              ) {
+                await deleteWorkspace(modalSignal);
+              }
+            }}
+          >
+            <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-foreground">
+              {labels.delete.billingDescription}
+            </p>
+            <Input
+              placeholder={WORKSPACE_DELETE_CONFIRMATION}
+              value={deleteConfirm}
+              onChange={(e) => {
+                return setDeleteConfirm(e.target.value);
               }}
-            >
-              <DialogTrigger
-                render={
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    className="shrink-0 gap-1.5"
-                  >
-                    {t(($) => {
-                      return $.settings.shared.delete;
-                    })}
-                  </Button>
-                }
-              />
-              <DialogContent
-                closeLabel={t(($) => {
-                  return $.settings.shared.close;
-                })}
-              >
-                <DialogHeader>
-                  <DialogTitle>{labels.delete.titleQuestion}</DialogTitle>
-                  <DialogDescription>
-                    {labels.delete.confirmDescription}
-                  </DialogDescription>
-                </DialogHeader>
-                <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-foreground">
-                  {labels.delete.billingDescription}
-                </p>
-                <Input
-                  placeholder={WORKSPACE_DELETE_CONFIRMATION}
-                  value={deleteConfirm}
-                  onChange={(e) => {
-                    return setDeleteConfirm(e.target.value);
-                  }}
-                />
-                <DialogFooter>
-                  <DialogClose
-                    render={
-                      <Button variant="outline" size="sm">
-                        {t(($) => {
-                          return $.settings.shared.cancel;
-                        })}
-                      </Button>
-                    }
-                  />
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={onDomEventFn(handleDelete)}
-                    disabled={
-                      deleting ||
-                      deleteConfirm !== WORKSPACE_DELETE_CONFIRMATION
-                    }
-                  >
-                    {deleting ? labels.delete.progress : labels.delete.button}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
+            />
+          </DangerActionRow>
+        ) : (
+          <DangerActionRow
+            title={labels.leave.title}
+            description={labels.leave.description}
+            triggerLabel={labels.leave.title}
+            dialogTitle={labels.leave.titleQuestion}
+            dialogDescription={labels.leave.confirmDescription}
+            confirmLabel={leaving ? labels.leave.progress : labels.leave.title}
+            confirmDisabled={leaving}
+            onConfirm={async () => {
+              if (!leaving && modalSignal) {
+                await leave(modalSignal);
+              }
+            }}
+          />
         )}
       </div>
     </section>

@@ -30,6 +30,7 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
   public struct Usage: Decodable, Sendable {
     public let fiveHour: Window?
     public let weekly: Window?
+    public let modelWindows: [ModelWindow]?
   }
   public struct Window: Decodable, Sendable {
     public let usedPercent: Double?
@@ -41,8 +42,22 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
       return raw.flatMap { $0.isFinite ? max(0, min(100, $0)) : nil }
     }
   }
+  public struct ModelWindow: Decodable, Sendable {
+    public let key: String
+    public let label: String
+    public let usedPercent: Double?
+    public let remainingPercent: Double?
+    public let resetAt: Date?
+    public let windowSeconds: Double?
+  }
+  public enum UsageWindowKind: Equatable, Sendable {
+    case fiveHour
+    case weekly
+    case model(String)
+  }
   public struct UsageWindow: Identifiable, Sendable {
     public let id: String
+    public let kind: UsageWindowKind
     public let window: Window
   }
   public var usageWindows: [UsageWindow] {
@@ -53,14 +68,38 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
       windows.append(
         UsageWindow(
           id: "fiveHour",
+          kind: .fiveHour,
           window: Window(
             usedPercent: exhausted ? 100 : fiveHour.usedPercent,
             remainingPercent: exhausted ? 0 : fiveHour.remainingPercent,
             resetAt: fiveHour.resetAt ?? weekly?.resetAt, windowSeconds: fiveHour.windowSeconds)))
     }
-    if let weekly { windows.append(UsageWindow(id: "week", window: weekly)) }
+    if let weekly { windows.append(UsageWindow(id: "week", kind: .weekly, window: weekly)) }
     return windows
   }
+  public var modelUsageWindows: [UsageWindow] {
+    guard let rawWindows = subscriptionUsage?.modelWindows, !rawWindows.isEmpty else {
+      return []
+    }
+    let weekly = subscriptionUsage?.weekly
+    let exhausted = weekly?.remaining.map { $0 <= 0 } == true
+    var seenKeys: Set<String> = []
+    var windows: [UsageWindow] = []
+    for model in rawWindows {
+      let key = model.key.trimmingCharacters(in: .whitespacesAndNewlines)
+      let label = model.label.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !key.isEmpty, !label.isEmpty, seenKeys.insert(key).inserted else { continue }
+      let window = Window(
+        usedPercent: exhausted ? 100 : model.usedPercent,
+        remainingPercent: exhausted ? 0 : model.remainingPercent,
+        resetAt: model.resetAt ?? weekly?.resetAt,
+        windowSeconds: model.windowSeconds)
+      guard window.remaining != nil || window.resetAt != nil else { continue }
+      windows.append(UsageWindow(id: "model:\(key)", kind: .model(label), window: window))
+    }
+    return windows
+  }
+  public var displayUsageWindows: [UsageWindow] { usageWindows + modelUsageWindows }
   public var limitingUsage: UsageWindow? {
     usageWindows.reduce(nil) { current, candidate in
       guard let remaining = candidate.window.remaining else { return current ?? candidate }
@@ -69,7 +108,6 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
     }
   }
   public var limitingWindow: Window? { limitingUsage?.window }
-
 }
 
 /// Session tokens stay in the flow owner, never in persisted chat models or logs.

@@ -23,37 +23,40 @@ import {
 } from "../services/shared-thread.service";
 import type { RouteEntry } from "../route-entry";
 
-const createBody$ = bodyResultOf(sharedThreadsContract.create);
+const sharedThreadNotFound = () => {
+  return notFound("Shared conversation not found");
+};
 
-const noShareableMessages = Object.freeze({
-  status: 400 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "The selection contains no shareable messages",
-      code: "NO_SHAREABLE_MESSAGES" as const,
+const createSharedThreadHandler = (
+  route:
+    | typeof sharedThreadsContract.create
+    | typeof sharedThreadVisibilityContract.create,
+) => {
+  return authRoute(
+    sharedThreadAuth("chat-event:read"),
+    command(async ({ get, set }, signal: AbortSignal) => {
+      const parsed = await get(bodyResultOf(route));
+      signal.throwIfAborted();
+      return parsed.ok
+        ? await set(
+            createSharedThreadResponse$,
+            { ...parsed.data, ...get(pathParamsOf(route)) },
+            signal,
+          )
+        : parsed.response;
     }),
-  }),
-});
+  );
+};
 
-const sharedThreadTooLarge = Object.freeze({
-  status: 413 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "The selected messages are too large to share",
-      code: "SHARED_THREAD_TOO_LARGE" as const,
-    }),
-  }),
-});
-
-const sharedThreadAttachmentsForbidden = Object.freeze({
-  status: 403 as const,
-  body: {
-    error: {
-      message: "Sharing attachments requires file:read capability",
-      code: "FORBIDDEN",
-    },
-  },
-});
+const sharedThreadAuth = (
+  requiredCapability: "chat-event:read" | "chat-thread:write",
+) => {
+  return {
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability,
+  };
+};
 
 const createSharedThreadResponse$ = command(
   async (
@@ -83,63 +86,55 @@ const createSharedThreadResponse$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.kind === "thread-not-found") {
-      return notFound("Chat thread not found");
-    }
-    if (result.kind === "no-shareable-messages") {
-      return noShareableMessages;
-    }
-    if (result.kind === "too-large") {
-      return sharedThreadTooLarge;
-    }
-    if (result.kind === "attachments-forbidden") {
-      return sharedThreadAttachmentsForbidden;
-    }
-    if (result.kind === "artifact-unavailable") {
-      return badRequestMessage(
-        "A selected artifact or hosted dependency is unavailable for sharing",
-      );
-    }
-    if (result.kind === "id-conflict") {
-      return conflict("A shared conversation with this ID already exists");
-    }
-    return { status: 201 as const, body: { id: result.id } };
-  },
-);
-
-const createSharedThreadInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const parsed = await get(createBody$);
-    signal.throwIfAborted();
-    return parsed.ok
-      ? await set(
-          createSharedThreadResponse$,
-          {
-            ...parsed.data,
-            ...get(pathParamsOf(sharedThreadsContract.create)),
+    switch (result.kind) {
+      case "thread-not-found": {
+        return notFound("Chat thread not found");
+      }
+      case "no-shareable-messages": {
+        return {
+          status: 400 as const,
+          body: {
+            error: {
+              message: "The selection contains no shareable messages",
+              code: "NO_SHAREABLE_MESSAGES" as const,
+            },
           },
-          signal,
-        )
-      : parsed.response;
-  },
-);
-
-const createVisibleSharedThreadInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const parsed = await get(
-      bodyResultOf(sharedThreadVisibilityContract.create),
-    );
-    signal.throwIfAborted();
-    return parsed.ok
-      ? await set(
-          createSharedThreadResponse$,
-          {
-            ...parsed.data,
-            ...get(pathParamsOf(sharedThreadVisibilityContract.create)),
+        };
+      }
+      case "too-large": {
+        return {
+          status: 413 as const,
+          body: {
+            error: {
+              message: "The selected messages are too large to share",
+              code: "SHARED_THREAD_TOO_LARGE" as const,
+            },
           },
-          signal,
-        )
-      : parsed.response;
+        };
+      }
+      case "attachments-forbidden": {
+        return {
+          status: 403 as const,
+          body: {
+            error: {
+              message: "Sharing attachments requires file:read capability",
+              code: "FORBIDDEN" as const,
+            },
+          },
+        };
+      }
+      case "artifact-unavailable": {
+        return badRequestMessage(
+          "A selected artifact or hosted dependency is unavailable for sharing",
+        );
+      }
+      case "id-conflict": {
+        return conflict("A shared conversation with this ID already exists");
+      }
+      default: {
+        return { status: 201 as const, body: { id: result.id } };
+      }
+    }
   },
 );
 
@@ -161,9 +156,7 @@ const getSharedThread$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (!row) {
-    return auth && "status" in auth
-      ? auth
-      : notFound("Shared conversation not found");
+    return auth && "status" in auth ? auth : sharedThreadNotFound();
   }
   // Public snapshots do not depend on a valid viewer credential. Restricted
   // snapshots never receive an identity from a failed authentication attempt.
@@ -176,14 +169,9 @@ const getSharedThreadMeta$ = command(
     const row = await set(readSharedThreadMeta$, params.id, signal);
     signal.throwIfAborted();
     set(setResHeader$, "Cache-Control", "no-store");
-    if (!row) {
-      return notFound("Shared conversation not found");
-    }
-
-    return {
-      status: 200 as const,
-      body: { title: row.title },
-    };
+    return row
+      ? { status: 200 as const, body: { title: row.title } }
+      : sharedThreadNotFound();
   },
 );
 
@@ -199,7 +187,7 @@ const deleteSharedThreadInner$ = command(
     );
     return deleted
       ? { status: 204 as const, body: undefined }
-      : notFound("Shared conversation not found");
+      : sharedThreadNotFound();
   },
 );
 
@@ -213,9 +201,7 @@ const getVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  return body
-    ? { status: 200 as const, body }
-    : notFound("Shared conversation not found");
+  return body ? { status: 200 as const, body } : sharedThreadNotFound();
 });
 
 const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -235,7 +221,7 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result.kind === "not-found") {
-    return notFound("Shared conversation not found");
+    return sharedThreadNotFound();
   }
   if (result.kind === "conflict") {
     return conflict("Conversation visibility changed; reload before editing");
@@ -248,60 +234,33 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.body };
 });
 
-const visibilityOwnerAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:write",
-} as const;
-
 export const sharedThreadRoutes: readonly RouteEntry[] = [
   {
     route: sharedThreadVisibilityContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      createVisibleSharedThreadInner$,
-    ),
+    handler: createSharedThreadHandler(sharedThreadVisibilityContract.create),
   },
   {
     route: sharedThreadVisibilityContract.get,
-    handler: authRoute(visibilityOwnerAuth, getVisibility$),
+    handler: authRoute(sharedThreadAuth("chat-thread:write"), getVisibility$),
   },
   {
     route: sharedThreadVisibilityContract.update,
-    handler: authRoute(visibilityOwnerAuth, updateVisibility$),
+    handler: authRoute(
+      sharedThreadAuth("chat-thread:write"),
+      updateVisibility$,
+    ),
   },
   {
     route: sharedThreadsContract.delete,
     handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
-      },
+      sharedThreadAuth("chat-thread:write"),
       deleteSharedThreadInner$,
     ),
   },
   {
     route: sharedThreadsContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      createSharedThreadInner$,
-    ),
+    handler: createSharedThreadHandler(sharedThreadsContract.create),
   },
-  {
-    route: sharedThreadsContract.get,
-    handler: getSharedThread$,
-  },
-  {
-    route: sharedThreadsContract.meta,
-    handler: getSharedThreadMeta$,
-  },
+  { route: sharedThreadsContract.get, handler: getSharedThread$ },
+  { route: sharedThreadsContract.meta, handler: getSharedThreadMeta$ },
 ];

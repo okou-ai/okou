@@ -62,6 +62,39 @@ export function hostedPreviewArtifactIds(
   ];
 }
 
+export const resolveHostedPreviewCover$ = command(
+  async (
+    { set },
+    args: {
+      readonly deploymentId: string;
+      readonly preview: HostedSitePreview | undefined;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly mismatchMessage: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (!args.preview) {
+      return null;
+    }
+    for (const id of hostedPreviewArtifactIds(
+      args.deploymentId,
+      args.preview,
+    )) {
+      const cover = await set(privateArtifactRecord$, id, signal);
+      signal.throwIfAborted();
+      if (!cover?.isReady) {
+        continue;
+      }
+      if (cover.userId !== args.userId || cover.orgId !== args.orgId) {
+        throw new Error(args.mismatchMessage);
+      }
+      return cover;
+    }
+    return null;
+  },
+);
+
 function uploadKey(deploymentId: string, preview: HostedSitePreview): string {
   // Both writer generations stage the same original bytes. Only final objects
   // need distinct identities, so prepare grants remain rollback-compatible.
@@ -145,18 +178,15 @@ export const completeHostedPreview$ = command(
     | { readonly status: "bad_request"; readonly message: string }
   > => {
     const id = hostedPreviewArtifactId(args.deploymentId, args.preview);
-    for (const candidateId of hostedPreviewArtifactIds(
-      args.deploymentId,
-      args.preview,
-    )) {
-      const existing = await set(privateArtifactRecord$, candidateId, signal);
-      signal.throwIfAborted();
-      if (!existing?.isReady) {
-        continue;
-      }
-      if (existing.userId !== args.userId || existing.orgId !== args.orgId) {
-        throw new Error("Hosted preview belongs to another owner");
-      }
+    const existing = await set(
+      resolveHostedPreviewCover$,
+      {
+        ...args,
+        mismatchMessage: "Hosted preview belongs to another owner",
+      },
+      signal,
+    );
+    if (existing) {
       await get(
         deleteS3Objects(
           existing.bucket,
@@ -167,7 +197,7 @@ export const completeHostedPreview$ = command(
       signal.throwIfAborted();
       const url = await set(
         resolvePrivateArtifactUrl$,
-        { id: candidateId, filename: existing.filename },
+        { id: existing.id, filename: existing.filename },
         signal,
       );
       return { status: "ok", url };

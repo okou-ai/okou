@@ -4,17 +4,13 @@ import {
 } from "@okouai/db/schema/usage-pack-subscription";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { usagePackCreditRefunds } from "@okouai/db/schema/usage-pack-credit-refund";
-import { and, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
-import {
-  PgDialect,
-  QueryBuilder,
-  type PgColumn,
-  type PgTable,
-} from "drizzle-orm/pg-core";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
+import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import { boolean, literal } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import type { UsagePackCreditGrantArgs } from "./usage-pack-credit.service";
 import type { sourceColumns } from "./usage-pack-credit-refund.service";
+import { pgInsertConflictWinner, pgReturning } from "./usage-pack-shared";
 
 interface GrantPublication {
   readonly grant: UsagePackCreditGrantArgs;
@@ -25,22 +21,6 @@ interface ChangePublication {
   readonly condition: SQL | undefined;
   readonly completedAt: Date;
   readonly grants: readonly GrantPublication[];
-}
-function returned(columns: Readonly<Record<string, PgColumn>>) {
-  return Object.entries(columns).map(([name, field]) => {
-    return { path: [name], field };
-  });
-}
-function insertWinner(table: PgTable, selection: SQL, conflict: PgColumn) {
-  return new PgDialect().buildInsertQuery({
-    table,
-    values: selection,
-    select: true,
-    // Return the current winner without resetting spent credits or a refund's
-    // lifecycle. The owning statement validates its immutable business facts.
-    onConflict: sql`(${sql.identifier(conflict.name)}) DO UPDATE SET ${sql.identifier(conflict.name)} = ${conflict}`,
-    returning: returned(getTableColumns(table)),
-  });
 }
 function grantFacts(changes: readonly ChangePublication[]) {
   return changes.flatMap((change, changeIndex) => {
@@ -89,7 +69,7 @@ function receiptInsert(receipt: {
       },
     ],
     onConflict: sql`do nothing`,
-    returning: returned({ stripeInvoiceId: t.stripeInvoiceId }),
+    returning: pgReturning({ stripeInvoiceId: t.stripeInvoiceId }),
   });
 }
 function claimChanges(changes: readonly ChangePublication[]) {
@@ -115,18 +95,18 @@ function claimChanges(changes: readonly ChangePublication[]) {
       sql`EXISTS (SELECT 1 FROM receipt_insert)`,
     ),
     joins: [],
-    returning: returned({ id: t.id }),
+    returning: pgReturning({ id: t.id }),
   });
 }
 function grantWinners() {
-  return insertWinner(
+  return pgInsertConflictWinner(
     usagePackCreditGrants,
     sql`SELECT gen_random_uuid(), f.org_id, f.user_id, f.grant_type, f.idempotency_key, f.original_amount, f.original_amount, f.expires_at, CURRENT_TIMESTAMP FROM grant_facts f JOIN claimed c ON c.id = f.change_id`,
     usagePackCreditGrants.idempotencyKey,
   );
 }
 function refundWinners() {
-  return insertWinner(
+  return pgInsertConflictWinner(
     usagePackCreditRefunds,
     sql`SELECT id, org_id, user_id, source_type, stripe_invoice_id, stripe_invoice_line_id, stripe_payment_intent_id, source_amount_cents, 'available', NULL, NULL, NULL, NULL, NULL, 1, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM grant_valid WHERE has_refund AND source_valid`,
     usagePackCreditRefunds.creditGrantId,

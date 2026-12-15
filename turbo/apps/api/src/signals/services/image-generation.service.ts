@@ -12,6 +12,7 @@ import {
   resolveImageModel,
   type ImageModel as SelectableImageModel,
 } from "@okouai/core/image-model-catalog";
+import type { RunEstimateWorkload } from "@okouai/core/run-estimate";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -223,7 +224,8 @@ const IMAGE_MODEL_CONFIGS = {
     endpointId: "google/nano-banana-3",
     imageToImageEndpointId: "google/nano-banana-3/edit",
     microUsdPerUnit: 1_000_000,
-    estimatedBillableUnits: 0.042,
+    // Median Fal usage per output, split by the role of the image in the task.
+    estimatedBillableUnits: { standalone: 0.077603, illustration: 0.074385 },
     sizeParameter: "aspect_ratio",
     aspectRatios: [
       "auto",
@@ -288,12 +290,17 @@ const IMAGE_MODEL_CONFIGS = {
   },
   "gpt-image-2.5-flare": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
+    estimatedTextTokens: 59,
+    estimatedImageTokens: 196,
     alias: "gpt-image-2.5-flare",
     endpointId: "gpt-image-2.5-flare",
     imageToImageEndpointId: "gpt-image-2.5-flare",
   },
   "gpt-image-2.5-sunburst": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
+    // Median text input and image output for text-to-image jobs.
+    estimatedTextTokens: 217,
+    estimatedImageTokens: 180,
     alias: "gpt-image-2.5-sunburst",
     endpointId: "gpt-image-2.5-sunburst",
     imageToImageEndpointId: "gpt-image-2.5-sunburst",
@@ -2023,15 +2030,52 @@ function falQualitySizeImageCategory(
   return `output_image.${quality}.${sizeTier}` as ImagePricingCategory;
 }
 
-/**
- * Quote one new image before the provider reports usage. The variable inputs
- * are fixed examples from the Fal and OpenAI response fixtures for a single
- * generation. Only the rate card is live. Settlement always uses actual usage.
- */
+interface ImageEstimateSpec {
+  readonly kind: RunEstimateWorkload["kind"];
+  readonly imageSize?: string;
+  readonly imageQuality?: ImageQuality;
+  readonly imageShape?: "square" | "non-square";
+}
+
+// GPT Image 2 typically generates high-quality standalone images and low-quality
+// landscape illustrations for slides and websites. Never change generation defaults.
+function estimatedImageOptions(
+  model: ImageModel,
+  spec: ImageEstimateSpec,
+): ImageBillingOptions {
+  let quality: ImageQuality = DEFAULT_IMAGE_QUALITY;
+  let size = DEFAULT_IMAGE_SIZE;
+  if (model === "gpt-image-2") {
+    const illustration =
+      spec.kind === "presentation" || spec.kind === "website";
+    if (spec.kind === "image") {
+      quality = "high";
+    } else if (illustration) {
+      quality = "low";
+    }
+    // All non-square outputs share the large tier.
+    if (
+      spec.imageShape === "non-square" ||
+      (!spec.imageShape && illustration)
+    ) {
+      size = "1536x1024";
+    }
+  }
+  return {
+    model,
+    size:
+      spec.imageSize && !validateImageSize(model, spec.imageSize)
+        ? spec.imageSize
+        : size,
+    quality: spec.imageQuality ?? quality,
+  };
+}
+
+/** Apply the live rate card to estimated usage. Settlement uses provider usage. */
 export function estimateImageUnitCredits(
   pricing: ImagePricing,
   model: ImageModel,
-  spec: { imageSize?: string; imageQuality?: ImageQuality },
+  spec: ImageEstimateSpec,
 ): number {
   if (getMissingImagePricing(pricing, model).length > 0) {
     throw new Error(`Missing image pricing for ${model}`);
@@ -2041,20 +2085,24 @@ export function estimateImageUnitCredits(
     return estimateImageCredits(
       model,
       [
-        { category: "tokens.input.text", quantity: 59 },
-        { category: "tokens.output.image", quantity: 196 },
+        { category: "tokens.input.text", quantity: config.estimatedTextTokens },
+        {
+          category: "tokens.output.image",
+          quantity: config.estimatedImageTokens,
+        },
       ],
       pricing,
     );
   }
-  const size =
-    spec.imageSize && !validateImageSize(model, spec.imageSize)
-      ? spec.imageSize
-      : DEFAULT_IMAGE_SIZE;
-  const dimensions = parseSize(size) ?? { width: 1024, height: 1024 };
+  const options = estimatedImageOptions(model, spec);
+  const dimensions = parseSize(options.size) ?? { width: 1024, height: 1024 };
   let units: number | undefined;
   if (config.billingMode === "fal_cost") {
-    units = config.estimatedBillableUnits;
+    const estimate = config.estimatedBillableUnits;
+    units =
+      typeof estimate === "number"
+        ? estimate
+        : estimate[spec.kind === "image" ? "standalone" : "illustration"];
   } else if (config.billingMode === "flux_2_processed_megapixel") {
     // Only output dimensions are known before the agent selects any inputs.
     const megapixels = providerMegapixelsForImage(dimensions);
@@ -2063,11 +2111,7 @@ export function estimateImageUnitCredits(
     }
     units = 1 + (megapixels - 1) / 2;
   }
-  const billing = falBillingEntries(
-    dimensions,
-    { model, size, quality: spec.imageQuality ?? DEFAULT_IMAGE_QUALITY },
-    units,
-  );
+  const billing = falBillingEntries(dimensions, options, units);
   if ("status" in billing) {
     throw new Error(billing.body.error.message);
   }

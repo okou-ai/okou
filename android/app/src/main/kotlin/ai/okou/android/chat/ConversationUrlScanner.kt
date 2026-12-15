@@ -18,18 +18,7 @@ internal data class ConversationActionContext(
     val threadId: String,
     val orgId: String? = null,
     val userId: String? = null,
-    val mail: MailLinkPresentation? = null,
 )
-
-internal data class MailLinkPresentation(
-    val batchEnabled: Boolean?,
-    val unavailableBatches: Set<String> = emptySet(),
-) {
-    fun reviewLink(value: String): MailReviewLink? =
-        mailReviewLink(value, batchEnabled != false)?.takeUnless {
-            it is MailReviewLink.Batch && it.id in unavailableBatches
-        }
-}
 
 internal sealed interface ConversationActionBlock {
     data class Handoff(
@@ -502,7 +491,7 @@ private val strictJson = Json { ignoreUnknownKeys = false }
 private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
 internal const val BankingAccessPath = "/banking/access"
-internal const val MailDraftBatchPath = "/mail/drafts/batch"
+private const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
 private const val MaxConnectorSlugLength = 64
@@ -520,7 +509,6 @@ internal sealed interface MailReviewLink {
 
 internal fun mailReviewLink(
     value: String,
-    batchEnabled: Boolean,
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): MailReviewLink? {
@@ -533,7 +521,7 @@ internal fun mailReviewLink(
         val id = path.removePrefix("/mail/drafts/").removeSuffix("/")
         return if (isStrictUuid(id)) MailReviewLink.Single(id.lowercase(Locale.ROOT)) else null
     }
-    if (!batchEnabled || url.querySize != 1 || !url.encodedFragment.isNullOrEmpty()) return null
+    if (url.querySize != 1 || !url.encodedFragment.isNullOrEmpty()) return null
     val id = url.queryParameter("batch") ?: return null
     return if (isStrictUuid(id)) MailReviewLink.Batch(id.lowercase(Locale.ROOT)) else null
 }
@@ -717,20 +705,30 @@ internal fun classifyConversationActionUrl(
                 (!searchUrl.queryParameterNames.contains("callbackPrompt") ||
                     isValidRequiredCallback(searchUrl, context))
         if (!validCallback) return invalid
-        val valid =
-            if (connectionId != null) {
-                val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
-                isStrictUuid(connectionId) && (isStrictUuid(customId) || isValidConnectorSlug(slug))
-            } else {
-                isValidConnectorSlug(slug) ||
-                    (action == "connect" && customConnectorSlugPattern.matches(slug))
+        if (connectionId != null) {
+            if (!isStrictUuid(connectionId)) return invalid
+            val normalizedConnectionId = connectionId.lowercase(Locale.ROOT)
+            val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
+            return when {
+                isStrictUuid(customId) ->
+                    connector(
+                        ConnectorConversationAction.CustomReconnect(
+                            checkNotNull(customId),
+                            normalizedConnectionId,
+                        ),
+                    )
+                isValidConnectorSlug(slug) ->
+                    connector(ConnectorConversationAction.Authorize(slug, normalizedConnectionId))
+                else -> invalid
             }
-        if (!valid) return invalid
-        return connector(
-            if (isValidConnectorSlug(slug))
-                ConnectorConversationAction.Authorize(slug, connectionId?.lowercase(Locale.ROOT))
-            else ConnectorConversationAction.Browser(reconnect = connectionId != null),
-        )
+        }
+        return when {
+            isValidConnectorSlug(slug) ->
+                connector(ConnectorConversationAction.Authorize(slug, connectionId = null))
+            action == "connect" && customConnectorSlugPattern.matches(slug) ->
+                connector(ConnectorConversationAction.CustomConnect(slug))
+            else -> invalid
+        }
     }
 
     if (isRemoteDeviceApprovalUrl(url)) {

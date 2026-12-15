@@ -16,7 +16,7 @@ import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
 import { db$ } from "../external/db";
 
-type RecoveryActor = {
+export type RecoveryActor = {
   readonly eventId: string;
   readonly platformUserId: string;
   readonly conversationId: string;

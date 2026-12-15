@@ -6,7 +6,7 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
 - **Ably Presence and notifications** keep the host online, wake the node on `pipeWake` and end its sessions on `accessRevoked`.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop via VNC in the web app. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
@@ -20,6 +20,32 @@ losing the link leaves the shell running. End the terminal to close it.
 It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
+
+## Native remote desktop on Linux
+
+When the node starts in an X11 or Wayland session, you and authorized
+sharing recipients can view and control the logged-in desktop. Start
+`okou-node run` from that session or ensure the systemd user service inherits
+its display and D-Bus environment. Restart the service after changing its
+environment.
+
+The helper uses the distribution's `/usr/bin/python3`, PyGObject and GStreamer.
+On Ubuntu, install the following packages.
+
+```sh
+sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6
+```
+
+X11 uses ximagesrc and XTest. On GNOME Wayland, install
+`gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
+Approve the system prompt on the host and select one monitor with keyboard
+and pointer access. A compositor without a RemoteDesktop portal cannot
+provide this session. Headless hosts still need a graphical session.
+H.264 viewers use the system x264enc plugin when available. As an alternative
+to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
+`openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
+support. The node only spawns the helper for an authenticated session.
 
 ## Delegated pipe (beta)
 

@@ -25,45 +25,24 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CodexResetModelTest {
     @Test
     fun keepsUncertainResetAndPrunesOffscreenReadWhenItSettles() = runTest {
-        val settled =
-            (1..65).map { ConversationWorkspaceRequest.Reset("account-$it", "operation-$it") }
-        val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
-        val checking = ConversationWorkspaceRequest.Reset("checking", "operation")
-        val applying = ConversationWorkspaceRequest.Reset("applying", "operation")
         val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
-        val recovered =
-            settled.associateWith {
-                Entry(Phase.ResetDone, outcome = ResetSubscriptionResultOutcome.RESET)
-            } +
-                mapOf(
-                    uncertain to Entry(Phase.RetryApply),
-                    checking to Entry(Phase.CheckingReset),
-                    applying to Entry(Phase.Applying),
-                )
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400))
-            ApiClient(server.url("/"), { "fixture-token" }).use { api ->
-                withModel(
-                    service = WorkspaceConversationActionService(api),
-                    recovered = recovered,
-                ) { model ->
-                    assertNull(model.state.value[settled.first()])
-                    assertEquals(
-                        64,
-                        model.state.value.values.count { it.phase == Phase.ResetDone },
-                    )
-                    val nextRecovery = model.recoveryEntries()
-                    assertEquals(Phase.RetryApply, nextRecovery[uncertain]?.phase)
-                    assertEquals(Phase.RetryApply, nextRecovery[applying]?.phase)
-                    assertNull(nextRecovery[checking])
-
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "fixture-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
+                withModel(service = WorkspaceConversationActionService(api)) { model ->
                     model.activate(loading)
                     model.deactivate(loading)
                     assertEquals(Phase.Reading, model.state.value[loading]?.phase)
@@ -71,6 +50,39 @@ internal class CodexResetModelTest {
                     assertEquals(1, server.requestCount)
                 }
             }
+        }
+
+        val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
+        val service =
+            object : CodexResetService {
+                override suspend fun subscription(accountId: String) =
+                    RecoverySubscriptionsSubscriptionsItem(
+                        id = accountId,
+                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        accountEmail = "$accountId@example.test",
+                        createdAt = "2026-12-07T00:00:00Z",
+                        updatedAt = "2026-12-07T00:00:00Z",
+                        needsReconnect = false,
+                        lastRefreshErrorCode = null,
+                        subscriptionResetSupported = true,
+                        subscriptionResetCredits = 1,
+                    )
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): Nothing = throw ApiFailure.Http(503, null, null, null)
+            }
+        withModel(service = service) { model ->
+            model.activate(uncertain)
+            runCurrent()
+            val account = requireNotNull(model.state.value[uncertain]?.account)
+            model.reset(uncertain, account)
+            runCurrent()
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
+            model.deactivate(uncertain)
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
         }
     }
 
@@ -119,12 +131,11 @@ internal class CodexResetModelTest {
     private suspend fun TestScope.withModel(
         service: CodexResetService,
         onFailure: (ApiFailure) -> Unit = { throw it },
-        recovered: Map<ConversationWorkspaceRequest.Reset, Entry> = emptyMap(),
         block: suspend (CodexResetModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
-        val model = CodexResetModel(service = service, onFailure = onFailure, recovered = recovered)
+        val model = CodexResetModel(service = service, onFailure = onFailure)
         store.put("codex-resets", model)
         try {
             block(model)

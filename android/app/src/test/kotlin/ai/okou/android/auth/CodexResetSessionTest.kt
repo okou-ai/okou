@@ -98,7 +98,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun reauthorizationDuringSubmissionRetainsTheOriginalKeyAfterTheLastCreditIsUsed() {
+    fun reauthorizationReloadsCanonicalAccountStateAfterInterruptedSubmission() {
         ChatListApiFixture().use { fixture ->
             val submissionStarted = CompletableDeferred<Unit>()
             val releaseSubmission = CountDownLatch(1)
@@ -126,14 +126,10 @@ class CodexResetSessionTest : SessionModelTestFixture() {
 
                     val resumed = reauthorize(model, original)
                     releaseSubmission.countDown()
-                    assertEquals(Phase.RetryApply, resumed.readAccount().phase)
-                    resumed.retryReset(request)
-
-                    assertEquals(
-                        ResetSubscriptionResultOutcome.ALREADYREDEEMED,
-                        resumed.resetReceipt(),
-                    )
-                    assertEquals(List(2) { request.idempotencyKey }, writes.toList())
+                    val reloaded = resumed.readAccount()
+                    assertEquals(Phase.Ready, reloaded.phase)
+                    assertEquals(0L, reloaded.account?.subscriptionResetCredits)
+                    assertEquals(listOf(request.idempotencyKey), writes.toList())
                 }
             } finally {
                 releaseSubmission.countDown()

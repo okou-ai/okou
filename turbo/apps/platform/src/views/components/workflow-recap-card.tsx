@@ -69,11 +69,9 @@ const brands = Object.freeze(
 function RecapConnector({
   slug,
   compact,
-  interactive,
 }: {
   readonly slug: string;
   readonly compact: boolean;
-  readonly interactive: boolean;
 }) {
   const label =
     brands.get(slug) ??
@@ -91,38 +89,24 @@ function RecapConnector({
     resolveApiBaseForTarget("api"),
   );
   appendCapturedPreviewBypassToUrl(url);
-  const content = (
-    <>
-      <ConnectorIcon
-        icon={{ url: url.href, invertInDarkMode: false }}
-        size={compact ? 13 : 16}
-      />
-      <span className={compact ? "sr-only" : "min-w-0"}>{label}</span>
-    </>
-  );
   const base = cn(
     "inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-foreground",
     compact
       ? "rounded-md border border-border p-1"
       : "rounded-lg bg-muted px-2 py-1.5",
   );
-  const mark = cn(base, "peer/recap-tool has-[img[hidden]]:hidden");
   return (
     <span className="inline-flex max-w-full">
-      {interactive ? (
-        <Link
-          pathname={ROUTES.connectors}
-          options={{ searchParams: new URLSearchParams({ keywords: slug }) }}
-          title={label}
-          className={cn(mark, "no-underline hover:bg-accent")}
-        >
-          {content}
-        </Link>
-      ) : (
-        <span className={mark} title={label}>
-          {content}
-        </span>
-      )}
+      <span
+        className={cn(base, "peer/recap-tool has-[img[hidden]]:hidden")}
+        title={label}
+      >
+        <ConnectorIcon
+          icon={{ url: url.href, invertInDarkMode: false }}
+          size={compact ? 13 : 16}
+        />
+        <span className={compact ? "sr-only" : "min-w-0"}>{label}</span>
+      </span>
       <span
         className={cn(
           base,
@@ -164,7 +148,6 @@ export function WorkflowRecapView({
   const steps = recap.steps.map((step, index) => {
     return { ...step, number: index + 1 };
   });
-  const interactive = source !== "shared";
   const title = (
     <>
       <span
@@ -195,7 +178,7 @@ export function WorkflowRecapView({
         <Link
           pathname={ROUTES.workflowDetailVisualization}
           options={{ pathParams: { workflowId } }}
-          className="flex items-center gap-3 text-foreground no-underline hover:text-primary"
+          className="-m-2 flex items-center gap-3 rounded-xl p-2 text-foreground no-underline transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
         >
           {title}
           <ChevronRight
@@ -210,14 +193,7 @@ export function WorkflowRecapView({
       {connectors.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {connectors.map((slug) => {
-            return (
-              <RecapConnector
-                key={slug}
-                slug={slug}
-                compact={false}
-                interactive={interactive}
-              />
-            );
+            return <RecapConnector key={slug} slug={slug} compact={false} />;
           })}
         </div>
       )}
@@ -235,14 +211,7 @@ export function WorkflowRecapView({
                 <div className="flex flex-wrap items-center gap-1">
                   <span className="mr-1 font-semibold">{step.title}</span>
                   {[...new Set(step.connectors)].map((slug) => {
-                    return (
-                      <RecapConnector
-                        key={slug}
-                        slug={slug}
-                        compact
-                        interactive={interactive}
-                      />
-                    );
+                    return <RecapConnector key={slug} slug={slug} compact />;
                   })}
                 </div>
                 {step.description && (

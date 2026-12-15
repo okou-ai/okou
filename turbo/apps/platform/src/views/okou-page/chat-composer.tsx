@@ -116,6 +116,8 @@ import type {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import {
   COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS,
@@ -2879,6 +2881,7 @@ function ComposerInputSlot({
   const insertUserMessage = useSet(signals.editor.insertUserMessage$);
   const pastedTextFile = useSet(pastedTextFile$);
   const uploadFile = useComposerFileUpload(signals);
+  const skipFolders = useSkipComposerFolders();
   const handlePaste = (event: ComposerPasteEvent) => {
     if (
       restoreChatClipboardPayload({
@@ -2900,14 +2903,15 @@ function ComposerInputSlot({
     if (!clipboardData) {
       return;
     }
-    const items = Array.from(clipboardData.items);
+    const { files, skippedFolders } = readComposerTransfer(
+      clipboardData,
+      skipFolders,
+    );
     const plainText =
       clipboardData.getData("text/plain") || clipboardData.getData("text");
     const textFile = pastedTextFile(
       plainText,
-      items.some((item) => {
-        return item.kind === "file";
-      }) || clipboardData.files.length > 0,
+      skippedFolders || files.length > 0,
     );
     if (textFile && uploadFile(textFile)) {
       // The attachment owns this paste; leave the editor and its selection intact.
@@ -2915,28 +2919,22 @@ function ComposerInputSlot({
       notifyDraftChanged();
       return;
     }
-    let pastedPlainText = false;
-    let uploaded = false;
-    const applyPlainText = () => {
-      if (pastedPlainText || !plainText) {
-        return;
-      }
+    if (!files.length && !skippedFolders) {
+      return;
+    }
+    // Consume folder-only pastes too, so the editor cannot insert a local path.
+    event.preventDefault();
+    if (!files.length) {
+      return;
+    }
+    if (plainText) {
       insertPromptMarkdown(plainText);
-      pastedPlainText = true;
-    };
-    for (const item of items) {
-      if (item.kind !== "file") {
-        continue;
-      }
-      const file = item.getAsFile();
-      if (!file) {
-        continue;
-      }
-      event.preventDefault();
-      applyPlainText();
+    }
+    let uploaded = false;
+    for (const file of files) {
       uploaded = uploadFile(file) || uploaded;
     }
-    if (uploaded || pastedPlainText) {
+    if (uploaded || plainText) {
       notifyDraftChanged();
     }
   };
@@ -3888,6 +3886,45 @@ function ComposerFooter({
   );
 }
 
+function useSkipComposerFolders() {
+  return (
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ComposerSkipFolders
+    ] === true
+  );
+}
+
+function readComposerTransfer(data: DataTransfer, skipFolders: boolean) {
+  const items = Array.from(data.items).filter((item) => {
+    return item.kind === "file";
+  });
+  if (!items.length) {
+    return { files: Array.from(data.files), skippedFolders: false };
+  }
+
+  const files: File[] = [];
+  let skippedFolders = false;
+  for (const item of items) {
+    // getAsFile() can return a file-like placeholder for a directory.
+    if (skipFolders && item.webkitGetAsEntry?.()?.isDirectory) {
+      skippedFolders = true;
+      continue;
+    }
+    const file = item.getAsFile();
+    if (file) {
+      files.push(file);
+    }
+  }
+  if (skippedFolders) {
+    toast.error(
+      i18n.t(($) => {
+        return $.chat.attachments.foldersUnsupported;
+      }),
+    );
+  }
+  return { files, skippedFolders };
+}
+
 function containsFiles(dataTransfer: DataTransfer): boolean {
   return (
     dataTransfer.types.includes("Files") ||
@@ -3907,6 +3944,7 @@ function ComposerCard({
   const actions = useComposerActions(signals);
   const connectorActions = useComposerConnectorActions();
   const hasTemplateAttachment = useGet(signals.template.hasTemplateAttachment$);
+  const skipFolders = useSkipComposerFolders();
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
   const uploadFile = useComposerFileUpload(signals);
@@ -3936,7 +3974,10 @@ function ComposerCard({
         event.preventDefault();
         setDragOver(false);
         let uploaded = false;
-        for (const file of event.dataTransfer.files) {
+        const files = skipFolders
+          ? readComposerTransfer(event.dataTransfer, skipFolders).files
+          : event.dataTransfer.files;
+        for (const file of files) {
           uploaded = uploadFile(file) || uploaded;
         }
         if (uploaded) {

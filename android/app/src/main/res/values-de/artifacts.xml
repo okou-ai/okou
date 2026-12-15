@@ -4,6 +4,10 @@
     <string name="chat_resources">Chatressourcen</string>
     <string name="chat_resources_back">Zurück zu den Chatressourcen</string>
     <string name="artifact_title">Artefakte</string>
+    <string name="artifact_scope_reply_content">Antwortinhalt</string>
+    <string name="artifact_scope_message_attachments">Nachrichtenanhänge</string>
+    <string name="artifact_scope_unsent_images">Ungesendete Bilder</string>
+    <string name="artifact_scope_document_media">Medien im Dokument</string>
     <string name="artifact_search">Artefakte suchen</string>
     <string name="artifact_type_filter">Nach Artefakttyp filtern</string>
     <string name="artifact_return_list">Zurück zu den Artefakten</string>

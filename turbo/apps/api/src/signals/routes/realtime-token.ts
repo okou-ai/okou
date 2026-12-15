@@ -1,3 +1,5 @@
+import { nodeTrickleIceEnabled$ } from "../services/remote-service-feature";
+import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 
@@ -20,7 +22,7 @@ const unauthenticated = Object.freeze({
   }),
 });
 
-const getInner$ = command(async ({ set }, signal: AbortSignal) => {
+const getInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = await set(requiredAuthContext$, {}, signal);
   signal.throwIfAborted();
@@ -30,14 +32,22 @@ const getInner$ = command(async ({ set }, signal: AbortSignal) => {
 
   set(setAuthContext$, auth);
 
+  const rtcSession =
+    auth.orgId && (await get(nodeTrickleIceEnabled$))
+      ? randomUUID()
+      : undefined;
   const token = await createPlatformRealtimeJwt(
     auth.userId,
     auth.orgId,
+    rtcSession,
     signal,
   );
   signal.throwIfAborted();
 
-  return { status: 200 as const, body: { token } };
+  return {
+    status: 200 as const,
+    body: { token, ...(rtcSession ? { rtcSession } : {}) },
+  };
 });
 
 const createInner$ = command(async ({ set }, signal: AbortSignal) => {

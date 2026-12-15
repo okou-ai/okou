@@ -32,7 +32,6 @@ class CodexResetModel
 internal constructor(
     private val service: CodexResetService,
     private val onFailure: (ApiFailure) -> Unit,
-    recovered: Map<ResetRequest, Entry> = emptyMap(),
     invalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     internal enum class Phase {
@@ -52,7 +51,7 @@ internal constructor(
         val outcome: ResetSubscriptionResultOutcome? = null,
     )
 
-    private val mutable = MutableStateFlow(recovered)
+    private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
     private val visible = VisibleConversationCards<ResetRequest>()
     private val refreshAgain = mutableSetOf<ResetRequest>()
     private val refreshingCompleted = mutableSetOf<ResetRequest>()
@@ -60,7 +59,6 @@ internal constructor(
     internal val state = mutable.asStateFlow()
 
     init {
-        for (request in recovered.keys) pruneInactive(request)
         viewModelScope.launch {
             invalidations.collect { for (request in visible.keys) refresh(request) }
         }
@@ -70,19 +68,6 @@ internal constructor(
 
     internal fun observe(request: ResetRequest): Flow<Entry> =
         mutable.observeEntry(request, Entry())
-
-    internal fun recoveryEntries(): Map<ResetRequest, Entry> = buildMap {
-        for ((request, entry) in mutable.value) {
-            val phase =
-                when (entry.phase) {
-                    Phase.Applying -> Phase.RetryApply
-                    Phase.RetryApply,
-                    Phase.ResetDone -> entry.phase
-                    else -> continue
-                }
-            put(request, entry.copy(phase = phase))
-        }
-    }
 
     internal fun activate(request: ResetRequest) {
         if (!visible.enter(request)) return

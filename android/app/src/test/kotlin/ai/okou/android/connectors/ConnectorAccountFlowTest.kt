@@ -781,7 +781,7 @@ class ConnectorAccountFlowTest {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             configure(fixture)
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider.create(
                         store,
                         viewModelFactory {

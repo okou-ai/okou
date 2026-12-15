@@ -1,7 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { literal, number, object, string, type ZodType } from "zod";
-import { safeJsonParse } from "../signals/utils";
 import { env } from "./env";
+import { signJsonToken, verifyJsonPayload } from "./signed-token";
 import { now } from "./time";
 
 const envelope = object({
@@ -15,37 +14,21 @@ export function channelSharingCardTokens<State extends object>(
   purpose: string,
   schema: ZodType<State>,
 ) {
-  function signature(payload: string): Buffer {
-    return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-      .update(`${purpose}:${payload}`)
-      .digest();
-  }
+  const options = { domainPrefix: `${purpose}:` };
   return {
     sign(state: State): string {
-      const payload = Buffer.from(
-        JSON.stringify({
+      return signJsonToken(
+        {
           ...schema.parse(state),
           version: 1,
           environment: env("ENV"),
           issuedAt: now(),
-        }),
-      ).toString("base64url");
-      return `${payload}.${signature(payload).toString("base64url")}`;
+        },
+        options,
+      );
     },
     verify(token: string) {
-      const [payload, signed, extra] = token.split(".");
-      if (!payload || !signed || extra !== undefined) {
-        return null;
-      }
-      const actual = Buffer.from(signed, "base64url");
-      const expected = signature(payload);
-      if (
-        actual.length !== expected.length ||
-        !timingSafeEqual(actual, expected)
-      ) {
-        return null;
-      }
-      const data = safeJsonParse(Buffer.from(payload, "base64url").toString());
+      const data = verifyJsonPayload(token, options);
       const metadata = envelope.safeParse(data);
       const state = schema.safeParse(data);
       if (

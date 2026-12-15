@@ -1,8 +1,6 @@
-// TODO(#8609): split large components to comply with max-lines-per-function (128)
-// oxlint-disable max-lines-per-function
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Search,
@@ -55,6 +53,7 @@ import {
   type OrgPendingInvitation,
   type OrgMembershipRequest,
 } from "../../../../signals/external/org-members.ts";
+import { i18n } from "../../../../i18n/index.ts";
 import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { user$ } from "../../../../signals/auth.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
@@ -161,9 +160,151 @@ function MembersTableHeader({ showUsagePack }: { showUsagePack: boolean }) {
   );
 }
 
-function displayName(m: OrgMember): string {
-  const parts = [m.firstName, m.lastName].filter(Boolean);
-  return parts.length > 0 ? parts.join(" ") : "";
+function displayName(m: {
+  readonly firstName?: string | null;
+  readonly lastName?: string | null;
+}): string {
+  return [m.firstName, m.lastName].filter(Boolean).join(" ");
+}
+
+function MemberIdentityCell({
+  email,
+  imageUrl,
+  name,
+  badge,
+}: {
+  readonly email: string;
+  readonly imageUrl: string;
+  readonly name: string;
+  readonly badge?: ReactNode;
+}) {
+  const label = name || email;
+  return (
+    <div className="flex items-center gap-3 min-w-0">
+      <UserAvatar
+        imageUrl={imageUrl}
+        initial={label.charAt(0).toUpperCase()}
+        name={label}
+      />
+      <div className="min-w-0">
+        {name && (
+          <span className="flex items-center gap-1.5 text-sm font-medium text-foreground truncate">
+            {name}
+            {badge}
+          </span>
+        )}
+        <p className="text-[13px] text-muted-foreground truncate">{email}</p>
+      </div>
+    </div>
+  );
+}
+
+function MembersTableBody({
+  adminCount,
+  currentUserId,
+  filtered,
+  filteredPending,
+  isAdmin,
+  isLoading,
+  membershipRequests,
+  showUsagePack,
+  usagePackAllocationByMemberId,
+  usagePackManagement,
+}: {
+  readonly adminCount: number;
+  readonly currentUserId: string | undefined;
+  readonly filtered: readonly OrgMember[];
+  readonly filteredPending: readonly OrgPendingInvitation[];
+  readonly isAdmin: boolean;
+  readonly isLoading: boolean;
+  readonly membershipRequests: readonly OrgMembershipRequest[];
+  readonly showUsagePack: boolean;
+  readonly usagePackAllocationByMemberId: ReadonlyMap<
+    string,
+    ManagedUsagePackAllocation
+  >;
+  readonly usagePackManagement: UsagePackManagementResponse | null;
+}) {
+  const { t } = useTranslation();
+  if (isLoading) {
+    return (
+      <>
+        {[0, 1, 2].map((index) => {
+          return (
+            <MemberRowSkeleton key={index} showUsagePack={showUsagePack} />
+          );
+        })}
+      </>
+    );
+  }
+  return (
+    <>
+      {membershipRequests.length > 0 && (
+        <>
+          <div className="px-5 pt-3 pb-1">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              <UserPlus size={13} />
+              {t(($) => {
+                return $.settings.workspace.members.joinRequests;
+              })}
+            </span>
+          </div>
+          {membershipRequests.map((req, i) => {
+            return (
+              <div key={req.id}>
+                {i > 0 && (
+                  <div className="h-0 border-t border-t-gray-400 mx-5" />
+                )}
+                <MembershipRequestRow
+                  request={req}
+                  showUsagePack={showUsagePack}
+                />
+              </div>
+            );
+          })}
+          <div className="h-0 border-t border-t-gray-400 mx-5" />
+        </>
+      )}
+
+      {filtered.map((m, i) => {
+        return (
+          <div key={m.userId}>
+            {(i > 0 || membershipRequests.length > 0) && (
+              <div className="h-0 border-t border-t-gray-400 mx-5" />
+            )}
+            <MemberRow
+              member={m}
+              isCurrentUser={m.userId === currentUserId}
+              isAdmin={isAdmin}
+              isOnlyAdmin={adminCount < 2}
+              showUsagePack={showUsagePack}
+              usagePackManagement={usagePackManagement}
+              usagePackAllocation={
+                usagePackAllocationByMemberId.get(m.userId) ?? null
+              }
+            />
+          </div>
+        );
+      })}
+
+      {filteredPending.map((inv, i) => {
+        return (
+          <div key={inv.id}>
+            {(i > 0 ||
+              filtered.length > 0 ||
+              membershipRequests.length > 0) && (
+              <div className="h-0 border-t border-t-gray-400 mx-5" />
+            )}
+            <PendingInvitationRow
+              invitation={inv}
+              isAdmin={isAdmin}
+              showUsagePack={showUsagePack}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 export function OrgMembersTab() {
@@ -176,10 +317,8 @@ export function OrgMembersTab() {
   const usagePackManagementLoadable = useLoadable(memberUsagePackManagement$);
   const isAdmin =
     isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
-
   const search = useGet(memberSearch$);
   const setSearch = useSet(setMemberSearch$);
-
   const members =
     membersLoadable.state === "hasData" ? membersLoadable.data : [];
   const pendingInvitations =
@@ -199,33 +338,23 @@ export function OrgMembersTab() {
     }),
   );
   const isLoading = membersLoadable.state === "loading";
-
   const adminCount = members.filter((m) => {
     return m.role === "admin";
   }).length;
-
-  const filtered = (() => {
-    if (!search.trim()) {
-      return members;
-    }
-    const q = search.toLowerCase();
-    return members.filter((m) => {
-      return (
-        m.email.toLowerCase().includes(q) ||
-        displayName(m).toLowerCase().includes(q)
-      );
-    });
-  })();
-
-  const filteredPending = (() => {
-    if (!search.trim()) {
-      return pendingInvitations;
-    }
-    const q = search.toLowerCase();
-    return pendingInvitations.filter((inv) => {
-      return inv.email.toLowerCase().includes(q);
-    });
-  })();
+  const query = search.trim() ? search.toLowerCase() : null;
+  const filtered = query
+    ? members.filter((m) => {
+        return (
+          m.email.toLowerCase().includes(query) ||
+          displayName(m).toLowerCase().includes(query)
+        );
+      })
+    : members;
+  const filteredPending = query
+    ? pendingInvitations.filter((inv) => {
+        return inv.email.toLowerCase().includes(query);
+      })
+    : pendingInvitations;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
@@ -259,81 +388,18 @@ export function OrgMembersTab() {
         <div className={memberTableMinWidth(showUsagePack)}>
           <MembersTableHeader showUsagePack={showUsagePack} />
           <div className="h-0 border-t border-t-gray-400 mx-5" />
-
-          {isLoading && (
-            <>
-              <MemberRowSkeleton showUsagePack={showUsagePack} />
-              <MemberRowSkeleton showUsagePack={showUsagePack} />
-              <MemberRowSkeleton showUsagePack={showUsagePack} />
-            </>
-          )}
-
-          {!isLoading && membershipRequests.length > 0 && (
-            <>
-              <div className="px-5 pt-3 pb-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  <UserPlus size={13} />
-                  {t(($) => {
-                    return $.settings.workspace.members.joinRequests;
-                  })}
-                </span>
-              </div>
-              {membershipRequests.map((req, i) => {
-                return (
-                  <div key={req.id}>
-                    {i > 0 && (
-                      <div className="h-0 border-t border-t-gray-400 mx-5" />
-                    )}
-                    <MembershipRequestRow
-                      request={req}
-                      showUsagePack={showUsagePack}
-                    />
-                  </div>
-                );
-              })}
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-            </>
-          )}
-
-          {!isLoading &&
-            filtered.map((m, i) => {
-              return (
-                <div key={m.userId}>
-                  {(i > 0 || membershipRequests.length > 0) && (
-                    <div className="h-0 border-t border-t-gray-400 mx-5" />
-                  )}
-                  <MemberRow
-                    member={m}
-                    isCurrentUser={m.userId === currentUserId}
-                    isAdmin={isAdmin}
-                    isOnlyAdmin={adminCount < 2}
-                    showUsagePack={showUsagePack}
-                    usagePackManagement={usagePackManagement}
-                    usagePackAllocation={
-                      usagePackAllocationByMemberId.get(m.userId) ?? null
-                    }
-                  />
-                </div>
-              );
-            })}
-
-          {!isLoading &&
-            filteredPending.map((inv, i) => {
-              return (
-                <div key={inv.id}>
-                  {(i > 0 ||
-                    filtered.length > 0 ||
-                    membershipRequests.length > 0) && (
-                    <div className="h-0 border-t border-t-gray-400 mx-5" />
-                  )}
-                  <PendingInvitationRow
-                    invitation={inv}
-                    isAdmin={isAdmin}
-                    showUsagePack={showUsagePack}
-                  />
-                </div>
-              );
-            })}
+          <MembersTableBody
+            adminCount={adminCount}
+            currentUserId={currentUserId}
+            filtered={filtered}
+            filteredPending={filteredPending}
+            isAdmin={isAdmin}
+            isLoading={isLoading}
+            membershipRequests={membershipRequests}
+            showUsagePack={showUsagePack}
+            usagePackAllocationByMemberId={usagePackAllocationByMemberId}
+            usagePackManagement={usagePackManagement}
+          />
         </div>
         {!isLoading &&
           filtered.length === 0 &&
@@ -341,7 +407,7 @@ export function OrgMembersTab() {
           membershipRequests.length === 0 && (
             <div className="sticky left-0 flex items-center justify-center py-12">
               <span className="text-sm text-muted-foreground">
-                {search.trim()
+                {query
                   ? t(($) => {
                       return $.settings.workspace.members.emptySearch;
                     })
@@ -386,6 +452,63 @@ function resolveInviteDialogMode(args: {
     return args.packageSetupRequired ? "setup" : "packages";
   }
   return "direct";
+}
+
+function InviteSelectField({
+  contentClassName,
+  disabled,
+  id,
+  itemClassName,
+  items,
+  label,
+  onSelect,
+  value,
+}: {
+  readonly contentClassName?: string;
+  readonly disabled: boolean;
+  readonly id?: string;
+  readonly itemClassName?: string;
+  readonly items: readonly { readonly value: string; readonly label: string }[];
+  readonly label: string;
+  readonly onSelect: (value: string) => void;
+  readonly value: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <Select
+        items={items}
+        value={value}
+        onValueChange={(next, details) => {
+          if (next === null) {
+            details.cancel();
+            return;
+          }
+          onSelect(next);
+        }}
+        disabled={disabled}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className={contentClassName}>
+          {items.map((item) => {
+            return (
+              <SelectItem
+                key={item.value}
+                value={item.value}
+                className={itemClassName}
+              >
+                {item.label}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 }
 
 function InviteDialogFields({
@@ -467,75 +590,32 @@ function InviteDialogFields({
           </p>
         )}
       </div>
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium">
-          {t(($) => {
-            return $.settings.workspace.members.invite.roleLabel;
-          })}
-        </label>
-        <Select
-          items={roleItems}
-          value={role}
-          onValueChange={(value, details) => {
-            if (value === null) {
-              details.cancel();
-              return;
-            }
-            setRole(orgRoleSchema.parse(value));
-          }}
+      <InviteSelectField
+        disabled={sending}
+        items={roleItems}
+        label={t(($) => {
+          return $.settings.workspace.members.invite.roleLabel;
+        })}
+        onSelect={(value) => {
+          setRole(orgRoleSchema.parse(value));
+        }}
+        value={role}
+      />
+      {usagePacks && usagePackItems && (
+        <InviteSelectField
+          contentClassName="w-max max-w-[calc(100vw-2rem)]"
           disabled={sending}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {roleItems.map((item) => {
-              return (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      </div>
-      {usagePacks && (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="invite-usage-pack" className="text-sm font-medium">
-            {t(($) => {
-              return $.billing.plans.usagePacks.memberPackages;
-            })}
-          </label>
-          <Select
-            items={usagePackItems}
-            value={String(usagePackUsd)}
-            onValueChange={(value, details) => {
-              if (value === null) {
-                details.cancel();
-                return;
-              }
-              setUsagePackUsd(parseUsagePackOption(value, usagePacks));
-            }}
-            disabled={sending}
-          >
-            <SelectTrigger id="invite-usage-pack">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="w-max max-w-[calc(100vw-2rem)]">
-              {usagePackItems?.map((item) => {
-                return (
-                  <SelectItem
-                    key={item.value}
-                    value={item.value}
-                    className="whitespace-nowrap"
-                  >
-                    {item.label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </div>
+          id="invite-usage-pack"
+          itemClassName="whitespace-nowrap"
+          items={usagePackItems}
+          label={t(($) => {
+            return $.billing.plans.usagePacks.memberPackages;
+          })}
+          onSelect={(value) => {
+            setUsagePackUsd(parseUsagePackOption(value, usagePacks));
+          }}
+          value={String(usagePackUsd)}
+        />
       )}
     </div>
   );
@@ -823,9 +903,65 @@ function InviteDialog() {
   );
 }
 
-function InvitePurchaseConfirmationDialogContent() {
+function buildInvitePurchaseRows(
+  preview: NonNullable<ReturnType<(typeof invitePurchasePreview$)["read"]>>,
+  numberFormat: Intl.NumberFormat,
+  usdFormat: Intl.NumberFormat,
+) {
+  const inviteAsSummary = i18n.t(
+    ($) => {
+      return $.settings.workspace.members.invite.purchase.inviteAsSummary;
+    },
+    {
+      role:
+        preview.role === "admin"
+          ? i18n.t(($) => {
+              return $.settings.workspace.members.admin;
+            })
+          : i18n.t(($) => {
+              return $.settings.workspace.members.member;
+            }),
+      credits: i18n.t(
+        ($) => {
+          return $.billing.plans.usagePacks.packCredits;
+        },
+        { credits: numberFormat.format(preview.payment.totalCredits) },
+      ),
+    },
+  );
+  return [
+    {
+      label: i18n.t(($) => {
+        return $.settings.workspace.members.invite.purchase.invitee;
+      }),
+      value: preview.email,
+      valueClassName: "max-w-64 truncate font-medium",
+    },
+    {
+      label: i18n.t(($) => {
+        return $.settings.workspace.members.invite.purchase.inviteAs;
+      }),
+      value: inviteAsSummary,
+      valueClassName: "font-medium",
+    },
+    {
+      label: i18n.t(($) => {
+        return $.settings.workspace.members.invite.purchase.dueToday;
+      }),
+      value: usdFormat.format(preview.payment.immediateAmountCents / 100),
+      valueClassName: "text-xl font-semibold tabular-nums tracking-tight",
+    },
+  ];
+}
+
+function InvitePurchaseConfirmationDialogContent({
+  preview,
+}: {
+  readonly preview: NonNullable<
+    ReturnType<(typeof invitePurchasePreview$)["read"]>
+  >;
+}) {
   const { t } = useTranslation();
-  const preview = useGet(invitePurchasePreview$);
   const close = useSet(closeInvitePurchasePreview$);
   const [confirmationLoadable, confirm] = useLoadableSet(
     confirmInvitePurchase$,
@@ -834,36 +970,11 @@ function InvitePurchaseConfirmationDialogContent() {
   const numberFormat = useGet(numberFormat$);
   const usdFormat = useGet(usdFormat$);
   const confirming = confirmationLoadable.state === "loading";
-  const error = confirmationLoadable.state === "hasError";
-  const inviteAsSummary = preview
-    ? t(
-        ($) => {
-          return $.settings.workspace.members.invite.purchase.inviteAsSummary;
-        },
-        {
-          role:
-            preview.role === "admin"
-              ? t(($) => {
-                  return $.settings.workspace.members.admin;
-                })
-              : t(($) => {
-                  return $.settings.workspace.members.member;
-                }),
-          credits: t(
-            ($) => {
-              return $.billing.plans.usagePacks.packCredits;
-            },
-            {
-              credits: numberFormat.format(preview.payment.totalCredits),
-            },
-          ),
-        },
-      )
-    : null;
+  const rows = buildInvitePurchaseRows(preview, numberFormat, usdFormat);
 
   return (
     <Dialog
-      open={preview !== null}
+      open
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !confirming) {
           close();
@@ -884,41 +995,24 @@ function InvitePurchaseConfirmationDialogContent() {
             })}
           </DialogTitle>
         </DialogHeader>
-        {preview && (
-          <div className="divide-y divide-border/70 border-y border-border/70">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
-              <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.workspace.members.invite.purchase.invitee;
-                })}
-              </span>
-              <span className="max-w-64 truncate text-right font-medium text-foreground">
-                {preview.email}
-              </span>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
-              <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.workspace.members.invite.purchase.inviteAs;
-                })}
-              </span>
-              <span className="text-right font-medium text-foreground">
-                {inviteAsSummary}
-              </span>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm">
-              <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.workspace.members.invite.purchase.dueToday;
-                })}
-              </span>
-              <span className="text-right text-xl font-semibold tabular-nums tracking-tight text-foreground">
-                {usdFormat.format(preview.payment.immediateAmountCents / 100)}
-              </span>
-            </div>
-          </div>
-        )}
-        {error && (
+        <div className="divide-y divide-border/70 border-y border-border/70">
+          {rows.map((row) => {
+            return (
+              <div
+                key={row.label}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 text-sm"
+              >
+                <span className="text-muted-foreground">{row.label}</span>
+                <span
+                  className={`text-right text-foreground ${row.valueClassName}`}
+                >
+                  {row.value}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {confirmationLoadable.state === "hasError" && (
           <p className="mt-3 text-xs text-destructive">
             {t(($) => {
               return $.settings.workspace.members.invite.purchase.error;
@@ -940,7 +1034,7 @@ function InvitePurchaseConfirmationDialogContent() {
           <Button
             type="button"
             size="sm"
-            disabled={confirming || !preview}
+            disabled={confirming}
             onClick={() => {
               detach(confirm(pageSignal), Reason.DomCallback);
             }}
@@ -966,7 +1060,10 @@ function InvitePurchaseConfirmationDialog() {
     return null;
   }
   return (
-    <InvitePurchaseConfirmationDialogContent key={preview.payment.purchaseId} />
+    <InvitePurchaseConfirmationDialogContent
+      key={preview.payment.purchaseId}
+      preview={preview}
+    />
   );
 }
 
@@ -1004,8 +1101,16 @@ function UsagePackCell({
     pendingChange?.effectiveAt ??
     allocation.currentPeriodEnd ??
     fallbackPeriodEnd;
-  const downgradeSummary =
+  const downgradePackage =
     downgradeTarget === null
+      ? null
+      : downgradeTarget === 0
+        ? t(($) => {
+            return $.billing.plans.usagePacks.noPackage;
+          })
+        : usdWholeFormat.format(downgradeTarget);
+  const downgradeSummary =
+    downgradePackage === null
       ? null
       : effectiveAt
         ? t(
@@ -1013,12 +1118,7 @@ function UsagePackCell({
               return $.billing.plans.usagePacks.management.downgradesToDate;
             },
             {
-              package:
-                downgradeTarget === 0
-                  ? t(($) => {
-                      return $.billing.plans.usagePacks.noPackage;
-                    })
-                  : usdWholeFormat.format(downgradeTarget),
+              package: downgradePackage,
               date: dateFormat.format(new Date(effectiveAt)),
             },
           )
@@ -1026,14 +1126,7 @@ function UsagePackCell({
             ($) => {
               return $.billing.plans.usagePacks.management.downgradesToPeriod;
             },
-            {
-              package:
-                downgradeTarget === 0
-                  ? t(($) => {
-                      return $.billing.plans.usagePacks.noPackage;
-                    })
-                  : usdWholeFormat.format(downgradeTarget),
-            },
+            { package: downgradePackage },
           );
 
   return (
@@ -1075,7 +1168,6 @@ function MemberRow({
   const { t } = useTranslation();
   const dateFormat = useGet(numericDateFormat$);
   const name = displayName(member);
-  const initial = (name || member.email).charAt(0).toUpperCase();
   const canManage = isAdmin && !isCurrentUser;
   const canSelfDemote =
     isAdmin && isCurrentUser && member.role === "admin" && !isOnlyAdmin;
@@ -1086,33 +1178,23 @@ function MemberRow({
       aria-label={member.email}
       className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}
     >
-      <div className="flex items-center gap-3 min-w-0">
-        <UserAvatar
-          imageUrl={member.imageUrl}
-          initial={initial}
-          name={name || member.email}
-        />
-        <div className="min-w-0">
-          {name && (
-            <span className="flex items-center gap-1.5 text-sm font-medium text-foreground truncate">
-              {name}
-              {isCurrentUser && (
-                <span
-                  data-testid="current-user-indicator"
-                  className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground leading-none"
-                >
-                  {t(($) => {
-                    return $.settings.workspace.members.you;
-                  })}
-                </span>
-              )}
+      <MemberIdentityCell
+        email={member.email}
+        imageUrl={member.imageUrl}
+        name={name}
+        badge={
+          isCurrentUser ? (
+            <span
+              data-testid="current-user-indicator"
+              className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground leading-none"
+            >
+              {t(($) => {
+                return $.settings.workspace.members.you;
+              })}
             </span>
-          )}
-          <p className="text-[13px] text-muted-foreground truncate">
-            {member.email}
-          </p>
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
       <div className="text-[13px] text-muted-foreground tabular-nums">
         {dateFormat.format(new Date(member.joinedAt))}
       </div>
@@ -1185,6 +1267,109 @@ function AdjustUsagePackMenuItem() {
   );
 }
 
+function RowConfirmActionMenu({
+  body,
+  confirmLabel,
+  description,
+  email,
+  loading,
+  menuClassName = "w-max min-w-48 max-w-[calc(100vw-2rem)]",
+  menuItems,
+  onConfirm,
+  onOpenChange,
+  open,
+  title,
+  triggerDisabled = false,
+}: {
+  readonly body?: ReactNode;
+  readonly confirmLabel: string;
+  readonly description: string;
+  readonly email: string;
+  readonly loading: boolean;
+  readonly menuClassName?: string;
+  readonly menuItems: ReactNode;
+  readonly onConfirm: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly title: string;
+  readonly triggerDisabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!loading) {
+          onOpenChange(nextOpen);
+        }
+      }}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              showTooltip
+              aria-label={t(
+                ($) => {
+                  return $.settings.workspace.members.actionsFor;
+                },
+                { email },
+              )}
+              disabled={triggerDisabled}
+              variant="quiet"
+              size="icon-xs"
+              className={triggerDisabled ? "disabled:opacity-50" : undefined}
+            />
+          }
+        >
+          <Ellipsis size={15} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className={menuClassName}
+          finalFocus={open ? false : undefined}
+        >
+          {menuItems}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {body}
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onOpenChange(false);
+            }}
+            disabled={loading}
+          >
+            {t(($) => {
+              return $.settings.shared.cancel;
+            })}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={loading}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function SelfDemoteAction({
   canSelfDemote,
   email,
@@ -1201,44 +1386,32 @@ function SelfDemoteAction({
   const loading = loadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
 
-  const handleConfirm = () => {
-    detach(doSelfDemote(email, pageSignal), Reason.DomCallback);
-  };
-
   return (
-    <Dialog
+    <RowConfirmActionMenu
+      email={email}
       open={open}
-      onOpenChange={(v) => {
-        if (!loading) {
-          setOpen(v);
-        }
+      onOpenChange={setOpen}
+      loading={loading}
+      title={t(($) => {
+        return $.settings.workspace.members.selfDemote.title;
+      })}
+      description={t(($) => {
+        return $.settings.workspace.members.selfDemote.description;
+      })}
+      confirmLabel={
+        loading
+          ? t(($) => {
+              return $.settings.workspace.members.selfDemote.progress;
+            })
+          : t(($) => {
+              return $.settings.workspace.members.selfDemote.confirm;
+            })
+      }
+      onConfirm={() => {
+        detach(doSelfDemote(email, pageSignal), Reason.DomCallback);
       }}
-    >
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              showTooltip
-              aria-label={t(
-                ($) => {
-                  return $.settings.workspace.members.actionsFor;
-                },
-                {
-                  email,
-                },
-              )}
-              variant="quiet"
-              size="icon-xs"
-            />
-          }
-        >
-          <Ellipsis size={15} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-max min-w-48 max-w-[calc(100vw-2rem)]"
-          finalFocus={open ? false : undefined}
-        >
+      menuItems={
+        <>
           {showUsagePack && <AdjustUsagePackMenuItem />}
           {canSelfDemote && (
             <DropdownMenuItem
@@ -1251,56 +1424,9 @@ function SelfDemoteAction({
               })}
             </DropdownMenuItem>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <DialogContent
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
-      >
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.settings.workspace.members.selfDemote.title;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.settings.workspace.members.selfDemote.description;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              return setOpen(false);
-            }}
-            disabled={loading}
-          >
-            {t(($) => {
-              return $.settings.shared.cancel;
-            })}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={loading}
-            onClick={handleConfirm}
-          >
-            {loading
-              ? t(($) => {
-                  return $.settings.workspace.members.selfDemote.progress;
-                })
-              : t(($) => {
-                  return $.settings.workspace.members.selfDemote.confirm;
-                })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    />
   );
 }
 
@@ -1317,10 +1443,8 @@ function MemberActions({
   const newRole: OrgRole = member.role === "admin" ? "member" : "admin";
   const removeTarget = useGet(removeMemberDialogTarget$);
   const setRemoveTarget = useSet(setRemoveMemberDialogTarget$);
-  const open = removeTarget === member.email;
   const [loadable, doRemove] = useLoadableSet(removeMember$);
   const [changeRoleLoadable, doChangeRole] = useLoadableSet(changeRole$);
-  const changingRole = changeRoleLoadable.state === "loading";
   const removing = loadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
   const hasUsagePack =
@@ -1328,46 +1452,65 @@ function MemberActions({
       return allocation.memberId === member.userId;
     }) ?? false;
 
-  const handleRemove = () => {
-    detach(doRemove(member.email, pageSignal), Reason.DomCallback);
-  };
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!removing) {
-          setRemoveTarget(v ? member.email : null);
-        }
+    <RowConfirmActionMenu
+      email={member.email}
+      open={removeTarget === member.email}
+      onOpenChange={(nextOpen) => {
+        setRemoveTarget(nextOpen ? member.email : null);
       }}
-    >
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              showTooltip
-              aria-label={t(
-                ($) => {
-                  return $.settings.workspace.members.actionsFor;
-                },
-                {
-                  email: member.email,
-                },
-              )}
-              disabled={changingRole}
-              variant="quiet"
-              size="icon-xs"
-              className="disabled:opacity-50"
-            />
-          }
-        >
-          <Ellipsis size={15} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-max min-w-48 max-w-[calc(100vw-2rem)]"
-          finalFocus={open ? false : undefined}
-        >
+      loading={removing}
+      triggerDisabled={changeRoleLoadable.state === "loading"}
+      title={t(($) => {
+        return $.settings.workspace.members.remove.title;
+      })}
+      description={t(
+        ($) => {
+          return $.settings.workspace.members.remove.confirmDescription;
+        },
+        { email: member.email },
+      )}
+      confirmLabel={
+        removing
+          ? t(($) => {
+              return $.settings.workspace.members.remove.progress;
+            })
+          : t(($) => {
+              return $.settings.shared.remove;
+            })
+      }
+      onConfirm={() => {
+        detach(doRemove(member.email, pageSignal), Reason.DomCallback);
+      }}
+      body={
+        hasUsagePack ? (
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200/70 bg-amber-50/70 px-3 py-2.5 text-amber-700 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+            <div className="min-w-0 text-xs leading-relaxed">
+              <p className="font-semibold">
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackImpactTitle;
+                })}
+              </p>
+              <p className="mt-1">
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackImpactDescription;
+                })}
+              </p>
+              <p className="mt-1.5">
+                {t(($) => {
+                  return $.settings.workspace.members.remove
+                    .usagePackRefundDescription;
+                })}
+              </p>
+            </div>
+          </div>
+        ) : undefined
+      }
+      menuItems={
+        <>
           {showUsagePack && <AdjustUsagePackMenuItem />}
           <DropdownMenuItem
             onClick={() => {
@@ -1395,86 +1538,9 @@ function MemberActions({
               return $.settings.workspace.members.remove.action;
             })}
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <DialogContent
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
-      >
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.settings.workspace.members.remove.title;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(
-              ($) => {
-                return $.settings.workspace.members.remove.confirmDescription;
-              },
-              {
-                email: member.email,
-              },
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        {hasUsagePack && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200/70 bg-amber-50/70 px-3 py-2.5 text-amber-700 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-            <div className="min-w-0 text-xs leading-relaxed">
-              <p className="font-semibold">
-                {t(($) => {
-                  return $.settings.workspace.members.remove
-                    .usagePackImpactTitle;
-                })}
-              </p>
-              <p className="mt-1">
-                {t(($) => {
-                  return $.settings.workspace.members.remove
-                    .usagePackImpactDescription;
-                })}
-              </p>
-              <p className="mt-1.5">
-                {t(($) => {
-                  return $.settings.workspace.members.remove
-                    .usagePackRefundDescription;
-                })}
-              </p>
-            </div>
-          </div>
-        )}
-        <DialogFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              return setRemoveTarget(null);
-            }}
-            disabled={removing}
-          >
-            {t(($) => {
-              return $.settings.shared.cancel;
-            })}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={removing}
-            onClick={handleRemove}
-          >
-            {removing
-              ? t(($) => {
-                  return $.settings.workspace.members.remove.progress;
-                })
-              : t(($) => {
-                  return $.settings.shared.remove;
-                })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    />
   );
 }
 
@@ -1490,23 +1556,17 @@ function PendingInvitationRow({
   const { t } = useTranslation();
   const dateFormat = useGet(numericDateFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
-  const initial = invitation.email.charAt(0).toUpperCase();
   const revokeTarget = useGet(revokeInvitationDialogTarget$);
   const setRevokeTarget = useSet(setRevokeInvitationDialogTarget$);
-  const open = revokeTarget === invitation.id;
   const [loadable, doRevoke] = useLoadableSet(revokeInvitation$);
   const revoking = loadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
-
-  const handleRevoke = () => {
-    detach(doRevoke(invitation.id, pageSignal), Reason.DomCallback);
-  };
 
   return (
     <div className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}>
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted/50 text-xs font-medium text-muted-foreground border border-dashed border-border">
-          {initial}
+          {invitation.email.charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0">
           <p className="text-sm text-foreground truncate">{invitation.email}</p>
@@ -1537,101 +1597,48 @@ function PendingInvitationRow({
       </div>
       <div className="flex justify-end">
         {isAdmin && (
-          <Dialog
-            open={open}
-            onOpenChange={(v) => {
-              if (!revoking) {
-                setRevokeTarget(v ? invitation.id : null);
-              }
+          <RowConfirmActionMenu
+            email={invitation.email}
+            open={revokeTarget === invitation.id}
+            onOpenChange={(nextOpen) => {
+              setRevokeTarget(nextOpen ? invitation.id : null);
             }}
-          >
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    showTooltip
-                    aria-label={t(
-                      ($) => {
-                        return $.settings.workspace.members.actionsFor;
-                      },
-                      { email: invitation.email },
-                    )}
-                    variant="quiet"
-                    size="icon-xs"
-                  />
-                }
+            loading={revoking}
+            menuClassName="w-48"
+            title={t(($) => {
+              return $.settings.workspace.members.revoke.title;
+            })}
+            description={t(
+              ($) => {
+                return $.settings.workspace.members.revoke.confirmDescription;
+              },
+              { email: invitation.email },
+            )}
+            confirmLabel={
+              revoking
+                ? t(($) => {
+                    return $.settings.workspace.members.revoke.progress;
+                  })
+                : t(($) => {
+                    return $.settings.workspace.members.revoke.button;
+                  })
+            }
+            onConfirm={() => {
+              detach(doRevoke(invitation.id, pageSignal), Reason.DomCallback);
+            }}
+            menuItems={
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => {
+                  setRevokeTarget(invitation.id);
+                }}
               >
-                <Ellipsis size={15} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="w-48"
-                finalFocus={open ? false : undefined}
-              >
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => {
-                    setRevokeTarget(invitation.id);
-                  }}
-                >
-                  {t(($) => {
-                    return $.settings.workspace.members.revoke.action;
-                  })}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <DialogContent
-              closeLabel={t(($) => {
-                return $.settings.shared.close;
-              })}
-            >
-              <DialogHeader>
-                <DialogTitle>
-                  {t(($) => {
-                    return $.settings.workspace.members.revoke.title;
-                  })}
-                </DialogTitle>
-                <DialogDescription>
-                  {t(
-                    ($) => {
-                      return $.settings.workspace.members.revoke
-                        .confirmDescription;
-                    },
-                    { email: invitation.email },
-                  )}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    return setRevokeTarget(null);
-                  }}
-                  disabled={revoking}
-                >
-                  {t(($) => {
-                    return $.settings.shared.cancel;
-                  })}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={revoking}
-                  onClick={handleRevoke}
-                >
-                  {revoking
-                    ? t(($) => {
-                        return $.settings.workspace.members.revoke.progress;
-                      })
-                    : t(($) => {
-                        return $.settings.workspace.members.revoke.button;
-                      })}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+                {t(($) => {
+                  return $.settings.workspace.members.revoke.action;
+                })}
+              </DropdownMenuItem>
+            }
+          />
         )}
       </div>
     </div>
@@ -1647,21 +1654,11 @@ function MembershipRequestRow({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(numericDateFormat$);
-  const name = [request.firstName, request.lastName].filter(Boolean).join(" ");
-  const initial = (name || request.email).charAt(0).toUpperCase();
   const [acceptLoadable, doAccept] = useLoadableSet(acceptRequest$);
   const [rejectLoadable, doReject] = useLoadableSet(rejectRequest$);
   const loading =
     acceptLoadable.state === "loading" || rejectLoadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
-
-  const handleAccept = () => {
-    detach(doAccept(request.id, pageSignal), Reason.DomCallback);
-  };
-
-  const handleReject = () => {
-    detach(doReject(request.id, pageSignal), Reason.DomCallback);
-  };
 
   return (
     <div
@@ -1669,23 +1666,11 @@ function MembershipRequestRow({
       aria-label={request.email}
       className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}
     >
-      <div className="flex items-center gap-3 min-w-0">
-        <UserAvatar
-          imageUrl={request.imageUrl}
-          initial={initial}
-          name={name || request.email}
-        />
-        <div className="min-w-0">
-          {name && (
-            <span className="text-sm font-medium text-foreground truncate block">
-              {name}
-            </span>
-          )}
-          <p className="text-[13px] text-muted-foreground truncate">
-            {request.email}
-          </p>
-        </div>
-      </div>
+      <MemberIdentityCell
+        email={request.email}
+        imageUrl={request.imageUrl}
+        name={displayName(request)}
+      />
       <div className="text-[13px] text-muted-foreground tabular-nums">
         {dateFormat.format(new Date(request.createdAt))}
       </div>
@@ -1703,7 +1688,9 @@ function MembershipRequestRow({
       <div className="flex justify-end gap-1">
         <button
           className="flex h-7 w-7 items-center justify-center rounded-md text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 transition-colors disabled:opacity-50"
-          onClick={handleAccept}
+          onClick={() => {
+            detach(doAccept(request.id, pageSignal), Reason.DomCallback);
+          }}
           disabled={loading}
           aria-label={t(($) => {
             return $.settings.workspace.members.membershipRequest.acceptTitle;
@@ -1713,7 +1700,9 @@ function MembershipRequestRow({
         </button>
         <button
           className="flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
-          onClick={handleReject}
+          onClick={() => {
+            detach(doReject(request.id, pageSignal), Reason.DomCallback);
+          }}
           disabled={loading}
           aria-label={t(($) => {
             return $.settings.workspace.members.membershipRequest.rejectTitle;

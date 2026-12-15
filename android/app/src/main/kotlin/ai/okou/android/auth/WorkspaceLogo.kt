@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.R
+import ai.okou.android.rememberDestinationActivated
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,9 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,8 +31,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImageModelEqualityDelegate
+import coil3.compose.LocalAsyncImageModelEqualityDelegate
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 internal fun WorkspaceLogo(
     id: String,
@@ -42,22 +52,39 @@ internal fun WorkspaceLogo(
     val ratio = if (initial != null && wideScript.containsMatchIn(initial)) 0.44f else 0.5f
     if (uploadedImageUrl != null) {
         val colors = MaterialTheme.colorScheme
+        val context = LocalPlatformContext.current
+        val allowNetwork = rememberDestinationActivated(uploadedImageUrl)
+        val currentAllowNetwork by rememberUpdatedState(allowNetwork)
         var loadFailed by remember(uploadedImageUrl) { mutableStateOf(false) }
+        val request =
+            remember(context, uploadedImageUrl, allowNetwork) {
+                ImageRequest.Builder(context)
+                    .data(uploadedImageUrl)
+                    .networkCachePolicy(
+                        if (allowNetwork) CachePolicy.ENABLED else CachePolicy.DISABLED,
+                    )
+                    .build()
+            }
         val maxFontSize = with(LocalDensity.current) { (size * ratio).toSp() }
         // The containing row or button supplies the complete workspace name.
         Box(
             modifier.background(colors.surfaceContainerHighest).clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = uploadedImageUrl,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                onLoading = { loadFailed = false },
-                onSuccess = { loadFailed = false },
-                onError = { loadFailed = true },
-            )
+            CompositionLocalProvider(
+                LocalAsyncImageModelEqualityDelegate provides
+                    AsyncImageModelEqualityDelegate.AllProperties,
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                    onLoading = { loadFailed = false },
+                    onSuccess = { loadFailed = false },
+                    onError = { if (currentAllowNetwork) loadFailed = true },
+                )
+            }
             if (loadFailed && initial != null) {
                 Text(
                     initial,

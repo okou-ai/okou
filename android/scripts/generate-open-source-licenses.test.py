@@ -61,6 +61,9 @@ class LicenseCatalogTest(unittest.TestCase):
         (self.bundled / "Material-Symbols-LICENSE.txt").write_text(
             "Apache terms.", encoding="utf-8"
         )
+        (self.bundled / "Lobe-Icons-LICENSE.txt").write_text(
+            "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
+        )
         (self.licenses / "Android-SDK.txt").write_text("SDK terms.", encoding="utf-8")
         self.write_policy()
 
@@ -125,6 +128,13 @@ class LicenseCatalogTest(unittest.TestCase):
         self.assertEqual(texts_for(catalog, distinct, "notices"), [notice])
         self.assertEqual(texts_for(catalog, bsd_entry, "licenses"), [bsd_text])
         self.assertEqual(bsd_entry["copyright"], ["Copyright (c) 2026 Example Authors"])
+        lobe_entry = next(
+            entry for entry in catalog["entries"] if entry["name"] == "Lobe Icons"
+        )
+        self.assertEqual(lobe_entry["licenseNames"], ["MIT"])
+        self.assertEqual(lobe_entry["copyright"], ["Copyright (c) 2023 LobeHub"])
+        self.assertEqual(lobe_entry["sources"], ["@lobehub/icons-static-svg 1.107.0"])
+        self.assertEqual(lobe_entry["website"], "https://github.com/lobehub/lobe-icons")
 
     def test_preserves_bundled_mermaid_license_and_copyright(self):
         copyright_line = "Copyright 2026 Botiverse"

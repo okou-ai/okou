@@ -43,7 +43,11 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready() {
+  func ready(trickle: Bool = false) {
+    if trickle {
+      onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"trickle":true}"#.utf8))
+      return
+    }
     onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8))
   }
 
@@ -144,7 +148,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(configure.last, 0x0A)
     XCTAssertEqual(
       String(decoding: configure.dropLast(), as: UTF8.self),
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
+      #"{"hostId":"00000000-0000-0000-0000-000000000001","nativeScreen":false,"permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
     // Ably delivers numbers as doubles; the node parses integral JSON numbers.
@@ -187,6 +191,32 @@ final class NodeProcessManagerTests: XCTestCase {
     buffer.append(Data(#"{"type":"re"#.utf8))
     buffer.append(Data("ady\"}\nsecond\nthi".utf8))
     XCTAssertEqual(received.values, [#"{"type":"ready"}"#, "second"])
+  }
+
+  func testNativeScreenTracksHostAndSystemPermissions() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    let executor = CommandExecutor(node: manager)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    await manager.updatePermissions(.object([
+      "screenRecording": .bool(true), "accessibility": .bool(true),
+    ]))
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+    await manager.setHostId(UUID().uuidString)
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
+    let advertised = await executor.supportedCapabilities()
+    XCTAssertTrue(advertised.contains("node.screen.v1"))
+
+    for recording in [true, false] {
+      await manager.updatePermissions(.object([
+        "screenRecording": .bool(recording), "accessibility": .bool(!recording),
+      ]))
+      XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+      let capabilities = await executor.supportedCapabilities()
+      XCTAssertFalse(capabilities.contains("node.screen.v1"))
+    }
+    await manager.stop()
   }
 
   func testStartConfiguresNodeAndStopDrains() async throws {
@@ -232,6 +262,25 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { changes.value >= 3 }
     XCTAssertGreaterThanOrEqual(changes.value, 3)
 
+    await manager.stop()
+  }
+
+  func testTrickleSignalsAreForwardedOnlyToACapableNode() async throws {
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = makeManager(recorder)
+    let executor = CommandExecutor(node: manager)
+    let starting = Task { await manager.start() }
+    await waitUntil { !recorder.processes.isEmpty }
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.ready(trickle: true)
+    _ = await starting.value
+    let capabilities = await executor.supportedCapabilities()
+    XCTAssertTrue(capabilities.contains("node.webrtc.trickle.v1"))
+    let offer = JSONValue.object(["kind": .string("offer")])
+    await manager.forwardRtcSignal(pipeId: "pipe", data: offer)
+    XCTAssertEqual(
+      node.messages.last,
+      .object(["type": .string("rtcSignal"), "pipeId": .string("pipe"), "data": offer]))
     await manager.stop()
   }
 

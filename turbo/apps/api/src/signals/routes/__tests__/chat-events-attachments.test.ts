@@ -1298,9 +1298,8 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(followUpExec.execution.prompt).not.toContain("# Inline Templates");
       expect(followUpExec.execution.prompt).not.toContain(style.id);
       expect(followUpSystem).toContain("# This Chat Thread");
-      expect(followUpSystem).toContain(
-        '`okou search "<query>" --source agent-session` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history)',
-      );
+      expect(followUpSystem).toContain("okou search --help");
+      expect(followUpSystem).toContain("okou chat messages --help");
 
       await fixture.completeChatRunOk(
         followUpRun.runId,

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AnimatedTitleText
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
@@ -17,6 +18,7 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -566,7 +568,7 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        val interactive = LocalDestinationInteractive.current
+        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -634,7 +636,7 @@ internal fun ChatListScreen(
                 inboxFocusPending = false
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { interactive }
+        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
         val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
@@ -1696,7 +1698,7 @@ internal fun DeleteChatDialog(
         Text(
             stringResource(
                 R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
+                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new),
             ),
         )
     }
@@ -2076,9 +2078,12 @@ private fun ChatRow(
                         )
                         Spacer(Modifier.width(ChatListLeadingIconGap))
                     }
-                    Text(
-                        title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
-                        Modifier.weight(1f),
+                    AnimatedTitleText(
+                        text =
+                            title?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.composer_new),
+                        transitionKey = threadId,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight =

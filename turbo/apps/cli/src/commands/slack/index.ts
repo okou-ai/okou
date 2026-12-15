@@ -16,6 +16,11 @@ export const slackCommand = new Command()
   .addHelpText(
     "after",
     `
+Notes:
+  - For shared channels see okou slack channel list --help. For shared channel or bot DM context see okou slack message history --help.
+  - For an authorized message or thread reply read okou slack message send --help. For a file see okou slack upload-file --help.
+  - A thread reply needs the parent timestamp as well as the channel ID. Confirm the destination before sending.
+
 Examples:
   List channels:        okou slack channel list --json
   Read channel or DM:   okou slack message history -c <channel-or-dm-id> --json

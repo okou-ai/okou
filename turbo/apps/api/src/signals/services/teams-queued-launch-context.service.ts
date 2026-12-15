@@ -11,8 +11,25 @@ import { db$ } from "../external/db";
 import { teamsDeliveryTargetSchema } from "./teams-chat-callback-payload";
 import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  createQueuedDelivery,
+  type IntegrationLaunchSource,
+  requireNonNullFields,
+} from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { appendTeamsFilesToPrompt, buildTeamsPrompt } from "./teams-prompt";
+
+const REQUIRED_TEAMS_LAUNCH_FIELDS = [
+  "threadId",
+  "serviceUrl",
+  "senderUserId",
+  "connectionId",
+  "threadContext",
+  "messageText",
+  "messageFiles",
+] as const;
 
 type TeamsLaunchContextRow = Pick<
   typeof chatTeamsContext.$inferSelect,
@@ -40,41 +57,12 @@ type TeamsLaunchContextRow = Pick<
 };
 
 function requiredTeamsLaunchContext(row: TeamsLaunchContextRow | undefined) {
-  if (
-    !row ||
-    row.threadId === null ||
-    row.serviceUrl === null ||
-    row.senderUserId === null ||
-    row.connectionId === null ||
-    row.threadContext === null ||
-    row.messageText === null ||
-    row.messageFiles === null
-  ) {
-    return null;
-  }
-  return {
-    ...row,
-    threadId: row.threadId,
-    serviceUrl: row.serviceUrl,
-    senderUserId: row.senderUserId,
-    connectionId: row.connectionId,
-    threadContext: row.threadContext,
-    messageText: row.messageText,
-    messageFiles: row.messageFiles,
-  };
+  return requireNonNullFields(row, REQUIRED_TEAMS_LAUNCH_FIELDS);
 }
 
 export type TeamsThreadContext = ReturnType<typeof requiredTeamsLaunchContext>;
 
-interface TeamsLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly contextId?: string;
-}
-
-export function createTeamsLaunchContext(args: TeamsLaunchSource) {
+export function createTeamsLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<TeamsThreadContext> => {
     const db = get(db$);
     const [row] = await db
@@ -103,9 +91,9 @@ export function createTeamsLaunchContext(args: TeamsLaunchSource) {
       .from(chatEvents)
       .innerJoin(
         chatTeamsContext,
-        and(
-          eq(chatTeamsContext.id, chatEvents.contextId),
-          eq(chatTeamsContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatTeamsContext.id,
+          chatTeamsContext.chatThreadId,
         ),
       )
       .innerJoin(
@@ -139,16 +127,7 @@ export function createTeamsLaunchContext(args: TeamsLaunchSource) {
           }),
         ),
       )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "teams"),
-          args.contextId === undefined
-            ? undefined
-            : eq(chatTeamsContext.id, args.contextId),
-        ),
-      )
+      .where(chatEventLaunchWhere(args, "teams", chatTeamsContext.id))
       .limit(1);
     return requiredTeamsLaunchContext(row);
   });
@@ -235,12 +214,11 @@ export function teamsDeliveryFromContext(
   });
 }
 
-export function createTeamsQueuedDelivery(args: TeamsLaunchSource) {
-  const context$ = createTeamsLaunchContext(args);
-  return computed(async (get) => {
-    const context = await get(context$);
-    return context ? teamsDeliveryFromContext(context) : null;
-  });
+export function createTeamsQueuedDelivery(args: IntegrationLaunchSource) {
+  return createQueuedDelivery(
+    createTeamsLaunchContext(args),
+    teamsDeliveryFromContext,
+  );
 }
 
 export const loadTeamsActivePrompt$ = command(

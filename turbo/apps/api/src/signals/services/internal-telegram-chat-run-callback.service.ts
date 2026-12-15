@@ -1,8 +1,6 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { db$ } from "../external/db";
 import { storeTelegramBotMessage$ } from "./telegram-callback-persistence.service";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
 import { and, eq } from "drizzle-orm";
@@ -28,10 +26,10 @@ import {
   type TelegramOwnerLink,
   persistTelegramReplyChainRoute$,
 } from "./telegram-chat-ingress.service";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
+  prepareChannelChatDeliveryContent$,
   recordChannelChatDelivery,
 } from "./channel-chat-delivery.service";
 
@@ -55,13 +53,34 @@ const loadTelegramDeliveryBinding$ = command(
     signal: AbortSignal,
   ): Promise<TelegramOwnerBinding | undefined> => {
     // Only the official shared bot can deliver run callbacks.
-    if (!isOfficialTelegramBotId(args.target.installationId)) {
+    const botToken = isOfficialTelegramBotId(args.target.installationId)
+      ? getOfficialTelegramBotConfig().botToken
+      : undefined;
+    if (!botToken) {
       return undefined;
     }
-    const db = get(db$);
-    const [link] = await db
+    const baseQuery = get(db$)
       .select({ id: telegramOfficialUserLinks.id })
-      .from(telegramOfficialUserLinks)
+      .from(telegramOfficialUserLinks);
+    const [link] = await (
+      args.target.rootMessageId !== null
+        ? baseQuery.innerJoin(
+            telegramChatThreadRoutes,
+            and(
+              eq(
+                telegramChatThreadRoutes.telegramOfficialUserLinkId,
+                telegramOfficialUserLinks.id,
+              ),
+              eq(telegramChatThreadRoutes.chatId, args.target.chatId),
+              eq(
+                telegramChatThreadRoutes.rootMessageId,
+                args.target.rootMessageId,
+              ),
+              eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
+            ),
+          )
+        : baseQuery
+    )
       .where(
         and(
           eq(telegramOfficialUserLinks.id, args.target.userLinkId),
@@ -71,36 +90,9 @@ const loadTelegramDeliveryBinding$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    const botToken = getOfficialTelegramBotConfig().botToken;
-    if (!link || !botToken) {
-      return undefined;
-    }
-    const ownerLink: TelegramOwnerLink = { kind: "official", id: link.id };
-    if (args.target.rootMessageId !== null) {
-      const [route] = await db
-        .select({ id: telegramChatThreadRoutes.id })
-        .from(telegramChatThreadRoutes)
-        .where(
-          and(
-            eq(
-              telegramChatThreadRoutes.telegramOfficialUserLinkId,
-              ownerLink.id,
-            ),
-            eq(telegramChatThreadRoutes.chatId, args.target.chatId),
-            eq(
-              telegramChatThreadRoutes.rootMessageId,
-              args.target.rootMessageId,
-            ),
-            eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!route) {
-        return undefined;
-      }
-    }
-    return { botToken, ownerLink };
+    return link
+      ? { botToken, ownerLink: { kind: "official", id: link.id } }
+      : undefined;
   },
 );
 
@@ -258,24 +250,14 @@ const deliverTelegramChatReply$ = command(
       sendChatAction(binding.botToken, args.target.chatId, "typing"),
       signal,
     );
-    const content = await set(
-      formatIntegrationChatMessage$,
+    const { content, modelRecoveryEventId } = await set(
+      prepareChannelChatDeliveryContent$,
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        ...run,
+        chatEventId: args.chatEventId,
         content: messageContent,
         error: messageError,
         runFailureId,
-      },
-      signal,
-    );
-    const recovery = await set(
-      integrationModelRecoveryForDelivery$,
-      {
-        ...run,
-        eventId: args.chatEventId,
-        runFailureId,
-        error: messageError,
       },
       signal,
     );
@@ -284,7 +266,7 @@ const deliverTelegramChatReply$ = command(
         botToken: binding.botToken,
         target: args.target,
         htmlOutput: buildTelegramResponse(content),
-        modelRecoveryEventId: recovery?.eventId,
+        modelRecoveryEventId,
         progress: args.progress,
       },
       signal,
@@ -357,7 +339,7 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
 
 export const deliverTelegramChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -367,13 +349,8 @@ export const deliverTelegramChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const [event] = await get(db$)
-      .select({ content: canonicalChatEventContent() })
-      .from(chatEvents)
-      .where(admissionFailureEventCondition(args))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    if (!event) {
       return;
     }
     const binding = await set(loadTelegramDeliveryBinding$, args, signal);

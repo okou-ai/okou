@@ -6,7 +6,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.MailDraftBatch
@@ -19,6 +18,8 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -106,6 +107,8 @@ private data class MailBatchConfirmation(
     val drafts: List<Pair<String, MailDraft>>,
 )
 
+private data class MailReviewPage(val draftId: String?)
+
 @Composable
 internal fun ObserveMailSwitches(model: MailDraftModel, reviewing: Boolean = false) {
     if (!rememberDestinationActivated(model)) return
@@ -140,7 +143,7 @@ private fun observeMailDrafts(
     ids: List<String>,
     reviewing: Boolean = false,
 ): Map<String, Entry> {
-    val interactive = LocalDestinationInteractive.current
+    val resumedNow = rememberDestinationResumed()
     val active = remember(model) { linkedSetOf<String>() }
     DisposableEffect(model) {
         onDispose {
@@ -150,8 +153,8 @@ private fun observeMailDrafts(
             }
         }
     }
-    DisposableEffect(model, ids, reviewing, interactive) {
-        if (interactive) {
+    DisposableEffect(model, ids, reviewing, resumedNow) {
+        if (resumedNow) {
             val target = ids.toSet()
             val removed = active.filter { it !in target }
             if (removed.isNotEmpty()) {
@@ -166,11 +169,13 @@ private fun observeMailDrafts(
         onDispose {}
     }
     var resumed by remember(model, ids, reviewing) { mutableStateOf(false) }
-    LifecycleResumeEffect(model, ids, reviewing) {
-        // A pause keeps mounted entries and their shared resources readable.
-        if (resumed) model.resumeDrafts(ids)
-        resumed = true
-        onPauseOrDispose {}
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, ids, reviewing) {
+            // A pause keeps mounted entries and their shared resources readable.
+            if (resumed) model.resumeDrafts(ids)
+            resumed = true
+            onPauseOrDispose {}
+        }
     }
     val state = model.state.collectAsStateWithLifecycle()
     if (ids.isEmpty()) return emptyMap()
@@ -197,10 +202,12 @@ private fun observeMailBatch(
         }
     }
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
-    LifecycleResumeEffect(model, id, reviewing) {
-        if (resumed) model.resumeBatch(id)
-        resumed = true
-        onPauseOrDispose {}
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, id, reviewing) {
+            if (resumed) model.resumeBatch(id)
+            resumed = true
+            onPauseOrDispose {}
+        }
     }
     val batches = model.batches.collectAsStateWithLifecycle()
     val batch by
@@ -228,7 +235,9 @@ internal fun MailReviewCard(
     val entry =
         if (model != null && single != null) observeMailDrafts(model, listOf(single.id))[single.id]
         else null
-    if (model != null && !entry?.draft?.bounces.isNullOrEmpty()) ObserveMailSwitches(model)
+    if (model != null && (batchLink != null || !entry?.draft?.bounces.isNullOrEmpty())) {
+        ObserveMailSwitches(model)
+    }
     val switches = model?.switches?.collectAsStateWithLifecycle()?.value
     val batchEnabled = switches?.batchEnabled
     val showBounces = switches?.bounceEnabled == true
@@ -423,10 +432,11 @@ internal fun MailReviewPanel(
     onUnavailable: (() -> Unit)? = null,
     dismiss: () -> Unit,
 ) {
+    val activated = rememberDestinationActivated(model)
     val batchLink = review as? MailReviewLink.Batch
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
-    if (batchLink != null) {
+    if (activated && batchLink != null) {
         DisposableEffect(model, batchLink.id) {
             onDispose { model.clearBatchActionResult(batchLink.id) }
         }
@@ -564,8 +574,10 @@ internal fun MailReviewPanel(
         remember(model) { model.overlayOccupiedByOtherOwner }
             .collectAsStateWithLifecycle(remember(model) { model.isOverlayOccupiedByOtherOwner() })
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
-    DisposableEffect(model, reconnectDraftId) {
-        onDispose { reconnectDraftId?.let(model::hideReconnect) }
+    if (activated) {
+        DisposableEffect(model, reconnectDraftId) {
+            onDispose { reconnectDraftId?.let(model::hideReconnect) }
+        }
     }
     val title =
         when {
@@ -726,41 +738,52 @@ internal fun MailReviewPanel(
             else -> null
         }
 
+    val reviewPage = MailReviewPage(id)
     SettingsSheet(
+        page = reviewPage,
+        pageKey = { it.draftId ?: review },
+        pageDepth = { if (batchLink == null) null else if (it.draftId == null) 0 else 1 },
+        backParent = MailReviewPage(null).takeIf { batchLink != null && id != null },
         title = title,
         onDismiss = { if (id == null || model.closeReconnect(id)) dismiss() },
         modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
-        retainedScroll = batchScroll.takeIf { id == null },
-        contentKey = id ?: review,
+        pageRetainedScroll = { if (it.draftId == null) batchScroll else null },
         showBack = true,
         onBack = detailBack,
         backFocus = backFocus,
         animateSize = true,
-        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
-        backPreview = batchLink?.let { SettingsSheetBackPreview(review.takeIf { id != null }) },
         feedback = SettingsSheetFeedback(snackbar),
-    ) {
+    ) { entryPage ->
         if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
-            LaunchedEffect(review) {
+            LaunchedWhenInteractive(review) {
                 focusedBatchOpen = true
                 if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
             }
         }
-        if (id != null) {
+        val detailId = entryPage.draftId
+        if (detailId != null) {
+            val pageInteractive = LocalDestinationInteractive.current
             val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-            LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
+            LaunchedWhenInteractive(detailId) { if (keyboard) backFocus.requestFocus() }
+            val pageMember = retainLivePageContent(pageInteractive, memberById[detailId])
+            val pageEntry =
+                retainLivePageContent(
+                    pageInteractive,
+                    if (detailId in ids) entries[detailId] else Entry(unavailable = true),
+                )
             MailDraftDetails(
                 model,
-                id,
-                entry,
-                member,
+                detailId,
+                pageEntry,
+                pageMember,
                 showBounces = switches.bounceEnabled,
-                reconnect = { model.openReconnect(id, it) },
+                reconnect = { model.openReconnect(detailId, it) },
                 reconnectEnabled =
-                    !overlayBusy && reconnect?.let { it.draftId == id && !it.presented } != false,
+                    !overlayBusy &&
+                        reconnect?.let { it.draftId == detailId && !it.presented } != false,
                 openAttachment = { attachment = it },
                 openLink = openLink,
             )
@@ -768,7 +791,7 @@ internal fun MailReviewPanel(
             val pendingReturn = returnRow
             if (pendingReturn != null && pageMembers.none { it.mailDraftId == pendingReturn }) {
                 val inputMode = LocalInputModeManager.current
-                LaunchedEffect(pendingReturn) {
+                LaunchedWhenInteractive(pendingReturn) {
                     if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
                     returnRow = null
                 }
@@ -951,7 +974,7 @@ internal fun MailReviewPanel(
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
                         if (selectedRow) {
-                            LaunchedEffect(mailId) {
+                            LaunchedWhenInteractive(mailId) {
                                 if (keyboard) rowFocus.requestFocus()
                                 returnRow = null
                             }

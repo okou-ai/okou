@@ -47,12 +47,14 @@ final class ConversationProjection {
   /// Everything the transcript reads, for CCStateSwiftUI.
   let value: Computed<Value>
   let pendingMessages: Computed<[ConversationStore.PendingMessage]>
+  let persistedEventIDs: Computed<Set<String>>
   private let write: Command<Void, (inout Input) -> Void>
 
   init(store: CCState.Store) {
     self.store = store
     let input = input
     pendingMessages = Computed { get in try get(input).pending }
+    persistedEventIDs = Computed { get in try get(input).history?.persistedEventIDs ?? [] }
     let streamedInput = streamedInput
     let messages = Computed<[ChatMessage]> { get in
       let value = try get(input)

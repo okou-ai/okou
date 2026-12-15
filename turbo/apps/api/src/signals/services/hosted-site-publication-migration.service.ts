@@ -150,6 +150,12 @@ export const readHostedSnapshotPolicy$ = command(
   },
 );
 
+function parseDeliveryRecord(stored: { readonly buffer: Buffer }) {
+  return artifactDeliveryRecordSchema.parse(
+    JSON.parse(stored.buffer.toString("utf8")),
+  );
+}
+
 /** Source admission stays between the owner's policy and token reads. */
 export const preserveHostedSnapshotToken$ = command(
   async ({ get }, args: SnapshotPolicyContext, signal: AbortSignal) => {
@@ -168,11 +174,7 @@ export const preserveHostedSnapshotToken$ = command(
     signal.throwIfAborted();
     if (
       !token ||
-      JSON.stringify(
-        artifactDeliveryRecordSchema.parse(
-          JSON.parse(token.buffer.toString("utf8")),
-        ),
-      ) !== JSON.stringify(record)
+      JSON.stringify(parseDeliveryRecord(token)) !== JSON.stringify(record)
     ) {
       hostedSiteAliasConflict();
     }
@@ -284,11 +286,7 @@ export const readHostedPointerPublication$ = command(
     };
     const registry = await get(storedObject(args.bucket, key, signal));
     signal.throwIfAborted();
-    const previous = registry
-      ? artifactDeliveryRecordSchema.parse(
-          JSON.parse(registry.buffer.toString("utf8")),
-        )
-      : null;
+    const previous = registry ? parseDeliveryRecord(registry) : null;
     if (
       previous &&
       previous.kind !== "publication" &&
@@ -377,11 +375,8 @@ export const writeHostedPointerPublication$ = command(
         signal.throwIfAborted();
         if (
           !current ||
-          JSON.stringify(
-            artifactDeliveryRecordSchema.parse(
-              JSON.parse(current.buffer.toString("utf8")),
-            ),
-          ) !== JSON.stringify(desired)
+          JSON.stringify(parseDeliveryRecord(current)) !==
+            JSON.stringify(desired)
         ) {
           hostedSiteAliasConflict();
         }

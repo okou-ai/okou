@@ -75,7 +75,7 @@ internal fun ConversationForkHost(
         return
     }
     val sending = entry.pending != null
-    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val destination =
         target.projectId?.let { id ->
             ComposerDestination(

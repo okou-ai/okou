@@ -43,7 +43,9 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.ChannelAppDownloads,
+    FeatureSwitchKey.ComposerSkipFolders,
     FeatureSwitchKey.ComposerProjectPicker,
+    FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,

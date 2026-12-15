@@ -105,31 +105,7 @@ export const readDataRouterRunCredits$ = command(
 /** One best-effort lookup on the first terminal transition. No reconciliation job. */
 export const settleDataRouterRun$ = command(
   async ({ set }, target: DataRouterUsageTarget, signal: AbortSignal) => {
-    const url = env("OKOU_DATA_ROUTER_URL");
-    const token = env("OKOU_DATA_TOKEN");
-    if (!url || !token) {
-      return;
-    }
-    const db = set(writeDb$);
-    const requests = await db
-      .select({ requestId: dataRouterRequests.requestId })
-      .from(dataRouterRequests)
-      .where(eq(dataRouterRequests.runId, target.runId));
-    signal.throwIfAborted();
-    if (requests.length === 0) {
-      return;
-    }
-    const requestIds = new Set(
-      requests.map((request) => {
-        return request.requestId;
-      }),
-    );
-    const credits = await fetchDataRouterCredits(
-      url,
-      token,
-      requestIds,
-      signal,
-    );
+    const credits = await set(readDataRouterRunCredits$, target.runId, signal);
     if (credits === 0) {
       return;
     }

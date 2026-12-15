@@ -5,6 +5,14 @@ later. The app hosts Computer Use and account/permission settings. Authenticatio
 uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
 PWA, MCP, filesystem sharing, or plugin runtime.
 
+## Native remote desktop
+
+When the signed Mac app is online and has both Screen Recording and
+Accessibility permissions, you and authorized sharing recipients can view and
+control the main display through ScreenCaptureKit. Go offline or revoke either
+system permission to stop native access.
+The bundled `okou-screen` helper uses VideoToolbox H.264 or JPEG and CGEvent input.
+
 ## Development
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the

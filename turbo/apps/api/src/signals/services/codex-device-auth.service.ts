@@ -79,32 +79,38 @@ async function readErrorMessage(
     : `${fallback} with status ${response.status}`;
 }
 
-export async function requestOpenAiDeviceUserCode(
-  _signal: AbortSignal,
-): Promise<CodexDeviceUserCode> {
-  const acceptedResponse = await settle(
-    accept(
-      fetch(`${CODEX_DEVICE_AUTH_API_BASE_URL}/deviceauth/usercode`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID"),
-        }),
-      }),
-      [200],
-    ),
-  );
-  let response: Response;
+async function fetchOpenAiAuthResponse(
+  url: string,
+  init: RequestInit,
+  okStatuses: readonly [number, ...number[]],
+): Promise<Response> {
+  const acceptedResponse = await settle(accept(fetch(url, init), okStatuses));
   if (acceptedResponse.ok) {
-    response = acceptedResponse.value;
-  } else if (
+    return acceptedResponse.value;
+  }
+  if (
     acceptedResponse.error instanceof HttpStatusError &&
     acceptedResponse.error.status >= 300
   ) {
-    response = acceptedResponse.error.response;
-  } else {
-    throw acceptedResponse.error;
+    return acceptedResponse.error.response;
   }
+  throw acceptedResponse.error;
+}
+
+export async function requestOpenAiDeviceUserCode(
+  _signal: AbortSignal,
+): Promise<CodexDeviceUserCode> {
+  const response = await fetchOpenAiAuthResponse(
+    `${CODEX_DEVICE_AUTH_API_BASE_URL}/deviceauth/usercode`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID"),
+      }),
+    },
+    [200],
+  );
   if (!response.ok) {
     throw new Error(
       await readErrorMessage(response, "Codex device code request failed"),
@@ -137,30 +143,18 @@ export async function pollOpenAiDeviceToken(
   },
   _signal: AbortSignal,
 ): Promise<CodexDeviceTokenPollResult> {
-  const acceptedResponse2 = await settle(
-    accept(
-      fetch(`${CODEX_DEVICE_AUTH_API_BASE_URL}/deviceauth/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          device_auth_id: args.deviceAuthId,
-          user_code: args.userCode,
-        }),
+  const response = await fetchOpenAiAuthResponse(
+    `${CODEX_DEVICE_AUTH_API_BASE_URL}/deviceauth/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_auth_id: args.deviceAuthId,
+        user_code: args.userCode,
       }),
-      [200, 403, 404],
-    ),
+    },
+    [200, 403, 404],
   );
-  let response: Response;
-  if (acceptedResponse2.ok) {
-    response = acceptedResponse2.value;
-  } else if (
-    acceptedResponse2.error instanceof HttpStatusError &&
-    acceptedResponse2.error.status >= 300
-  ) {
-    response = acceptedResponse2.error.response;
-  } else {
-    throw acceptedResponse2.error;
-  }
 
   if (response.status === 403 || response.status === 404) {
     return { status: "pending" };
@@ -195,33 +189,21 @@ export async function exchangeOpenAiAuthorizationCode(
   },
   _signal: AbortSignal,
 ): Promise<CodexOAuthTokens> {
-  const acceptedResponse3 = await settle(
-    accept(
-      fetch(`${CODEX_DEVICE_AUTH_ISSUER}/oauth/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "authorization_code",
-          code: args.authorizationCode,
-          redirect_uri: CODEX_DEVICE_AUTH_REDIRECT_URI,
-          client_id: subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID"),
-          code_verifier: args.codeVerifier,
-        }),
+  const response = await fetchOpenAiAuthResponse(
+    `${CODEX_DEVICE_AUTH_ISSUER}/oauth/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: args.authorizationCode,
+        redirect_uri: CODEX_DEVICE_AUTH_REDIRECT_URI,
+        client_id: subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID"),
+        code_verifier: args.codeVerifier,
       }),
-      [200],
-    ),
+    },
+    [200],
   );
-  let response: Response;
-  if (acceptedResponse3.ok) {
-    response = acceptedResponse3.value;
-  } else if (
-    acceptedResponse3.error instanceof HttpStatusError &&
-    acceptedResponse3.error.status >= 300
-  ) {
-    response = acceptedResponse3.error.response;
-  } else {
-    throw acceptedResponse3.error;
-  }
 
   if (!response.ok) {
     throw new Error(

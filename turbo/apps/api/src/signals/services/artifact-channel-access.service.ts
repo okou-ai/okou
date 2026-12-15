@@ -23,6 +23,28 @@ interface MemberInput {
   readonly email: string | undefined;
 }
 
+function clerkDisplayName(user: {
+  readonly firstName: string | null;
+  readonly lastName: string | null;
+}): string | null {
+  return [user.firstName, user.lastName].filter(Boolean).join(" ") || null;
+}
+
+function verifiedEmails(user: {
+  readonly emailAddresses: readonly {
+    readonly emailAddress: string;
+    readonly verification?: { readonly status: string } | null;
+  }[];
+}): string[] {
+  return user.emailAddresses
+    .filter((address) => {
+      return address.verification?.status === "verified";
+    })
+    .map((address) => {
+      return address.emailAddress.trim().toLowerCase();
+    });
+}
+
 function channelInvitation(
   input: MemberInput,
   recipient?: ArtifactShareAccount,
@@ -46,29 +68,6 @@ function channelInvitation(
     value: { memberId: input.memberId, email: email.data, recipient },
   };
 }
-
-const workspaceMemberAccess$ = command(
-  async (
-    { get },
-    args: { readonly orgId: string; readonly userId: string },
-    signal: AbortSignal,
-  ) => {
-    const members = await get(
-      clerk$,
-    ).organizations.getOrganizationMembershipList({
-      organizationId: args.orgId,
-      userId: [args.userId],
-      limit: 1,
-    });
-    signal.throwIfAborted();
-    return members.data.some((member) => {
-      return (
-        member.organization.id === args.orgId &&
-        member.publicUserData?.userId === args.userId
-      );
-    });
-  },
-);
 
 const workspaceEmailAccount$ = command(
   async (
@@ -95,29 +94,20 @@ const workspaceEmailAccount$ = command(
       return null;
     }
     const user = await findClerkUser(get(clerk$), memberId, signal);
-    if (
-      !user ||
-      user.banned ||
-      !user.emailAddresses.some((address) => {
-        return (
-          address.verification?.status === "verified" &&
-          address.emailAddress.trim().toLowerCase() === email.data
-        );
-      })
-    ) {
+    if (!user || user.banned || !verifiedEmails(user).includes(email.data)) {
       return null;
     }
     return {
       userId: user.id,
       email: email.data,
-      name: [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
+      name: clerkDisplayName(user),
     };
   },
 );
 
 const linkedMemberAccess$ = command(
   async (
-    { get, set },
+    { get },
     args: MemberInput & { readonly userId: string },
     signal: AbortSignal,
   ): Promise<ChannelMemberAccess> => {
@@ -132,31 +122,34 @@ const linkedMemberAccess$ = command(
     ) {
       return { kind: "covered" };
     }
-    if (
-      args.resource.audience === "organization" &&
-      (await set(
-        workspaceMemberAccess$,
-        { orgId: args.resource.orgId, userId: args.userId },
-        signal,
-      ))
-    ) {
-      return { kind: "covered" };
-    }
-    const emails = user.emailAddresses
-      .filter((email) => {
-        return email.verification?.status === "verified";
-      })
-      .map((email) => {
-        return email.emailAddress.trim().toLowerCase();
+    if (args.resource.audience === "organization") {
+      const members = await get(
+        clerk$,
+      ).organizations.getOrganizationMembershipList({
+        organizationId: args.resource.orgId,
+        userId: [args.userId],
+        limit: 1,
       });
-    const email = emails[0];
+      signal.throwIfAborted();
+      if (
+        members.data.some((member) => {
+          return (
+            member.organization.id === args.resource.orgId &&
+            member.publicUserData?.userId === args.userId
+          );
+        })
+      ) {
+        return { kind: "covered" };
+      }
+    }
+    const email = verifiedEmails(user)[0];
     if (!email) {
       return { kind: "unknown", memberId: args.memberId };
     }
     return channelInvitation(args, {
       userId: args.userId,
       email,
-      name: [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
+      name: clerkDisplayName(user),
     });
   },
 );

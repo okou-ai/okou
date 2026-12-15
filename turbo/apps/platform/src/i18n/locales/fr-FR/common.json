@@ -3,94 +3,14 @@
     "close": "Fermer"
   },
   "activity": {
-    "codex": {
-      "codexError": "Erreur Codex",
-      "commandStatus": "Commande {{status}}",
-      "contextCompaction": "Contexte compacté",
-      "error": "Erreur : {{error}}",
-      "fileChangeKind": "changer",
-      "fileOperationCompleted": "Opération de fichier terminée",
-      "fileOperationStatus": "Opération de fichier {{status}}",
-      "fileReadCompleted": "Lecture de fichier terminée",
-      "fileReadStatus": "Lecture de fichier {{status}}",
-      "filesChanged": "[fichiers] Fichiers modifiés :",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id : {{id}}",
-      "item": "élément",
-      "moreChanges_one": "- ... +{{count}} changement supplémentaire",
-      "moreChanges_many": "- ... +{{count}} changements supplémentaires",
-      "moreChanges_other": "- ... +{{count}} changements supplémentaires",
-      "moreSteps_one": "- ... +{{count}} étape supplémentaire",
-      "moreSteps_many": "- ... +{{count}} étapes supplémentaires",
-      "moreSteps_other": "- ... +{{count}} étapes supplémentaires",
-      "planPrefix": "[plan]",
-      "planStatus": {
-        "completed": "terminé",
-        "inProgress": "en cours",
-        "pending": "en attente",
-        "step": "étape"
-      },
-      "status": "Statut : {{status}}",
-      "statusDetail": "statut : {{status}}",
-      "subAgentActivity": {
-        "completed": "Sous-agent terminé",
-        "interacted": "Interaction avec le sous-agent",
-        "interrupted": "Sous-agent interrompu",
-        "started": "Sous-agent démarré"
-      },
-      "turnFailed": "Tour échoué",
-      "turnStatus": "Tour {{status}}",
-      "warning": "[avertissement] {{message}}",
-      "warningFallback": "Avertissement Codex"
-    },
     "context": {
-      "access": "Accès",
-      "cleanupPaths": "Chemins de nettoyage",
-      "environmentMapping": "Cartographie de l'environnement",
-      "featureFlags": "Fonctionnalités expérimentales",
-      "filterSkills": "Filtrer les skills par nom ou chemin",
-      "firewalls": "Pare-feu",
-      "mountKind": {
-        "instructions": "Instructions",
-        "memory": "Mémoire",
-        "skill": "Skill",
-        "template": "Modèle"
-      },
-      "mountOutcome": {
-        "applied": "Appliqué",
-        "empty": "Vide",
-        "failed": "Échec",
-        "reused": "Réutilisé",
-        "skipped": "Ignoré"
-      },
-      "mountPath": "Chemin de montage",
-      "name": "Nom",
-      "networkPolicies": "Politiques réseau",
-      "noMatchingSkills": "Aucun skill correspondant",
-      "none": "Aucun",
-      "prompt": "Prompt",
-      "readOnly": "Lecture seule",
-      "readWrite": "Lecture/écriture",
-      "runId": "ID d'exécution",
-      "secrets": "Secrets",
-      "session": "Session",
-      "skillsCount": "Skills ({{total}})",
-      "status": "Statut",
-      "storageMounts": "Montages de stockage",
-      "storageName": "Nom du stockage",
-      "systemPrompt": "Prompt système",
-      "type": "Type",
-      "value": "Valeur",
-      "variables": "Variables",
-      "version": "Version"
+      "access": "Accès"
     },
     "detail": {
-      "activity": "Activité",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Attendez la fin de votre exécution en cours avant d'en démarrer une nouvelle.",
-          "title": "Limite d'exécutions simultanées atteinte"
+          "guidance": "Réessayez dès qu’un ordinateur cloud se libère.",
+          "title": "Tous les ordinateurs cloud sont occupés"
         },
         "paidPlanRequired": {
           "title": "Plan payant requis"
@@ -99,232 +19,16 @@
           "guidance": "Le fournisseur de modèle est temporairement indisponible.",
           "title": "Fournisseur temporairement indisponible"
         }
-      },
-      "fields": {
-        "duration": "Durée",
-        "model": "Modèle",
-        "source": "Source",
-        "status": "Statut",
-        "time": "Temps"
-      },
-      "modelProvidedBy": "{{model}} fourni par {{provider}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} correspondants)",
-        "noEvents": "Aucun événement disponible",
-        "search": "Rechercher des étapes",
-        "systemPrompt": "Prompt système",
-        "title": "Étapes",
-        "total": "{{total}} au total",
-        "userPrompt": "Prompt"
-      },
-      "tabs": {
-        "context": "Contexte",
-        "network": "Réseau",
-        "steps": "Étapes"
       }
     },
     "events": {
-      "agents_one": "agent",
-      "agents_many": "agents",
-      "agents_other": "agents",
-      "allTasksCompleted": "Toutes les tâches terminées",
-      "argsLabel": "args :",
-      "calls_one": "{{formattedCount}} appel",
-      "calls_many": "{{formattedCount}} appels",
-      "calls_other": "{{formattedCount}} appels",
-      "commands_one": "commande",
-      "commands_many": "commandes",
-      "commands_other": "commandes",
-      "duration": "Durée : {{duration}}",
-      "emptyOutput": "(sortie vide)",
-      "files_one": "{{formattedCount}} fichier",
-      "files_many": "{{formattedCount}} fichiers",
-      "files_other": "{{formattedCount}} fichiers",
-      "initialize": "Initialiser",
-      "inputTokens": "dans : {{formattedCount}}",
-      "models_one": "{{formattedCount}} modèle",
-      "models_many": "{{formattedCount}} modèles",
-      "models_other": "{{formattedCount}} modèles",
-      "moreItems_one": "... {{count}} article de plus",
-      "moreItems_many": "... {{count}} articles de plus",
-      "moreItems_other": "... {{count}} articles de plus",
-      "nameLabel": "nom :",
-      "outputTokens": "sortie : {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} ligne",
-      "remainingLines_many": "+{{formattedCount}} lignes",
-      "remainingLines_other": "+{{formattedCount}} lignes",
-      "searches_one": "{{formattedCount}} recherche",
-      "searches_many": "{{formattedCount}} recherches",
-      "searches_other": "{{formattedCount}} recherches",
       "steps_one": "{{formattedCount}} étape",
       "steps_many": "{{formattedCount}} étapes",
-      "steps_other": "{{formattedCount}} étapes",
-      "summary": "Résumé",
-      "task": "Tâche",
-      "thinking": "Réflexion",
-      "todo": "À faire",
-      "toolFailed": "{{toolName}} a échoué",
-      "tools_one": "outil",
-      "tools_many": "outils",
-      "tools_other": "outils",
-      "truncated": "tronqué",
-      "turns_one": "{{formattedCount}} tour",
-      "turns_many": "{{formattedCount}} tours",
-      "turns_other": "{{formattedCount}} tours",
-      "unknownTool": "Inconnu"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "Le contexte d'exécution n'est pas disponible dans ce journal importé.",
-        "title": "Contexte non disponible"
-      },
-      "documentTitle": "Inspecter le journal",
-      "errors": {
-        "invalid": "Fichier JSON invalide. Téléchargez un fichier JSON de journal d'activité exporté.",
-        "oversized": "Le fichier JSON est trop volumineux. Téléchargez un fichier JSON de journal d'activité exporté de moins de 25 Mo."
-      },
-      "fallbackName": "Journal importé",
-      "inspect": "Inspecter",
-      "networkUnavailable": {
-        "description": "Les journaux réseau ne sont pas disponibles dans ce journal importé.",
-        "title": "Journaux réseau non disponibles"
-      },
-      "noLog": {
-        "description": "Téléchargez un fichier JSON de journal d'activité pour l'inspecter.",
-        "title": "Aucun journal chargé",
-        "upload": "Télécharger JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOQUER"
-      },
-      "browser": "navigateur",
-      "capture": {
-        "binaryData": "[Données binaires, {{size}} encodées en base64]",
-        "complete": "terminé",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "Corps de la requête",
-        "requestHeaders": "En-têtes de la requête",
-        "responseBody": "Corps de la réponse",
-        "responseHeaders": "En-têtes de la réponse",
-        "truncated": "tronqué"
-      },
-      "details": {
-        "action": "Action",
-        "authCacheHit": "Cache trouvé",
-        "authRefreshedConnectors": "Connecteurs actualisés",
-        "authRefreshedSecrets": "Secrets actualisés",
-        "authResolvedSecrets": "Secrets résolus",
-        "authUrlRewrite": "Réécriture d'URL",
-        "baseUrl": "URL de base",
-        "billable": "Facturable",
-        "browserUserAgent": "Agent utilisateur du navigateur",
-        "connectorBaseUrl": "URL de base du connecteur",
-        "connectorDiagnostic": "Diagnostic du connecteur",
-        "connectorEnvNames": "Noms d'environnement du connecteur",
-        "connectorReason": "Raison du connecteur",
-        "connectorRouteCandidates": "Candidats de route du connecteur",
-        "connectorRouteReason": "Raison de la route du connecteur",
-        "dnsEvent": "Événement DNS",
-        "dnsQueryType": "Type de requête DNS",
-        "dnsResult": "Résultat DNS",
-        "dnsSerial": "Série DNS",
-        "error": "Erreur",
-        "firewall": "Pare-feu",
-        "host": "Hôte",
-        "latency": "Latence",
-        "method": "Méthode",
-        "modelCatalogCacheBypassReason": "Raison de contournement du cache du catalogue de modèles",
-        "modelCatalogCacheEntryAge": "Âge de l'entrée du cache du catalogue de modèles",
-        "modelCatalogCacheEvictionCount": "Nombre d'évictions du cache du catalogue de modèles",
-        "modelCatalogCacheStatus": "État du cache du catalogue de modèles",
-        "modelCatalogCacheValidationLatency": "Latence de validation du cache du catalogue de modèles",
-        "modelCatalogPrefetchRole": "Rôle de prélecture du catalogue de modèles",
-        "modelCatalogUpstreamEncoding": "Encodage en amont du catalogue de modèles",
-        "openrouterAttempts": "OpenRouter Tentatives de fournisseur",
-        "openrouterAttemptsIncomplete": "OpenRouter Tentatives incomplètes",
-        "openrouterGenerationId": "OpenRouter ID de génération",
-        "openrouterModel": "OpenRouter Modèle",
-        "openrouterProvider": "OpenRouter Fournisseur",
-        "params": "Paramètres",
-        "permission": "Permission",
-        "permissionError": "Erreur de permission",
-        "port": "Port",
-        "requestSize": "Taille de la requête",
-        "responseSize": "Taille de la réponse",
-        "ruleMatch": "Correspondance de règle",
-        "status": "Statut",
-        "timestamp": "Horodatage",
-        "type": "Type",
-        "upstreamBindingClientBindingCount": "Nombre de liaisons client en amont",
-        "upstreamBindingClientBindingEndpointMatch": "Correspondance du point de connexion de la liaison client en amont",
-        "upstreamBindingClientBindingHosts": "Hôtes de la liaison client en amont",
-        "upstreamBindingClientBindingMatch": "Correspondance de la liaison client en amont",
-        "upstreamBindingClientId": "ID du client de la liaison en amont",
-        "upstreamBindingClientSockname": "Nom du socket du client de la liaison en amont",
-        "upstreamBindingDirectBindingHost": "Hôte de la liaison directe en amont",
-        "upstreamBindingDirectBindingKinds": "Types de liaison directe en amont",
-        "upstreamBindingDirectBindingPort": "Port de la liaison directe en amont",
-        "upstreamBindingDirectBindingPresent": "Présence de la liaison directe en amont",
-        "upstreamBindingReason": "Raison de la liaison en amont",
-        "upstreamBindingRequestHost": "Hôte de la requête de la liaison en amont",
-        "upstreamBindingRequestPort": "Port de la requête de la liaison en amont",
-        "upstreamBindingServerAddress": "Adresse du serveur de la liaison en amont",
-        "upstreamBindingServerConnected": "Serveur de la liaison en amont connecté",
-        "upstreamBindingServerId": "ID du serveur de la liaison en amont",
-        "upstreamBindingServerPeername": "Nom du pair du serveur en amont",
-        "upstreamBindingServerSockname": "Nom de socket du serveur en amont",
-        "upstreamBindingTrustedHost": "Hôte de confiance en amont",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "Tous les types",
-        "selectedTypes_one": "{{formattedCount}} type",
-        "selectedTypes_many": "{{formattedCount}} types",
-        "selectedTypes_other": "{{formattedCount}} types",
-        "type": "Filtre de type"
-      },
-      "headers": {
-        "latency": "Latence",
-        "method": "Méthode",
-        "permission": "Permission",
-        "status": "Statut",
-        "time": "Temps",
-        "type": "Type",
-        "urlHost": "URL / Host"
-      },
-      "no": "Non",
-      "noMatchingLogs": "Aucun journal correspondant dans les résultats chargés",
-      "unknown": "Inconnu",
-      "yes": "Oui"
-    },
-    "sources": {
-      "agent": "Agent",
-      "agentphone": "iMessage",
-      "automationEvent": "Événement d'automatisation",
-      "automationSchedule": "Planification d'automatisation",
-      "discord": "Discord",
-      "email": "Email",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "Test",
-      "web": "Web",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} étapes"
     },
     "statuses": {
-      "cancelled": "Annulé",
       "completed": "Terminé",
-      "failed": "Échoué",
-      "pending": "En attente",
-      "queued": "En file d'attente",
-      "running": "En cours d'exécution",
-      "timeout": "Délai d'attente"
+      "running": "En cours d'exécution"
     }
   },
   "agentContext": {
@@ -1095,49 +799,49 @@
     },
     "concurrency": {
       "activeUntil": "Actif jusqu'au {{date}}",
-      "addSlots": "Ajouter des créneaux",
+      "addSlots": "Ajouter des ordinateurs cloud",
       "billedMonthly": "Facturé mensuellement",
       "buyAmount": "Acheter {{amount}}",
-      "buyButton": "Acheter des exécutions simultanées",
-      "buyTitle": "Acheter simultanéité",
-      "cancelDescription": "Cela arrête le renouvellement à la fin de la période de facturation en cours. Les créneaux existants restent actifs jusqu'à cette date.",
+      "buyButton": "Ajouter des ordinateurs cloud",
+      "buyTitle": "Ajouter des ordinateurs cloud",
+      "cancelDescription": "Cela arrête le renouvellement à la fin de la période de facturation en cours. Les ordinateurs cloud existants restent actifs jusqu'à cette date.",
       "cancelEntireOption": "Annuler l'abonnement entier",
       "cancellationScheduled": "Annulation programmée",
       "changeButton": "Modifier",
       "changeQuantityOptionDescription": "Les augmentations s'appliquent immédiatement. Les réductions commencent à la prochaine date de facturation.",
-      "changeTitle": "Modifier la concurrence",
-      "concurrentRun_one": "{{value}} exécution concurrente",
-      "concurrentRun_many": "{{value}} exécutions concurrentes",
-      "concurrentRun_other": "{{value}} exécutions concurrentes",
-      "decreaseAria": "Diminuer la quantité de concurrence supplémentaire",
+      "changeTitle": "Gérer les ordinateurs cloud",
+      "concurrentRun_one": "{{value}} ordinateur cloud",
+      "concurrentRun_many": "{{value}} ordinateurs cloud",
+      "concurrentRun_other": "{{value}} ordinateurs cloud",
+      "decreaseAria": "Réduire le nombre d’ordinateurs cloud",
       "dueNow": "À payer maintenant",
       "dueToday": "À payer aujourd’hui",
-      "emptyDescription": "Acheter des exécutions concurrentes supplémentaires pour cet espace de travail.",
-      "emptyTitle": "Aucun abonnement de concurrence",
+      "emptyDescription": "Ajoutez des ordinateurs cloud à cet espace de travail avec facturation mensuelle.",
+      "emptyTitle": "Aucun abonnement d’ordinateurs cloud",
       "includedWithPlan": "inclus dans votre forfait",
-      "increaseAria": "Augmenter la quantité de concurrence supplémentaire",
+      "increaseAria": "Augmenter le nombre d’ordinateurs cloud",
       "monthlyTotal": "Total mensuel",
       "paidAddOn": "option payante",
-      "payAndAddSlots": "Payer et ajouter des créneaux",
+      "payAndAddSlots": "Payer et ajouter des ordinateurs cloud",
       "payAndUpdate": "Payer et mettre à jour",
-      "restoreConcurrency": "Restaurer la concurrence",
-      "restoreQuantityDescription": "Cela rétablit le renouvellement de votre concurrence payante ({{quantity}}). Votre forfait ne changera pas.",
+      "restoreConcurrency": "Restaurer les ordinateurs cloud",
+      "restoreQuantityDescription": "Cela rétablit le renouvellement de votre offre payante d’ordinateurs cloud ({{quantity}}). Votre forfait ne changera pas.",
       "restoreTeamPlan": "Restaurer le forfait Team",
-      "restoreTitle": "Restaurer l'abonnement de concurrence ?",
+      "restoreTitle": "Restaurer l'abonnement d’ordinateurs cloud ?",
       "reviewChange": "Vérifier la modification",
       "reviewDescription": "Vérifiez le montant à payer maintenant et votre abonnement mensuel mis à jour.",
       "reviewPurchase": "Vérifier l’achat",
-      "reviewPurchaseTitle": "Vérifier l’achat de capacité simultanée",
-      "reviewTitle": "Vérifier la modification de concurrence",
+      "reviewPurchaseTitle": "Vérifier l’achat d’ordinateurs cloud",
+      "reviewTitle": "Vérifier la modification d’ordinateurs cloud",
       "scheduleChange": "Planifier la modification",
       "scheduledChange": "Passe à {{quantity}} le {{date}}",
-      "scheduledReviewDescription": "Vos créneaux actuels restent actifs pendant cette période de facturation. La quantité réduite commence au renouvellement, sans remboursement ni crédit sur le compte.",
-      "slot_one": "{{value}} créneau",
-      "slot_many": "{{value}} créneaux",
-      "slot_other": "{{value}} créneaux",
-      "slots": "Créneaux",
-      "title": "Concurrence",
-      "updateSlots": "Mettre à jour les créneaux"
+      "scheduledReviewDescription": "Vos ordinateurs cloud actuels restent actifs pendant cette période de facturation. La quantité réduite commence au renouvellement, sans remboursement ni crédit sur le compte.",
+      "slot_one": "{{value}} ordinateur cloud",
+      "slot_many": "{{value}} ordinateurs cloud",
+      "slot_other": "{{value}} ordinateurs cloud",
+      "slots": "Ordinateurs cloud",
+      "title": "Ordinateurs cloud",
+      "updateSlots": "Mettre à jour les ordinateurs cloud"
     },
     "credits": {
       "amount": "Montant",
@@ -1160,8 +864,8 @@
     "downgrade": {
       "cancelSubscription": "Annuler l'abonnement",
       "chooseTarget": "Choisissez le plan vers lequel rétrograder.",
-      "concurrencyEndsDate": "Votre concurrence payante ({{quantity}}) restera active jusqu’au {{date}}, puis prendra fin avec votre forfait Team. Tous les slots ajoutés d’ici là prendront fin à la même date.",
-      "concurrencyEndsPeriod": "Votre concurrence payante ({{quantity}}) restera active jusqu’à la fin de la période de facturation, puis prendra fin avec votre forfait Team. Tous les slots ajoutés d’ici là prendront fin au même moment.",
+      "concurrencyEndsDate": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active jusqu’au {{date}}, puis prendra fin avec votre forfait Team. Tous les ordinateurs cloud ajoutés d’ici là prendront fin à la même date.",
+      "concurrencyEndsPeriod": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active jusqu’à la fin de la période de facturation, puis prendra fin avec votre forfait Team. Tous les ordinateurs cloud ajoutés d’ici là prendront fin au même moment.",
       "confirmProCancellation": "Êtes-vous sûr de vouloir annuler votre plan Pro ?",
       "confirmTarget": "Rétrograder vers {{plan}} ?",
       "inProgress": "Rétrogradation en cours...",
@@ -1200,7 +904,7 @@
         "name": "Gratuit"
       },
       "highlights": {
-        "addOnConcurrency": "Ajoutez de la capacité",
+        "addOnConcurrency": "Ajouter des ordinateurs cloud",
         "advancedTools": "Des dizaines d’outils avancés intégrés",
         "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
@@ -1246,7 +950,7 @@
         "bonusCredits": "Crédits bonus",
         "bonusIncluded": "{{credits}} en bonus inclus",
         "choosePlan": "Choisissez un forfait",
-        "concurrentSlots": "Emplacements simultanés",
+        "concurrentSlots": "Ordinateurs cloud",
         "configurePackages": "Configurer les forfaits des membres",
         "credits": "Crédits",
         "currentMember": "Membre actuel",
@@ -1301,6 +1005,26 @@
         "planChangeError": "Impossible de préparer la modification de l’abonnement.",
         "planStep": "Forfait",
         "priceFrom": "à partir de",
+        "promotion": {
+          "add": "Ajouter un code promo",
+          "adjustments": "Taxes et ajustements",
+          "apply": "Appliquer",
+          "code": "Code promo",
+          "confirm": "Confirmer {{amount}}",
+          "discount": "Réduction",
+          "estimate": "Estimation mensuelle",
+          "expired": "Le tarif a changé ou a expiré. Réappliquez ou retirez le code.",
+          "failed": "Impossible de mettre à jour le prix. Réessayez.",
+          "forever": "La réduction s’applique chaque mois.",
+          "invalid": "Ce code est invalide ou ne s’applique pas à cet achat.",
+          "listPrice": "Prix mensuel avant réductions",
+          "once": "La réduction s’applique au premier paiement uniquement.",
+          "percent": "Remise de {{percent}} %",
+          "permanent": "Sans limite de durée",
+          "remove": "Retirer le code promo",
+          "repeating": "La réduction s’applique pendant {{months}} mois.",
+          "subtotal": "Sous-total"
+        },
         "purchasedCredits": "Crédits achetés",
         "selectPlan": "Commencer avec {{plan}}",
         "selectUsage": "Utilisation de {{name}}",
@@ -1313,13 +1037,13 @@
     "restore": {
       "cancellationDescription": "Cela annulera l'annulation programmée de votre forfait {{plan}}.",
       "cancellationDescriptionDate": "Cela annulera l'annulation programmée de votre forfait {{plan}}. Il sera renouvelé le {{date}}.",
-      "concurrencyContinues": "Votre concurrence payante ({{quantity}}) restera active et continuera à être renouvelée avec votre forfait.",
+      "concurrencyContinues": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active et continuera à être renouvelée avec votre forfait.",
       "downgradeDescription": "Cela annulera la rétrogradation programmée vers {{target}}. Votre forfait {{plan}} continuera à se renouveler.",
       "inProgress": "Restauration...",
       "title": "Restaurer le forfait {{plan}} ?"
     },
     "sidebar": {
-      "description": "Plus de crédits et d'exécutions simultanées",
+      "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Obtenir {{plan}}"
     },
     "toasts": {
@@ -1327,12 +1051,12 @@
       "cancellationScheduledDate": "Annulation programmée. Votre forfait actuel reste actif jusqu'au {{date}}.",
       "cancellationScheduledPeriod": "Annulation programmée. Votre forfait actuel reste actif jusqu'à la fin de la période de facturation.",
       "checkoutCompleted": "Paiement du forfait {{plan}} terminé. Les crédits seront ajoutés après le paiement de la facture.",
-      "concurrencyAdded": "Concurrence ajoutée. Vos nouveaux créneaux seront disponibles après que Stripe ait confirmé l'abonnement.",
-      "concurrencyCanceled": "Abonnement de concurrence annulé.",
-      "concurrencyCanceledDate": "Abonnement de concurrence annulé. Les créneaux restent actifs jusqu'au {{date}}.",
-      "concurrencyChanged": "Modification de concurrence confirmée. Le nombre de créneaux sera mis à jour après le traitement de la modification par Stripe.",
-      "concurrencyReduced": "La réduction de concurrence est prévue pour la prochaine date de facturation.",
-      "concurrencyRestored": "Abonnement concurrentiel restauré.",
+      "concurrencyAdded": "Ordinateurs cloud ajoutés. Vos nouveaux ordinateurs cloud seront disponibles après que Stripe ait confirmé l'abonnement.",
+      "concurrencyCanceled": "Abonnement d’ordinateurs cloud annulé.",
+      "concurrencyCanceledDate": "Abonnement d’ordinateurs cloud annulé. Les ordinateurs cloud restent actifs jusqu'au {{date}}.",
+      "concurrencyChanged": "Modification d’ordinateurs cloud confirmée. Le nombre d’ordinateurs cloud sera mis à jour après le traitement de la modification par Stripe.",
+      "concurrencyReduced": "La réduction d’ordinateurs cloud est prévue pour la prochaine date de facturation.",
+      "concurrencyRestored": "Abonnement aux ordinateurs cloud restauré.",
       "creditPurchaseConfirmed": "Paiement confirmé. Les crédits apparaîtront une fois la facture traitée par Stripe.",
       "creditsAdded": "Crédits ajoutés. Vous pouvez continuer à discuter avec {{assistantName}}.",
       "downgradeScheduledDate": "Rétrogradation programmée. Votre forfait actuel reste actif jusqu'au {{date}}.",
@@ -1570,6 +1294,7 @@
     "attachments": {
       "attach": "Joindre",
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
+      "foldersUnsupported": "L’importation de dossiers n’est pas prise en charge. Importez des fichiers à la place.",
       "googleDrivePicker": {
         "action": "Importer depuis Google Drive",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez que les fenêtres pop-up sont autorisées, puis réessayez.",
@@ -2412,6 +2137,7 @@
       "file": "[Fichier : {{filename}}]",
       "pauseVoice": "Mettre le message vocal en pause",
       "playVoice": "Lire le message vocal",
+      "retrySend": "Réessayer d’envoyer le message",
       "retryVoice": "Réessayer la lecture",
       "template": "[Modèle : {{title}}]",
       "voice": "Message vocal"
@@ -2981,6 +2707,10 @@
       "categoryLabel": "Usage du site",
       "empty": "Aucun exemple trouvé",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crée un site pour une marque de mode indépendante où les visiteurs découvrent les collections de saison et l'histoire de la marque, et achètent des pièces en édition limitée.",
+          "title": "Marque de mode indépendante"
+        },
         "black-slabs": {
           "prompt": "Crée un site pour un logiciel de gestion des opérations avec des témoignages clients, des tarifs et un lien pour réserver une démo.",
           "title": "Démo de logiciel métier"
@@ -2993,9 +2723,29 @@
           "prompt": "Crée une page produit qui explique les fonctionnalités, compare les offres et propose un essai gratuit.",
           "title": "Offres et essai gratuit"
         },
+        "consumer-ember": {
+          "prompt": "Crée un site pour une marque de boissons pétillantes où les clients découvrent trois saveurs, choisissent la taille du carton et s'abonnent à des livraisons régulières.",
+          "title": "Boutique de boissons"
+        },
+        "creative-orbit": {
+          "prompt": "Crée un portfolio pour un studio créatif avec un globe interactif de projets, des études de cas détaillées et un moyen simple pour les clients de lancer un projet.",
+          "title": "Portfolio de studio"
+        },
+        "creator-signature": {
+          "prompt": "Crée un site pour un coach en leadership où les visiteurs découvrent sa philosophie, explorent les accompagnements individuels et réservent un appel découverte.",
+          "title": "Coaching en leadership"
+        },
+        "culture-stickerbomb": {
+          "prompt": "Crée un site pour un musée des sciences interactif qui présente les expositions et permet de réserver des billets horodatés.",
+          "title": "Billetterie de musée"
+        },
         "dot-matrix": {
           "prompt": "Crée un site de studio de marque qui présente nos services et invite les prospects à réserver un entretien.",
           "title": "Conseil en branding"
+        },
+        "events-cobalt": {
+          "prompt": "Crée un site pour une conférence professionnelle où les participants découvrent les intervenants, planifient leur programme, comparent les pass et s'inscrivent en ligne.",
+          "title": "Inscription à une conférence"
         },
         "frame-stack": {
           "prompt": "Crée un site qui présente les principales fonctionnalités du produit et invite à le tester gratuitement.",
@@ -3012,6 +2762,34 @@
         "glass-bloom": {
           "prompt": "Crée une page produit avec ses points forts, ses tarifs et des réponses aux questions fréquentes.",
           "title": "Présentation et FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crée un site pour un cabinet dentaire boutique qui présente son approche, ses soins et ses praticiens, et reçoit les demandes de rendez-vous.",
+          "title": "Cabinet dentaire"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crée un site pour une maison de vacances familiale au bord d'un lac, où les voyageurs découvrent les chambres, rencontrent les hôtes et réservent leur séjour en direct.",
+          "title": "Maison de vacances"
+        },
+        "hotel-daylight": {
+          "prompt": "Crée un site pour six appartements design tenus par leur hôte à Gand, où les voyageurs découvrent les chambres, font connaissance avec l'hôte et demandent une réservation directe.",
+          "title": "Appartements design"
+        },
+        "professional-halftone": {
+          "prompt": "Crée un site pour un cabinet de conseil en stratégie où les visiteurs parcourent un essai interactif, rencontrent les associés et réservent un premier rendez-vous.",
+          "title": "Conseil en stratégie"
+        },
+        "realestate-axon": {
+          "prompt": "Crée un site pour une résidence en bord d'eau où les acheteurs explorent l'immeuble étage par étage, comparent les logements disponibles et demandent une visite.",
+          "title": "Résidence en bord d'eau"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crée un site pour un restaurant familial de quartier où les clients consultent les plats du jour, réservent une table et commandent à emporter.",
+          "title": "Réservation de restaurant"
+        },
+        "saas-glassline": {
+          "prompt": "Crée un site pour un assistant de réunion IA destiné aux petites équipes, qui montre comment il enregistre, transcrit et résume les réunions, et invite à démarrer un essai ou réserver une démo.",
+          "title": "Comptes rendus par IA"
         },
         "serif-stack": {
           "prompt": "Crée une page produit avec une sélection de projets présentés sous forme d’études de cas et un lien vers les tarifs.",
@@ -3054,6 +2832,34 @@
       "updateDesktopToBrowse": "Mettez à jour Okou Desktop pour parcourir les dossiers.",
       "upOneLevel": "Dossier parent"
     }
+  },
+  "computers": {
+    "active": "Mes ordinateurs Okou actifs",
+    "busy": "Tous les ordinateurs Okou sont occupés",
+    "buy": "Augmenter la limite · {{price}}/mois",
+    "connect": "Connecter un ordinateur",
+    "empty": "Aucun ordinateur Okou actif",
+    "increase": "Augmenter la limite",
+    "limit": "Limite d’ordinateurs Okou actifs",
+    "manage": "Gérer la limite",
+    "members": "Voir l’utilisation",
+    "mine": "Mes ordinateurs",
+    "noneShared": "Aucun ordinateur partagé avec vous",
+    "okou": "Ordinateurs Okou",
+    "one": "Un ordinateur actif par tâche",
+    "others": "Autres membres",
+    "plan": "Jusqu’à {{slots}} ordinateurs Okou actifs",
+    "purchase": "Exécutez plus de tâches en parallèle dans cet espace de travail. Facturation mensuelle.",
+    "quantity_one": "{{count}} ordinateur Okou",
+    "quantity_many": "{{count}} Ordinateurs Okou",
+    "quantity_other": "{{count}} Ordinateurs Okou",
+    "queued": "Votre tâche est en attente et démarrera automatiquement dès qu’un ordinateur sera disponible.",
+    "team": "Ordinateurs de l’équipe",
+    "title": "Ordinateurs",
+    "usage": "{{active}} / {{limit}} actifs dans l’espace de travail",
+    "view": "Voir les ordinateurs",
+    "waiting": "En attente d’un ordinateur Okou",
+    "you": "Vous"
   },
   "connectorChatAccess": {
     "accountAccess": "Accès de {{account}}",
@@ -5203,39 +5009,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} exécution(s) simultanée(s)",
-    "concurrentRuns_many": "{{count}} exécutions simultanées",
-    "concurrentRuns_other": "{{count}} exécutions simultanées",
-    "description": "Voyez combien d'exécutions simultanées sont utilisées et passez à une version supérieure pour éviter l'attente.",
+    "concurrentRuns_one": "{{count}} ordinateur cloud",
+    "concurrentRuns_many": "{{count}} ordinateurs cloud",
+    "concurrentRuns_other": "{{count}} ordinateurs cloud",
+    "description": "Votre tâche est en attente et démarrera automatiquement dès qu’un ordinateur cloud se libérera.",
     "perMonth": "/mois",
     "pricePerMonth": "{{price}}/mois",
     "purchase": {
       "addOn": "Extension",
       "addsToLimit": "S'ajoute à votre limite actuelle",
       "appliedAfterCheckout": "Appliqué après la fin du paiement",
-      "buy": "Acheter {{price}}/mois",
-      "decreaseQuantity": "Diminuer la quantité de simultanéité",
-      "description": "Ajouter des exécutions concurrentes dédiées à cet espace de travail, facturées mensuellement.",
-      "increaseQuantity": "Augmenter la quantité de simultanéité",
+      "buy": "Ajouter · {{price}}/mois",
+      "decreaseQuantity": "Réduire le nombre d’ordinateurs cloud",
+      "description": "Ajoutez des ordinateurs cloud à cet espace de travail avec facturation mensuelle.",
+      "increaseQuantity": "Augmenter le nombre d’ordinateurs cloud",
       "quantity": "Quantité",
-      "subscription_one": "Abonnement mensuel de {{count}} créneau",
-      "subscription_many": "Abonnement mensuel de {{count}} créneaux",
-      "subscription_other": "Abonnement mensuel de {{count}} créneaux",
-      "title": "Concurrence supplémentaire"
+      "subscription_one": "{{count}} ordinateur cloud, facturation mensuelle",
+      "subscription_many": "{{count}} ordinateurs cloud, facturation mensuelle",
+      "subscription_other": "{{count}} ordinateurs cloud, facturation mensuelle",
+      "title": "Ajouter des ordinateurs cloud"
     },
     "redirecting": "Redirection en cours...",
     "status": {
       "availableNow": "Disponible maintenant",
-      "inUse_one": "{{active}} sur {{limit}} emplacement utilisé",
-      "inUse_many": "{{active}} sur {{limit}} emplacements utilisés",
-      "inUse_other": "{{active}} sur {{limit}} emplacements utilisés"
+      "inUse_one": "{{active}} sur {{limit}} ordinateur cloud en cours d’utilisation",
+      "inUse_many": "{{active}} sur {{limit}} ordinateurs cloud en cours d’utilisation",
+      "inUse_other": "{{active}} sur {{limit}} ordinateurs cloud en cours d’utilisation"
     },
     "tiers": {
       "free": "Gratuit",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Votre demande est en attente",
+    "title": "Tous les ordinateurs cloud sont occupés",
     "upgrade": {
       "action": "Passer à {{plan}}",
       "features": {
@@ -5247,7 +5053,9 @@
       "proDescription": "Forfait Pro avec un pack d’utilisation membre à {{price}}.",
       "recommended": "Recommandé",
       "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
-    }
+    },
+    "usageDescription": "Chaque ordinateur cloud traite une tâche à la fois.",
+    "usageTitle": "Utilisation des ordinateurs cloud"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Comment utiliser l’accès à distance"
@@ -5260,7 +5068,6 @@
     "resourceUnavailable": "Cette configuration n’est pas disponible ou vous n’y avez plus accès."
   },
   "remoteDesktop": {
-    "connect": "Connexion",
     "connecting": "Connexion au bureau…",
     "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",
@@ -5270,30 +5077,23 @@
     "disconnected": "Connexion interrompue. Vérifiez les droits d’accès avant de vous reconnecter.",
     "download": "Débit descendant",
     "expired": "Session expirée. Vérifiez les droits d’accès et reconnectez-vous.",
-    "failed": "Échec de la connexion. Vérifiez votre identifiant et votre mot de passe.",
     "frames": "Actualisation de l’écran",
     "fullscreen": "Basculer en plein écran",
     "history": "Débit descendant · 60 s",
     "idle": "Aucun changement récent à l’écran",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
+    "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
-    "password": "Mot de passe",
     "popout": "Ouvrir dans un nouvel onglet",
-    "privacy": "Utilisez les identifiants de votre ordinateur. Okou ne conserve pas votre mot de passe.",
     "received": "Reçu",
     "release": "Rendre la main",
     "retry": "Se reconnecter",
     "sent": "Envoyé",
-    "setupGuide": "Configurer VNC sous macOS ou Linux",
-    "signInTo": "Se connecter à {{name}}",
     "stats": "Statistiques de connexion",
-    "title": "Bureau à distance",
-    "unavailable": "Vérifiez que le partage d’écran est activé.",
+    "title": "Bureau",
     "unsupported": "Mettez à jour Okou Desktop pour accéder au bureau à distance.",
     "upload": "Débit montant",
-    "username": "Identifiant",
-    "view": "Voir le bureau",
     "watching": "Lecture seule"
   },
   "remoteDevices": {
@@ -5323,6 +5123,7 @@
     "deleteDescription": "L’appareil et toutes ses connexions seront définitivement supprimés.",
     "deleteDevice": "Supprimer l’appareil",
     "deleteTitle": "Supprimer {{device}} ?",
+    "devicePermissions": "Autorisations de l’appareil",
     "empty": "Aucun appareil distant pour le moment.",
     "fair": "Moyen",
     "fast": "Bon",
@@ -5369,7 +5170,7 @@
     "shared": "Partagé",
     "shareDevice": "Partager l’ordinateur",
     "sharedWithMe": "Partagé avec moi",
-    "sharingHelp": "Les membres peuvent voir et contrôler le bureau via VNC. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "slow": "Latence élevée",
     "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",
@@ -5387,7 +5188,6 @@
       "unavailable": "Ressources indisponibles",
       "upload": "↑ Envoi"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {
@@ -5450,6 +5250,7 @@
         "label": "Utilisation des abonnements",
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
+        "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "resetTimeUnavailable": "Réinitialisation du temps indisponible",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5512,7 +5313,7 @@
           "title": "Préférences"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Services proactifs"
         },
         "tools": {
           "title": "Outils"
@@ -5678,9 +5479,12 @@
         "status": {
           "connected": "Connecté",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restant",
+          "modelWeekly": "{{model}} hebdo",
           "stale": "Attention",
-          "week": "Semaine"
+          "week": "Semaine",
+          "weekShort": "S"
         },
         "useAccount": "Utiliser"
       },

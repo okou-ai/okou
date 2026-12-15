@@ -199,7 +199,8 @@ private fun conversationControlErrors(
             }
         }
     if (failures.isEmpty()) return emptyList()
-    val read = history.uiState.collectAsStateWithLifecycle()
+    val read =
+        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
     val outputRuns =
         if (failures.any { it.value.kind == RunControlKind.Interrupt }) {
             val output = history.output.state.collectAsStateWithLifecycle()
@@ -700,7 +701,7 @@ private fun ChatRowFailureFeedback(
 
 @Composable
 internal fun WorkspaceFeedbackTimeout(state: SnackbarHostState) {
-    if (!LocalDestinationInteractive.current) return
+    if (!rememberDestinationResumed()) return
     val accessibility = LocalAccessibilityManager.current
     val current = state.currentSnackbarData
     val undoTime = (current?.visuals as? ChatFeedbackSnackbar)?.undoTime

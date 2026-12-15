@@ -19,6 +19,7 @@ import { nowDate } from "../../lib/time";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 import {
   tokenConnectionMetadataClauses,
+  tokenPublicationChainedDeletionClauses,
   tokenPublicationFields,
   type TokenConnectionMetadataPublication,
 } from "./builtin-token-connection-metadata";
@@ -85,29 +86,18 @@ const accountPresent = exists(sql`(SELECT 1 FROM token_connection)`);
 const accountId = sql`(SELECT id FROM token_connection)`;
 
 function customOAuthCredentialRemovals() {
-  const dialect = new PgDialect();
-  const deletions = [
-    { table: secrets, where: eq(secrets.connectorId, accountId) },
-    { table: variables, where: eq(variables.connectorId, accountId) },
-    {
-      table: builtinConnectorAccountOauthBindings,
-      where: eq(
-        builtinConnectorAccountOauthBindings.connectorAccountId,
-        accountId,
-      ),
-    },
-  ];
-  return deletions.map((deletion, index) => {
-    const after =
-      index === 0
-        ? undefined
-        : sql`(SELECT ${count()} FROM ${sql.identifier("custom_oauth_removed_" + (index - 1))}) >= 0`;
-    const statement = dialect.buildDeleteQuery({
-      table: deletion.table,
-      where: and(deletion.where, after),
-    });
-    return sql`${sql.identifier("custom_oauth_removed_" + index)} AS (${statement} RETURNING 1)`;
-  });
+  return tokenPublicationChainedDeletionClauses({
+    prefix: "custom_oauth_removed",
+    connectionCteName: "token_connection",
+    deletions: [
+      { table: secrets, parent: secrets.connectorId },
+      { table: variables, parent: variables.connectorId },
+      {
+        table: builtinConnectorAccountOauthBindings,
+        parent: builtinConnectorAccountOauthBindings.connectorAccountId,
+      },
+    ],
+  }).clauses;
 }
 
 /** Schema encoders and omitted INSERT defaults survive the dependent source. */

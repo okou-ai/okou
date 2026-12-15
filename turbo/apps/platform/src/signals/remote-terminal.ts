@@ -1,4 +1,5 @@
-import { Terminal, FitAddon, init } from "ghostty-web";
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { openBrowserService } from "@okouai/core/node-tunnel/browser";
@@ -15,6 +16,15 @@ import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { monotonicNow } from "../lib/time.ts";
 import { onRef, resetSignal, setLoop, waitForAnimationFrame } from "./utils.ts";
+
+async function loadTerminalRuntime() {
+  const { init, Terminal, FitAddon } = await import("ghostty-web");
+  await init();
+  return { Terminal, FitAddon };
+}
+
+// Share initialization (including failures) until the page is reloaded.
+const terminalRuntime$ = computed(loadTerminalRuntime);
 
 export const terminalEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.WebTerminal];
@@ -39,15 +49,7 @@ interface TerminalNavigation {
   empty$: Command<void, []>;
 }
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
-  const {
-    view$,
-    client$,
-    terminalView$,
-    terminalAction$,
-    terminalAttempt$,
-    openFirst$,
-    reconnectTerminal$,
-  } = createTerminalState();
+  const { view$, client$, ...controls } = createTerminalState();
   const resetView$ = resetSignal();
   const mountTerminal$ = onRef(
     command(
@@ -83,8 +85,10 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           }
         };
         async function connect(connectionId: string) {
+          using rtc = prepareTrickle(get(rtcSignaling$), signal);
           const response = await accept(
             issue.openTerminal({
+              query: { rtcSession: rtc?.session },
               body: { connectionId },
               fetchOptions: { signal },
             }),
@@ -105,6 +109,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 
           const { session, stream } = await openBrowserService({
             ...response.body,
+            rtc,
             target: "svc:terminal",
             version: __OKOU_APP_VERSION__,
             signal,
@@ -118,6 +123,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             runView(
               {
                 element,
+                loadRuntime: () => {
+                  return get(terminalRuntime$);
+                },
                 update,
                 close,
                 resume,
@@ -158,12 +166,8 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   );
 
   return {
-    openFirst$,
+    ...controls,
     resources: createResourceMonitor(),
-    terminalView$,
-    terminalAction$,
-    terminalAttempt$,
-    reconnectTerminal$,
     mountTerminal$,
   };
 }
@@ -214,10 +218,16 @@ interface SidebarSession {
   empty: () => void;
 }
 function mountScreen(
+  { Terminal, FitAddon }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
   element: HTMLDivElement,
   send: (request: Request) => void,
-  controlledId: () => string | undefined,
-  active: () => boolean,
+  {
+    controlledId,
+    active,
+  }: {
+    controlledId: () => string | undefined;
+    active: () => boolean;
+  },
   signal: AbortSignal,
 ) {
   const term = new Terminal({
@@ -275,6 +285,7 @@ function mountScreen(
 async function runView(
   {
     element,
+    loadRuntime,
     update,
     close,
     resume,
@@ -282,6 +293,7 @@ async function runView(
     ready,
   }: {
     element: HTMLDivElement;
+    loadRuntime: typeof loadTerminalRuntime;
     update: (change: Partial<View>) => void;
     close: () => void;
     resume: string | undefined;
@@ -331,15 +343,18 @@ async function runView(
         control = false;
         id = message.id;
         if (!screen) {
-          await init();
+          const runtime = await loadRuntime();
           signal.throwIfAborted();
           screen = mountScreen(
+            runtime,
             element,
             send,
-            () => {
-              return control ? id : undefined;
+            {
+              controlledId: () => {
+                return control ? id : undefined;
+              },
+              active,
             },
-            active,
             signal,
           );
         }

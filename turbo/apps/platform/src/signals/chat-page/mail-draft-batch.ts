@@ -20,7 +20,7 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import { detach, onRef, Reason } from "../utils.ts";
+import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -439,6 +439,44 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   };
 }
 
+function createBatchSelectAll(
+  drafts: readonly MailDraftSignals[],
+  list: ReturnType<typeof createMailDraftBatchList>,
+  selection: BatchSelection,
+  pending$: State<MailConfirmation<MailDraftBatchRow> | null>,
+) {
+  const resetSelectAll$ = resetSignal();
+  return command(
+    async ({ get, set }, checked: boolean, ownerSignal: AbortSignal) => {
+      if (get(pending$) !== null || get(list.filter$) === "sent") {
+        return;
+      }
+      const signal = set(resetSelectAll$, ownerSignal);
+      const current = set(selection.selectAll$, checked, signal);
+      if (!checked) {
+        return current;
+      }
+      // Follow only outstanding reads from this click. Each row is added once,
+      // so later arrivals cannot undo an individual deselection.
+      const remaining = drafts.filter((draft) => {
+        return get(draft.knownSummary$) === undefined;
+      });
+      await Promise.all([
+        current,
+        ...remaining.map(async (draft) => {
+          const row$ = list.rowById.get(draft.mailDraftId)!;
+          const read = get(row$);
+          const row = await read;
+          signal.throwIfAborted();
+          if (row?.ready && get(row$) === read) {
+            set(selection.select$, row.mailDraftId, true);
+          }
+        }),
+      ]);
+    },
+  );
+}
+
 function createMailDraftBatchSignals(
   descriptor: BatchRegistration,
   threadId: string | undefined,
@@ -523,6 +561,7 @@ function createMailDraftBatchSignals(
     ...createMailDraftBatchCardSummary(descriptor, refreshedRows$),
     ...list,
     ...selection,
+    selectAll$: createBatchSelectAll(drafts, list, selection, pending$),
     selected$: computed((get) => {
       return get(selection.selected$);
     }),

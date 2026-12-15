@@ -3,6 +3,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Button, Input } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
+import { i18n } from "../../../../i18n/index.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -26,90 +27,52 @@ const PRESETS = [10, 20, 50] as const;
 const MIN_CUSTOM_USD = 1;
 const MAX_CUSTOM_USD = 10_000;
 
-type Preset = (typeof PRESETS)[number];
-
-const tileBaseClass =
-  "flex flex-col rounded-xl bg-background px-4 py-3 text-left transition-colors";
-
-function tileBorderClass(selected: boolean): string {
-  // A text tile keeps the shared hairline in both states and only recolours it.
-  // Selection is the border alone: the ring belongs to the focus indicator, and
-  // a selected tile that also draws one gives a keyboard user two rings on the
-  // same element.
-  return selected ? "border border-primary" : "border border-surface-border";
+// A text tile keeps the shared hairline in both states and only recolours it.
+// Selection is the border alone: the ring belongs to the focus indicator, and
+// a selected tile that also draws one gives a keyboard user two rings on the
+// same element.
+function tileClassName(selected: boolean): string {
+  return `flex flex-col rounded-xl bg-background px-4 py-3 text-left transition-colors border ${
+    selected ? "border-primary" : "border-surface-border"
+  }`;
 }
 
-function PresetTile({
-  dollars,
+function CreditTileButton({
+  title,
+  subtitle,
   selected,
   onSelect,
 }: {
-  dollars: Preset;
+  title: string;
+  subtitle: string;
   selected: boolean;
   onSelect: () => void;
 }) {
-  const { t } = useTranslation();
-  const numberFormat = useGet(numberFormat$);
-  const usdWholeFormat = useGet(usdWholeFormat$);
-  const credits = dollars * CREDITS_PER_DOLLAR;
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`${tileBaseClass} ${tileBorderClass(selected)}`}
+      className={tileClassName(selected)}
     >
-      <span className="text-sm font-semibold text-foreground">
-        {usdWholeFormat.format(dollars)}
-      </span>
-      <span className="mt-1 text-[13px] text-muted-foreground">
-        {t(
-          ($) => {
-            return $.usage.units.credit;
-          },
-          { count: credits, value: numberFormat.format(credits) },
-        )}
-      </span>
+      <span className="text-sm font-semibold text-foreground">{title}</span>
+      <span className="mt-1 text-[13px] text-muted-foreground">{subtitle}</span>
     </button>
   );
 }
 
-function CustomTile({
-  selected,
+function CustomCreditTileInput({
   value,
-  onSelect,
+  subtitle,
   onChange,
 }: {
-  selected: boolean;
   value: string;
-  onSelect: () => void;
+  subtitle: string;
   onChange: (next: string) => void;
 }) {
   const { t } = useTranslation();
-  const numberFormat = useGet(numberFormat$);
-  if (!selected) {
-    return (
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-pressed={false}
-        className={`${tileBaseClass} ${tileBorderClass(false)}`}
-      >
-        <span className="text-sm font-semibold text-foreground">
-          {t(($) => {
-            return $.billing.credits.custom;
-          })}
-        </span>
-        <span className="mt-1 text-[13px] text-muted-foreground">
-          {t(($) => {
-            return $.billing.credits.anyAmount;
-          })}
-        </span>
-      </button>
-    );
-  }
   return (
-    <div className={`${tileBaseClass} ${tileBorderClass(true)}`}>
+    <div className={tileClassName(true)}>
       <div className="flex items-baseline gap-1">
         <span className="text-sm font-semibold text-foreground">$</span>
         <Input
@@ -119,10 +82,9 @@ function CustomTile({
           autoFocus
           onChange={(e) => {
             const next = e.target.value;
-            if (next !== "" && !/^\d+$/.test(next)) {
-              return;
+            if (next === "" || /^\d+$/.test(next)) {
+              onChange(next);
             }
-            onChange(next);
           }}
           placeholder="100"
           className="h-5 w-full border-0 bg-transparent p-0 text-sm font-semibold shadow-none focus-visible:ring-0"
@@ -131,58 +93,7 @@ function CustomTile({
           })}
         />
       </div>
-      <span className="mt-1 text-[13px] text-muted-foreground">
-        {value === ""
-          ? t(($) => {
-              return $.billing.credits.anyAmount;
-            })
-          : t(
-              ($) => {
-                return $.usage.units.credit;
-              },
-              {
-                count: Number(value) * CREDITS_PER_DOLLAR,
-                value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
-              },
-            )}
-      </span>
-    </div>
-  );
-}
-
-function TileGrid({
-  selection,
-  customDollars,
-  onSelect,
-  onCustomChange,
-}: {
-  selection: BuyCreditsSelection;
-  customDollars: string;
-  onSelect: (next: BuyCreditsSelection) => void;
-  onCustomChange: (next: string) => void;
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-      {PRESETS.map((dollars) => {
-        return (
-          <PresetTile
-            key={dollars}
-            dollars={dollars}
-            selected={selection === dollars}
-            onSelect={() => {
-              onSelect(dollars);
-            }}
-          />
-        );
-      })}
-      <CustomTile
-        selected={selection === "custom"}
-        value={customDollars}
-        onSelect={() => {
-          onSelect("custom");
-        }}
-        onChange={onCustomChange}
-      />
+      <span className="mt-1 text-[13px] text-muted-foreground">{subtitle}</span>
     </div>
   );
 }
@@ -203,6 +114,42 @@ function resolveBuyDollars(
   return valid ? value : null;
 }
 
+function formatCreditCount(
+  dollars: number,
+  numberFormat: Intl.NumberFormat,
+): string {
+  const credits = dollars * CREDITS_PER_DOLLAR;
+  return i18n.t(
+    ($) => {
+      return $.usage.units.credit;
+    },
+    { count: credits, value: numberFormat.format(credits) },
+  );
+}
+
+function buyCreditsButtonLabel(
+  preparing: boolean,
+  buyDollars: number | null,
+  usdFormat: Intl.NumberFormat,
+): string {
+  if (preparing) {
+    return i18n.t(($) => {
+      return $.billing.common.preparing;
+    });
+  }
+  if (buyDollars === null) {
+    return i18n.t(($) => {
+      return $.billing.credits.quickBuy;
+    });
+  }
+  return i18n.t(
+    ($) => {
+      return $.billing.credits.quickBuyAmount;
+    },
+    { amount: usdFormat.format(buyDollars) },
+  );
+}
+
 export function BuyCreditsSection() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
@@ -220,20 +167,9 @@ export function BuyCreditsSection() {
     checkoutLoadable.state === "loading" || purchaseOrigin === "billing";
   const buyDollars = resolveBuyDollars(selection, customDollars);
   const buyInvalid = buyDollars === null;
-  const buyLabel = preparing
-    ? t(($) => {
-        return $.billing.common.preparing;
-      })
-    : buyDollars === null
-      ? t(($) => {
-          return $.billing.credits.quickBuy;
-        })
-      : t(
-          ($) => {
-            return $.billing.credits.quickBuyAmount;
-          },
-          { amount: usdFormat.format(buyDollars) },
-        );
+  const anyAmountLabel = t(($) => {
+    return $.billing.credits.anyAmount;
+  });
 
   const handleBuy = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (buyDollars === null) {
@@ -253,9 +189,8 @@ export function BuyCreditsSection() {
     const credits = buyDollars * CREDITS_PER_DOLLAR;
     const payload: CreditCheckoutSelection =
       selection === "custom" ? { credits, customAmount: true } : { credits };
-    const newTab = e.metaKey || e.ctrlKey;
     detach(
-      checkout(payload, newTab, "billing", pageSignal),
+      checkout(payload, e.metaKey || e.ctrlKey, "billing", pageSignal),
       Reason.DomCallback,
     );
   };
@@ -280,18 +215,47 @@ export function BuyCreditsSection() {
                 ($) => {
                   return $.billing.credits.exchangeRate;
                 },
-                {
-                  credits: numberFormat.format(CREDITS_PER_DOLLAR),
-                },
+                { credits: numberFormat.format(CREDITS_PER_DOLLAR) },
               )}
             </p>
           </div>
-          <TileGrid
-            selection={selection}
-            customDollars={customDollars}
-            onSelect={setSelection}
-            onCustomChange={setCustomDollars}
-          />
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {PRESETS.map((dollars) => {
+              return (
+                <CreditTileButton
+                  key={dollars}
+                  title={usdWholeFormat.format(dollars)}
+                  subtitle={formatCreditCount(dollars, numberFormat)}
+                  selected={selection === dollars}
+                  onSelect={() => {
+                    setSelection(dollars);
+                  }}
+                />
+              );
+            })}
+            {selection === "custom" ? (
+              <CustomCreditTileInput
+                value={customDollars}
+                subtitle={
+                  customDollars === ""
+                    ? anyAmountLabel
+                    : formatCreditCount(Number(customDollars), numberFormat)
+                }
+                onChange={setCustomDollars}
+              />
+            ) : (
+              <CreditTileButton
+                title={t(($) => {
+                  return $.billing.credits.custom;
+                })}
+                subtitle={anyAmountLabel}
+                selected={false}
+                onSelect={() => {
+                  setSelection("custom");
+                }}
+              />
+            )}
+          </div>
         </div>
         <div className="h-0 border-t border-t-gray-400 mx-5" />
         <div className="flex justify-end px-5 py-4">
@@ -305,7 +269,7 @@ export function BuyCreditsSection() {
             aria-disabled={buyInvalid}
             onClick={handleBuy}
           >
-            {buyLabel}
+            {buyCreditsButtonLabel(preparing, buyDollars, usdFormat)}
           </Button>
         </div>
       </div>

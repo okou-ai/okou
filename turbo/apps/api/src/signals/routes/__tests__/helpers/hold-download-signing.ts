@@ -2,10 +2,13 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { onTestFinished } from "vitest";
 
 import type { TestContext } from "../../../../__tests__/test-context";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { createDeferredPromise } from "../../../utils";
 
 /** Hold a cold download signature while the test observes the pending Run. */
 export function holdDownloadSigning(context: TestContext) {
+  // Use SDK-managed checksum policy so the external signer can pause a cold GET.
+  mockOptionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED");
   const presigner = context.mocks.s3.getSignedUrl;
   const sign = presigner.getMockImplementation();
   if (!sign) {

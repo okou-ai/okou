@@ -6,8 +6,14 @@ import { linkLayoutSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 
 import { env } from "../../lib/env";
+import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { logger } from "../../lib/log";
-import { s3ObjectHead, tryListMultipartS3Parts } from "../external/s3";
+import {
+  generatePresignedPutUrl,
+  s3MetadataHeaders,
+  s3ObjectHead,
+  tryListMultipartS3Parts,
+} from "../external/s3";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -56,6 +62,49 @@ export const allocateUploadedArtifact$ = command(
       bucket: env("R2_USER_ARTIFACTS_BUCKET_NAME"),
       // Persisted link-layout marker; stored files without it are legacy.
       storageMetadata: { publicBrand: linkLayoutSegment(artifact.layout) },
+    };
+  },
+);
+
+export const preparePresignedUploadedArtifact$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly userId: string;
+      readonly orgId: string | undefined;
+      readonly filename: string;
+      readonly contentType: string;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const filename = sanitizeArtifactFilename(args.filename);
+    const artifact = await set(allocateUploadedArtifact$, args, signal);
+    const uploadHeaders = s3MetadataHeaders(artifact.metadata);
+    const uploadUrl = await get(
+      generatePresignedPutUrl(
+        artifact.bucket,
+        artifact.key,
+        args.contentType,
+        {
+          usePublicEndpoint: true,
+          metadata: artifact.metadata,
+        },
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        uploadId: artifact.id,
+        uploadUrl,
+        fileUrl: artifact.url,
+        filename,
+        contentType: args.contentType,
+        size: args.size,
+        ...(uploadHeaders ? { uploadHeaders } : {}),
+      },
     };
   },
 );
@@ -240,22 +289,25 @@ export const resolveUploadedMultipart$ = command(
     const record = await set(privateArtifactRecord$, args.id, signal);
     signal.throwIfAborted();
     if (record) {
+      const logMeta = {
+        operation: args.operation,
+        uploadCorrelation: createHash("sha256")
+          .update(args.uploadId)
+          .digest("hex"),
+        allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
+      };
       if (
         record.userId !== args.userId ||
         record.orgId !== args.orgId ||
         record.filename !== args.filename
       ) {
         log.warn("Multipart upload resolution failed", {
-          operation: args.operation,
+          ...logMeta,
           stage: "ownership",
           reason: "identity_mismatch",
           userMatches: record.userId === args.userId,
           orgMatches: record.orgId === args.orgId,
           filenameMatches: record.filename === args.filename,
-          uploadCorrelation: createHash("sha256")
-            .update(args.uploadId)
-            .digest("hex"),
-          allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
         });
         return null;
       }
@@ -265,13 +317,9 @@ export const resolveUploadedMultipart$ = command(
       signal.throwIfAborted();
       if (result.parts === null) {
         log.warn("Multipart upload resolution failed", {
-          operation: args.operation,
+          ...logMeta,
           stage: "list_parts",
           reason: "storage_not_found",
-          uploadCorrelation: createHash("sha256")
-            .update(args.uploadId)
-            .digest("hex"),
-          allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
           providerError: result.providerError,
           providerStatus: result.providerStatus,
           providerAttempts: result.providerAttempts,

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
@@ -83,8 +84,9 @@ internal constructor(
                 )
             }
             val url =
-                prepared.uploadUrl.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl)
-                    ?: throw ApiFailure.IncompatibleResponse()
+                prepared.uploadUrl.toHttpUrlOrNull()?.takeIf {
+                    isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                } ?: throw ApiFailure.IncompatibleResponse()
             transfers.upload(url, files.uploadBody(file), streamingBody = true)
         }
     }

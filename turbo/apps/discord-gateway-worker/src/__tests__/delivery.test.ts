@@ -1,21 +1,14 @@
 import { Response } from "miniflare";
 import { describe, expect, it } from "vitest";
-import { array, boolean, number, object, string } from "zod";
+import { array, number, object, string } from "zod";
 import {
   BOT_USER_ID,
   CHANNEL_ID,
   GUILD_ID,
   MESSAGE_ID,
-  createRelay,
+  useRelay,
   type RelayFixture,
 } from "./relay-fixture";
-import { createRelayPhases } from "./relay-phases";
-
-const receiptHealthSchema = object({
-  running: boolean(),
-  pending: number(),
-  fatal: string().nullable(),
-});
 
 const deadLettersSchema = object({
   deadLetters: array(
@@ -40,73 +33,27 @@ function messageId(index: number): string {
 }
 
 describe("Discord Gateway API delivery", () => {
+  const sharedRelay = useRelay();
+
   it.for(["missing-receipt", "non-json-200", "empty-204"])(
     "retains delivery after %s until a durable receipt is returned",
-    async (kind, { onTestFailed, signal }) => {
-      const { elapsedMs, phases, wait } = createRelayPhases(signal);
-      onTestFailed(() => {
-        console.error("Discord invalid-receipt delivery failure", {
-          kind,
-          elapsedMs: elapsedMs(),
-          phases,
-        });
-      });
-      const relay = await wait("create relay", () => {
-        return createRelay();
-      });
-      let lastHealth:
-        | (ReturnType<typeof receiptHealthSchema.parse> & {
-            observedAtMs: number;
-          })
-        | null = null;
-      const health = async () => {
-        signal.throwIfAborted();
-        const result = receiptHealthSchema.parse(await relay.health());
-        signal.throwIfAborted();
-        lastHealth = { ...result, observedAtMs: elapsedMs() };
-        return result;
-      };
-      // Failure hooks use only completed observations, never more Worker I/O.
-      // Report counts/opcodes and narrowed health, not signed envelopes.
-      onTestFailed(() => {
-        console.error("Discord invalid-receipt observations", {
-          kind,
-          observedAtMs: elapsedMs(),
-          forwarded: relay.forwarded.length,
-          connections: relay.opened.map((connection) => {
-            return connection.packets.map((packet) => {
-              return packet.op;
-            });
-          }),
-          lastHealth,
-        });
-      });
+    async (kind, context) => {
+      const relay = sharedRelay.session(context);
       relay.reply = () => {
         if (kind === "missing-receipt") return Response.json({ ok: true });
         if (kind === "non-json-200") return new Response("ok");
         return new Response(null, { status: 204 });
       };
-      await wait("initial /start response", async () => {
-        expect((await relay.request("/start")).status).toBe(200);
-      });
-      const gateway = await wait("initial Gateway connection", () => {
-        return relay.connections.next();
-      });
+      const gateway = await relay.start();
       gateway.hello();
-      await wait("Identify (op 2)", () => {
-        return gateway.next(2);
-      });
+      await gateway.next(2);
       gateway.ready();
       gateway.message();
-      const first = await wait("first API delivery", () => {
-        return relay.deliveries.next();
-      });
-      await wait("durable invalid-receipt halt", () => {
-        return expect.poll(health).toMatchObject({
-          running: false,
-          pending: 1,
-          fatal: "api-invalid-receipt",
-        });
+      const first = await relay.deliveries.next();
+      await relay.waitForHealth({
+        running: false,
+        pending: 1,
+        fatal: "api-invalid-receipt",
       });
 
       relay.reply = () => {
@@ -116,25 +63,17 @@ describe("Discord Gateway API delivery", () => {
           reason: "feature-disabled",
         });
       };
-      await wait("restart /start response", async () => {
-        expect((await relay.request("/start")).status).toBe(200);
-      });
-      const retried = await wait("identical-envelope redelivery", () => {
-        return relay.deliveries.next();
-      });
+      expect((await relay.request("/start")).status).toBe(200);
+      const retried = await relay.deliveries.next();
       expect(retried.rawBody).toBe(first.rawBody);
-      await wait("durable receipt and outbox removal", () => {
-        return expect
-          .poll(health)
-          .toMatchObject({ running: true, pending: 0, fatal: null });
-      });
+      await relay.waitForHealth({ running: true, pending: 0, fatal: null });
     },
   );
 
-  it.each([400, 413])(
+  it.for([400, 413])(
     "sets aside an event rejected with %i and keeps relaying later events",
-    async (status) => {
-      const relay = await createRelay();
+    async (status, context) => {
+      const relay = sharedRelay.session(context);
       relay.reply = (delivery) => {
         return JSON.parse(delivery.rawBody).eventId ===
           `MESSAGE_CREATE:${MESSAGE_ID}`
@@ -156,25 +95,21 @@ describe("Discord Gateway API delivery", () => {
       expect(JSON.parse(later.rawBody).eventId).toBe(
         "MESSAGE_CREATE:100000000000000006",
       );
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({
-          running: true,
-          connected: true,
-          pending: 0,
-          deadLettered: 1,
-          fatal: null,
-        });
+      await relay.waitForHealth({
+        running: true,
+        connected: true,
+        pending: 0,
+        deadLettered: 1,
+        fatal: null,
+      });
       expect(relay.forwarded).toHaveLength(2);
     },
   );
 
-  it.each([401, 403, 404])(
+  it.for([401, 403, 404])(
     "halts on an API %i and redelivers the same event after /start",
-    async (status) => {
-      const relay = await createRelay();
+    async (status, context) => {
+      const relay = sharedRelay.session(context);
       relay.reply = () => {
         return Response.json({ error: { code: "REJECTED" } }, { status });
       };
@@ -186,35 +121,33 @@ describe("Discord Gateway API delivery", () => {
       const first = await relay.deliveries.next();
       // Provider ingress precedes the Worker's response handling and halt.
       await gateway.closed.promise;
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({
-          running: false,
-          pending: 1,
-          deadLettered: 0,
-          fatal: `api-rejected-${status}`,
-        });
+      await relay.waitForHealth({
+        running: false,
+        pending: 1,
+        deadLettered: 0,
+        fatal: `api-rejected-${status}`,
+      });
 
       relay.reply = () => {
         return Response.json({ ok: true, outcome: "accepted" });
       };
       expect((await relay.request("/start")).status).toBe(200);
       expect((await relay.deliveries.next()).rawBody).toBe(first.rawBody);
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({ running: true, pending: 0, fatal: null });
+      await relay.waitForHealth({ running: true, pending: 0, fatal: null });
     },
   );
 
-  it.each([408, 429])(
+  it.for([408, 429])(
     "retries the same event after an API %i and removes it once accepted",
-    async (status) => {
-      const relay = await createRelay();
+    { timeout: 15_000 },
+    async (status, context) => {
+      const relay = sharedRelay.session(context);
       const acknowledgement = Promise.withResolvers<Response>();
+      context.onTestFinished(() => {
+        acknowledgement.resolve(
+          Response.json({ ok: true, outcome: "accepted" }),
+        );
+      });
       let firstAttempt = true;
       relay.reply = () => {
         if (firstAttempt) {
@@ -236,24 +169,23 @@ describe("Discord Gateway API delivery", () => {
       expect(retried.rawBody).toBe(first.rawBody);
       // Retry ingress can precede the health read. Hold its receipt so the
       // failed event stays observable until retention has been verified.
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({ running: true, pending: 1, deliveryFailures: 1 });
+      await relay.waitForHealth({
+        running: true,
+        pending: 1,
+        deliveryFailures: 1,
+      });
 
       acknowledgement.resolve(Response.json({ ok: true, outcome: "accepted" }));
-      await expect
-        .poll(() => {
-          return relay.health();
-        })
-        .toMatchObject({ running: true, pending: 0, deadLettered: 0 });
+      await relay.waitForHealth({
+        running: true,
+        pending: 0,
+        deadLettered: 0,
+      });
     },
-    15_000,
   );
 
-  it("records dead letters in the order they were set aside", async () => {
-    const relay = await createRelay();
+  it("records dead letters in the order they were set aside", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.reply = () => {
       return new Response(null, { status: 503 });
     };
@@ -279,23 +211,12 @@ describe("Discord Gateway API delivery", () => {
         type: 0,
       },
     });
-    await expect
-      .poll(() => {
-        return relay.health();
-      })
-      .toMatchObject({ deadLettered: 1 });
+    await relay.waitForHealth({ deadLettered: 1 });
 
     relay.reply = () => {
       return Response.json({ error: { code: "BAD_REQUEST" } }, { status: 400 });
     };
-    await expect
-      .poll(
-        () => {
-          return relay.health();
-        },
-        { timeout: 10_000 },
-      )
-      .toMatchObject({ pending: 0, deadLettered: 2 });
+    await relay.waitForHealth({ pending: 0, deadLettered: 2 });
 
     const records = await deadLetters(relay);
     expect(
@@ -310,8 +231,8 @@ describe("Discord Gateway API delivery", () => {
     expect(JSON.stringify(records)).not.toContain("Hello");
   }, 15_000);
 
-  it("retains only the newest 100 dead letters, evicting the oldest first", async () => {
-    const relay = await createRelay();
+  it("retains only the newest 100 dead letters, evicting the oldest first", async (context) => {
+    const relay = sharedRelay.session(context);
     relay.reply = () => {
       return Response.json({ error: { code: "BAD_REQUEST" } }, { status: 400 });
     };
@@ -323,14 +244,11 @@ describe("Discord Gateway API delivery", () => {
       gateway.message(index + 1, messageId(index));
     }
 
-    await expect
-      .poll(
-        () => {
-          return relay.health();
-        },
-        { timeout: 20_000 },
-      )
-      .toMatchObject({ running: true, pending: 0, deadLettered: 101 });
+    await relay.waitForHealth({
+      running: true,
+      pending: 0,
+      deadLettered: 101,
+    });
     const records = await deadLetters(relay);
     expect(records).toHaveLength(100);
     expect(records[0]?.eventId).toBe(`MESSAGE_CREATE:${messageId(2)}`);

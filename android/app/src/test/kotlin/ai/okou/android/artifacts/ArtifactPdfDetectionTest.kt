@@ -266,11 +266,11 @@ class ArtifactPdfDetectionTest {
                             else -> previous(request)
                         }
                     }
-                    val unavailableChat = MutableStateFlow<String?>(null)
+                    val unavailableThreads = MutableStateFlow<Set<String>>(emptySet())
                     val model =
                         ArtifactCatalogModel(
                             api.service.artifacts,
-                            unavailableChat = unavailableChat,
+                            unavailableThreads = unavailableThreads,
                         ) {
                             throw it
                         }
@@ -284,7 +284,7 @@ class ArtifactPdfDetectionTest {
 
                     // Evicting the owning chat retires the visible preview while keeping the
                     // app-owned disk cache intact (matching image and video cache policy).
-                    unavailableChat.value = CHAT_PERSONAL
+                    unavailableThreads.value = setOf(CHAT_PERSONAL)
                     val missing =
                         model.state.first { it.preview?.problem == ArtifactProblem.Missing }
                     assertNull(missing.preview?.content)
@@ -292,7 +292,7 @@ class ArtifactPdfDetectionTest {
                     assertTrue(cachedFile.isFile)
 
                     // Re-open, then revoke access with 403 and confirm UI/access retirement.
-                    unavailableChat.value = null
+                    unavailableThreads.value = emptySet()
                     runCurrent()
                     model.select(null)
                     model.select(pdfId, ArtifactItem(pdfId, "Private PDF", ArtifactKind.Pdf, null))

@@ -77,7 +77,7 @@ internal fun BrowserUserActionCard(
     }
 
     val action = entry?.action
-    FailureFeedbackCard(
+    ConversationActionCard(
         R.string.browser_input_title,
         modifier,
         testTag = "browser-user-action-card",
@@ -104,42 +104,37 @@ internal fun BrowserUserActionCard(
 private fun BrowserActionStatus(entry: BrowserActionEntry) {
     val status =
         when {
-            entry.problem == BrowserActionProblem.Expired -> R.string.browser_input_expired
-            entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
+            entry.problem == BrowserActionProblem.Expired ->
+                ActionStatusNote(R.string.browser_input_expired)
+            entry.operation == BrowserActionOperation.Applying ->
+                ActionStatusNote(R.string.browser_input_applying)
             entry.operation == BrowserActionOperation.Cancelling ->
-                R.string.browser_input_cancelling
+                ActionStatusNote(R.string.browser_input_cancelling)
             entry.operation == BrowserActionOperation.FollowingUp &&
                 (entry.followup == FollowupState.Ready ||
-                    entry.followup == FollowupState.Unconfirmed) -> R.string.composer_sending
-            entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
-            entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
-            entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying
-            entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
-            entry.followup == FollowupState.Unconfirmed ->
-                R.string.browser_input_followup_unconfirmed
-            entry.followup == FollowupState.Refused || entry.followup == FollowupState.Rejected ->
-                R.string.chat_followup_rejected
-            entry.followup == FollowupState.Revoked -> R.string.chat_followup_revoked
-            entry.followup == FollowupState.Sent -> R.string.chat_remote_followup_sent
+                    entry.followup == FollowupState.Unconfirmed) ->
+                ActionStatusNote(R.string.composer_sending)
+            entry.problem == BrowserActionProblem.ReadFailed ->
+                ActionStatusNote(R.string.conversation_action_check_failed)
+            entry.problem == BrowserActionProblem.WriteFailed ->
+                ActionStatusNote(R.string.browser_input_write_failed, error = true)
+            entry.action?.state == ActionState.APPLYING ->
+                ActionStatusNote(R.string.browser_input_applying)
             else ->
-                when (entry.action?.state) {
-                    ActionState.SUCCEEDED -> R.string.browser_input_succeeded
-                    ActionState.CANCELLED -> R.string.chat_remote_cancelled
-                    ActionState.STALE -> R.string.browser_input_stale
-                    ActionState.UNCERTAIN -> R.string.browser_input_uncertain
-                    else -> null
-                }
+                followupStatusCopy(
+                    entry.followup,
+                    unconfirmedRes = R.string.browser_input_followup_unconfirmed,
+                )
+                    ?: when (entry.action?.state) {
+                        ActionState.SUCCEEDED -> ActionStatusNote(R.string.browser_input_succeeded)
+                        ActionState.CANCELLED ->
+                            ActionStatusNote(R.string.conversation_action_cancelled)
+                        ActionState.STALE -> ActionStatusNote(R.string.browser_input_stale)
+                        ActionState.UNCERTAIN -> ActionStatusNote(R.string.browser_input_uncertain)
+                        else -> null
+                    }
         }
-    if (status != null) {
-        RecoveryNote(
-            stringResource(status),
-            error =
-                status == R.string.browser_input_write_failed ||
-                    status == R.string.chat_followup_rejected ||
-                    status == R.string.chat_followup_revoked,
-            announced = true,
-        )
-    }
+    status?.let { ConversationActionNote(it) }
 }
 
 @Composable
@@ -159,7 +154,7 @@ private fun BrowserActionButtons(
                     Modifier.focusRequester(focus),
                     enabled = entry.operation == null,
                 ) {
-                    Text(stringResource(R.string.banking_check))
+                    Text(stringResource(R.string.conversation_action_check_status))
                 }
             }
         entry.pending && entry.editor == null ->
@@ -178,7 +173,7 @@ private fun BrowserActionButtons(
                     Modifier.focusRequester(focus),
                     enabled = entry.operation == null,
                 ) {
-                    Text(stringResource(R.string.banking_continue))
+                    Text(stringResource(R.string.conversation_action_continue))
                 }
             }
     }

@@ -45,9 +45,8 @@ internal fun BankingAccessSheet(
     // Two actions can arrive before the next frame. Read the draft again on each action.
     fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val ids = selectedAccounts()
-    val enabled = !state.busy && state.unconfirmed == null && !state.disabled
-    val needsCheck =
-        state.unconfirmed != null || (!showEditor && followup == FollowupState.Unconfirmed)
+    val enabled = !state.busy && !state.disabled
+    val needsCheck = !showEditor && followup == FollowupState.Unconfirmed
     LaunchedEffect(matches) {
         if (!matches && draft == null) draft = emptySet()
     }
@@ -73,17 +72,16 @@ internal fun BankingAccessSheet(
                             followup == FollowupState.Sending ->
                                 stringResource(R.string.composer_sending)
                             state.busy -> stringResource(R.string.settings_saving)
-                            needsCheck -> stringResource(R.string.banking_check)
+                            needsCheck -> stringResource(R.string.conversation_action_check_status)
                             showEditor -> stringResource(R.string.banking_allow)
                             followup.isSettled -> null
-                            else -> stringResource(R.string.banking_continue)
+                            else -> stringResource(R.string.conversation_action_continue)
                         },
                     cancel = dismiss,
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor ->
-                                model.saveGrant(key, request, selectedAccounts(), duration)
+                            showEditor -> model.saveGrant(request, selectedAccounts(), duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -99,8 +97,8 @@ internal fun BankingAccessSheet(
                             stringResource(R.string.banking_allow),
                             stringResource(R.string.settings_saving),
                             stringResource(R.string.composer_sending),
-                            stringResource(R.string.banking_check),
-                            stringResource(R.string.banking_continue),
+                            stringResource(R.string.conversation_action_check_status),
+                            stringResource(R.string.conversation_action_continue),
                         ),
                     keepConfirmFocusWhilePending = state.busy,
                 )
@@ -217,7 +215,7 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                model.revokeGrant(key, activeGrant)
+                model.revokeGrant(activeGrant)
             },
             confirmEnabled = enabled,
             destructive = true,
@@ -228,16 +226,15 @@ internal fun BankingAccessSheet(
 
 private val bankingFormStatusLabels =
     listOf(
-        R.string.banking_unconfirmed,
         R.string.banking_followup_unconfirmed,
         R.string.banking_write_failed,
         R.string.banking_read_failed,
-        R.string.chat_remote_followup_sent,
+        R.string.conversation_action_followup_sent,
         R.string.chat_followup_rejected,
         R.string.chat_followup_revoked,
         R.string.banking_pending,
         R.string.banking_connect_failed,
-        R.string.connector_access_expired,
+        R.string.access_expired,
         R.string.banking_repair_needed,
     )
 

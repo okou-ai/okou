@@ -26,6 +26,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,36 +57,47 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
     @Test
-    fun boundsSettledCardsWhileKeepingAnActiveAuthorizationAndUncertainApproval() =
+    fun keepsAnActiveAuthorizationAndFailedPolicyAcrossDeactivation() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
-                val request =
+                fixture.firewallWriteStatusForSlug = { if (it == CONNECTOR_CALENDAR) 503 else null }
+                val authRequest =
                     ConnectorConversationRequest(
                         "01a24a49-3810-796a-a869-67ff8a19c3ee",
                         null,
                         ConnectorConversationAction.Authorize("gmail", null),
                     )
-                val recovered =
-                    (1..65).associate {
-                        "settled-$it" to ConnectorConversationModel.Entry(request, Phase.Applied)
-                    } +
-                        ("uncertain" to
-                            ConnectorConversationModel.Entry(request, Phase.ApplyFailed))
+                val policyRequest =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(Permission(CONNECTOR_CALENDAR, "读取日历与日程")),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = false,
+                        ),
+                    )
                 withModel(
                     fixture.service,
                     TestChatComposerService(),
                     Clock.System,
-                    recoveredEntries = recovered,
                 ) { model ->
-                    assertEquals(
-                        64,
-                        model.state.value.entries.values.count { it.phase == Phase.Applied },
+                    val policyId = "uncertain-policy"
+                    model.activate(policyId, policyRequest)
+                    val policyReady =
+                        model.state.first { it.entries[policyId]?.phase == Phase.Ready }
+                    model.confirmPolicy(
+                        policyId,
+                        policyReady.entries.getValue(policyId),
+                        PermissionDuration.Hour,
                     )
-                    assertTrue("settled-1" !in model.state.value.entries)
-                    assertEquals(Phase.ApplyFailed, model.recoveryEntries()["uncertain"]?.phase)
+                    model.state.first { it.entries[policyId]?.phase == Phase.ApplyFailed }
+                    model.deactivate(policyId)
+                    assertEquals(Phase.ApplyFailed, model.state.value.entries[policyId]?.phase)
 
                     val id = "new-authorization"
-                    model.activate(id, request)
+                    model.activate(id, authRequest)
                     val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
                     model.openAuthorization(id, ready.entries.getValue(id).account)
                     model.state.first { it.authorizing?.entryId == id }
@@ -198,7 +210,14 @@ class ConnectorConversationModelTest {
                             }
                     }
                 server.start()
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     val changes = MutableSharedFlow<ChatChanges>()
                     withModel(
                         ConnectorService(api),
@@ -272,7 +291,13 @@ class ConnectorConversationModelTest {
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
                 val store = TestModels()
                 try {
-                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    val authorization =
+                        ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
+                            sessionFailure = { throw it },
+                        )
                     store.put("authorization", authorization)
                     val model =
                         ConnectorConversationModel(
@@ -341,7 +366,13 @@ class ConnectorConversationModelTest {
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
                 val store = TestModels()
                 try {
-                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    val authorization =
+                        ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
+                            sessionFailure = { throw it },
+                        )
                     store.put("authorization", authorization)
                     val model =
                         ConnectorConversationModel(
@@ -394,7 +425,7 @@ class ConnectorConversationModelTest {
                     model.state.first { it.entries[firstId]?.phase == Phase.ReadFailed }
                     assertEquals(
                         PermissionDuration.Hour,
-                        model.recoveryEntries()[firstId]?.selectedDuration,
+                        model.state.value.entries[firstId]?.selectedDuration,
                     )
 
                     fixture.failPermissionReads = false
@@ -593,7 +624,14 @@ class ConnectorConversationModelTest {
                         ),
                     )
                 }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     withModel(ConnectorService(api), TestChatComposerService(), clock) { model ->
                         val request =
                             ConnectorConversationRequest(
@@ -650,13 +688,13 @@ class ConnectorConversationModelTest {
             ConnectorApiFixture().use { fixture ->
                 val explicit = CONNECTOR_CALENDAR_SECONDARY
                 val policy = CONNECTOR_CALENDAR_PRIMARY
+                fixture.authorizeGmail()
+                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     policy,
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
-                fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
-                fixture.expiredExactAccountId = explicit
                 val requests =
                     listOf(
                             ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, explicit),
@@ -682,37 +720,68 @@ class ConnectorConversationModelTest {
                             )
                         }
                 val ids = requests.indices.map { "00000000-0000-4000-8000-%012d".format(it) }
-                val recovered =
-                    ids.zip(
-                            requests.map { request ->
-                                ConnectorConversationModel.Entry(
-                                    request,
-                                    phase = Phase.Applied,
-                                    followup = FollowupState.Unconfirmed,
-                                    connectedAccountId =
-                                        when (request.action) {
-                                            is ConnectorConversationAction.Authorize ->
-                                                request.action.connectionId
-                                                    ?: CONNECTOR_GMAIL_ACCOUNT
-                                            else -> null
-                                        },
-                                )
-                            },
-                        )
-                        .toMap()
+                var allowInitialSendFailure = true
                 val composer =
                     object : ChatComposerService by TestChatComposerService() {
                         override suspend fun observeInput(threadId: String, eventId: String) =
                             InputObservation(threadId, eventId, null)
 
-                        override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                        override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                            if (allowInitialSendFailure) {
+                                throw ApiFailure.Http(409, null, null, null)
+                            }
                             error("Lost prerequisites must not send the follow-up")
+                        }
                     }
-                withModel(fixture.service, composer, Clock.System, recovered) { model ->
+                withModel(fixture.service, composer, Clock.System) { model ->
+                    ids.zip(requests).forEach { (id, request) -> model.activate(id, request) }
+                    val ready =
+                        model.state.first { snapshot ->
+                            ids.all { snapshot.entries[it]?.phase == Phase.Ready }
+                        }
+
+                    model.openAuthorization(ids[0], ready.entries.getValue(ids[0]).account)
+                    model.state.first { it.authorizing?.entryId == ids[0] }
+                    model.authorization.uiState.first {
+                        it.slug == CONNECTOR_CALENDAR &&
+                            it.detail.data != null &&
+                            it.accounts.data != null
+                    }
+                    model.authorization.startAuthorization(explicit, "oauth", emptyMap())
+                    model.authorization.uiState.first {
+                        it.action?.busy == false && it.action.authorization != null
+                    }
+                    model.authorization.openBrowser { true }
+                    fixture.reauthorizeCalendar()
+                    model.authorization.checkAuthorization()
+                    model.state.first { it.entries[ids[0]]?.followup == FollowupState.Unconfirmed }
+
+                    model.openAuthorization(ids[1], ready.entries.getValue(ids[1]).account)
+                    model.confirmPolicy(ids[2], ready.entries.getValue(ids[2]))
+                    model.confirmPolicy(
+                        ids[3],
+                        ready.entries.getValue(ids[3]),
+                        PermissionDuration.Hour,
+                    )
+                    model.state.first { snapshot ->
+                        ids.all { snapshot.entries[it]?.followup == FollowupState.Unconfirmed }
+                    }
+
+                    ids.forEach { model.deactivate(it) }
+                    allowInitialSendFailure = false
+                    fixture.expiredExactAccountId = explicit
+                    fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
+                    fixture.service.setAccountPolicy(
+                        CONNECTOR_CALENDAR,
+                        policy,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    fixture.setFirewallGrant(CONNECTOR_CALENDAR, "读取日历与日程", "deny")
+
                     ids.zip(requests).forEach { (id, request) -> model.activate(id, request) }
                     val settled =
                         model.state.first { snapshot ->
-                            ids.none { snapshot.entries[it]?.followup == FollowupState.Sending }
+                            ids.all { snapshot.entries[it]?.phase == Phase.Ready }
                         }
                     assertEquals(
                         List(ids.size) { Phase.Ready },
@@ -759,14 +828,21 @@ class ConnectorConversationModelTest {
                                     json(
                                         """[{"connectionId":"$connectionId","allowed":true,"enabled":true,"expiresAt":null}]""",
                                     )
-                                "/api/connectors/connected" ->
+                                "/api/custom-connectors" ->
                                     json(
-                                        """{"builtinConnectors":[],"customConnectors":[{"id":"$connectorId","slug":"calendar-tools","displayName":"Calendar Tools","permissionBundleRef":null,"integrationManaged":false}]}""",
+                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","iconDataUrl":null,"authMode":"manual","fields":[],"oauthConfig":null}]}""",
                                     )
                                 else -> MockResponse().setResponseCode(404)
                             }
                     }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     withModel(ConnectorService(api), composer, Clock.System) { model ->
                         model.activate(
                             requestId,
@@ -968,6 +1044,7 @@ class ConnectorConversationModelTest {
                         ConnectorModel(
                             fixture.service,
                             authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
                             sessionFailure = { throw it },
                         )
                     store.put("auth", auth)
@@ -1058,6 +1135,10 @@ class ConnectorConversationModelTest {
     private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean, recovering: Boolean = false) =
         runTest {
             ConnectorApiFixture().use { fixture ->
+                if (recovering) {
+                    fixture.authorizeGmail()
+                    fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+                }
                 val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
                 val id = "30000000-0000-4000-8000-000000000018"
                 val request =
@@ -1068,24 +1149,33 @@ class ConnectorConversationModelTest {
                     )
                 val history = MutableStateFlow(ConversationUiState(thread = chat))
                 val status = CompletableDeferred<TextDisposition>()
+                var waitForStatus = !recovering
+                var failSend = recovering
                 val composer =
                     object : ChatComposerService by TestChatComposerService() {
                         override suspend fun observeInput(threadId: String, eventId: String) =
-                            InputObservation(threadId, eventId, status.await())
+                            InputObservation(
+                                threadId,
+                                eventId,
+                                if (waitForStatus) status.await() else null,
+                            )
+
+                        override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                            if (failSend) throw ApiFailure.Http(409, null, null, null)
+                            error("Unexpected continuation send")
+                        }
                     }
-                val recovered =
-                    if (recovering)
-                        mapOf(
-                            id to
-                                ConnectorConversationModel.Entry(
-                                    request,
-                                    Phase.Applied,
-                                    followup = FollowupState.Unconfirmed,
-                                ),
-                        )
-                    else emptyMap()
-                withModel(fixture.service, composer, Clock.System, recovered, history = history) {
-                    model ->
+                withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                    if (recovering) {
+                        model.activate(id, request)
+                        val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                        model.openAuthorization(id, ready.entries.getValue(id).account)
+                        model.state.first { it.entries[id]?.followup == FollowupState.Unconfirmed }
+                        runCurrent()
+                        model.deactivate(id)
+                        waitForStatus = true
+                        failSend = false
+                    }
                     val queued =
                         HistoryEvent.decode(
                             historyEventWire(
@@ -1187,7 +1277,6 @@ class ConnectorConversationModelTest {
         service: ConnectorService,
         composer: ChatComposerService,
         clock: Clock,
-        recoveredEntries: Map<String, ConnectorConversationModel.Entry> = emptyMap(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: MutableStateFlow<ConversationUiState>? = null,
         verify: suspend (ConnectorConversationModel) -> Unit,
@@ -1195,7 +1284,13 @@ class ConnectorConversationModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = TestModels()
         try {
-            val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            val auth =
+                ConnectorModel(
+                    service,
+                    authorized = { true },
+                    snapshotClock = TimeSource.Monotonic,
+                    sessionFailure = { throw it },
+                )
             store.put("auth", auth)
             val model =
                 ConnectorConversationModel(
@@ -1204,7 +1299,6 @@ class ConnectorConversationModelTest {
                     ConversationConnectorAuthorization(auth),
                     {},
                     { throw it },
-                    recoveredEntries = recoveredEntries,
                     invalidations = invalidations,
                     history = history,
                     clock = clock,

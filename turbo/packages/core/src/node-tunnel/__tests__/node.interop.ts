@@ -735,7 +735,18 @@ describe("Rust node ↔ TypeScript client", () => {
       relay.close();
     }
   });
-  it("restricts browser desktop tickets to paired screen sharing streams", async () => {
+  function configureScreen(enabled: boolean, screenRecording = true) {
+    node.control({
+      type: "configure",
+      hostId: NODE_ID,
+      workspaces: [],
+      permissions: { accessibility: true, screenRecording },
+      nativeScreen: enabled,
+    });
+  }
+
+  async function openNativeScreen() {
+    const pairingKey = pipeToken();
     const relay = new TestRelay();
     await new Promise<void>((resolve) => {
       return relay.server.once("listening", resolve);
@@ -744,12 +755,18 @@ describe("Rust node ↔ TypeScript client", () => {
     const pipe = {
       pipeId: pipeToken(),
       sub: "org_1:user_1",
-      port: 1,
+      port: 88,
       exp: Math.floor(Date.now() / 1000) + 300,
       relayUrl: relay.url,
     };
     const authorization = {
-      ticket: ticket({ scope: ["svc:vnc"], jti: ticketId }),
+      ticket: ticket({
+        scope: ["svc:screen"],
+        jti: ticketId,
+        owner: true,
+        sub: pipe.sub + ":owner",
+        link: "relay:" + pipe.sub + ":88",
+      }),
       nodeId: NODE_ID,
     };
     node.control({
@@ -758,29 +775,73 @@ describe("Rust node ↔ TypeScript client", () => {
         ...pipe,
         mode: "tunnel",
         hostSig: pipeToken(),
-        desktop: { ticketId, pairingKey: pipeToken() },
+        desktop: { ticketId, pairingKey },
       },
     });
     const { session, stream } = await openBrowserService({
       authorization,
       grant: { ...pipe, clientSig: pipeToken() },
       version: "test",
-      target: "svc:vnc",
+      target: "svc:screen",
       signal: AbortSignal.timeout(10_000),
     });
+    return {
+      session,
+      pair: (key = pairingKey) => {
+        return secureDesktopStream(stream, key, "okou-screen-v1");
+      },
+      close() {
+        session.close();
+        relay.close();
+      },
+    };
+  }
+
+  it("requires local consent and both permissions before starting native RFB", async () => {
+    for (const [enabled, recording] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      configureScreen(enabled, recording);
+      const screen = await openNativeScreen();
+      try {
+        await expect(screen.pair()).rejects.toThrow();
+      } finally {
+        screen.close();
+        configureScreen(false);
+      }
+    }
+  });
+
+  it("ends an authenticated native stream when the host disables screen access", async () => {
+    configureScreen(true);
+    const screen = await openNativeScreen();
     try {
-      expect(session.welcome.services).toStrictEqual(["svc:vnc"]);
-      await expect(
-        session.openStream("tcp://127.0.0.1:5900"),
-      ).rejects.toMatchObject({ code: "policy_denied" });
-      await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      const secure = await screen.pair();
+      expect(new TextDecoder().decode(await secure.receive())).toBe(
+        "RFB 003.008\n",
+      );
+      configureScreen(false);
+      await expect(secure.receive()).rejects.toThrow();
+    } finally {
+      screen.close();
+      configureScreen(false);
+    }
+  });
+
+  it("restricts desktop tickets to the paired screen stream", async () => {
+    configureScreen(true);
+    const screen = await openNativeScreen();
+    try {
+      expect(screen.session.welcome.services).toStrictEqual(["svc:screen"]);
+      await expect(screen.session.openStream("svc:fs")).rejects.toMatchObject({
         code: "policy_denied",
       });
-      // A relay observer has the signed ticket, but lacks the private wake key.
-      await expect(secureDesktopStream(stream, pipeToken())).rejects.toThrow();
+      // The relay sees the signed ticket but lacks the private wake key.
+      await expect(screen.pair(pipeToken())).rejects.toThrow();
     } finally {
-      session.close();
-      relay.close();
+      screen.close();
+      configureScreen(false);
     }
   });
 

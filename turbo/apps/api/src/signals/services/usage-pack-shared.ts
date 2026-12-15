@@ -24,7 +24,7 @@ import {
   type Column,
   type GetColumnData,
 } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
+import { PgDialect, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import {
   nullableDriverValueDecoder,
   zodDriverValueDecoder,
@@ -48,7 +48,11 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import {
+  invoiceLineAmount,
+  invoiceLinePriceId,
   recurringPriceDuration,
+  subscriptionPhaseItem,
+  type StripeInvoiceLineLike,
   type UsagePackPeriodSubscriptionInput,
 } from "./stripe-billing-helpers";
 
@@ -107,6 +111,150 @@ export function activeMemberAllocations(
   return allocations.filter((allocation) => {
     return allocation.userId !== null && allocation.status === "active";
   });
+}
+
+export function activeAllocationForMember(
+  allocations: readonly UsagePackAllocationRow[],
+  userId: string,
+): UsagePackAllocationRow | null {
+  return (
+    activeMemberAllocations(allocations).find((allocation) => {
+      return allocation.userId === userId;
+    }) ?? null
+  );
+}
+
+function projectedAllocationOwnerMap(
+  allocations: readonly UsagePackAllocationRow[],
+  requireOwner: boolean,
+): Map<string, string> {
+  const packageByOwner = new Map<string, string>();
+  for (const allocation of allocations) {
+    if (!isProjectedUsagePackAllocation(allocation)) {
+      continue;
+    }
+    const ownerKey = allocation.userId
+      ? `user:${allocation.userId}`
+      : allocation.invitationId
+        ? `invitation:${allocation.invitationId}`
+        : null;
+    if (ownerKey) {
+      packageByOwner.set(ownerKey, allocation.stripePriceId);
+    } else if (requireOwner) {
+      throw new Error(`Usage pack allocation ${allocation.id} has no owner`);
+    }
+  }
+  return packageByOwner;
+}
+
+export function projectedUsagePackMemberQuantities(
+  allocations: readonly UsagePackAllocationRow[],
+  changes: readonly UsagePackAllocationChangeRow[],
+  options?: {
+    readonly validateSource?: boolean;
+    readonly requireTargetPrice?: boolean;
+    readonly missingTargetMessage?: (changeId: string) => string;
+  },
+): ReadonlyMap<string, number> {
+  const packageByOwner = projectedAllocationOwnerMap(
+    allocations,
+    options?.validateSource !== undefined,
+  );
+  for (const change of changes) {
+    const ownerKey = `user:${change.userId}`;
+    if (options?.validateSource) {
+      const expected =
+        change.kind === "addition" ? undefined : change.sourceStripePriceId;
+      if (packageByOwner.get(ownerKey) !== expected) {
+        throw new Error(
+          `Usage pack change ${change.id} no longer matches its source allocation`,
+        );
+      }
+    }
+    if (change.kind === "removal") {
+      packageByOwner.delete(ownerKey);
+    } else if (change.targetStripePriceId) {
+      packageByOwner.set(ownerKey, change.targetStripePriceId);
+    } else if (options?.validateSource || options?.requireTargetPrice) {
+      throw new Error(
+        options.missingTargetMessage?.(change.id) ??
+          `Usage pack change ${change.id} has no target Price`,
+      );
+    }
+  }
+  const quantities = new Map<string, number>();
+  for (const priceId of packageByOwner.values()) {
+    quantities.set(priceId, (quantities.get(priceId) ?? 0) + 1);
+  }
+  return quantities;
+}
+
+export function findSinglePositiveUsagePackInvoiceLine<
+  TLine extends StripeInvoiceLineLike & { readonly quantity?: number | null },
+>(args: {
+  readonly lines: readonly TLine[];
+  readonly priceId: string;
+  readonly expectedQuantity: number;
+  readonly singleLineError: string;
+  readonly quantityMismatchError: string;
+}): { readonly line: TLine; readonly amount: number } {
+  const matching = args.lines.filter((line) => {
+    const amount = invoiceLineAmount(line);
+    return (
+      invoiceLinePriceId(line) === args.priceId && amount !== null && amount > 0
+    );
+  });
+  const line = matching.length === 1 ? matching[0] : undefined;
+  const amount = line ? invoiceLineAmount(line) : null;
+  if (!line || amount === null || amount <= 0) {
+    throw new Error(args.singleLineError);
+  }
+  if ((line.quantity ?? 1) !== args.expectedQuantity) {
+    throw new Error(args.quantityMismatchError);
+  }
+  return { line, amount };
+}
+
+export function pgReturning(columns: Readonly<Record<string, PgColumn>>) {
+  return Object.entries(columns).map(([name, field]) => {
+    return { path: [name], field };
+  });
+}
+
+export function pgInsertConflictWinner(
+  table: PgTable,
+  selection: SQL,
+  conflict: PgColumn,
+  columns: Readonly<Record<string, PgColumn>> = getTableColumns(table),
+) {
+  return new PgDialect().buildInsertQuery({
+    table,
+    values: selection,
+    select: true,
+    onConflict: sql`(${sql.identifier(conflict.name)}) DO UPDATE SET ${sql.identifier(conflict.name)} = ${conflict}`,
+    returning: pgReturning(columns),
+  });
+}
+
+export function usagePackAllocationChangeIdentityWhere(
+  change: UsagePackAllocationChangeRow,
+) {
+  return and(
+    eq(usagePackAllocationChanges.orgId, change.orgId),
+    eq(
+      usagePackAllocationChanges.usagePackSubscriptionId,
+      change.usagePackSubscriptionId,
+    ),
+    eq(usagePackAllocationChanges.kind, change.kind),
+    sql`${usagePackAllocationChanges.subscriptionChangeId} IS NOT DISTINCT FROM ${change.subscriptionChangeId}`,
+    sql`${usagePackAllocationChanges.userId} IS NOT DISTINCT FROM ${change.userId}`,
+    sql`${usagePackAllocationChanges.sourceAllocationId} IS NOT DISTINCT FROM ${change.sourceAllocationId}`,
+    sql`${usagePackAllocationChanges.replacementAllocationId} IS NOT DISTINCT FROM ${change.replacementAllocationId}`,
+    sql`${usagePackAllocationChanges.sourceStripePriceId} IS NOT DISTINCT FROM ${change.sourceStripePriceId}`,
+    sql`${usagePackAllocationChanges.targetStripePriceId} IS NOT DISTINCT FROM ${change.targetStripePriceId}`,
+    sql`${usagePackAllocationChanges.sourceUsagePackUsd} IS NOT DISTINCT FROM ${change.sourceUsagePackUsd}`,
+    sql`${usagePackAllocationChanges.targetUsagePackUsd} IS NOT DISTINCT FROM ${change.targetUsagePackUsd}`,
+  );
 }
 
 export function packageQuantitiesFromAllocations(
@@ -333,9 +481,7 @@ export function usagePackScheduleTargetItems(
         ? !isUsagePackPlanPriceId(item.price.id)
         : true;
     })
-    .map((item) => {
-      return { price: item.price.id, quantity: item.quantity ?? 1 };
-    });
+    .map(subscriptionPhaseItem);
   return [
     ...preserved,
     ...(options?.targetPlanPriceId

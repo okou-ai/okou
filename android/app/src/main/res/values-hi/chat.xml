@@ -28,7 +28,6 @@
     <string name="chat_empty_unread">कोई अपठित चैट नहीं है</string>
     <string name="chat_empty_archived">कोई संग्रहित चैट नहीं है</string>
     <string name="chat_empty_muted">कोई म्यूट की गई चैट नहीं है</string>
-    <string name="chat_untitled">बिना शीर्षक की चैट</string>
     <string name="chat_pinned">पिन की गई</string>
     <string name="chat_active">सक्रिय</string>
     <string name="chat_actions">चैट की कार्रवाइयाँ</string>

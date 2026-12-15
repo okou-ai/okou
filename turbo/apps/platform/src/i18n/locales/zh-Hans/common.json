@@ -3,92 +3,14 @@
     "close": "关闭"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex 错误",
-      "commandStatus": "命令{{status}}",
-      "contextCompaction": "已压缩上下文",
-      "error": "错误：{{error}}",
-      "fileChangeKind": "变更",
-      "fileOperationCompleted": "文件操作已完成",
-      "fileOperationStatus": "文件操作{{status}}",
-      "fileReadCompleted": "文件读取已完成",
-      "fileReadStatus": "文件读取{{status}}",
-      "filesChanged": "[文件] 变更的文件：",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}}（{{details}}）{{suffix}}",
-      "idDetail": "id：{{id}}",
-      "item": "项目",
-      "moreChanges_one": "- … 还有 {{count}} 处变更",
-      "moreChanges_other": "- … 还有 {{count}} 处变更",
-      "moreSteps_one": "- … 还有 {{count}} 个步骤",
-      "moreSteps_other": "- … 还有 {{count}} 个步骤",
-      "planPrefix": "[计划]",
-      "planStatus": {
-        "completed": "已完成",
-        "inProgress": "进行中",
-        "pending": "等待中",
-        "step": "步骤"
-      },
-      "status": "状态：{{status}}",
-      "statusDetail": "状态：{{status}}",
-      "subAgentActivity": {
-        "completed": "子智能体已完成",
-        "interacted": "与子智能体交互",
-        "interrupted": "已中断子智能体",
-        "started": "已启动子智能体"
-      },
-      "turnFailed": "本轮失败",
-      "turnStatus": "本轮{{status}}",
-      "warning": "[警告] {{message}}",
-      "warningFallback": "Codex 警告"
-    },
     "context": {
-      "access": "访问权限",
-      "cleanupPaths": "清理路径",
-      "environmentMapping": "环境映射",
-      "featureFlags": "功能开关",
-      "filterSkills": "按名称或路径筛选技能",
-      "firewalls": "防火墙",
-      "mountKind": {
-        "instructions": "指令",
-        "memory": "记忆",
-        "skill": "技能",
-        "template": "模板"
-      },
-      "mountOutcome": {
-        "applied": "已应用",
-        "empty": "空",
-        "failed": "失败",
-        "reused": "已复用",
-        "skipped": "已跳过"
-      },
-      "mountPath": "挂载路径",
-      "name": "名称",
-      "networkPolicies": "网络策略",
-      "noMatchingSkills": "没有匹配的技能",
-      "none": "无",
-      "prompt": "提示词",
-      "readOnly": "只读",
-      "readWrite": "读写",
-      "runId": "运行 ID",
-      "secrets": "密钥",
-      "session": "会话",
-      "skillsCount": "技能（{{total}}）",
-      "status": "状态",
-      "storageMounts": "存储挂载",
-      "storageName": "存储名称",
-      "systemPrompt": "系统提示词",
-      "type": "类型",
-      "value": "值",
-      "variables": "变量",
-      "version": "版本"
+      "access": "访问权限"
     },
     "detail": {
-      "activity": "活动",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "请等当前运行结束后再发起新的运行。",
-          "title": "已达并发运行上限"
+          "guidance": "请等云电脑空闲后再试。",
+          "title": "所有云电脑都在忙"
         },
         "paidPlanRequired": {
           "title": "需要付费套餐"
@@ -97,220 +19,15 @@
           "guidance": "模型提供方暂时不可用。",
           "title": "提供方暂时不可用"
         }
-      },
-      "fields": {
-        "duration": "时长",
-        "model": "模型",
-        "source": "来源",
-        "status": "状态",
-        "time": "时间"
-      },
-      "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "steps": {
-        "matched": "（匹配 {{matched}}/{{total}}）",
-        "noEvents": "暂无事件",
-        "search": "搜索步骤",
-        "systemPrompt": "系统提示词",
-        "title": "步骤",
-        "total": "共 {{total}} 个",
-        "userPrompt": "提示词"
-      },
-      "tabs": {
-        "context": "上下文",
-        "network": "网络",
-        "steps": "步骤"
       }
     },
     "events": {
-      "agents_one": "个智能体",
-      "agents_other": "个智能体",
-      "allTasksCompleted": "所有任务已完成",
-      "argsLabel": "参数：",
-      "calls_one": "{{formattedCount}} 次调用",
-      "calls_other": "{{formattedCount}} 次调用",
-      "commands_one": "条命令",
-      "commands_other": "条命令",
-      "duration": "时长：{{duration}}",
-      "emptyOutput": "（无输出）",
-      "files_one": "{{formattedCount}} 个文件",
-      "files_other": "{{formattedCount}} 个文件",
-      "initialize": "初始化",
-      "inputTokens": "输入：{{formattedCount}}",
-      "models_one": "{{formattedCount}} 个模型",
-      "models_other": "{{formattedCount}} 个模型",
-      "moreItems_one": "…还有 {{count}} 项",
-      "moreItems_other": "…还有 {{count}} 项",
-      "nameLabel": "名称：",
-      "outputTokens": "输出：{{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} 行",
-      "remainingLines_other": "+{{formattedCount}} 行",
-      "searches_one": "{{formattedCount}} 次搜索",
-      "searches_other": "{{formattedCount}} 次搜索",
       "steps_one": "{{formattedCount}} 个步骤",
-      "steps_other": "{{formattedCount}} 个步骤",
-      "summary": "摘要",
-      "task": "任务",
-      "thinking": "思考",
-      "todo": "待办",
-      "toolFailed": "{{toolName}} 执行失败",
-      "tools_one": "个工具",
-      "tools_other": "个工具",
-      "truncated": "已截断",
-      "turns_one": "{{formattedCount}} 轮",
-      "turns_other": "{{formattedCount}} 轮",
-      "unknownTool": "未知"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "这份导入的日志中没有执行上下文。",
-        "title": "无执行上下文"
-      },
-      "documentTitle": "检查日志",
-      "errors": {
-        "invalid": "JSON 文件无效。请上传导出的活动日志 JSON 文件。",
-        "oversized": "JSON 文件太大。请上传小于 25 MB 的活动日志 JSON 文件。"
-      },
-      "fallbackName": "导入的日志",
-      "inspect": "检查",
-      "networkUnavailable": {
-        "description": "这份导入的日志中没有网络日志。",
-        "title": "无网络日志"
-      },
-      "noLog": {
-        "description": "上传活动日志 JSON 文件即可查看。",
-        "title": "未加载日志",
-        "upload": "上传 JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "拦截"
-      },
-      "browser": "浏览器",
-      "capture": {
-        "binaryData": "[二进制数据，{{size}} base64 编码]",
-        "complete": "完整",
-        "headersWithCount": "{{title}}（{{formattedCount}}）",
-        "requestBody": "请求体",
-        "requestHeaders": "请求头",
-        "responseBody": "响应体",
-        "responseHeaders": "响应头",
-        "truncated": "已截断"
-      },
-      "details": {
-        "action": "操作",
-        "authCacheHit": "缓存命中",
-        "authRefreshedConnectors": "已刷新的连接器",
-        "authRefreshedSecrets": "已刷新的密钥",
-        "authResolvedSecrets": "已解析的密钥",
-        "authUrlRewrite": "URL 重写",
-        "baseUrl": "基础 URL",
-        "billable": "是否计费",
-        "browserUserAgent": "浏览器 User-Agent",
-        "connectorBaseUrl": "连接器基础 URL",
-        "connectorDiagnostic": "连接器诊断",
-        "connectorEnvNames": "连接器环境变量名",
-        "connectorReason": "连接器原因",
-        "connectorRouteCandidates": "连接器路由候选",
-        "connectorRouteReason": "连接器路由原因",
-        "dnsEvent": "DNS 事件",
-        "dnsQueryType": "DNS 查询类型",
-        "dnsResult": "DNS 结果",
-        "dnsSerial": "DNS 序号",
-        "error": "错误",
-        "firewall": "防火墙",
-        "host": "主机",
-        "latency": "延迟",
-        "method": "方法",
-        "modelCatalogCacheBypassReason": "模型目录缓存绕过原因",
-        "modelCatalogCacheEntryAge": "模型目录缓存条目存活时长",
-        "modelCatalogCacheEvictionCount": "模型目录缓存淘汰次数",
-        "modelCatalogCacheStatus": "模型目录缓存状态",
-        "modelCatalogCacheValidationLatency": "模型目录缓存校验延迟",
-        "modelCatalogPrefetchRole": "模型目录预取角色",
-        "modelCatalogUpstreamEncoding": "模型目录上游编码",
-        "openrouterAttempts": "OpenRouter 供应商尝试",
-        "openrouterAttemptsIncomplete": "OpenRouter 尝试记录不完整",
-        "openrouterGenerationId": "OpenRouter 生成 ID",
-        "openrouterModel": "OpenRouter 模型",
-        "openrouterProvider": "OpenRouter 供应商",
-        "params": "参数",
-        "permission": "权限",
-        "permissionError": "权限错误",
-        "port": "端口",
-        "requestSize": "请求大小",
-        "responseSize": "响应大小",
-        "ruleMatch": "规则匹配",
-        "status": "状态",
-        "timestamp": "时间戳",
-        "type": "类型",
-        "upstreamBindingClientBindingCount": "上游客户端绑定数量",
-        "upstreamBindingClientBindingEndpointMatch": "上游客户端绑定端点匹配",
-        "upstreamBindingClientBindingHosts": "上游客户端绑定主机",
-        "upstreamBindingClientBindingMatch": "上游客户端绑定匹配",
-        "upstreamBindingClientId": "上游绑定客户端 ID",
-        "upstreamBindingClientSockname": "上游绑定客户端 Sockname",
-        "upstreamBindingDirectBindingHost": "上游直连绑定主机",
-        "upstreamBindingDirectBindingKinds": "上游直连绑定类型",
-        "upstreamBindingDirectBindingPort": "上游直连绑定端口",
-        "upstreamBindingDirectBindingPresent": "是否存在上游直连绑定",
-        "upstreamBindingReason": "上游绑定原因",
-        "upstreamBindingRequestHost": "上游绑定请求主机",
-        "upstreamBindingRequestPort": "上游绑定请求端口",
-        "upstreamBindingServerAddress": "上游绑定服务端地址",
-        "upstreamBindingServerConnected": "上游绑定服务端已连接",
-        "upstreamBindingServerId": "上游绑定服务端 ID",
-        "upstreamBindingServerPeername": "上游绑定服务端 Peername",
-        "upstreamBindingServerSockname": "上游绑定服务端 Sockname",
-        "upstreamBindingTrustedHost": "上游绑定可信主机",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "全部类型",
-        "selectedTypes_one": "{{formattedCount}} 种类型",
-        "selectedTypes_other": "{{formattedCount}} 种类型",
-        "type": "类型筛选"
-      },
-      "headers": {
-        "latency": "延迟",
-        "method": "方法",
-        "permission": "权限",
-        "status": "状态",
-        "time": "时间",
-        "type": "类型",
-        "urlHost": "URL / 主机"
-      },
-      "no": "否",
-      "noMatchingLogs": "已加载的结果中没有匹配的日志",
-      "unknown": "未知",
-      "yes": "是"
-    },
-    "sources": {
-      "agent": "智能体",
-      "agentphone": "iMessage",
-      "automationEvent": "自动化事件",
-      "automationSchedule": "自动化定时任务",
-      "discord": "Discord",
-      "email": "邮件",
-      "feishu": "飞书",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "测试",
-      "web": "网页",
-      "webhook": "Webhook",
-      "wechat": "微信"
+      "steps_other": "{{formattedCount}} 个步骤"
     },
     "statuses": {
-      "cancelled": "已取消",
       "completed": "已完成",
-      "failed": "失败",
-      "pending": "等待中",
-      "queued": "排队中",
-      "running": "运行中",
-      "timeout": "超时"
+      "running": "运行中"
     }
   },
   "agentContext": {
@@ -1069,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加名额",
+      "addSlots": "增加云电脑",
       "billedMonthly": "按月计费",
       "buyAmount": "购买 {{amount}}",
-      "buyButton": "购买并发",
-      "buyTitle": "购买并发",
-      "cancelDescription": "这会在当前账单周期结束时停止续订，已有名额在那之前仍然有效。",
+      "buyButton": "增加云电脑",
+      "buyTitle": "增加云电脑",
+      "cancelDescription": "这会在当前账单周期结束时停止续订，已有云电脑在那之前仍然有效。",
       "cancelEntireOption": "取消整个订阅",
       "cancellationScheduled": "已安排取消",
       "changeButton": "变更",
       "changeQuantityOptionDescription": "增加立即生效，减少从下个账单日开始。",
-      "changeTitle": "变更并发",
-      "concurrentRun_one": "{{value}} 个并发运行",
-      "concurrentRun_other": "{{value}} 个并发运行",
-      "decreaseAria": "减少额外并发数量",
+      "changeTitle": "管理云电脑",
+      "concurrentRun_one": "{{value}} 台云电脑",
+      "concurrentRun_other": "{{value}} 台云电脑",
+      "decreaseAria": "减少云电脑数量",
       "dueNow": "现在应付",
       "dueToday": "今日应付",
-      "emptyDescription": "为这个工作区购买额外的并发运行。",
-      "emptyTitle": "暂无并发订阅",
+      "emptyDescription": "为工作区增加云电脑，按月计费。",
+      "emptyTitle": "暂无云电脑订阅",
       "includedWithPlan": "套餐已包含",
-      "increaseAria": "增加额外并发数量",
+      "increaseAria": "增加云电脑数量",
       "monthlyTotal": "每月合计",
       "paidAddOn": "付费加购",
-      "payAndAddSlots": "支付并增加名额",
+      "payAndAddSlots": "支付并增加云电脑",
       "payAndUpdate": "支付并更新",
-      "restoreConcurrency": "恢复并发",
-      "restoreQuantityDescription": "这会恢复你已付费并发（{{quantity}}）的续订，套餐不会变化。",
+      "restoreConcurrency": "恢复云电脑",
+      "restoreQuantityDescription": "这会恢复你已付费云电脑订阅（{{quantity}}）的续订，套餐不会变化。",
       "restoreTeamPlan": "恢复 Team 套餐",
-      "restoreTitle": "恢复并发订阅？",
+      "restoreTitle": "恢复云电脑订阅？",
       "reviewChange": "确认变更",
       "reviewDescription": "确认现在应付的金额和更新后的月度订阅。",
       "reviewPurchase": "确认购买",
-      "reviewPurchaseTitle": "确认并发购买",
-      "reviewTitle": "确认并发变更",
+      "reviewPurchaseTitle": "确认云电脑购买",
+      "reviewTitle": "确认云电脑变更",
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
-      "scheduledReviewDescription": "本账单周期内，你仍可使用当前的并发名额。调整将在下次续订时生效。差额不予退还，也不会转为账户余额。",
-      "slot_one": "{{value}} 个名额",
-      "slot_other": "{{value}} 个名额",
-      "slots": "名额",
-      "title": "并发",
-      "updateSlots": "更新名额"
+      "scheduledReviewDescription": "本账单周期内，你仍可使用现有的全部云电脑。台数将在下次续订时减少。差额不予退还，也不会转为账户余额。",
+      "slot_one": "{{value}} 台云电脑",
+      "slot_other": "{{value}} 台云电脑",
+      "slots": "云电脑",
+      "title": "云电脑",
+      "updateSlots": "更新云电脑"
     },
     "credits": {
       "amount": "金额",
@@ -1132,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "取消订阅",
       "chooseTarget": "选择要降级到的套餐。",
-      "concurrencyEndsDate": "你已付费的并发（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一天结束。",
-      "concurrencyEndsPeriod": "你已付费的并发（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一时间结束。",
+      "concurrencyEndsDate": "你已付费的云电脑订阅（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一天结束。",
+      "concurrencyEndsPeriod": "你已付费的云电脑订阅（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一时间结束。",
       "confirmProCancellation": "确定要取消 Pro 套餐吗？",
       "confirmTarget": "降级到{{plan}}？",
       "inProgress": "降级中…",
@@ -1172,7 +889,7 @@
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "随时扩充任务容量",
+        "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
@@ -1218,7 +935,7 @@
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
         "choosePlan": "选择套餐",
-        "concurrentSlots": "并发名额",
+        "concurrentSlots": "云电脑",
         "configurePackages": "配置成员套包",
         "credits": "积分",
         "currentMember": "当前成员",
@@ -1273,25 +990,45 @@
         "planChangeError": "无法准备这次订阅变更。",
         "planStep": "套餐",
         "priceFrom": "起价",
+        "promotion": {
+          "add": "添加优惠码",
+          "adjustments": "税费及调整",
+          "apply": "应用",
+          "code": "优惠码",
+          "confirm": "确认支付 {{amount}}",
+          "discount": "优惠",
+          "estimate": "预估月费",
+          "expired": "价格已变动或预览已失效，请重新应用或移除优惠码。",
+          "failed": "无法更新价格，请重试。",
+          "forever": "优惠每月生效。",
+          "invalid": "优惠码无效或不适用于本次购买。",
+          "listPrice": "优惠前月费",
+          "once": "优惠仅适用于首笔付款。",
+          "percent": "减免 {{percent}}%",
+          "permanent": "永久有效",
+          "remove": "移除优惠码",
+          "repeating": "优惠持续 {{months}} 个月。",
+          "subtotal": "小计"
+        },
         "purchasedCredits": "已购积分",
         "selectPlan": "从{{plan}}开始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多云电脑支持并行运行。",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多云电脑同时处理多项任务。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },
     "restore": {
       "cancellationDescription": "这会撤销你{{plan}}套餐已安排的取消。",
       "cancellationDescriptionDate": "这会撤销你{{plan}}套餐已安排的取消，套餐将于{{date}}续订。",
-      "concurrencyContinues": "你已付费的并发（{{quantity}}）会继续有效，并随套餐一起续订。",
+      "concurrencyContinues": "你已付费的云电脑订阅（{{quantity}}）会继续有效，并随套餐一起续订。",
       "downgradeDescription": "这会取消降级到{{target}}的安排，你的{{plan}}套餐会继续续订。",
       "inProgress": "恢复中…",
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多积分和并发运行",
+      "description": "更多积分和云电脑",
       "getPlan": "获取{{plan}}"
     },
     "toasts": {
@@ -1299,12 +1036,12 @@
       "cancellationScheduledDate": "已安排取消。你当前的套餐在{{date}}前仍然有效。",
       "cancellationScheduledPeriod": "已安排取消。你当前的套餐在本账单周期结束前仍然有效。",
       "checkoutCompleted": "{{plan}}结算完成。账单支付后会添加积分。",
-      "concurrencyAdded": "并发已添加。Stripe 确认订阅后，新名额即可使用。",
-      "concurrencyCanceled": "并发订阅已取消。",
-      "concurrencyCanceledDate": "并发订阅已取消。名额在 {{date}} 前仍然有效。",
-      "concurrencyChanged": "并发调整已确认。Stripe 处理完成后，名额数量会随之更新。",
-      "concurrencyReduced": "并发缩减将在下个账单日生效。",
-      "concurrencyRestored": "并发订阅已恢复。",
+      "concurrencyAdded": "云电脑已添加。Stripe 确认订阅后，新云电脑即可使用。",
+      "concurrencyCanceled": "云电脑订阅已取消。",
+      "concurrencyCanceledDate": "云电脑订阅已取消。云电脑在 {{date}} 前仍然有效。",
+      "concurrencyChanged": "云电脑调整已确认。Stripe 处理完成后，云电脑数量会随之更新。",
+      "concurrencyReduced": "云电脑数量将在下个账单日减少。",
+      "concurrencyRestored": "云电脑订阅已恢复。",
       "creditPurchaseConfirmed": "付款已确认。Stripe 处理账单后，积分就会到账。",
       "creditsAdded": "积分已到账，你可以继续和 {{assistantName}} 对话。",
       "downgradeScheduledDate": "降级已安排。当前套餐在 {{date}} 前仍然有效。",
@@ -1541,6 +1278,7 @@
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
+      "foldersUnsupported": "暂不支持上传文件夹，请选择文件上传。",
       "googleDrivePicker": {
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请确认浏览器允许弹出窗口，然后重试。",
@@ -2172,11 +1910,11 @@
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "在频道里用 @ 提问，团队成员就能在同一条讨论串里查看回复。",
+            "note": "同事可以直接在频道里用 @ 提问，不用先来找你。频道成员都能在同一条讨论串里看到回复。",
             "title": "在 Slack 里协作"
           },
           "workflow": {
-            "description": "比如，把整理邮件的步骤保存为工作流，设为每天早上自动执行。",
+            "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
             "title": "让重复的工作自动完成"
           }
         },
@@ -2347,6 +2085,7 @@
       "file": "[文件：{{filename}}]",
       "pauseVoice": "暂停语音消息",
       "playVoice": "播放语音消息",
+      "retrySend": "重新发送消息",
       "retryVoice": "重试语音播放",
       "template": "[模板：{{title}}]",
       "voice": "语音消息"
@@ -2901,6 +2640,10 @@
       "categoryLabel": "网站用途",
       "empty": "没有找到匹配的示例",
       "items": {
+        "beauty-riot": {
+          "prompt": "帮我做一个独立时装品牌网站，展示当季系列和品牌故事，让顾客购买限量单品。",
+          "title": "独立时装品牌"
+        },
         "black-slabs": {
           "prompt": "帮我做一个介绍企业运营软件的产品网站，展示客户案例和价格，并提供预约演示入口。",
           "title": "企业软件演示预约"
@@ -2913,9 +2656,29 @@
           "prompt": "帮我做一个产品落地页，介绍功能、对比套餐，并引导访客开始免费试用。",
           "title": "套餐对比与免费试用"
         },
+        "consumer-ember": {
+          "prompt": "帮我做一个气泡饮料品牌网站，展示三种口味，让顾客选择箱装规格并订阅定期配送。",
+          "title": "气泡饮料商店"
+        },
+        "creative-orbit": {
+          "prompt": "帮我做一个创意工作室作品集网站，用可互动的项目地球展示作品，附详细案例，让客户方便地发起合作。",
+          "title": "创意工作室作品集"
+        },
+        "creator-signature": {
+          "prompt": "帮我做一个领导力教练网站，介绍教练理念和一对一项目，让访客预约初次通话。",
+          "title": "领导力教练"
+        },
+        "culture-stickerbomb": {
+          "prompt": "帮我做一个互动科学博物馆网站，介绍展览，让观众按时段预约门票。",
+          "title": "博物馆门票预约"
+        },
         "dot-matrix": {
           "prompt": "帮我做一个品牌工作室网站，介绍品牌策略和设计服务，让潜在客户预约咨询。",
           "title": "品牌工作室咨询"
+        },
+        "events-cobalt": {
+          "prompt": "帮我做一个商业大会网站，介绍讲者，让参会者规划日程、比较票种并在线报名。",
+          "title": "大会报名"
         },
         "frame-stack": {
           "prompt": "帮我做一个产品网站，逐步介绍核心功能，并引导访客免费试用。",
@@ -2932,6 +2695,34 @@
         "glass-bloom": {
           "prompt": "帮我做一个产品落地页，展示功能亮点、价格和常见问题解答。",
           "title": "产品介绍与常见问题"
+        },
+        "health-monochrome": {
+          "prompt": "帮我做一个精品牙科诊所网站，讲清诊疗理念，介绍治疗项目和医生，让患者在线申请预约。",
+          "title": "精品牙科诊所"
+        },
+        "hotel-cumulus": {
+          "prompt": "帮我做一个湖边家庭度假屋网站，介绍房间和主人，让客人直接预订入住。",
+          "title": "度假屋预订"
+        },
+        "hotel-daylight": {
+          "prompt": "帮我做一个根特的设计公寓网站，房东亲自打理六套公寓，介绍房间和房东，让客人直接申请预订。",
+          "title": "设计公寓预订"
+        },
+        "professional-halftone": {
+          "prompt": "帮我做一个战略咨询公司网站，用一篇互动长文讲观点，介绍合伙人，让客户预约首次咨询。",
+          "title": "战略咨询公司"
+        },
+        "realestate-axon": {
+          "prompt": "帮我做一个滨水公寓楼盘网站，让购房者逐层查看楼栋、对比在售房源并预约看房。",
+          "title": "滨水公寓楼盘"
+        },
+        "restaurant-roundel": {
+          "prompt": "帮我做一个社区家庭餐厅网站，展示每日特价菜，让客人订位和点外带。",
+          "title": "餐厅订位"
+        },
+        "saas-glassline": {
+          "prompt": "帮我做一个面向小团队的 AI 会议助手网站，展示录音、转写和总结会议的过程，引导访客开始试用或预约演示。",
+          "title": "AI 会议纪要"
         },
         "serif-stack": {
           "prompt": "帮我做一个产品案例页，展示精选项目的成果，并提供查看价格的入口。",
@@ -2974,6 +2765,32 @@
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
       "upOneLevel": "上一级文件夹"
     }
+  },
+  "computers": {
+    "active": "我正在使用的 Okou 电脑",
+    "busy": "所有 Okou 电脑都在忙",
+    "buy": "提高活跃上限 · {{price}}/月",
+    "connect": "连接电脑",
+    "empty": "暂无活跃的 Okou 电脑",
+    "increase": "提高活跃上限",
+    "limit": "Okou 电脑活跃上限",
+    "manage": "管理活跃上限",
+    "members": "查看用量",
+    "mine": "我的电脑",
+    "noneShared": "还没有人向你共享电脑",
+    "okou": "Okou 电脑",
+    "one": "每项任务占用一台电脑",
+    "others": "其他成员",
+    "plan": "最多可同时使用 {{slots}} 台 Okou 电脑",
+    "purchase": "提高工作区可同时运行的任务数，按月计费。",
+    "quantity_other": "{{count}} 台 Okou 电脑",
+    "queued": "任务已排队，有空闲电脑时会自动开始。",
+    "team": "团队电脑",
+    "title": "电脑",
+    "usage": "工作区已用 {{active}} / {{limit}} 台",
+    "view": "查看电脑",
+    "waiting": "正在等待可用的 Okou 电脑",
+    "you": "我"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
@@ -5104,36 +4921,36 @@
     "untitledThread": "未命名对话"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 个并发运行",
-    "concurrentRuns_other": "{{count}} 个并发运行",
-    "description": "查看正在使用的并发运行数，升级即可免去等待。",
+    "concurrentRuns_one": "{{count}} 台云电脑",
+    "concurrentRuns_other": "{{count}} 台云电脑",
+    "description": "你的任务已排队，云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "购买 {{price}}/月",
-      "decreaseQuantity": "减少并发数量",
-      "description": "为该工作区增加专属并发运行，按月计费。",
-      "increaseQuantity": "增加并发数量",
+      "buy": "增加云电脑 · {{price}}/月",
+      "decreaseQuantity": "减少云电脑数量",
+      "description": "为工作区增加云电脑，按月计费。",
+      "increaseQuantity": "增加云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 个名额的月度订阅",
-      "subscription_other": "{{count}} 个名额月度订阅",
-      "title": "增加并发数"
+      "subscription_one": "{{count}} 台云电脑，按月计费",
+      "subscription_other": "{{count}} 台云电脑，按月计费",
+      "title": "增加云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
       "availableNow": "当前可用",
-      "inUse_one": "{{limit}} 个名额中已使用 {{active}} 个",
-      "inUse_other": "{{limit}} 个名额中已使用 {{active}} 个"
+      "inUse_one": "共 {{limit}} 台云电脑，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台云电脑，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "你的请求正在排队",
+    "title": "所有云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -5145,7 +4962,9 @@
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
-    }
+    },
+    "usageDescription": "每台云电脑一次可以处理一个任务。",
+    "usageTitle": "云电脑使用情况"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"
@@ -5158,7 +4977,6 @@
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "connect": "连接",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
@@ -5168,30 +4986,23 @@
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
-    "failed": "登录失败。请检查用户名和密码。",
     "frames": "画面更新",
     "fullscreen": "切换全屏",
     "history": "下行速率 · 60 秒",
     "idle": "近期画面无变化",
     "input": "远程控制",
     "latency": "往返延迟",
+    "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
-    "password": "密码",
     "popout": "在新标签页打开",
-    "privacy": "使用电脑的登录凭据。Okou 不会保存你的密码。",
     "received": "已接收",
     "release": "停止控制",
     "retry": "重新连接",
     "sent": "已发送",
-    "setupGuide": "如何在 macOS 或 Linux 上开启 VNC",
-    "signInTo": "登录 {{name}}",
     "stats": "连接统计",
-    "title": "远程桌面",
-    "unavailable": "无法连接桌面。请确认已开启屏幕共享。",
+    "title": "桌面",
     "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
     "upload": "上行速率",
-    "username": "用户名",
-    "view": "查看桌面",
     "watching": "只读"
   },
   "remoteDevices": {
@@ -5221,6 +5032,7 @@
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
+    "devicePermissions": "设备权限",
     "empty": "暂无远程设备。",
     "fair": "一般",
     "fast": "流畅",
@@ -5267,7 +5079,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可通过 VNC 查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",
@@ -5285,7 +5097,6 @@
       "unavailable": "暂时无法获取资源信息",
       "upload": "↑ 上行"
     },
-    "vnc": "VNC",
     "wholeOrganization": "整个组织"
   },
   "runErrors": {
@@ -5347,6 +5158,7 @@
         "label": "订阅用量",
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
+        "modelWeeklyLimit": "{{model}} 每周额度",
         "resetTimeUnavailable": "重置时间不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
@@ -5409,7 +5221,7 @@
           "title": "偏好设置"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "主动服务"
         },
         "tools": {
           "title": "工具"
@@ -5575,9 +5387,12 @@
         "status": {
           "connected": "已连接",
           "fiveHour": "5 小时",
+          "fiveHourShort": "5h",
           "left": "剩余 {{percent}}",
+          "modelWeekly": "{{model}} 每周",
           "stale": "需处理",
-          "week": "本周"
+          "week": "本周",
+          "weekShort": "周"
         },
         "useAccount": "使用"
       },

@@ -1,3 +1,4 @@
+import { commandHelp } from "../../__tests__/helpers/command-help";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
@@ -27,6 +28,10 @@ describe("okou banking command", () => {
     mockConsoleLog.mockClear();
     mockConsoleError.mockClear();
     vi.unstubAllEnvs();
+  });
+
+  it("explains how to resume a scoped access request", () => {
+    expect(commandHelp(bankingCommand)).toContain("list authorized accounts");
   });
 
   it("posts transaction requests with the default limit and prints JSON", async () => {

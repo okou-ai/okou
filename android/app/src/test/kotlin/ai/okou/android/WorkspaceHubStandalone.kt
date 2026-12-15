@@ -1,14 +1,14 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.previewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.WorkspaceSearchHeader
 import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchType
@@ -73,15 +73,14 @@ internal fun WorkspaceHubStandalone(
     workflows: WorkflowModel? = null,
     connectors: ConnectorModel? = null,
     initialArtifactId: String? = null,
-    initialArtifactIsImage: Boolean = false,
-    initialArtifactIsVideo: Boolean = false,
+    initialArtifactMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     initialWorkflowId: String? = null,
     initialConnectorSlug: String? = null,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
     timezone: String = TimeZone.getDefault().id,
     onClose: () -> Unit = {},
-    onSource: (ConfirmedChat) -> Unit = {},
+    onSource: (ConversationLink.Chat) -> Unit = {},
     onCreateWorkflow: (Boolean) -> Unit = {},
     onUseWorkflow: (ai.okou.android.api.generated.WorkflowDetail, Boolean) -> Unit = { _, _ -> },
     onViewConnection: ((String, String?) -> Unit)? = null,
@@ -89,10 +88,8 @@ internal fun WorkspaceHubStandalone(
     val searchState = rememberChatSearchHost(initialType = initialType).visit
     val artifactPage =
         rememberArtifactPageState(initialSelectedId = initialArtifactId) { id ->
-            artifacts?.state?.value?.preview(id)?.info?.item?.kind
+            artifacts?.observePreview(id)?.value?.info?.item?.kind
         }
-    val artifactModelState = artifacts?.state?.collectAsStateWithLifecycle()
-    val artifactState = artifactModelState?.value ?: remember { ArtifactCatalogState() }
     val artifactPosition = rememberLazyListState()
     val artifactReturnFocus = rememberDirectoryReturnFocus()
     val artifactRefreshAnnouncements = remember(artifacts) { PaneReadAnnouncements() }
@@ -513,11 +510,7 @@ internal fun WorkspaceHubStandalone(
                                 DirectoryOpeningRow(it.index, it.offset)
                             }
                             artifactPage.catalogOpening =
-                                ArtifactCatalogOpening(
-                                    artifactsQuery,
-                                    item.kind == ArtifactKind.Image,
-                                    item.kind == ArtifactKind.Video,
-                                )
+                                ArtifactCatalogOpening(artifactsQuery, item.kind.previewMode())
                             if (!wide || inputMode.inputMode != InputMode.Keyboard)
                                 focus.clearFocus()
                             keyboard?.hide()
@@ -662,16 +655,14 @@ internal fun WorkspaceHubStandalone(
                         val artifactContent: @Composable () -> Unit = {
                             ArtifactDetailPane(
                                 model = artifacts,
-                                state = artifactState,
                                 page = artifactPage,
                                 selectedId = selectedId,
                                 fromAllSearch = initialArtifactId != null,
-                                openingIsImage =
-                                    if (initialArtifactId != null) initialArtifactIsImage
-                                    else artifactPage.catalogOpening?.isImage == true,
-                                openingIsVideo =
-                                    if (initialArtifactId != null) initialArtifactIsVideo
-                                    else artifactPage.catalogOpening?.isVideo == true,
+                                openingMode =
+                                    if (initialArtifactId != null) initialArtifactMode
+                                    else
+                                        artifactPage.catalogOpening?.mode
+                                            ?: ArtifactPreviewMode.Standard,
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
                                 threads = emptyList(),

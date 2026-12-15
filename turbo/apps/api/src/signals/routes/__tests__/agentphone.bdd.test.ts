@@ -3291,8 +3291,8 @@ describe("AgentPhone run reactions and group addressing", () => {
       const prompt = execution.appendSystemPrompt ?? "";
       expect(prompt).toContain(`Group ID: ${groupId}`);
       expect(prompt).toContain(`okou imessage message send --to ${groupId}`);
-      expect(prompt).toContain("okou imessage group list --help");
-      expect(prompt).toContain("okou imessage group history --help");
+      expect(prompt).toContain("okou <channel> --help");
+      expect(prompt).toContain("slack, imessage");
 
       // The sender's Clerk profile names them, and their membership answers
       // the Run token's workspace check after the peer signed in.
@@ -3630,7 +3630,7 @@ describe("AgentPhone recovery and changed links", () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const phone = await setupLinkedPhoneRun();
       const notice =
-        "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.";
+        "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.";
       await phone.deliver("Occupy the only run slot", undefined, phone.handle, {
         channel: "sms",
         conversationId: null,

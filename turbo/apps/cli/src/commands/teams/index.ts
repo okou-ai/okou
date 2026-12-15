@@ -14,6 +14,9 @@ export const teamsCommand = new Command()
   .addHelpText(
     "after",
     `
+Notes:
+  - For chats and replies see okou teams message send --help. A thread reply needs the conversation ID and activity ID. For files see okou teams upload-file --help.
+
 Examples:
   Send a message:    okou teams message send --to <conversation-id> -t "Hello!"
   DM a user:         okou teams message send --to me -t "Hello!"

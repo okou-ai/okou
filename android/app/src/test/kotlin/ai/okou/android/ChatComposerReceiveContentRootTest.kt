@@ -71,6 +71,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
@@ -744,17 +747,6 @@ internal class ChatComposerReceiveContentLockTest {
 
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-lock"))
-        val service = stubService(withAttachments = true)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val target = ComposerTarget()
         val uri = Uri.parse("content://com.external.ui.locked/locked.pdf")
         val provider =
@@ -796,7 +788,7 @@ internal class ChatComposerReceiveContentLockTest {
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pdfbytes".byteInputStream())
 
-        try {
+        withComposer { model ->
             compose.setContent {
                 OkouTheme(false) {
                     ChatComposerField(model = model, target = target, editAvailable = false)
@@ -868,24 +860,11 @@ internal class ChatComposerReceiveContentLockTest {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
                 assertEquals("", model.uiState.value.entry(target).text)
             }
-        } finally {
-            runBlocking { store.close() }
         }
     }
 
     @Test
     fun unlockingComposerReenablesReceiveContent() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-unlock"))
-        val service = stubService(withAttachments = true)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val target = ComposerTarget()
         val authority = "com.external.ui.unlock"
         val uri = Uri.parse("content://$authority/unlocked.png")
@@ -926,7 +905,7 @@ internal class ChatComposerReceiveContentLockTest {
             .registerInputStream(uri, "pngbytes".byteInputStream())
         var editable by mutableStateOf(false)
 
-        try {
+        withComposer { model ->
             compose.setContent {
                 OkouTheme(false) {
                     ChatComposerField(model = model, target = target, editAvailable = editable)
@@ -963,30 +942,17 @@ internal class ChatComposerReceiveContentLockTest {
                 model.uiState.value.attachments(target).singleOrNull()?.reference != null
             }
             assertEquals("unlocked.png", model.uiState.value.attachments(target).single().filename)
-        } finally {
-            runBlocking { store.close() }
         }
     }
 
     @Test
     fun composerWithoutAttachmentCapabilityLeavesIncomingUriUntouched() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-noattach"))
-        val service = stubService(withAttachments = false)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val target = ComposerTarget()
         val uri = Uri.parse("content://com.external.ui.noattach/file.png")
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pngbytes".byteInputStream())
 
-        try {
+        withComposer(withAttachments = false) { model ->
             compose.setContent {
                 OkouTheme(false) { ChatComposerField(model = model, target = target) }
             }
@@ -1075,34 +1041,20 @@ internal class ChatComposerReceiveContentLockTest {
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
             }
-        } finally {
-            runBlocking { store.close() }
         }
     }
 
     @Test
     fun externalDraftReplacementBeforeSynchronizeDoesNotClobberRemoteMentions() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-sync"))
-        val service = stubService(withAttachments = true)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val target = ComposerTarget()
         val localMention =
             ComposerInlineMention(0, 6, ComposerMentionTarget.Chat("chat-local", "Local"))
         val remoteMention =
             ComposerInlineMention(0, 9, ComposerMentionTarget.Project("proj-1", "Research"))
 
-        try {
-            compose.runOnIdle { model.open(target) }
-            compose.waitUntil(5_000) { model.uiState.value.journal != null }
-            compose.runOnIdle {
+        withComposer { model ->
+            openDraft(model, target)
+            compose.runOnUiThread {
                 model.edit(target, "@Local hi", listOf(localMention))
                 val editor = JournalEditor(TextFieldState())
                 editor.hydrate("@Local hi", null, TextRange(9))
@@ -1133,30 +1085,17 @@ internal class ChatComposerReceiveContentLockTest {
                 assertEquals("@Research remote!", model.uiState.value.entry(target).text)
                 assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
             }
-        } finally {
-            runBlocking { store.close() }
         }
     }
 
     @Test
     fun switchingTargetsInsideSharedEditorKeyAdoptsNewDraftCleanly() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-switch"))
-        val service = stubService(withAttachments = true)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val firstTarget = ComposerTarget()
         val secondTarget = ComposerTarget(threadId = "thread-2")
         var activeTarget by mutableStateOf(firstTarget)
         var mounted by mutableStateOf(true)
 
-        try {
+        withComposer { model ->
             compose.setContent {
                 OkouTheme(false) {
                     if (mounted) {
@@ -1196,33 +1135,19 @@ internal class ChatComposerReceiveContentLockTest {
             compose.runOnIdle {
                 assertEquals("Draft B", model.uiState.value.entry(secondTarget).text)
             }
-        } finally {
-            runBlocking { store.close() }
         }
     }
 
     @Test
     fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
-        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-mentions"))
-        val service = stubService(withAttachments = true)
-        val model =
-            ChatComposerModel(
-                service,
-                store,
-                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
-                { true },
-                {},
-                {},
-            )
         val target = ComposerTarget()
         val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
         val initialMention = ComposerInlineMention(0, 6, topic)
         val shiftedMention = ComposerInlineMention(1, 7, topic)
 
-        try {
-            compose.runOnIdle { model.open(target) }
-            compose.waitUntil(5_000) { model.uiState.value.journal != null }
-            compose.runOnIdle {
+        withComposer { model ->
+            openDraft(model, target)
+            compose.runOnUiThread {
                 model.edit(target, "@Topic", listOf(initialMention))
                 val editor = JournalEditor(TextFieldState())
                 editor.hydrate("@Topic", null, TextRange(6))
@@ -1277,8 +1202,45 @@ internal class ChatComposerReceiveContentLockTest {
                 controller.recordProgrammaticEdit("@Topic ")
                 assertEquals(listOf(initialMention), controller.liveMentions(emptyList()))
             }
+        }
+    }
+
+    private fun withComposer(withAttachments: Boolean = true, test: (ChatComposerModel) -> Unit) {
+        val store = ComposerJournalStore(compose.activity, temporary.newFolder())
+        val owners = ViewModelStore()
+        try {
+            val model = compose.runOnUiThread {
+                ViewModelProvider.create(
+                        owners,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(
+                                    stubService(withAttachments),
+                                    store,
+                                    WorkspaceIdentity("https://api.example/", "u", "s", "o"),
+                                    { true },
+                                    {},
+                                    {},
+                                )
+                            }
+                        },
+                    )[ChatComposerModel::class]
+            }
+            test(model)
         } finally {
-            runBlocking { store.close() }
+            try {
+                compose.runOnUiThread { owners.clear() }
+            } finally {
+                runBlocking { store.close() }
+            }
+        }
+    }
+
+    private fun openDraft(model: ChatComposerModel, target: ComposerTarget) {
+        compose.runOnUiThread { model.open(target) }
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.uiState.value.journal != null
         }
     }
 

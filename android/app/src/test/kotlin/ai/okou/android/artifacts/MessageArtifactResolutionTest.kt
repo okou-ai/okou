@@ -297,7 +297,7 @@ class MessageArtifactResolutionTest {
                     checkNotNull(labeledText.resolvedAccess),
                 )
             assertEquals("Quarterly", labeledText.item.title)
-            assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).rendered.text)
+            assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).text)
 
             assertTrue(seenPaths.any { it == "/api/web/file-url?file_id=file-42" })
             assertTrue(seenPaths.none { it.startsWith("/api/artifact-references") })

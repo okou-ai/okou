@@ -1,3 +1,4 @@
+import { useNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,16 +31,12 @@ import { now } from "../../lib/time.ts";
 import { usedPercent } from "../../signals/node-resources.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
-  deviceAccessAllowed,
   remoteDeviceDirectory$,
   remoteHostStatus$,
   mountRemoteHostStatus$,
 } from "../../signals/remote-devices.ts";
 import type { NodeSidebarSignals, NodeTab } from "../../signals/remote-node.ts";
-import {
-  terminalEnabled$,
-  type TerminalSignals,
-} from "../../signals/remote-terminal.ts";
+import type { TerminalSignals } from "../../signals/remote-terminal.ts";
 import { ResourceDetails } from "./node-resources.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
@@ -255,12 +252,7 @@ function useNode(connectionId: string, name?: string) {
   const connection = device?.connections.find((c) => {
     return c.id === connectionId;
   });
-  const enabled = useLastResolved(terminalEnabled$);
-  const terminal = enabled && connection?.supportsTerminal;
-  const desktop =
-    connection?.supportsRemoteDesktop &&
-    device &&
-    (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop"));
+  const { terminal, desktop } = useNodeCapabilities(device, connection, now());
   const title =
     device?.displayName ??
     name ??
@@ -368,7 +360,7 @@ export function RemoteNodeSidebar({
           >
             <Monitor size={15} />
             {t(($) => {
-              return $.remoteDevices.vnc;
+              return $.remoteDesktop.title;
             })}
           </button>
         )}

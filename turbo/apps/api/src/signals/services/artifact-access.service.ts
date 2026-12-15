@@ -13,6 +13,7 @@ import {
   ne,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { boolean, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -32,7 +33,6 @@ import {
   ARTIFACT_KINDS,
   artifacts,
   imageArtifacts,
-  presentationArtifacts,
 } from "@okouai/db/schema/artifact";
 import {
   artifactEmailInvitations,
@@ -64,6 +64,10 @@ import {
   type ChannelSharingPolicy,
 } from "./artifact-channel-policy";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
+import {
+  resolveCatalogFileId$,
+  resolveCatalogSiteId$,
+} from "./artifact-file-share-access.service";
 import {
   privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
@@ -149,26 +153,17 @@ const OWNED_ARTIFACT_SELECTION = {
 
 const resolveSiteAccessTarget$ = command(
   async (
-    { get },
-    args: {
-      readonly row: OwnedArtifactRow;
-      readonly kind: ArtifactAccessKind;
-    },
+    { get, set },
+    row: OwnedArtifactRow,
+    kind: ArtifactAccessKind,
     signal: AbortSignal,
   ): Promise<ResolvedArtifactAccessTarget | null> => {
-    const database = get(db$);
-    const { row, kind } = args;
-    let siteId: string | null =
-      row.kind === "hosted-site" ? row.entityId : null;
-    if (!siteId && row.kind === "presentation") {
-      const [presentation] = await database
-        .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-        .from(presentationArtifacts)
-        .where(eq(presentationArtifacts.id, row.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      siteId = presentation?.hostedSiteId ?? null;
-    }
+    let siteId = await set(
+      resolveCatalogSiteId$,
+      row.kind,
+      row.entityId,
+      signal,
+    );
     if (!siteId && row.logicalKey.startsWith("site:")) {
       const candidate = row.logicalKey.slice("site:".length);
       if (UUID_PATTERN.test(candidate)) {
@@ -178,7 +173,7 @@ const resolveSiteAccessTarget$ = command(
     if (!siteId) {
       return null;
     }
-    const [site] = await database
+    const [site] = await get(db$)
       .select({ id: hostedSites.id, publicSlug: hostedSites.publicSlug })
       .from(hostedSites)
       .where(
@@ -191,73 +186,58 @@ const resolveSiteAccessTarget$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!site) {
-      return null;
-    }
-    return {
-      artifactId: row.id,
-      kind,
-      orgId: row.orgId,
-      userId: row.authorUserId,
-      targetKind: "site",
-      siteId: site.id,
-      publicSlug: site.publicSlug,
-      currentVisibility: row.visibility,
-      audienceRole: row.audienceRole,
-    };
+    return site
+      ? {
+          artifactId: row.id,
+          kind,
+          orgId: row.orgId,
+          userId: row.authorUserId,
+          targetKind: "site",
+          siteId: site.id,
+          publicSlug: site.publicSlug,
+          currentVisibility: row.visibility,
+          audienceRole: row.audienceRole,
+        }
+      : null;
   },
 );
 
 const resolveFileAccessTarget$ = command(
   async (
-    { get },
-    args: {
-      readonly row: OwnedArtifactRow;
-      readonly kind: ArtifactAccessKind;
-    },
+    { set },
+    row: OwnedArtifactRow,
+    kind: ArtifactAccessKind,
     signal: AbortSignal,
   ): Promise<ResolvedArtifactAccessTarget | null> => {
-    const { row, kind } = args;
     if (row.logicalKey.startsWith("shared-thread:")) {
       return null;
     }
-    const database = get(db$);
-    let fileId: string | null = null;
-    if (row.kind === "image") {
-      const [image] = await database
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, row.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      fileId = image?.fileId ?? null;
-    } else if (row.kind === "file") {
-      fileId = row.entityId;
-    }
-    if (!fileId) {
-      return null;
-    }
-    return {
-      artifactId: row.id,
-      kind,
-      orgId: row.orgId,
-      userId: row.authorUserId,
-      targetKind: "file",
-      fileId,
-      currentVisibility: row.visibility,
-      audienceRole: row.audienceRole,
-    };
+    const fileId = await set(
+      resolveCatalogFileId$,
+      row.kind,
+      row.entityId,
+      signal,
+    );
+    return fileId
+      ? {
+          artifactId: row.id,
+          kind,
+          orgId: row.orgId,
+          userId: row.authorUserId,
+          targetKind: "file",
+          fileId,
+          currentVisibility: row.visibility,
+          audienceRole: row.audienceRole,
+        }
+      : null;
   },
 );
 
 const findOwnedArtifactBySiteId$ = command(
   async (
     { get },
-    args: {
-      readonly siteId: string;
-      readonly userId: string;
-      readonly orgId: string;
-    },
+    siteId: string,
+    owner: { readonly userId: string; readonly orgId: string },
     signal: AbortSignal,
   ): Promise<OwnedArtifactRow | null> => {
     const [row] = await get(db$)
@@ -265,9 +245,9 @@ const findOwnedArtifactBySiteId$ = command(
       .from(artifacts)
       .where(
         and(
-          siteArtifactIdentityPredicate(args.siteId),
-          eq(artifacts.orgId, args.orgId),
-          eq(artifacts.authorUserId, args.userId),
+          siteArtifactIdentityPredicate(siteId),
+          eq(artifacts.orgId, owner.orgId),
+          eq(artifacts.authorUserId, owner.userId),
           isNull(artifacts.deletedAt),
         ),
       )
@@ -289,15 +269,15 @@ const findOwnedArtifactByEntityId$ = command(
     args: OwnedArtifactOwner,
     signal: AbortSignal,
   ): Promise<OwnedArtifactRow | null> => {
-    const database = get(db$);
-    const [image] = await database
+    const db = get(db$);
+    const [image] = await db
       .select({ id: imageArtifacts.id })
       .from(imageArtifacts)
       .where(eq(imageArtifacts.fileId, args.artifactId))
       .limit(1);
     signal.throwIfAborted();
     if (image) {
-      const [row] = await database
+      const [row] = await db
         .select(OWNED_ARTIFACT_SELECTION)
         .from(artifacts)
         .where(
@@ -318,14 +298,15 @@ const findOwnedArtifactByEntityId$ = command(
 
     const bySite = await set(
       findOwnedArtifactBySiteId$,
-      { siteId: args.artifactId, userId: args.userId, orgId: args.orgId },
+      args.artifactId,
+      args,
       signal,
     );
     if (bySite) {
       return bySite;
     }
 
-    const [deployment] = await database
+    const [deployment] = await db
       .select({ siteId: hostedDeployments.siteId })
       .from(hostedDeployments)
       .where(
@@ -338,14 +319,9 @@ const findOwnedArtifactByEntityId$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!deployment) {
-      return null;
-    }
-    return await set(
-      findOwnedArtifactBySiteId$,
-      { siteId: deployment.siteId, userId: args.userId, orgId: args.orgId },
-      signal,
-    );
+    return deployment
+      ? await set(findOwnedArtifactBySiteId$, deployment.siteId, args, signal)
+      : null;
   },
 );
 
@@ -383,7 +359,8 @@ const resolveLegacyHtmlDeploymentTarget$ = command(
     }
     const artifact = await set(
       findOwnedArtifactBySiteId$,
-      { siteId: row.siteId, userId: args.userId, orgId: args.orgId },
+      row.siteId,
+      args,
       signal,
     );
     return {
@@ -440,10 +417,10 @@ export const resolveOwnedArtifactAccessTarget$ = command(
 
     const kind = effectiveArtifactAccessKind(row);
     if (row.kind === "hosted-site" || row.kind === "presentation") {
-      return await set(resolveSiteAccessTarget$, { row, kind }, signal);
+      return await set(resolveSiteAccessTarget$, row, kind, signal);
     }
     if (row.kind === "file" || row.kind === "image") {
-      return await set(resolveFileAccessTarget$, { row, kind }, signal);
+      return await set(resolveFileAccessTarget$, row, kind, signal);
     }
     return null;
   },
@@ -501,6 +478,46 @@ const resolveUserDisplayNames$ = command(
   },
 );
 
+function visibilityBody(
+  resolved: ResolvedArtifactAccessTarget,
+  visibility: ArtifactVisibilityValue,
+  ownerUrl: string,
+  organization: { readonly id: string; readonly name: string },
+  audienceRole?: ArtifactShareRole,
+): ArtifactVisibilityResponse {
+  const sharedUrl = visibility === "private" ? null : ownerUrl;
+  return {
+    artifactId: resolved.artifactId,
+    kind: resolved.kind,
+    visibility,
+    ...(audienceRole ? { audienceRole } : {}),
+    ...(resolved.targetKind === "legacy-html-deployment"
+      ? { deploymentVersion: resolved.deploymentVersion }
+      : {}),
+    ownerUrl,
+    shareUrl: sharedUrl,
+    shortUrl: sharedUrl,
+    organization,
+  };
+}
+
+const ownedReadyFile$ = command(
+  async (
+    { set },
+    resolved: Extract<ResolvedArtifactAccessTarget, { targetKind: "file" }>,
+    signal: AbortSignal,
+  ) => {
+    const file = await set(privateArtifactRecord$, resolved.fileId, signal);
+    signal.throwIfAborted();
+    return file &&
+      file.userId === resolved.userId &&
+      file.orgId === resolved.orgId &&
+      file.isReady
+      ? file
+      : null;
+  },
+);
+
 export const getArtifactVisibility$ = command(
   async (
     { set },
@@ -514,15 +531,7 @@ export const getArtifactVisibility$ = command(
 
     if (resolved.targetKind === "site") {
       const [policy, organization] = await Promise.all([
-        set(
-          getHostedSiteVisibility$,
-          {
-            siteId: resolved.siteId,
-            userId: resolved.userId,
-            orgId: resolved.orgId,
-          },
-          signal,
-        ),
+        set(getHostedSiteVisibility$, resolved, signal),
         set(resolveOrganizationSummary$, resolved.orgId, signal),
       ]);
       signal.throwIfAborted();
@@ -530,16 +539,13 @@ export const getArtifactVisibility$ = command(
         return null;
       }
       const siteUrl = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
-      return {
-        artifactId: resolved.artifactId,
-        kind: resolved.kind,
-        visibility: policy.visibility,
-        audienceRole: resolved.audienceRole,
-        ownerUrl: siteUrl,
-        shareUrl: policy.visibility === "private" ? null : siteUrl,
-        shortUrl: policy.visibility === "private" ? null : siteUrl,
+      return visibilityBody(
+        resolved,
+        policy.visibility,
+        siteUrl,
         organization,
-      };
+        resolved.audienceRole,
+      );
     }
 
     if (resolved.targetKind === "legacy-html-deployment") {
@@ -548,26 +554,16 @@ export const getArtifactVisibility$ = command(
         resolved.orgId,
         signal,
       );
-      return {
-        artifactId: resolved.artifactId,
-        kind: resolved.kind,
-        visibility: "private",
-        ownerUrl: resolved.ownerUrl,
-        shareUrl: null,
-        shortUrl: null,
-        deploymentVersion: resolved.deploymentVersion,
+      return visibilityBody(
+        resolved,
+        "private",
+        resolved.ownerUrl,
         organization,
-      };
+      );
     }
 
-    const file = await set(privateArtifactRecord$, resolved.fileId, signal);
-    signal.throwIfAborted();
-    if (
-      !file ||
-      file.userId !== resolved.userId ||
-      file.orgId !== resolved.orgId ||
-      !file.isReady
-    ) {
+    const file = await set(ownedReadyFile$, resolved, signal);
+    if (!file) {
       return null;
     }
     const [ownerUrl, organization] = await Promise.all([
@@ -579,16 +575,13 @@ export const getArtifactVisibility$ = command(
       set(resolveOrganizationSummary$, resolved.orgId, signal),
     ]);
     signal.throwIfAborted();
-    return {
-      artifactId: resolved.artifactId,
-      kind: resolved.kind,
-      visibility: resolved.currentVisibility,
-      audienceRole: resolved.audienceRole,
+    return visibilityBody(
+      resolved,
+      resolved.currentVisibility,
       ownerUrl,
-      shareUrl: resolved.currentVisibility === "private" ? null : ownerUrl,
-      shortUrl: resolved.currentVisibility === "private" ? null : ownerUrl,
       organization,
-    };
+      resolved.audienceRole,
+    );
   },
 );
 
@@ -598,68 +591,6 @@ interface VisibilityUpdate {
   readonly expectedPolicy?: ChannelSharingPolicy;
   readonly audienceRole?: ArtifactShareRole;
 }
-
-const updateSiteArtifactVisibility$ = command(
-  async (
-    { set },
-    resolved: Extract<ResolvedArtifactAccessTarget, { targetKind: "site" }>,
-    args: VisibilityUpdate,
-    signal: AbortSignal,
-  ): Promise<
-    | { readonly status: "ok"; readonly body: ArtifactVisibilityResponse }
-    | { readonly status: "not_found" }
-    | { readonly status: "conflict" }
-  > => {
-    const current = await set(
-      getHostedSiteVisibility$,
-      {
-        siteId: resolved.siteId,
-        userId: resolved.userId,
-        orgId: resolved.orgId,
-      },
-      signal,
-    );
-    if (!current) {
-      return { status: "not_found" };
-    }
-    const updated = await set(
-      updateHostedSiteVisibility$,
-      {
-        siteId: resolved.siteId,
-        userId: resolved.userId,
-        orgId: resolved.orgId,
-        visibility: args.visibility,
-        expectedVisibility: args.expectedVisibility,
-        expectedRevision: current.revision,
-        expectedPolicy: args.expectedPolicy,
-        audienceRole: args.audienceRole,
-      },
-      signal,
-    );
-    if (updated.status !== "ok") {
-      return { status: updated.status };
-    }
-    const organization = await set(
-      resolveOrganizationSummary$,
-      resolved.orgId,
-      signal,
-    );
-    const siteUrl = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
-    return {
-      status: "ok",
-      body: {
-        artifactId: resolved.artifactId,
-        kind: resolved.kind,
-        visibility: updated.body.visibility,
-        audienceRole: updated.body.audienceRole,
-        ownerUrl: siteUrl,
-        shareUrl: updated.body.visibility === "private" ? null : siteUrl,
-        shortUrl: updated.body.visibility === "private" ? null : siteUrl,
-        organization,
-      },
-    };
-  },
-);
 
 export const updateArtifactVisibility$ = command(
   async (
@@ -676,7 +607,6 @@ export const updateArtifactVisibility$ = command(
     if (!resolved) {
       return { status: "not_found" };
     }
-
     if (
       args.audienceRole &&
       (resolved.targetKind === "legacy-html-deployment" ||
@@ -687,11 +617,36 @@ export const updateArtifactVisibility$ = command(
         message: "This audience does not support roles",
       };
     }
-    if (resolved.targetKind === "site") {
-      return await set(updateSiteArtifactVisibility$, resolved, args, signal);
-    }
 
-    if (resolved.targetKind === "legacy-html-deployment") {
+    let visibility: ArtifactVisibilityValue;
+    let url: string;
+    let role: ArtifactShareRole | undefined;
+    if (resolved.targetKind === "site") {
+      const current = await set(getHostedSiteVisibility$, resolved, signal);
+      if (!current) {
+        return { status: "not_found" };
+      }
+      const updated = await set(
+        updateHostedSiteVisibility$,
+        {
+          orgId: resolved.orgId,
+          userId: resolved.userId,
+          siteId: resolved.siteId,
+          visibility: args.visibility,
+          audienceRole: args.audienceRole,
+          expectedVisibility: args.expectedVisibility,
+          expectedPolicy: args.expectedPolicy,
+          expectedRevision: current.revision,
+        },
+        signal,
+      );
+      if (updated.status !== "ok") {
+        return { status: updated.status };
+      }
+      visibility = updated.body.visibility;
+      url = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
+      role = updated.body.audienceRole;
+    } else if (resolved.targetKind === "legacy-html-deployment") {
       if (args.visibility !== "private") {
         return {
           status: "bad_request",
@@ -699,86 +654,60 @@ export const updateArtifactVisibility$ = command(
             "Hosted sites are managed from their live publication. Publish a new deployment to update visibility.",
         };
       }
-      const organization = await set(
-        resolveOrganizationSummary$,
-        resolved.orgId,
-        signal,
-      );
-      return {
-        status: "ok",
-        body: {
-          artifactId: resolved.artifactId,
-          kind: resolved.kind,
-          visibility: "private",
-          ownerUrl: resolved.ownerUrl,
-          shareUrl: null,
-          shortUrl: null,
-          deploymentVersion: resolved.deploymentVersion,
-          organization,
-        },
-      };
-    }
-
-    const file = await set(privateArtifactRecord$, resolved.fileId, signal);
-    signal.throwIfAborted();
-    if (
-      !file ||
-      file.userId !== resolved.userId ||
-      file.orgId !== resolved.orgId ||
-      !file.isReady
-    ) {
-      return { status: "not_found" };
-    }
-    const [changed] = await set(writeDb$)
-      .update(artifacts)
-      .set({
-        ...audienceRoleChanges(args.visibility, args.audienceRole),
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(artifacts.id, resolved.artifactId),
-          isNull(artifacts.deletedAt),
-          args.expectedVisibility &&
-            eq(artifacts.visibility, args.expectedVisibility),
-          args.expectedPolicy &&
-            matchesChannelSharingPolicy(args.expectedPolicy),
-        ),
-      )
-      .returning({
-        visibility: artifacts.visibility,
-        role: currentAudienceRole(),
-      });
-    signal.throwIfAborted();
-    if (!changed) {
-      return {
-        status:
-          args.expectedVisibility || args.expectedPolicy
-            ? "conflict"
-            : "not_found",
-      };
-    }
-    const [ownerUrl, organization] = await Promise.all([
-      set(
+      visibility = "private";
+      url = resolved.ownerUrl;
+    } else {
+      const file = await set(ownedReadyFile$, resolved, signal);
+      if (!file) {
+        return { status: "not_found" };
+      }
+      const [changed] = await set(writeDb$)
+        .update(artifacts)
+        .set({
+          ...audienceRoleChanges(args.visibility, args.audienceRole),
+          updatedAt: nowDate(),
+        })
+        .where(
+          and(
+            eq(artifacts.id, resolved.artifactId),
+            isNull(artifacts.deletedAt),
+            args.expectedVisibility &&
+              eq(artifacts.visibility, args.expectedVisibility),
+            args.expectedPolicy &&
+              matchesChannelSharingPolicy(args.expectedPolicy),
+          ),
+        )
+        .returning({
+          visibility: artifacts.visibility,
+          role: currentAudienceRole(),
+        });
+      signal.throwIfAborted();
+      if (!changed) {
+        return {
+          status:
+            args.expectedVisibility || args.expectedPolicy
+              ? "conflict"
+              : "not_found",
+        };
+      }
+      visibility = changed.visibility;
+      role = changed.role;
+      url = await set(
         resolvePrivateArtifactUrl$,
         { id: file.id, filename: file.filename },
         signal,
-      ),
-      set(resolveOrganizationSummary$, resolved.orgId, signal),
-    ]);
-    signal.throwIfAborted();
+      );
+      signal.throwIfAborted();
+    }
+
+    const organization = await set(
+      resolveOrganizationSummary$,
+      resolved.orgId,
+      signal,
+    );
     return {
       status: "ok",
-      body: {
-        artifactId: resolved.artifactId,
-        kind: resolved.kind,
-        visibility: changed.visibility,
-        audienceRole: changed.role,
-        ownerUrl,
-        shareUrl: changed.visibility === "private" ? null : ownerUrl,
-        shortUrl: changed.visibility === "private" ? null : ownerUrl,
-        organization,
-      },
+      body: visibilityBody(resolved, visibility, url, organization, role),
     };
   },
 );
@@ -853,6 +782,24 @@ export const listArtifactShares$ = command(
         }
       }
     }
+    const invitations = await get(db$)
+      .select({
+        invitationId: artifactEmailInvitations.id,
+        email: artifactEmailInvitations.email,
+        role: artifactEmailInvitations.role,
+      })
+      .from(artifactEmailInvitations)
+      .where(
+        and(
+          eq(artifactEmailInvitations.artifactId, resolved.artifactId),
+          eq(artifactEmailInvitations.orgId, resolved.orgId),
+        ),
+      )
+      .orderBy(
+        asc(artifactEmailInvitations.createdAt),
+        asc(artifactEmailInvitations.id),
+      );
+    signal.throwIfAborted();
     return {
       shares: userShares.map((share) => {
         return {
@@ -863,11 +810,7 @@ export const listArtifactShares$ = command(
           hasWorkspaceEditorAccess: workspaceMembers.has(share.userId),
         };
       }),
-      invitations: await set(
-        listArtifactEmailInvitations$,
-        { artifactId: resolved.artifactId, orgId: resolved.orgId },
-        signal,
-      ),
+      invitations,
     };
   },
 );
@@ -931,17 +874,27 @@ interface ShareOptions {
   readonly expectedPolicy?: ChannelSharingPolicy;
 }
 
-function invitationGrantsQuery(
-  resolved: ResolvedArtifactAccessTarget,
-  args: ShareOptions,
-  recipients: ReturnType<typeof deduplicateShareRecipients>,
+function manageableNonPublicArtifactWhere(
+  resolved: OwnedArtifactOwner,
+  extra?: SQL,
 ) {
-  const allowed = and(
+  return and(
     eq(artifacts.id, resolved.artifactId),
     eq(artifacts.orgId, resolved.orgId),
     eq(artifacts.authorUserId, resolved.userId),
     isNull(artifacts.deletedAt),
     ne(artifacts.visibility, "public"),
+    extra,
+  );
+}
+
+function invitationGrantsQuery(
+  resolved: ResolvedArtifactAccessTarget,
+  args: ShareOptions,
+  recipients: ReturnType<typeof deduplicateShareRecipients>,
+) {
+  const allowed = manageableNonPublicArtifactWhere(
+    resolved,
     args.expectedPolicy && matchesChannelSharingPolicy(args.expectedPolicy),
   );
   // Match the claim path's write order: consume pending invitations before publishing grants.
@@ -986,14 +939,8 @@ const artifactInvitationContext$ = command(
     if (resolved.targetKind === "site") {
       resourceUrl = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
     } else {
-      const file = await set(privateArtifactRecord$, resolved.fileId, signal);
-      signal.throwIfAborted();
-      if (
-        !file ||
-        file.userId !== resolved.userId ||
-        file.orgId !== resolved.orgId ||
-        !file.isReady
-      ) {
+      const file = await set(ownedReadyFile$, resolved, signal);
+      if (!file) {
         return null;
       }
       resourceUrl = await set(
@@ -1082,11 +1029,7 @@ export const addArtifactShares$ = command(
     return {
       status: "ok" as const,
       grantedCount: grants.length,
-      roles: new Map(
-        grants.map((grant) => {
-          return [grant.user_id, grant.role] as const;
-        }),
-      ),
+      grants,
       invitations,
     };
   },
@@ -1111,12 +1054,13 @@ export const addArtifactShare$ = command(
         status: result.status === "self" ? "self" : "not_found",
       } as const;
     }
+    const [grant] = result.grants;
+    if (!grant || grant.user_id !== args.recipient.userId) {
+      throw new Error("Artifact grant does not match the requested recipient");
+    }
     return {
       status: "ok" as const,
-      share: {
-        ...args.recipient,
-        role: result.roles.get(args.recipient.userId),
-      },
+      share: { ...args.recipient, role: grant.role },
       invitation: result.invitations[0] ?? null,
     };
   },
@@ -1165,15 +1109,7 @@ export const addArtifactEmailInvitation$ = command(
               .as("created_at"),
           })
           .from(artifacts)
-          .where(
-            and(
-              eq(artifacts.id, resolved.artifactId),
-              eq(artifacts.orgId, args.orgId),
-              eq(artifacts.authorUserId, args.userId),
-              isNull(artifacts.deletedAt),
-              ne(artifacts.visibility, "public"),
-            ),
-          ),
+          .where(manageableNonPublicArtifactWhere(resolved)),
       )
       .onConflictDoUpdate({
         target: [
@@ -1212,34 +1148,6 @@ export const addArtifactEmailInvitation$ = command(
   },
 );
 
-const listArtifactEmailInvitations$ = command(
-  async (
-    { get },
-    args: { artifactId: string; orgId: string },
-    signal: AbortSignal,
-  ): Promise<ArtifactEmailInvitation[]> => {
-    const rows = await get(db$)
-      .select({
-        invitationId: artifactEmailInvitations.id,
-        email: artifactEmailInvitations.email,
-        role: artifactEmailInvitations.role,
-      })
-      .from(artifactEmailInvitations)
-      .where(
-        and(
-          eq(artifactEmailInvitations.artifactId, args.artifactId),
-          eq(artifactEmailInvitations.orgId, args.orgId),
-        ),
-      )
-      .orderBy(
-        asc(artifactEmailInvitations.createdAt),
-        asc(artifactEmailInvitations.id),
-      );
-    signal.throwIfAborted();
-    return rows;
-  },
-);
-
 export const changeArtifactEmailInvitation$ = command(
   async (
     { set },
@@ -1266,15 +1174,7 @@ export const changeArtifactEmailInvitation$ = command(
         db
           .select({ id: artifacts.id })
           .from(artifacts)
-          .where(
-            and(
-              eq(artifacts.id, resolved.artifactId),
-              eq(artifacts.orgId, args.orgId),
-              eq(artifacts.authorUserId, args.userId),
-              isNull(artifacts.deletedAt),
-              ne(artifacts.visibility, "public"),
-            ),
-          ),
+          .where(manageableNonPublicArtifactWhere(resolved)),
       ),
     );
     const [changed] = args.role
@@ -1292,6 +1192,50 @@ export const changeArtifactEmailInvitation$ = command(
   },
 );
 
+const mutateArtifactShare$ = command(
+  async (
+    { set },
+    args: OwnedArtifactOwner & {
+      readonly targetUserId: string;
+      readonly role?: ArtifactShareRole;
+    },
+    signal: AbortSignal,
+  ) => {
+    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
+    if (
+      !resolved ||
+      resolved.targetKind === "legacy-html-deployment" ||
+      resolved.currentVisibility === "public"
+    ) {
+      return null;
+    }
+    const db = set(writeDb$);
+    const condition = and(
+      eq(artifactShares.artifactId, resolved.artifactId),
+      eq(artifactShares.orgId, resolved.orgId),
+      eq(artifactShares.userId, args.targetUserId),
+      exists(
+        db
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .where(manageableNonPublicArtifactWhere(resolved)),
+      ),
+    );
+    const [share] = args.role
+      ? await db
+          .update(artifactShares)
+          .set({ role: args.role })
+          .where(condition)
+          .returning({ role: artifactShares.role })
+      : await db
+          .delete(artifactShares)
+          .where(condition)
+          .returning({ role: artifactShares.role });
+    signal.throwIfAborted();
+    return share ?? null;
+  },
+);
+
 export const changeArtifactShareRole$ = command(
   async (
     { set },
@@ -1301,37 +1245,7 @@ export const changeArtifactShareRole$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
-    if (!resolved || resolved.targetKind === "legacy-html-deployment") {
-      return null;
-    }
-    const db = set(writeDb$);
-    const manageable = db
-      .select({ id: artifacts.id })
-      .from(artifacts)
-      .where(
-        and(
-          eq(artifacts.id, resolved.artifactId),
-          eq(artifacts.authorUserId, args.userId),
-          eq(artifacts.orgId, args.orgId),
-          isNull(artifacts.deletedAt),
-          ne(artifacts.visibility, "public"),
-        ),
-      );
-    const [share] = await db
-      .update(artifactShares)
-      .set({ role: args.role })
-      .where(
-        and(
-          eq(artifactShares.artifactId, resolved.artifactId),
-          eq(artifactShares.orgId, args.orgId),
-          eq(artifactShares.userId, args.targetUserId),
-          exists(manageable),
-        ),
-      )
-      .returning({ role: artifactShares.role });
-    signal.throwIfAborted();
-    return share ?? null;
+    return await set(mutateArtifactShare$, args, signal);
   },
 );
 
@@ -1341,40 +1255,8 @@ export const removeArtifactShare$ = command(
     args: OwnedArtifactOwner & { readonly targetUserId: string },
     signal: AbortSignal,
   ): Promise<{ readonly removed: string } | null> => {
-    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
-    if (!resolved || resolved.targetKind === "legacy-html-deployment") {
-      return null;
-    }
-    if (resolved.currentVisibility === "public") {
-      return null;
-    }
-    const db = set(writeDb$);
-    const removed = await db
-      .delete(artifactShares)
-      .where(
-        and(
-          eq(artifactShares.artifactId, resolved.artifactId),
-          eq(artifactShares.orgId, resolved.orgId),
-          eq(artifactShares.userId, args.targetUserId),
-          exists(
-            db
-              .select({ id: artifacts.id })
-              .from(artifacts)
-              .where(
-                and(
-                  eq(artifacts.id, resolved.artifactId),
-                  eq(artifacts.orgId, resolved.orgId),
-                  eq(artifacts.authorUserId, resolved.userId),
-                  isNull(artifacts.deletedAt),
-                  ne(artifacts.visibility, "public"),
-                ),
-              ),
-          ),
-        ),
-      )
-      .returning({ userId: artifactShares.userId });
-    signal.throwIfAborted();
-
-    return removed.length > 0 ? { removed: args.targetUserId } : null;
+    return (await set(mutateArtifactShare$, args, signal))
+      ? { removed: args.targetUserId }
+      : null;
   },
 );

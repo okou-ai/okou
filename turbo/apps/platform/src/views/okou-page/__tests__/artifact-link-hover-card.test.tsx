@@ -145,7 +145,7 @@ test("artifact-link-hover-card-002 hovering another link keeps the open sidebar 
     },
   );
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares: [] });
+    return respond(200, { shares: [], invitations: [] });
   });
   serveReference(context, first);
   await hoverCardConversation({

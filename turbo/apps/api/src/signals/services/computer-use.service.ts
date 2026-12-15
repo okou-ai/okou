@@ -7,8 +7,10 @@ import {
   NODE_DELEGATE_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
+  NODE_TRICKLE_CAPABILITY,
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
+  NODE_SCREEN_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
@@ -177,17 +179,6 @@ function normalizeHostPermissions(
       },
     },
   };
-}
-
-// Standalone hosts advertised tunnel v2 before adding paired VNC in 1.9.0.
-export function supportsScreenSharing(
-  sessionId: string,
-  appVersion: string,
-): boolean {
-  return (
-    !isNodeHostSessionId(sessionId) ||
-    desktopVersionIsSupported(appVersion, "1.9.0")
-  );
 }
 
 function hostMinimumSupportedVersion(sessionId: string | null): string | null {
@@ -904,6 +895,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   return {
     ownerId: host.userId,
     managed,
+    trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
     webRtc:
       (!managed ||
         delegatedOwner ||
@@ -989,6 +981,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly webRtc: boolean;
+        readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
       }
@@ -1066,20 +1059,11 @@ export const resolveGrantedNodeAccess$ = command(
 
 function supportsBrowserService(
   host: ComputerUseHostRow,
-  params: {
-    remoteDesktop?: boolean;
-    terminal?: boolean;
-    requiredCapability: string;
-    services: readonly RemoteService[];
-  },
+  params: NodeAccessParams,
 ) {
   if (
-    params.remoteDesktop &&
-    (!host.sessionId || !supportsScreenSharing(host.sessionId, host.appVersion))
-  ) {
-    return false;
-  }
-  if (
+    (params.services.includes("desktop") &&
+      !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
     !host.supportedCapabilities.includes(params.requiredCapability) ||
     (params.terminal &&
       !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
@@ -1094,9 +1078,7 @@ function supportsBrowserService(
 export const resolveBrowserNodeAccess$ = command(
   async (
     { get, set },
-    params: NodeAccessParams & {
-      readonly remoteDesktop?: boolean;
-    },
+    params: NodeAccessParams,
     signal: AbortSignal,
   ): Promise<
     | {
@@ -1107,6 +1089,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly managed: boolean;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
+        readonly trickle: boolean;
       }
     | { readonly status: "not_found" }
     | { readonly status: "host_offline" }
@@ -1168,7 +1151,8 @@ export const resolveBrowserNodeAccess$ = command(
     const ownerSession =
       !transport.managed ||
       host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY) ||
-      params.terminal === true;
+      params.terminal === true ||
+      params.services.includes("desktop");
     return {
       status: "allowed",
       hostId: host.id,

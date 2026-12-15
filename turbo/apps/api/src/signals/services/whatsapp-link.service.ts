@@ -3,11 +3,54 @@ import {
   whatsappUserLinks,
 } from "@okouai/db/schema/whatsapp";
 import { command } from "ccstate";
-import { and, eq, getTableColumns, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, or, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import {
+  consumeActiveConnectionCodeSql,
+  existingPhoneLinkResult,
+  findUniqueActiveConnectionCode$,
+} from "./agentphone-link.service";
 import type { AgentPhoneUserLink } from "./agentphone-shared.service";
 import { whatsappEnabled$ } from "./whatsapp-config";
+
+const resolveWhatsappLinkConflict$ = command(
+  async (
+    { set },
+    args: {
+      readonly userId: string;
+      readonly orgId: string;
+      readonly phoneHandle: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "linked"; readonly userLink: AgentPhoneUserLink }
+    | {
+        readonly kind: "conflict";
+        readonly reason: "phone-handle-linked" | "org-linked" | "conflict";
+      }
+  > => {
+    const existing = await set(writeDb$)
+      .select()
+      .from(whatsappUserLinks)
+      .where(
+        or(
+          eq(whatsappUserLinks.phoneHandle, args.phoneHandle),
+          and(
+            eq(whatsappUserLinks.userId, args.userId),
+            eq(whatsappUserLinks.orgId, args.orgId),
+          ),
+        ),
+      )
+      .limit(2);
+    signal.throwIfAborted();
+    const resolved = existingPhoneLinkResult(existing, args, args.phoneHandle);
+    if (resolved && resolved.kind !== "invalid") {
+      return resolved;
+    }
+    return { kind: "conflict", reason: "org-linked" };
+  },
+);
 
 export const linkWhatsappIdentity$ = command(
   async (
@@ -24,49 +67,32 @@ export const linkWhatsappIdentity$ = command(
   > => {
     const db = set(writeDb$);
     const at = nowDate();
-    const codes = whatsappConnectionCodes;
-    const candidates = await db
-      .select()
-      .from(codes)
-      .where(
-        and(
-          eq(codes.codeHash, args.codeHash),
-          isNull(codes.consumedAt),
-          gt(codes.expiresAt, at),
-        ),
-      )
-      .limit(2);
-    signal.throwIfAborted();
-    const candidate = candidates[0];
+    const candidate = await set(
+      findUniqueActiveConnectionCode$,
+      { table: whatsappConnectionCodes, codeHash: args.codeHash, at },
+      signal,
+    );
     if (
-      candidates.length !== 1 ||
       !candidate ||
       !(await set(whatsappEnabled$, candidate.orgId, candidate.userId, signal))
     ) {
       return { kind: "invalid" };
     }
 
-    const consumed = db.$with("consumed_whatsapp_code").as(
-      db
-        .update(codes)
-        .set({
-          consumedAt: at,
-          consumedPhoneHandle: args.phoneHandle,
-          updatedAt: at,
-        })
-        .where(
-          and(
-            eq(codes.id, candidate.id),
-            eq(codes.codeHash, args.codeHash),
-            isNull(codes.consumedAt),
-            gt(codes.expiresAt, at),
-            sql`(SELECT count(*) FROM (SELECT 1 FROM ${codes} AS active_code
-      WHERE active_code.code_hash = ${args.codeHash} AND active_code.consumed_at IS NULL
-      AND active_code.expires_at > ${sql.param(at, codes.expiresAt)} LIMIT 2) AS matching) = 1`,
-          ),
-        )
-        .returning({ userId: codes.userId, orgId: codes.orgId }),
-    );
+    const consumed = db
+      .$with("consumed_whatsapp_code", {
+        orgId: whatsappConnectionCodes.orgId,
+        userId: whatsappConnectionCodes.userId,
+      })
+      .as(
+        consumeActiveConnectionCodeSql({
+          table: whatsappConnectionCodes,
+          candidate,
+          codeHash: args.codeHash,
+          phoneHandle: args.phoneHandle,
+          at,
+        }),
+      );
     const links = whatsappUserLinks;
     const inserted = db.$with("inserted_whatsapp_link", getTableColumns(links))
       .as(sql`
@@ -97,38 +123,11 @@ export const linkWhatsappIdentity$ = command(
     if (published.link) {
       return { kind: "linked", userLink: published.link };
     }
-    const existing = await db
-      .select()
-      .from(links)
-      .where(
-        or(
-          eq(links.phoneHandle, args.phoneHandle),
-          and(
-            eq(links.userId, candidate.userId),
-            eq(links.orgId, candidate.orgId),
-          ),
-        ),
-      )
-      .limit(2);
-    signal.throwIfAborted();
-    const same = existing.find((link) => {
-      return (
-        link.phoneHandle === args.phoneHandle &&
-        link.userId === candidate.userId &&
-        link.orgId === candidate.orgId
-      );
-    });
-    if (same) {
-      return { kind: "linked", userLink: same };
-    }
-    return {
-      kind: "conflict",
-      reason: existing.some((link) => {
-        return link.phoneHandle === args.phoneHandle;
-      })
-        ? "phone-handle-linked"
-        : "org-linked",
-    };
+    return await set(
+      resolveWhatsappLinkConflict$,
+      { ...candidate, phoneHandle: args.phoneHandle },
+      signal,
+    );
   },
 );
 
@@ -143,10 +142,8 @@ export const connectWhatsappIdentity$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const links = whatsappUserLinks;
-    const db = set(writeDb$);
-    const [inserted] = await db
-      .insert(links)
+    const [inserted] = await set(writeDb$)
+      .insert(whatsappUserLinks)
       .values(args)
       .onConflictDoNothing()
       .returning();
@@ -154,34 +151,6 @@ export const connectWhatsappIdentity$ = command(
     if (inserted) {
       return { kind: "linked" as const, userLink: inserted };
     }
-    const existing = await db
-      .select()
-      .from(links)
-      .where(
-        or(
-          eq(links.phoneHandle, args.phoneHandle),
-          and(eq(links.userId, args.userId), eq(links.orgId, args.orgId)),
-        ),
-      )
-      .limit(2);
-    signal.throwIfAborted();
-    const same = existing.find((link) => {
-      return (
-        link.phoneHandle === args.phoneHandle &&
-        link.userId === args.userId &&
-        link.orgId === args.orgId
-      );
-    });
-    if (same) {
-      return { kind: "linked" as const, userLink: same };
-    }
-    return {
-      kind: "conflict" as const,
-      reason: existing.some((link) => {
-        return link.phoneHandle === args.phoneHandle;
-      })
-        ? ("phone-handle-linked" as const)
-        : ("org-linked" as const),
-    };
+    return await set(resolveWhatsappLinkConflict$, args, signal);
   },
 );

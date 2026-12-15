@@ -14,6 +14,7 @@ import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPa
 import ai.okou.android.api.generated.UpdateDefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.UserModels
 import ai.okou.android.api.generated.UserModelsModelsItemAvailability
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.api.generated.UserModelsModelsItemTiersItem
 import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.api.generated.UserModelsPreferenceServiceTier
@@ -53,6 +54,7 @@ internal data class DefaultModelChoice(
     val fastMultiplier: Double?,
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
+    val provider: UserModelsModelsItemProvider = UserModelsModelsItemProvider.BUILT_IN,
 )
 
 internal data class DefaultModelOptions(
@@ -116,6 +118,7 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 fastMultiplier,
                 supportsUltrafast = UserModelsModelsItemTiersItem.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
+                provider = model.provider,
             )
         }
     return DefaultModelOptions(choices)

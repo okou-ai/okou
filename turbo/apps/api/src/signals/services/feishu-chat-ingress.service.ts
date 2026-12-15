@@ -10,8 +10,6 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { writeDb$ } from "../external/db";
 import { command } from "ccstate";
-import { randomUUID } from "node:crypto";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
   int,
   object,
@@ -23,9 +21,8 @@ import {
 } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
-  integrationChatThreadInsertFromRouteSql,
-  integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  createEnsureIntegrationChatThreadRoute,
+  requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 
@@ -88,119 +85,88 @@ const routeResultSchema = object({
   chatThreadId: uuid(),
 });
 
-/**
- * The unique route and its new thread/event commit in this command alone.
- * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
- * reads the committed winner once. The thread row is inserted by the same
- * statement only when the route insert wins.
- */
-export const ensureFeishuChatThreadRoute$ = command(
-  async (
-    { set },
-    args: FeishuChatThreadRouteKey & IntegrationChatThreadCreation,
-    signal: AbortSignal,
-  ): Promise<FeishuChatThreadRouteBinding> => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    const candidateId = randomUUID();
-    const db = set(writeDb$);
-    let [route] = await db
+type FeishuRouteArgs = FeishuChatThreadRouteKey & IntegrationChatThreadCreation;
+
+const readFeishuRoute$ = command(
+  async ({ set }, args: FeishuRouteArgs, signal: AbortSignal) => {
+    const [route] = await set(writeDb$)
       .select(ROUTE_COLUMNS)
       .from(feishuChatThreadRoutes)
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (!route) {
-      const thread = integrationChatThreadValues(args, candidateId, defaults);
-      const routeInsert = db
-        .insert(feishuChatThreadRoutes)
-        .values({
-          connectionId: args.connectionId,
-          chatId: args.chatId,
-          threadId: args.threadId,
-          userId: args.userId,
-          chatThreadId: thread.id,
-          createdAt: args.currentTime,
-        })
-        .onConflictDoNothing({
-          target: [
-            feishuChatThreadRoutes.connectionId,
-            feishuChatThreadRoutes.chatId,
-            feishuChatThreadRoutes.threadId,
-            feishuChatThreadRoutes.userId,
-          ],
-        })
-        .returning(ROUTE_COLUMNS);
-      const insertedRoute = db.$with("inserted_feishu_route").as(routeInsert);
-      // The event and sequence must consume the actual inserted thread, since
-      // the statement snapshot cannot read a new row from the base table.
-      const insertedThread = sql`${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)} RETURNING id`;
-      const [inserted] = parseRawRows(
-        routeResultSchema,
-        await db.execute(
-          integrationThreadCreatedEventSql(args.orgId, thread, {
-            cte: sql`inserted_feishu_route AS (${routeInsert.getSQL()}),
-            inserted_feishu_thread AS (${insertedThread})`,
-            gate: sql`EXISTS (SELECT 1 FROM inserted_feishu_thread)`,
-
-            result: sql`SELECT id, connection_id AS "connectionId",
-            chat_id AS "chatId", thread_id AS "threadId", user_id AS "userId",
-            chat_thread_id AS "chatThreadId" FROM inserted_feishu_route`,
-          }),
-        ),
-      );
-      signal.throwIfAborted();
-      if (inserted) {
-        return inserted;
-      }
-      // ON CONFLICT waited for the winner's commit; use a new statement
-      // snapshot to read it once, preserving the unjoined route lookup.
-      [route] = await db
-        .select(ROUTE_COLUMNS)
-        .from(feishuChatThreadRoutes)
-        .where(routeWhere(args))
-        .limit(1);
-      if (signal.aborted) {
-        // Preserve the original missing-winner error before cancellation.
-        if (route) {
-          signal.throwIfAborted();
-        }
-      }
-      if (!route) {
-        throw new Error(
-          "Failed to resolve Feishu chat thread route after conflict",
-        );
-      }
-    }
-    // Both an existing route and a fresh winner follow the latest DM chat
-    // through the original conditional update pinned to id and route key.
-    if (
-      args.threadId === INTEGRATION_DM_SESSION_KEY &&
-      route.chatId !== args.chatId
-    ) {
-      const [updated] = await db
-        .update(feishuChatThreadRoutes)
-        .set({ chatId: args.chatId })
-        .where(and(eq(feishuChatThreadRoutes.id, route.id), routeWhere(args)))
-        .returning({ chatId: feishuChatThreadRoutes.chatId });
-      if (signal.aborted) {
-        // Preserve the original zero-update error before cancellation.
-        if (updated) {
-          signal.throwIfAborted();
-        }
-      }
-      if (!updated) {
-        throw new Error("Failed to update Feishu DM route destination");
-      }
-      route = { ...route, ...updated };
-    }
-    signal.throwIfAborted();
     return route;
   },
 );
+
+const insertFeishuRouteSql$ = command(
+  ({ set }, args: FeishuRouteArgs, chatThreadId: string) => {
+    return set(writeDb$)
+      .insert(feishuChatThreadRoutes)
+      .values({
+        connectionId: args.connectionId,
+        chatId: args.chatId,
+        threadId: args.threadId,
+        userId: args.userId,
+        chatThreadId,
+        createdAt: args.currentTime,
+      })
+      .onConflictDoNothing({
+        target: [
+          feishuChatThreadRoutes.connectionId,
+          feishuChatThreadRoutes.chatId,
+          feishuChatThreadRoutes.threadId,
+          feishuChatThreadRoutes.userId,
+        ],
+      })
+      .returning(ROUTE_COLUMNS)
+      .getSQL();
+  },
+);
+
+const syncFeishuDmDestination$ = command(
+  async (
+    { set },
+    route: FeishuChatThreadRouteBinding,
+    args: FeishuRouteArgs,
+    signal: AbortSignal,
+  ): Promise<FeishuChatThreadRouteBinding> => {
+    if (
+      args.threadId !== INTEGRATION_DM_SESSION_KEY ||
+      route.chatId === args.chatId
+    ) {
+      return route;
+    }
+    const updated = requiredRouteRow(
+      await set(writeDb$)
+        .update(feishuChatThreadRoutes)
+        .set({ chatId: args.chatId })
+        .where(and(eq(feishuChatThreadRoutes.id, route.id), routeWhere(args)))
+        .returning({ chatId: feishuChatThreadRoutes.chatId }),
+      "Failed to update Feishu DM route destination",
+    );
+    signal.throwIfAborted();
+    return { ...route, ...updated };
+  },
+);
+
+export const ensureFeishuChatThreadRoute$ =
+  createEnsureIntegrationChatThreadRoute<
+    FeishuRouteArgs,
+    FeishuChatThreadRouteBinding
+  >({
+    routeCteName: "inserted_feishu_route",
+    threadCteName: "inserted_feishu_thread",
+    resultSql: sql`SELECT id, connection_id AS "connectionId",
+      chat_id AS "chatId", thread_id AS "threadId", user_id AS "userId",
+      chat_thread_id AS "chatThreadId" FROM inserted_feishu_route`,
+    schema: routeResultSchema,
+    conflictErrorMessage:
+      "Failed to resolve Feishu chat thread route after conflict",
+    readRoute$: readFeishuRoute$,
+    routeInsertSql$: insertFeishuRouteSql$,
+    syncRoute$: syncFeishuDmDestination$,
+  });
 
 interface FeishuChatIngressAdmission {
   readonly id: string;

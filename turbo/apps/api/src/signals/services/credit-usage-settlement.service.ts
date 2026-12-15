@@ -1,11 +1,5 @@
-import {
-  OrgCreditExpirationConflict,
-  orgCreditExpirationOutcome as expirationOutcome,
-  orgCreditExpirationOutcomeRow as expRow,
-  orgCreditExpirationSql as expSql,
-  pendingOrgCreditExpirationQuery,
-  requireCompleteOrgCreditExpiration,
-} from "./org-credit-expiration";
+import { OrgCreditExpirationConflict } from "./org-credit-expiration";
+import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 import {
   usageCashQueries,
   usageCashExpiryLotsQuery,
@@ -151,17 +145,7 @@ const commitUsageBatch$ = command(
       if (deduction.sharedCredits > 0) {
         // Cash writers acquire the wallet before grant/expiry-lot locks.
         await tx.select().from(cash.wallet);
-        const rows = parseRows(expRow, await tx.execute(expSql(orgId, at)));
-        const outcome = expirationOutcome(rows);
-        // A later statement snapshot distinguishes remaining expired lots
-        // from a concurrent clear or extension that completed expiration.
-        const [remaining] =
-          outcome.cleared === outcome.expected
-            ? []
-            : await tx
-                .select()
-                .from(pendingOrgCreditExpirationQuery(orgId, at));
-        requireCompleteOrgCreditExpiration(orgId, outcome, remaining);
+        await expireOrgCreditsInTx(tx, orgId, at);
       }
       requirePackDebt(
         parseRows(debtRow, await tx.execute(packDebtSql({ orgId }, at))),

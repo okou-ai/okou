@@ -18,11 +18,10 @@ import {
   type SlackArtifactShareState,
 } from "../../lib/slack-artifact-sharing";
 import {
-  alreadySharedNotice,
-  sharingResultAfterRetry,
+  channelSharingNotice,
   type ChannelSharingResult,
-  type ChannelSharingQuota,
 } from "./artifact-channel-policy";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { db$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
@@ -30,7 +29,6 @@ import { slackArtifactPreviewBlocks } from "../../lib/slack-artifact-preview";
 import {
   createSlackClient,
   unfurlSlackLinks,
-  type SlackUserInfo,
 } from "../external/slack-message-client";
 import {
   artifactChannelMemberAccess$,
@@ -38,8 +36,8 @@ import {
   type ArtifactChannelRecipient,
 } from "./artifact-channel-access.service";
 import {
+  applyChannelSharingAction$,
   grantArtifactChannelMembers$,
-  shareArtifactWithAudience$,
 } from "./artifact-channel-grants.service";
 import { artifactChannelPreview$ } from "./artifact-channel-preview.service";
 import { slackPreviewImageUrl } from "./slack-preview-image.service";
@@ -60,9 +58,22 @@ interface SlackActor {
 
 const slackActor$ = command(
   async ({ get }, actor: SlackActor, signal: AbortSignal) => {
-    const [connection] = await get(db$)
-      .select()
+    const [row] = await get(db$)
+      .select({
+        userId: slackOrgConnections.userId,
+        orgId: slackOrgInstallations.orgId,
+        botScopes: slackOrgInstallations.botScopes,
+        encryptedBotToken: slackOrgInstallations.encryptedBotToken,
+        installedByUserId: slackOrgInstallations.installedByUserId,
+      })
       .from(slackOrgConnections)
+      .innerJoin(
+        slackOrgInstallations,
+        eq(
+          slackOrgInstallations.slackWorkspaceId,
+          slackOrgConnections.slackWorkspaceId,
+        ),
+      )
       .where(
         and(
           eq(slackOrgConnections.slackWorkspaceId, actor.workspaceId),
@@ -71,23 +82,14 @@ const slackActor$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!connection) {
+    if (!row?.orgId || !row.botScopes) {
       return null;
     }
-    const user = await findClerkUser(get(clerk$), connection.userId, signal);
+    const user = await findClerkUser(get(clerk$), row.userId, signal);
     if (!user || user.banned) {
       return null;
     }
-    const [installation] = await get(db$)
-      .select()
-      .from(slackOrgInstallations)
-      .where(eq(slackOrgInstallations.slackWorkspaceId, actor.workspaceId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation?.orgId || !installation.botScopes) {
-      return null;
-    }
-    const scopes = array(string()).parse(JSON.parse(installation.botScopes));
+    const scopes = array(string()).parse(JSON.parse(row.botScopes));
     if (
       ![
         "chat:write",
@@ -101,16 +103,13 @@ const slackActor$ = command(
     ) {
       return null;
     }
-    const token = await decryptPersistentSecretValue(
-      installation.encryptedBotToken,
-      {
-        orgId: installation.orgId,
-        userId: installation.installedByUserId ?? undefined,
-      },
-    );
+    const token = await decryptPersistentSecretValue(row.encryptedBotToken, {
+      orgId: row.orgId,
+      userId: row.installedByUserId ?? undefined,
+    });
     signal.throwIfAborted();
     return {
-      userId: connection.userId,
+      userId: row.userId,
       botToken: token,
       canUnfurl:
         scopes.includes("links:read") && scopes.includes("links:write"),
@@ -127,38 +126,6 @@ interface ChannelCoverage {
   readonly complete: boolean;
   readonly senderIsMember: boolean;
 }
-
-const channelMemberAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly resource: ChannelSharingResource;
-      readonly workspaceId: string;
-      readonly slackUserId: string;
-      readonly profile: SlackUserInfo | undefined;
-      readonly userId: string | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<ChannelMemberAccess> => {
-    const profile = args.profile;
-    if (!profile) {
-      return { kind: "unknown", memberId: args.slackUserId };
-    }
-    if (profile.deleted || profile.isBot) {
-      return { kind: "covered" };
-    }
-    return await set(
-      artifactChannelMemberAccess$,
-      {
-        resource: args.resource,
-        memberId: args.slackUserId,
-        userId: profile.teamId === args.workspaceId ? args.userId : undefined,
-        email: profile.email,
-      },
-      signal,
-    );
-  },
-);
 
 /** Inspect access without claiming invitations or changing any grants. */
 const channelCoverage$ = command(
@@ -178,23 +145,13 @@ const channelCoverage$ = command(
       client.fetchConversationMembers(args.channelId),
       signal,
     );
-    if (!listed.ok) {
+    if (!listed.ok || !listed.value.includes(args.slackUserId)) {
       return {
         recipients: [],
         unresolved: [],
         unconfirmed: 0,
         pendingInvitations: 0,
-        complete: false,
-        senderIsMember: false,
-      };
-    }
-    if (!listed.value.includes(args.slackUserId)) {
-      return {
-        recipients: [],
-        unresolved: [],
-        unconfirmed: 0,
-        pendingInvitations: 0,
-        complete: true,
+        complete: listed.ok,
         senderIsMember: false,
       };
     }
@@ -219,55 +176,61 @@ const channelCoverage$ = command(
     const members = listed.value.filter((id) => {
       return id !== args.slackUserId;
     });
+    const access = await mapConcurrent(
+      members,
+      10,
+      async (slackUserId): Promise<ChannelMemberAccess> => {
+        const profile = await settle(
+          client.fetchUserIdentity(slackUserId),
+          signal,
+        );
+        if (!profile.ok || !profile.value) {
+          return { kind: "unknown", memberId: slackUserId };
+        }
+        if (profile.value.deleted || profile.value.isBot) {
+          return { kind: "covered" };
+        }
+        const result = await settle(
+          set(
+            artifactChannelMemberAccess$,
+            {
+              resource: args.resource,
+              memberId: slackUserId,
+              userId:
+                profile.value.teamId === args.workspaceId
+                  ? accounts.get(slackUserId)
+                  : undefined,
+              email: profile.value.email,
+            },
+            signal,
+          ),
+          signal,
+        );
+        return result.ok
+          ? result.value
+          : { kind: "unknown", memberId: slackUserId };
+      },
+    );
+    signal.throwIfAborted();
     const recipients: ArtifactChannelRecipient[] = [];
     const unresolved: string[] = [];
     const seen = new Set<string>();
     let unconfirmed = 0;
     let pendingInvitations = 0;
-    for (let offset = 0; offset < members.length; offset += 10) {
-      const access = await Promise.all(
-        members
-          .slice(offset, offset + 10)
-          .map(async (slackUserId): Promise<ChannelMemberAccess> => {
-            const profile = await settle(
-              client.fetchUserIdentity(slackUserId),
-              signal,
-            );
-            const result = await settle(
-              set(
-                channelMemberAccess$,
-                {
-                  resource: args.resource,
-                  workspaceId: args.workspaceId,
-                  slackUserId,
-                  userId: accounts.get(slackUserId),
-                  profile: profile.ok ? profile.value : undefined,
-                },
-                signal,
-              ),
-              signal,
-            );
-            return result.ok
-              ? result.value
-              : { kind: "unknown", memberId: slackUserId };
-          }),
-      );
-      signal.throwIfAborted();
-      for (const member of access) {
-        if (member.kind === "invited") {
-          pendingInvitations++;
-        }
-        if (member.kind === "unknown") {
-          unresolved.push(member.memberId);
-        }
-        if (member.kind !== "recipient" || seen.has(member.value.email)) {
-          continue;
-        }
-        seen.add(member.value.email);
-        recipients.push(member.value);
-        if (!member.value.recipient) {
-          unconfirmed++;
-        }
+    for (const member of access) {
+      if (member.kind === "invited") {
+        pendingInvitations++;
+      }
+      if (member.kind === "unknown") {
+        unresolved.push(member.memberId);
+      }
+      if (member.kind !== "recipient" || seen.has(member.value.email)) {
+        continue;
+      }
+      seen.add(member.value.email);
+      recipients.push(member.value);
+      if (!member.value.recipient) {
+        unconfirmed++;
       }
     }
     return {
@@ -510,138 +473,91 @@ export type SlackArtifactShareInteraction = Extract<
   { kind: "action" }
 >;
 
-const shareSlackChannelMembers$ = command(
-  async (
-    { set },
-    args: {
-      readonly resource: ChannelSharingResource;
-      readonly coverage: ChannelCoverage;
-      readonly quota: ChannelSharingQuota;
-    },
-    signal: AbortSignal,
-  ): Promise<ChannelSharingResult | "conflict"> => {
-    const shared = await set(
-      grantArtifactChannelMembers$,
-      {
-        resource: args.resource,
-        recipients: args.coverage.recipients,
-        unresolved: args.coverage.unresolved,
-        quota: args.quota,
-      },
-      signal,
-    );
-    if (shared.status === "conflict") {
-      return "conflict";
-    }
-    const { processed, unresolved, remaining, invitations } = shared;
-    const text = [
-      `Access granted or invitations created for ${processed} current channel ${processed === 1 ? "member" : "members"}.`,
-      ...(unresolved.length
-        ? [
-            `Could not finish sharing with: ${unresolved
-              .map((id) => {
-                return `<@${id}>`;
-              })
-              .join(", ")}.`,
-          ]
-        : []),
-      ...(remaining > 0
-        ? [
-            `The sharing limit was reached with ${remaining} remaining. Share the link again later to finish those invitations.`,
-          ]
-        : []),
-      ...(!processed && !unresolved.length && remaining === 0
-        ? ["All current members already have access or an invitation."]
-        : []),
-      "Later channel joins and departures do not change these grants.",
-    ].join("\n");
-    return { text, invitations, refresh: true };
-  },
-);
-
-const slackSharingContext$ = command(
-  async ({ set }, state: SlackArtifactShareState, signal: AbortSignal) => {
-    const actor = await set(slackActor$, state, signal);
-    const resource =
-      actor?.userId === state.userId
-        ? await set(channelSharingResource$, state, signal)
-        : null;
-    return actor && resource?.orgId === state.orgId
-      ? { resource, botToken: actor.botToken }
-      : null;
-  },
-);
-
-const applyCurrentSlackSharing$ = command(
-  async (
-    { set },
-    input: SlackArtifactShareInteraction,
-    quota: ChannelSharingQuota,
-    signal: AbortSignal,
-  ): Promise<ChannelSharingResult | "conflict"> => {
-    const context = await set(slackSharingContext$, input.state, signal);
-    if (!context) {
-      return {
-        text: "You cannot change access to this link. This sharing action is no longer available.",
-        invitations: [],
-        refresh: false,
-      };
-    }
-    const resource = context.resource;
-    const alreadyShared = alreadySharedNotice(
-      resource.audience,
-      input.action === SLACK_ARTIFACT_SHARE_ACTIONS.organization,
-    );
-    if (alreadyShared) {
-      return { text: alreadyShared, invitations: [], refresh: true };
-    }
-    if (input.action !== SLACK_ARTIFACT_SHARE_ACTIONS.channel) {
-      const audience =
-        input.action === SLACK_ARTIFACT_SHARE_ACTIONS.organization
+export const applySlackArtifactChannelSharing$ = command(
+  ({ set }, input: SlackArtifactShareInteraction, signal: AbortSignal) => {
+    let botToken = "";
+    const audience =
+      input.action === SLACK_ARTIFACT_SHARE_ACTIONS.channel
+        ? "channel"
+        : input.action === SLACK_ARTIFACT_SHARE_ACTIONS.organization
           ? "organization"
           : "public";
-      return set(shareArtifactWithAudience$, resource, audience, signal);
-    }
-    const coverage = await set(
-      channelCoverage$,
-      { ...input.state, ...context },
-      signal,
-    );
-    if (!coverage.complete || !coverage.senderIsMember) {
-      return {
-        text: "The current channel members could not be verified. No access changes were made.",
-        invitations: [],
-        refresh: false,
-      };
-    }
-    if (everyoneCanView(coverage)) {
-      return {
-        text: "All current channel members already have access.",
-        invitations: [],
-        refresh: true,
-      };
-    }
     return set(
-      shareSlackChannelMembers$,
-      { resource, coverage, quota },
+      applyChannelSharingAction$,
+      {
+        audience,
+        refreshOnAlreadyShared: true,
+        loadResource: async () => {
+          const actor = await set(slackActor$, input.state, signal);
+          const resource =
+            actor?.userId === input.state.userId
+              ? await set(channelSharingResource$, input.state, signal)
+              : null;
+          if (!actor || resource?.orgId !== input.state.orgId) {
+            return null;
+          }
+          botToken = actor.botToken;
+          return resource;
+        },
+        shareChannel: async (
+          resource,
+          quota,
+        ): Promise<ChannelSharingResult | "conflict"> => {
+          const coverage = await set(
+            channelCoverage$,
+            { ...input.state, resource, botToken },
+            signal,
+          );
+          if (!coverage.complete || !coverage.senderIsMember) {
+            return channelSharingNotice(
+              "The current channel members could not be verified. No access changes were made.",
+            );
+          }
+          if (everyoneCanView(coverage)) {
+            return channelSharingNotice(
+              "All current channel members already have access.",
+              true,
+            );
+          }
+          const shared = await set(
+            grantArtifactChannelMembers$,
+            {
+              resource,
+              recipients: coverage.recipients,
+              unresolved: coverage.unresolved,
+              quota,
+            },
+            signal,
+          );
+          if (shared.status === "conflict") {
+            return "conflict";
+          }
+          const { processed, unresolved, remaining, invitations } = shared;
+          const text = [
+            `Access granted or invitations created for ${processed} current channel ${processed === 1 ? "member" : "members"}.`,
+            ...(unresolved.length
+              ? [
+                  `Could not finish sharing with: ${unresolved
+                    .map((id) => {
+                      return `<@${id}>`;
+                    })
+                    .join(", ")}.`,
+                ]
+              : []),
+            ...(remaining > 0
+              ? [
+                  `The sharing limit was reached with ${remaining} remaining. Share the link again later to finish those invitations.`,
+                ]
+              : []),
+            ...(!processed && !unresolved.length && remaining === 0
+              ? ["All current members already have access or an invitation."]
+              : []),
+            "Later channel joins and departures do not change these grants.",
+          ].join("\n");
+          return { text, invitations, refresh: true };
+        },
+      },
       signal,
-    );
-  },
-);
-
-export const applySlackArtifactChannelSharing$ = command(
-  async (
-    { set },
-    input: SlackArtifactShareInteraction,
-    signal: AbortSignal,
-  ) => {
-    const quota: ChannelSharingQuota = new Map();
-    const result = await set(applyCurrentSlackSharing$, input, quota, signal);
-    if (result !== "conflict") {
-      return result;
-    }
-    return sharingResultAfterRetry(
-      await set(applyCurrentSlackSharing$, input, quota, signal),
     );
   },
 );

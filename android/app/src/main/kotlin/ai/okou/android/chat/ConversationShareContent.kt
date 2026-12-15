@@ -43,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -294,13 +293,15 @@ internal fun ConversationShareChrome(
     conversationId: String?,
     sharing: Boolean,
     alignment: Alignment,
+    transitionKey: Any? = conversationId,
     content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
     val reducedMotion = rememberReducedMotion()
+    val activeSharing = sharing && conversationId != null
     val transition =
-        key(conversationId, viewport, reducedMotion) {
-            updateTransition(sharing, label = "Conversation share selection")
+        key(transitionKey, viewport, reducedMotion) {
+            updateTransition(activeSharing, label = "Conversation share selection")
         }
     LiveTransitionContent(
         transition,
@@ -309,7 +310,6 @@ internal fun ConversationShareChrome(
         exitMillis = OkouMotion.Short3,
         contentAlignment = alignment,
         fillMaxSize = false,
-        enabled = conversationId != null,
         content = content,
     )
 }
@@ -398,6 +398,8 @@ internal fun ConversationShareSheet(
             else -> actionLabels.first()
         }
     SettingsSheet(
+        page = panel,
+        pageDepth = { if (it == ConversationSharePanel.Access) 1 else 0 },
         title =
             stringResource(
                 when (panel) {
@@ -413,12 +415,11 @@ internal fun ConversationShareSheet(
         onBack = back,
         dismissible = !busy,
         fullScreenInShortWindow = true,
-        contentKey = panel,
         animateSize = true,
-        navigationDepth = if (panel == ConversationSharePanel.Access) 1 else 0,
-        scroll =
-            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
-            else SettingsSheetScroll.Body,
+        pageScroll = {
+            if (it == ConversationSharePanel.Review) SettingsSheetScroll.None
+            else SettingsSheetScroll.Body
+        },
         pinActions = true,
         backFocus = panelFocus,
         modifier = Modifier.testTag("conversation_share_panel"),
@@ -448,8 +449,8 @@ internal fun ConversationShareSheet(
                         },
             )
         },
-    ) {
-        when (panel) {
+    ) { entryPanel ->
+        when (entryPanel) {
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
@@ -489,7 +490,7 @@ internal fun ConversationShareSheet(
                 }
             }
             ConversationSharePanel.Link -> {
-                LaunchedEffect(busy) {
+                LaunchedWhenInteractive(busy) {
                     if (!busy && inputMode.inputMode == InputMode.Keyboard)
                         panelFocus.requestFocus()
                 }

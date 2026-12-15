@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LivePageHost
@@ -29,7 +28,6 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -55,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -65,36 +64,37 @@ internal fun ChatArtifactLinkPreview(
     onClose: () -> Unit,
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ConversationLink.Chat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
-    val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
+    val initialMode =
+        remember(model, link, threadId) {
+            model.knownArtifactKind(link, threadId)?.previewMode() ?: ArtifactPreviewMode.Standard
+        }
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, link) {
-        model.select(link)
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, link, threadId) {
+            model.select(link, sourceChatId = threadId)
+            model.setActive(true, showCatalog = false)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
-            state,
-            page,
-            link,
-            wide,
-            saveLauncher,
-            onClose,
-            R.string.back,
+            page = page,
+            selectedId = link,
+            wide = wide,
+            saveLauncher = saveLauncher,
+            onBack = onClose,
+            backLabel = R.string.back,
             threads = threads,
             onSource = onSource,
-            openingIsImage = initialKind == ArtifactKind.Image,
-            openingIsVideo = initialKind == ArtifactKind.Video,
-            openingIsPdf = initialKind == ArtifactKind.Pdf,
+            openingMode = initialMode,
         )
     }
 }
@@ -109,22 +109,18 @@ internal fun ChatArtifactResources(
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
     threads: List<ConfirmedChat>,
-    onSource: (ConfirmedChat) -> Unit,
+    onSource: (ConversationLink.Chat) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
     viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
 ) {
-    val current by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
-    val state =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || current.query == query,
-            current,
-        )
+    val state by
+        remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
     val inputMode = LocalInputModeManager.current
@@ -154,12 +150,14 @@ internal fun ChatArtifactResources(
             model.showArtifactVisit(null)
         }
     }
-    InteractiveLifecycleStartEffect(model, threadId) {
-        model.setActive(true, query)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, threadId) {
+            model.setActive(true, query)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
-    LaunchedWhenInteractive(model, selected, gallery) {
-        if (gallery == null) model.select(selected)
+    LaunchedWhenInteractive(model, selected, gallery, threadId) {
+        if (gallery == null) model.select(selected, sourceChatId = threadId)
     }
     LaunchedWhenInteractive(model, threadId, workflowIds) {
         model.relatedWorkflowIds(threadId, workflowIds)
@@ -204,9 +202,10 @@ internal fun ChatArtifactResources(
             selected != null ->
                 ResourcesPage.Preview(
                     selected,
-                    opensImage = opening?.isImage ?: (gallery?.opensImage == true),
-                    opensVideo = opening?.isVideo == true,
-                    opensPdf = opening?.isPdf == true,
+                    openingMode =
+                        opening?.mode
+                            ?: if (gallery?.opensImage == true) ArtifactPreviewMode.Image
+                            else ArtifactPreviewMode.Standard,
                 )
             else -> ResourcesPage.List
         }
@@ -225,9 +224,15 @@ internal fun ChatArtifactResources(
         transition = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->
-                    artifactPreviewTransition(WorkspacePageDirection.Push, to.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Push,
+                        to.openingMode == ArtifactPreviewMode.Image,
+                    )
                 from is ResourcesPage.Preview && to == ResourcesPage.List ->
-                    artifactPreviewTransition(WorkspacePageDirection.Pop, from.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Pop,
+                        from.openingMode == ArtifactPreviewMode.Image,
+                    )
                 else -> null
             }
         },
@@ -244,19 +249,16 @@ internal fun ChatArtifactResources(
             is ResourcesPage.Preview ->
                 ArtifactSelectionPreview(
                     model,
-                    state,
-                    page,
-                    entry.id,
-                    wide,
-                    saveLauncher,
-                    ::back,
-                    R.string.chat_resources_back,
+                    page = page,
+                    selectedId = entry.id,
+                    wide = wide,
+                    saveLauncher = saveLauncher,
+                    onBack = ::back,
+                    backLabel = R.string.chat_resources_back,
                     threads = threads,
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
-                    openingIsImage = entry.opensImage,
-                    openingIsVideo = entry.opensVideo,
-                    openingIsPdf = entry.opensPdf,
+                    openingMode = entry.openingMode,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -284,9 +286,7 @@ private sealed interface ResourcesPage {
 
     data class Preview(
         val id: String,
-        val opensImage: Boolean,
-        val opensVideo: Boolean = false,
-        val opensPdf: Boolean = false,
+        val openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
@@ -478,12 +478,19 @@ private fun ChatResourcesList(
                         val stillPresent =
                             when {
                                 key.startsWith("workflow:") ->
-                                    model.state.value.workflows.confirmed?.items?.any { item ->
-                                        item.id in workflowIds && "workflow:${item.id}" == key
-                                    } == true
+                                    model
+                                        .observeCatalog(query)
+                                        .value
+                                        .workflows
+                                        .confirmed
+                                        ?.items
+                                        ?.any { item ->
+                                            item.id in workflowIds && "workflow:${item.id}" == key
+                                        } == true
                                 key.startsWith("related:") -> {
                                     val relatedId = key.substringAfter(':')
-                                    val latestRelated = model.state.value.relatedChats
+                                    val latestRelated =
+                                        model.observeCatalog(query).value.relatedChats
                                     val forwardedStillPresent =
                                         forwarded?.threadId == relatedId &&
                                             relatedId in availableRelatedChats &&
@@ -647,16 +654,10 @@ private fun ChatResourcesList(
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
-                        page.catalogOpening =
-                            ArtifactCatalogOpening(
-                                query,
-                                item.kind == ArtifactKind.Image,
-                                item.kind == ArtifactKind.Video,
-                                item.kind == ArtifactKind.Pdf,
-                            )
+                        page.catalogOpening = ArtifactCatalogOpening(query, item.kind.previewMode())
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
-                        model.select(item.id, item)
+                        model.select(item.id, item, sourceChatId = threadId)
                     }
                 }
                 if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
@@ -766,7 +767,7 @@ private fun ChatResourcesList(
                             ChatResourceRow(
                                 availableRelatedChats[forwarded.threadId]?.takeIf {
                                     it.isNotBlank()
-                                } ?: stringResource(R.string.chat_untitled),
+                                } ?: stringResource(R.string.composer_new),
                                 stringResource(R.string.chat_resources_origin),
                                 R.drawable.ic_chat,
                                 SegmentedRowPosition(0, relatedCount),
@@ -786,7 +787,7 @@ private fun ChatResourcesList(
                         val key = "related:${peer.threadId}"
                         ChatResourceRow(
                             peer.title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.chat_untitled),
+                                ?: stringResource(R.string.composer_new),
                             null,
                             R.drawable.ic_chat,
                             SegmentedRowPosition(index + relatedOffset, relatedCount),

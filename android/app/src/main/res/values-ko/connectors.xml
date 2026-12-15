@@ -130,9 +130,9 @@
     <string name="connector_access_policy">액세스 정책</string>
     <string name="connector_access_timed">허용 · %1$s 남음</string>
     <string name="connector_access_deny">거부</string>
-    <string name="connector_access_expired">접근 권한 만료</string>
     <string name="connector_access_allow_always">항상 허용</string>
     <string name="connector_access_allow_hour">1시간 동안 허용</string>
     <string name="connector_access_allow_day">24시간 동안 허용</string>
     <string name="connector_access_allow_week">7일 동안 허용</string>
+    <string name="connector_field_configured">구성됨</string>
 </resources>

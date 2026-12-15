@@ -94,17 +94,25 @@ export const artifactReferenceRecord$ = command(
   },
 );
 
-/** Deterministic candidates and conditional creation make retries stable. */
-export const allocateArtifactReference$ = command(
-  async ({ get, set }, target: ArtifactShareTarget, signal: AbortSignal) => {
+const allocateUniqueReference$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly candidate: (attempt: number) => string;
+      readonly body: string;
+      readonly matches: (existing: ArtifactReferenceRecord) => boolean;
+      readonly failureMessage: string;
+    },
+    signal: AbortSignal,
+  ) => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const reference = artifactHash(target.id, `${target.kind}:${attempt}`);
+      const reference = args.candidate(attempt);
       const written = await settle(
         get(
           writeArtifactSharePolicyObject(
             referenceBucket(),
             referenceKey(reference),
-            JSON.stringify({ version: 2, target }),
+            args.body,
             null,
             signal,
           ),
@@ -122,22 +130,42 @@ export const allocateArtifactReference$ = command(
       }
       const existing = await set(artifactReferenceRecord$, reference, signal);
       signal.throwIfAborted();
-      if (
-        existing?.version === 2 &&
-        existing.target.kind === target.kind &&
-        existing.target.id === target.id
-      ) {
+      if (existing && args.matches(existing)) {
         return reference;
       }
     }
-    throw new Error("Unable to allocate a unique artifact reference");
+    throw new Error(args.failureMessage);
+  },
+);
+
+/** Deterministic candidates and conditional creation make retries stable. */
+export const allocateArtifactReference$ = command(
+  ({ set }, target: ArtifactShareTarget, signal: AbortSignal) => {
+    return set(
+      allocateUniqueReference$,
+      {
+        candidate: (attempt) => {
+          return artifactHash(target.id, `${target.kind}:${attempt}`);
+        },
+        body: JSON.stringify({ version: 2, target }),
+        matches: (existing) => {
+          return (
+            existing.version === 2 &&
+            existing.target.kind === target.kind &&
+            existing.target.id === target.id
+          );
+        },
+        failureMessage: "Unable to allocate a unique artifact reference",
+      },
+      signal,
+    );
   },
 );
 
 /** A snapshot reference is independent of the original artifact's grant. */
 export const allocateSharedThreadArtifactReference$ = command(
-  async (
-    { get, set },
+  (
+    { set },
     snapshot: Omit<SharedThreadArtifactReference, "version">,
     signal: AbortSignal,
   ) => {
@@ -145,46 +173,31 @@ export const allocateSharedThreadArtifactReference$ = command(
       version: 3,
       ...snapshot,
     });
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      const reference = artifactHash(
-        snapshot.threadId,
-        `snapshot:${snapshot.publicBrand}:${snapshot.publicToken}:${snapshot.target.kind}:${snapshot.target.id}:${snapshot.previewPath ?? ""}:${attempt}`,
-      );
-      const written = await settle(
-        get(
-          writeArtifactSharePolicyObject(
-            referenceBucket(),
-            referenceKey(reference),
-            JSON.stringify(record),
-            null,
-            signal,
-          ),
-        ),
-        signal,
-      );
-      if (written.ok) {
-        return reference;
-      }
-      if (
-        !(written.error instanceof Error) ||
-        written.error.name !== "PreconditionFailed"
-      ) {
-        throw written.error;
-      }
-      const existing = await set(artifactReferenceRecord$, reference, signal);
-      signal.throwIfAborted();
-      if (
-        existing?.version === 3 &&
-        existing.threadId === snapshot.threadId &&
-        existing.publicBrand === snapshot.publicBrand &&
-        existing.publicToken === snapshot.publicToken &&
-        existing.target.kind === snapshot.target.kind &&
-        existing.target.id === snapshot.target.id &&
-        existing.previewPath === snapshot.previewPath
-      ) {
-        return reference;
-      }
-    }
-    throw new Error("Unable to allocate a unique snapshot artifact reference");
+    return set(
+      allocateUniqueReference$,
+      {
+        candidate: (attempt) => {
+          return artifactHash(
+            snapshot.threadId,
+            `snapshot:${snapshot.publicBrand}:${snapshot.publicToken}:${snapshot.target.kind}:${snapshot.target.id}:${snapshot.previewPath ?? ""}:${attempt}`,
+          );
+        },
+        body: JSON.stringify(record),
+        matches: (existing) => {
+          return (
+            existing.version === 3 &&
+            existing.threadId === snapshot.threadId &&
+            existing.publicBrand === snapshot.publicBrand &&
+            existing.publicToken === snapshot.publicToken &&
+            existing.target.kind === snapshot.target.kind &&
+            existing.target.id === snapshot.target.id &&
+            existing.previewPath === snapshot.previewPath
+          );
+        },
+        failureMessage:
+          "Unable to allocate a unique snapshot artifact reference",
+      },
+      signal,
+    );
   },
 );

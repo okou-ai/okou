@@ -1,6 +1,561 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Action required": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Eingabe erforderlich" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Acción requerida" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Action requise" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "कार्रवाई आवश्यक है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tindakan diperlukan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Azione richiesta" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "入力が必要です" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "조치 필요" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ação necessária" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "需要操作" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "需要操作" }
+        }
+      }
+    },
+    "Decline to answer": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Antwort verweigern" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Rechazar responder" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Refuser de répondre" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "जवाब देने से मना करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tolak menjawab" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Rifiuta di rispondere" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "回答を拒否" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "응답 거부" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Recusar responder" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "拒绝回答" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "拒絕回答" }
+        }
+      }
+    },
+    "Cancel request": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anfrage abbrechen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cancelar solicitud" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Annuler la demande" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुरोध रद्द करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Batalkan permintaan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Annulla richiesta" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "リクエストをキャンセル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "요청 취소" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Cancelar solicitação" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "取消请求" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "取消請求" }
+        }
+      }
+    },
+    "Submit": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Absenden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoyer" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सबमिट करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kirim" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invia" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "제출" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "提交" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "提交" }
+        }
+      }
+    },
+    "Response submitted": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Antwort gesendet" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Respuesta enviada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Réponse envoyée" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "उत्तर सबमिट किया गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Respons terkirim" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Risposta inviata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "回答を送信しました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "응답을 제출했습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Resposta enviada" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已提交回复" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已提交回覆" }
+        }
+      }
+    },
+    "Submitting…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Wird gesendet…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviando…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoi…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सबमिट हो रहा है…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Mengirim…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invio…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "제출 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviando…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在提交…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在提交…" }
+        }
+      }
+    },
+    "Checking request…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anfrage wird geprüft…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Comprobando la solicitud…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérification de la demande…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुरोध की जाँच हो रही है…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Memeriksa permintaan…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Verifica della richiesta…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "リクエストを確認中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "요청 확인 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Verificando a solicitação…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在检查请求…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在檢查請求…" }
+        }
+      }
+    },
+    "Source": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Quelle" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Origen" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Source" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्रोत" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Sumber" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Origine" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "リクエスト元" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "출처" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Origem" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "来源" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "來源" }
+        }
+      }
+    },
+    "Review and answer this form": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Formular prüfen und beantworten" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Revisa y responde este formulario" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérifier et remplir ce formulaire" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ॉर्म की समीक्षा करें और जवाब दें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau dan jawab formulir ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Controlla e compila il modulo" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "フォームを確認して回答します" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "양식을 확인하고 답변하세요" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Revise e responda a este formulário" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "查看并填写此表单" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檢視並填寫此表單" }
+        }
+      }
+    },
+    "Optional": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Optional" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Opcional" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Facultatif" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वैकल्पिक" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Opsional" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Facoltativo" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "任意" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "선택 사항" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Opcional" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "选填" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "選填" }
+        }
+      }
+    },
+    "Clear selection": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Auswahl aufheben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Borrar selección" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Effacer la sélection" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "चयन हटाएँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Hapus pilihan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cancella selezione" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "選択を解除" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "선택 해제" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Limpar seleção" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "清除选择" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "清除選取" }
+        }
+      }
+    },
+    "Not set": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Nicht festgelegt" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Sin definir" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Non défini" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सेट नहीं है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Belum diatur" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Non impostato" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "未設定" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "설정 안 함" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não definido" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "未设置" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "未設定" }
+        }
+      }
+    },
+    "Yes": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Ja" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Sí" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Oui" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "हाँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ya" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Sì" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "はい" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "예" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sim" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "是" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "是" }
+        }
+      }
+    },
+    "Enter a number": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Zahl eingeben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Introduce un número" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Saisissez un nombre" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "संख्या डालें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Masukkan angka" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Inserisci un numero" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "数値を入力" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "숫자 입력" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Insira um número" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "输入数字" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "輸入數字" }
+        }
+      }
+    },
+    "Enter a response": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Antwort eingeben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Escribe una respuesta" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Saisissez une réponse" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "जवाब लिखें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Masukkan jawaban" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Inserisci una risposta" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "回答を入力" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "답변 입력" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Digite uma resposta" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "输入回答" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "輸入回答" }
+        }
+      }
+    },
     "What can I help with?": {
       "localizations": {
         "de": {
@@ -1705,6 +2260,47 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "%@權限" }
+        }
+      }
+    },
+    "%@ weekly limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "%@ Wochenlimit" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "%@ weekly limit" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Límite semanal de %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Limite hebdomadaire %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ साप्ताहिक सीमा" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Batas mingguan %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Limite settimanale %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ 週間の上限" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@ 주간 한도" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Limite semanal de %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%@ 每周额度" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%@ 每週額度" }
         }
       }
     },

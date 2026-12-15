@@ -44,7 +44,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
-import com.clerk.api.network.serialization.ClerkResult
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -54,15 +53,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -173,10 +170,13 @@ abstract class SessionModelTestFixture {
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
         journalDirectory: File? = null,
+        defaultWorkspaceName: () -> String = { "My Workspace" },
+        immediateMain: Boolean = false,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        val main = if (immediateMain) UnconfinedTestDispatcher(testScheduler) else dispatcher
+        Dispatchers.setMain(main)
         val store = ViewModelStore()
         val resources = mutableListOf<Resource>()
         val drafts =
@@ -238,6 +238,7 @@ abstract class SessionModelTestFixture {
                                 defaultModelStore,
                                 dispatcher,
                                 notificationTaps = notificationTaps,
+                                defaultWorkspaceName = defaultWorkspaceName,
                             )
                         }
                     },
@@ -605,162 +606,13 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun webSetupReturnChecksOnceInPlaceAndKeepsConfirmedEmptyStateOnFailure() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, empty.stage)
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            var checks = 0
-            auth.membershipsAction = {
-                checks++
-                response.await()
-            }
-            model.openWorkspaceSetup(empty.generation) { true }
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(empty.copy(checkingWorkspace = true), model.uiState.value)
-            model.retry(empty.generation)
-            model.foregroundChanged(true)
-            response.completeExceptionally(IllegalStateException("read failed"))
-            runCurrent()
-            assertEquals(1, checks)
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertTrue(recovered.memberships.isEmpty())
-            assertFalse(recovered.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Check, recovered.entryFailure)
-        }
-    }
-
-    @Test
-    fun webSetupWaitsForReturnAcrossMembershipUpdatesForTheSameSession() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val available = auth.available
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val empty = model.uiState.value
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            var checks = 0
-            auth.membershipsAction = {
-                checks++
-                response.await()
-            }
-            model.openWorkspaceSetup(empty.generation) { true }
-            model.foregroundChanged(false)
-
-            val access = MembershipAccess("org-a", "org:member", null)
-            auth.state.value = auth.state.value.copy(membershipAccess = listOf(access))
-            runCurrent()
-            assertEquals(empty, model.uiState.value)
-            assertEquals(0, checks)
-
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(access.copy(permissions = emptyList())),
-                )
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(empty.copy(checkingWorkspace = true), model.uiState.value)
-            assertEquals(1, checks)
-
-            response.complete(available)
-            runCurrent()
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(available, model.uiState.value.memberships)
-            assertFalse(model.uiState.value.checkingWorkspace)
-            assertEquals(1, checks)
-        }
-    }
-
-    @Test
-    fun workspaceSetupOnlyLaunchesFromTheCurrentEmptyPicker() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val available = auth.available
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            model.openWorkspaceSetup(empty.generation) { false }
-            assertEquals(
-                empty.copy(entryFailure = SessionEntryFailure.Browser),
-                model.uiState.value,
-            )
-
-            auth.available = available
-            model.retry(empty.generation)
-            runCurrent()
-            val picker = model.uiState.value
-            assertEquals(available, picker.memberships)
-            model.openWorkspaceSetup(empty.generation) {
-                error("The stale action opened a browser")
-            }
-            assertEquals(picker, model.uiState.value)
-        }
-    }
-
-    @Test
-    fun failedBrowserLaunchKeepsItsFeedbackWhenThePendingCheckConfirmsNoWorkspace() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            auth.membershipsAction = { response.await() }
-            model.retry(empty.generation)
-            runCurrent()
-            model.openWorkspaceSetup(empty.generation) { false }
-            assertTrue(model.uiState.value.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, model.uiState.value.entryFailure)
-
-            auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
-            runCurrent()
-            assertTrue(model.uiState.value.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, model.uiState.value.entryFailure)
-
-            response.complete(emptyList())
-            runCurrent()
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertTrue(recovered.memberships.isEmpty())
-            assertFalse(recovered.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, recovered.entryFailure)
-        }
-    }
-
-    @Test
     fun clerkMembershipFailuresHonorRetryAfterAndPublishOnlyAConfirmedResult() {
         val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val request =
-            Request.Builder()
-                .url("https://clerk.example.test/v1/me/organization_memberships")
-                .build()
-        fun rejected(status: Int, header: String): List<WorkspaceMembership> {
-            val response =
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(status)
-                    .message("Fixture rejection")
-                    .header("Retry-After", header)
-                    .build()
-            val result: ClerkResult<List<WorkspaceMembership>, Unit> =
-                ClerkResult.httpFailure<Unit>(status).withTags(mapOf(Response::class to response))
-            return result.required()
-        }
         var attempts = 0
         auth.membershipsAction = {
             when (++attempts) {
-                1 -> rejected(429, "1")
-                2 -> rejected(503, "-1")
+                1 -> throw ApiFailure.Http(429, null, null, 1L)
+                2 -> throw ApiFailure.Http(503, null, null, -1L)
                 3 -> throw ApiFailure.Http(503, null, null, null)
                 else -> auth.available
             }

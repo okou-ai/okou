@@ -9,17 +9,10 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
-import {
-  orgCreditExpirationOutcome,
-  orgCreditExpirationOutcomeRow,
-  orgCreditExpirationSql,
-  pendingOrgCreditExpirationQuery,
-  requireCompleteOrgCreditExpiration,
-} from "./org-credit-expiration";
+import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 
 interface OrgCreditGrant {
   readonly orgId: string;
@@ -97,30 +90,19 @@ export const grantPurchasedOrgCredits$ = command(
           ),
         )
         .limit(1);
-      if (existing) {
+      const recordTaskPaymentReceipt = async () => {
         if (grant.taskPayment) {
           await tx
             .insert(getStartedTaskPayments)
             .values(grant.taskPayment.receipt)
             .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
         }
+      };
+      if (existing) {
+        await recordTaskPaymentReceipt();
         return;
       }
-      const outcome = orgCreditExpirationOutcome(
-        parseRawRows(
-          orgCreditExpirationOutcomeRow,
-          await tx.execute(orgCreditExpirationSql(grant.orgId, at)),
-        ),
-      );
-      // A fresh statement snapshot: a concurrent clear or extension that
-      // leaves no expired remainder is benign.
-      const [remaining] =
-        outcome.cleared === outcome.expected
-          ? []
-          : await tx
-              .select()
-              .from(pendingOrgCreditExpirationQuery(grant.orgId, at));
-      requireCompleteOrgCreditExpiration(grant.orgId, outcome, remaining);
+      await expireOrgCreditsInTx(tx, grant.orgId, at);
       const [receipt] = await tx
         .insert(creditExpiresRecord)
         .values({
@@ -136,12 +118,7 @@ export const grantPurchasedOrgCredits$ = command(
       if (!receipt) {
         return;
       }
-      if (grant.taskPayment) {
-        await tx
-          .insert(getStartedTaskPayments)
-          .values(grant.taskPayment.receipt)
-          .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
-      }
+      await recordTaskPaymentReceipt();
       await tx
         .update(orgMetadata)
         .set({

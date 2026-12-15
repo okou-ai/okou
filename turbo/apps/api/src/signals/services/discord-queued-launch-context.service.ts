@@ -4,10 +4,15 @@ import { chatDiscordContext } from "@okouai/db/schema/chat-discord-context";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
 import { discordOrgConnections } from "@okouai/db/schema/discord-org-connection";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { CONVERSATION_GUIDANCE } from "../../lib/conversation-guidance";
 import { db$ } from "../external/db";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  type IntegrationLaunchSource,
+} from "./channel-chat-delivery.service";
 import {
   projectUserMessage,
   requiredUserMessageForEvent,
@@ -33,15 +38,8 @@ export interface DiscordQueuedLaunchMaterial {
   readonly userInfoExtras?: undefined;
 }
 
-interface DiscordLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-}
-
 const loadDiscordStoredContext$ = command(
-  async ({ get }, args: DiscordLaunchSource, signal: AbortSignal) => {
+  async ({ get }, args: IntegrationLaunchSource, signal: AbortSignal) => {
     const db = get(db$);
     const [context] = await db
       .select({
@@ -60,9 +58,9 @@ const loadDiscordStoredContext$ = command(
       .from(chatEvents)
       .innerJoin(
         chatDiscordContext,
-        and(
-          eq(chatDiscordContext.id, chatEvents.contextId),
-          eq(chatDiscordContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatDiscordContext.id,
+          chatDiscordContext.chatThreadId,
         ),
       )
       .innerJoin(
@@ -73,13 +71,7 @@ const loadDiscordStoredContext$ = command(
         discordOrgConnections,
         eq(discordOrgConnections.id, chatDiscordContext.connectionId),
       )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "discord"),
-        ),
-      )
+      .where(chatEventLaunchWhere(args, "discord"))
       .limit(1);
     signal.throwIfAborted();
     if (!context) {
@@ -102,7 +94,7 @@ const loadDiscordStoredContext$ = command(
 );
 
 const loadDiscordQueuedContext$ = command(
-  async ({ set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+  async ({ set }, args: IntegrationLaunchSource, signal: AbortSignal) => {
     const stored = await set(loadDiscordStoredContext$, args, signal);
     signal.throwIfAborted();
     if (!stored) {
@@ -126,7 +118,7 @@ const loadDiscordQueuedContext$ = command(
 
 /** Reads the persisted Discord target without launch-time prompt access checks. */
 export const loadDiscordDeliveryTarget$ = command(
-  async ({ set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+  async ({ set }, args: IntegrationLaunchSource, signal: AbortSignal) => {
     const stored = await set(loadDiscordStoredContext$, args, signal);
     signal.throwIfAborted();
     return stored?.target ?? null;
@@ -134,7 +126,7 @@ export const loadDiscordDeliveryTarget$ = command(
 );
 
 export const loadDiscordQueuedDelivery$ = command(
-  async ({ set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+  async ({ set }, args: IntegrationLaunchSource, signal: AbortSignal) => {
     const loaded = await set(loadDiscordQueuedContext$, args, signal);
     signal.throwIfAborted();
     return loaded?.target ?? null;
@@ -144,7 +136,7 @@ export const loadDiscordQueuedDelivery$ = command(
 export const loadDiscordQueuedLaunchMaterial$ = command(
   async (
     { set },
-    args: DiscordLaunchSource & {
+    args: IntegrationLaunchSource & {
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,

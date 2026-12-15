@@ -186,7 +186,7 @@ export function queryBinding(
     return {
       parameters: [`@QueryMap parameters: Map<String, String>`],
       type: { name: queryName, schema: route.query, direction: "output" },
-      helper: `internal fun ${queryName}.toQueryParameters(): Map<String, String> {
+      helper: `fun ${queryName}.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(${queryName}.serializer(), this) as JsonObject
     require(listOf(${checks.join(", ")}).count { it } == 1) { "Invalid ${queryName}" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }

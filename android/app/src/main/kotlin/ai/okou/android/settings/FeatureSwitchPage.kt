@@ -16,6 +16,8 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.layout.Arrangement
@@ -47,10 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
 internal fun FeatureSwitchToolbar(
@@ -104,15 +103,17 @@ internal fun FeatureSwitchPage(
     actionsEnabled: Boolean,
     viewportHeight: Dp,
 ) {
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    DisposableEffect(model) {
-        model.show(foreground = active)
-        onDispose { model.hide() }
-    }
-    DisposableEffect(model, active) {
-        model.setForeground(active)
-        onDispose { model.setForeground(false) }
+    val activated = rememberDestinationActivated(model)
+    val active = rememberDestinationResumed()
+    if (activated) {
+        DisposableEffect(model) {
+            model.show(foreground = active)
+            onDispose { model.hide() }
+        }
+        DisposableEffect(model, active) {
+            model.setForeground(active)
+            onDispose { model.setForeground(false) }
+        }
     }
     val state by model.state.collectAsStateWithLifecycle()
     FeatureSwitchContent(state, actionsEnabled, viewportHeight, model::toggle)

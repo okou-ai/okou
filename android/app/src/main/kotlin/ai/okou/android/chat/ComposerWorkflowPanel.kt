@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTypography
@@ -9,6 +10,7 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -169,7 +170,7 @@ internal fun ComposerSuggestionPopup(
     tag: String,
     content: @Composable () -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!rememberDestinationResumed()) return
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
     val shape = RoundedCornerShape(12.dp)
@@ -256,15 +257,16 @@ internal fun ComposerWorkflowPickerContent(
     refreshOnOpen: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
+    val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
-    if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
+    if (refreshOnOpen) LaunchedWhenInteractive(catalog) { catalog.refresh() }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
         remember(catalog, pickerState, committedQuery) {
             WorkflowSuggestionPresentation()
         }
     val displayedState = presentation.display(state, pickerState.hasPendingInput)
-    SideEffect { presentation.commit(displayedState, visible = true) }
+    SideEffect { if (interactive) presentation.commit(displayedState, visible = true) }
     val candidates =
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()

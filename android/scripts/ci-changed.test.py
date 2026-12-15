@@ -61,7 +61,8 @@ class ChangeSelectionTest(unittest.TestCase):
             write("turbo/apps/platform/src/views/css/index.css")
             commit()
             expect(current, "false")
-            for path in ["turbo/packages/api-contracts/src/contracts/user-preferences.ts",
+            for path in ["android/core/database/src/main/kotlin/Db.kt",
+                         "turbo/packages/api-contracts/src/contracts/user-preferences.ts",
                          ".github/workflows/android-release-apk.yml",
                          ".github/scripts/release/r2-cache-credentials.sh",
                          ".github/scripts/tests/release-r2-credential-mask-test.sh",
@@ -83,7 +84,8 @@ class ChangeSelectionTest(unittest.TestCase):
             expect(current, "true")
             for path in (
                 "android/settings.gradle.kts", "android/app/build.gradle.kts",
-                "android/app/gradle.properties", "android/gradle/libs.versions.toml",
+                "android/app/gradle.properties", "android/core/api/build.gradle.kts",
+                "android/core/api/gradle.properties", "android/gradle/libs.versions.toml",
                 "android/gradle/wrapper/gradle-wrapper.jar", "android/gradlew",
                 "android/version.txt", "android/scripts/version-code.sh",
                 "android/scripts/ci-changed.sh", ".github/workflows/android.yml",

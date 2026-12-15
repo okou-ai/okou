@@ -7,7 +7,15 @@ subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
 the subtitle uses default `labelMedium` (12/16sp, weight 500).
-Keep each to one visible line with full accessible names. In an existing chat,
+Keep each to one visible line with full accessible names. Untitled chats and
+New Chat both use `New chat` (localized `composer_new`) so promoting a new chat
+before its generated title arrives does not flash alternate placeholder copy.
+Keep the top app bar and composer chrome mounted across `NewChat -> Chat`
+promotion using the conversation's stable slot key. When the active
+conversation's title changes in place (first generated title, manual rename, or
+synced rename), run the [200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+while keeping only the active title in heading semantics; switching chats,
+entering share mode, resizing, and zero animation scale settle directly. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
@@ -727,28 +735,28 @@ area. For the first read of recovery details, use the
 verification and continuation in progress, and `Error` for confirmed
 recovery-operation failure.
 
-| Confirmed failure                                       | Explanation and available action                                                                                                       |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                          |
-| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                             |
-| Run storage full                                        | This run cannot save further files. Retry.                                                                                             |
-| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                           |
-| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                              |
-| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                         |
-| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                     |
-| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                       |
-| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                              |
-| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                          |
-| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue. |
-| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                        |
-| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                          |
-| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                   |
+| Confirmed failure                                       | Explanation and available action                                                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                               |
+| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                                  |
+| Run storage full                                        | This run cannot save further files. Retry.                                                                                                  |
+| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                                |
+| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                                   |
+| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                              |
+| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                          |
+| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                            |
+| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                                   |
+| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                               |
+| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue.      |
+| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                             |
+| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                               |
+| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                        |
 | Claude terms required                                   | Offer `Open Claude` at the existing Claude destination. Follow the [external link rule](../shared/layout-and-navigation.md#external-links). |
-| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                              |
-| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                  |
-| Claude account verification required                    | Explain the required Anthropic verification.                                                                                           |
-| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                              |
-| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                |
+| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                                   |
+| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                       |
+| Claude account verification required                    | Explain the required Anthropic verification.                                                                                                |
+| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                                   |
+| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                     |
 
 Retry and Continue both send one continuation instruction in the same
 chat through ordinary [send and queue](composer.md#send-and-queue). Keep
@@ -999,6 +1007,8 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
+As a confirmation flow, Share preview remains in the adaptive panel per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing).
 Preview places Who can view first, followed by a concise snapshot summary
 (selected messages, attachments, and linked artifacts; new messages are not
 included) and the selected messages in their conversation order, with sender
@@ -1314,8 +1324,9 @@ applies once the Mail owner attaches.
 
 ### Conversation action cards
 
-Use the [failure feedback card](#failed-replies-and-recovery) container
-(`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
+Use the shared `ConversationActionCard` container (which
+[failure feedback cards](#failed-replies-and-recovery) also wrap via
+`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
 `OutlineVariant` border, 12dp corners, and 16dp horizontal and 12dp vertical
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
@@ -1335,7 +1346,7 @@ Keep the confirmed access state and ignore optimistic messages.
 A recorded outcome also settles an uncertain send, even if the status check
 is temporarily unavailable. Replace the pending message and remove follow-up
 controls on the card and in any open sheet. Keep separate access management
-and unconfirmed grant checks available. If the receipt arrives while checking
+available. If the receipt arrives while checking
 the device list, skip both the access grant and the follow-up.
 If the receipt arrives while a permission batch is being applied, keep the
 acknowledged changes and skip any remaining writes for that request.
@@ -1361,9 +1372,9 @@ Describe the status in text and announce changes politely.
 
 Leave 8dp before the inline action row and 8dp between controls on both axes.
 Place the filled Material 3 `Button` first and the secondary `OutlinedButton`
-(for example, `Cancel`) after it in reading order. A sole primary action,
-including `Continue authorization`, is filled. Retain the native 48dp minimum
-touch targets and allow labels and controls to wrap.
+(for example, `Cancel`) after it in reading order. A sole primary action is
+filled. Retain the native 48dp minimum touch targets and allow labels and
+controls to wrap.
 
 Use the shared adaptive [panel and form
 actions](../shared/components.md#menus-panels-and-confirmation-dialogs) for a
@@ -1441,8 +1452,9 @@ failure and check again on renewed review or foreground demand. A batch
 card with a failed capability read retries when tapped. A batch already
 confirmed unavailable opens its ordinary link on later activations without
 another batch read while the confirmed result is retained.
-Find searches the text visible in the transcript, including ordinary links,
-and omits the hidden URLs of promoted mail cards.
+Find searches the text visible in the transcript, including inline mail links,
+and omits standalone mail action URLs (consistent with other standalone action
+blocks).
 
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show
@@ -1490,7 +1502,9 @@ replace that preview with `All 4 recipients bounced` (using the actual
 count), a shared reason only when identical, and `Show addresses`.
 Expand in place and offer `Show less` to collapse the list.
 
-Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+(as an action-confirmation flow per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing)).
 A batch lists the unique drafts in stored order, with sent progress, the same
 queued summary as the card, and individual statuses. Offer wrapping Material 3
 `FilterChip` filters (`All`, `Drafts`, `Sent`) with full-batch counts. Bounced
@@ -1733,10 +1747,10 @@ client. Check the original input receipt on a device change and when that
 input appears in the same chat. Whether the receipt or the grant arrives
 first, show `Follow-up sent` without requiring a tap. If the receipt check
 fails, show the check failure and withhold Continue until a successful
-check. If the local approval result is uncertain, check the receipt when
-access is confirmed, including after reopening or when the grant arrives
-before the local approval returns. Keep the approval pending until it
-returns. Refresh alone never grants access or starts a follow-up. Stop
+check. On an ambiguous approval write error, perform a single bounded directory
+re-read: settle the grant and follow-up when server access is active, or show
+an approval failure with retry when access is still inactive or the re-read
+fails. Refresh alone never grants access or starts a follow-up. Stop
 retrying receipt reads when the last copy of the card leaves the screen.
 Retry a directory read only for visible requests or an approval in
 progress. Check again on return.
@@ -1744,12 +1758,10 @@ progress. Check again on return.
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
-grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show its delivery outcome.
-Keep the card's outcome when the app reauthorizes the same workspace and
-membership scope. If the grant result itself is uncertain, show
-that it could not be confirmed and ask for a new request. Preserve valid action
-links as browser links inside tables.
+grant and its expiry before resending. On reopening, returning to the
+foreground, or reauthorizing the workspace, re-read canonical device status and
+reconcile the same input receipt to show its delivery outcome. Preserve valid
+action links as browser links inside tables.
 
 For a trusted Desktop Shell or legacy Computer Use authorization link in an old
 reply, show the read-only `Action unavailable` card. Explain that the link is
@@ -1762,8 +1774,9 @@ retired token or authorization ID.
 ### Connector and permission requests
 
 Show native connect and reconnect [conversation action
-cards](#conversation-action-cards) for builtin connectors. A connect card can
-continue with the healthy default account shown on the card.
+cards](#conversation-action-cards) for builtin and custom connectors. A connect
+card can continue with the healthy default account shown on the card (or the
+managed connection status on an integration-managed custom connector).
 Show `Connected` without a Continue action when the request has no follow-up.
 If a queued input appears before or during the card's status check, show it
 as sent until a final rejection or revocation arrives. A matching receipt
@@ -1772,15 +1785,30 @@ reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
-the existing connector panel. Use its verified receipt and check that the same
-account is still the default before continuing a connect request. If it is
-not the default, explain the change beside the current account and wait for
+the connector panel (builtin or custom). Use its verified receipt and check that
+the same account is still the default before continuing a connect request. If it
+is not the default, explain the change beside the current account and wait for
 another explicit action. When verification needs to be retried, keep the
-originating panel open and keep its Verify action available. Title custom
-handoff cards `Connect account` or `Reauthorize` as appropriate. Open their
-original URLs and parameters using the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-Label the action `Continue authorization`.
+originating panel open and keep its Verify action available. Coordinate builtin,
+custom, and mail-draft authorization panels exclusively through the shared
+conversation overlay lock so at most one panel owns the overlay at a time.
+
+For custom connector connect (`/_<slug>/connect`) and reconnect
+(`/custom:<uuid>/reconnect/<connectionId>`) cards, load definitions from
+`GET /api/custom-connectors` and support all declared auth modes (`oauth` and
+`automatic` via `POST /api/custom-connectors/:id/oauth2/start`, handling both
+provider browser authorization with OAuth completion polling and immediate
+`connected` receipts; `manual` and `none` via
+`PUT /api/custom-connectors/:id/values` with whitespace-stripped secrets,
+trimmed variables, required/configured indicators, `FLAG_SECURE` when any secret
+field is present, and in-memory field clearing on sheet dismissal). For
+integration-managed custom connectors (`oauthConfig.providerAdapter == "feishu"`),
+render targeted reconnect cards as `Action unavailable` and read connect status
+and completion directly from the connector's managed status fields without
+calling `/api/connector-accounts/connections`. Render custom connector
+`iconDataUrl` (validated PNG data URLs decoded off the main thread, falling back
+to a deterministic FNV-1a circular monogram on absence or decode failure) on
+custom connect, custom reconnect, and custom member-approval cards.
 
 Show the connector name and available brand mark, the account display name and
 a distinct email or username when available, and `Reauthorization required`
@@ -1809,12 +1837,13 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Keep the chosen duration for a partial or uncertain save,
-including across workspace reauthorization. The duration remains editable
-if the initial preflight fails or the first write is confirmed to have made
-no change. Show the local expiration date and time for each active timed
-grant. When it expires in an open review, update the decision and available
-actions. Refresh a visible review when a targeted connector changes.
+during retry. Keep the chosen duration for a partial or uncertain save within
+the active session. On workspace reauthorization, reload canonical permission
+decisions and reconcile any recorded follow-up from chat history. The duration
+remains editable if the initial preflight fails or the first write is confirmed
+to have made no change. Show the local expiration date and time for each active
+timed grant. When it expires in an open review, update the decision and
+available actions. Refresh a visible review when a targeted connector changes.
 Keep the review open during a policy refresh, with
 confirmation disabled until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
@@ -1891,15 +1920,14 @@ the shared destructive confirmation dialog explaining the workspace scope.
 After a confirmed `Revoke` from this sheet, clear the account selection,
 including any accounts prefilled by `Change`. Require a new choice before
 allowing access again. Keep the draft if the revocation fails.
-Ambiguous save, connect or revoke results show `Check status` and prevent
-blind write replay. A passive grant read settles an ambiguous save or revoke
-only when it confirms the write. A successful explicit `Check status`
-restores editing against the current grant even when the grant is unchanged.
-Keep the draft open when the check cannot confirm the save. Authentication
-recovery retains only opaque operation IDs and unresolved
-operation flags and irreversible comparison commitments, never account details
-or connection URLs. Reauthorization uses the same before/after proof to settle
-a successful save without replaying it.
+On a failed or ambiguous save, connect, or revoke write, perform a single
+bounded canonical status re-read. If the live status shows the submitted save,
+revoke, or connect session took effect, settle to that authoritative server
+state without showing a write error; otherwise keep the draft open and show the
+write failure (or read failure if the re-read itself fails) without locking the
+card behind a separate unconfirmed write state. After workspace
+reauthorization, mounted cards re-read canonical banking status from the server
+and reconcile follow-up receipts from chat history.
 
 At the grant deadline, remove the active summary, `Continue` and `Revoke`
 from the visible card and sheet without waiting for an update. This includes
@@ -1908,7 +1936,6 @@ dialog if the grant expires or changes. On confirmation, check that the
 displayed grant still matches the latest known grant and has not reached
 its deadline, even if the dialog is still visible. An open summary returns to
 an empty selection on expiry. Refresh from the server on foreground return.
-Local expiry cannot confirm a pending write.
 
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
@@ -1965,13 +1992,17 @@ reveal control. Keep all draft input in memory and clear it on closing,
 cancelling or settling the request. The conversation receives only the
 original success or cancellation follow-up.
 
-When delivery is unknown, offer Check status and reconcile the original
-request before allowing another action. Show Applying while the website is
-processing the request and distinguish applied, cancelled, changed, uncertain,
-expired and unavailable outcomes. Refresh visible requests on return to the
-foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity. Keep a confirmed
-rejection or revocation for that input on foreground and remote refreshes.
+On an ambiguous apply or cancel write error, perform a single bounded canonical
+status re-read: continue when the server reports the matching settled state,
+show `Applying` with `Check status` when the server reports processing in
+progress, or show a write failure when the request remains pending or the
+re-read fails. Offer `Check status` when the server reports `Applying` or when
+follow-up delivery is unconfirmed. Distinguish applied, cancelled, changed,
+uncertain, expired and unavailable outcomes. Refresh visible requests on return
+to the foreground and on remote changes. A settled request with a missing
+follow-up can continue the conversation using the original event identity. Keep
+a confirmed rejection or revocation for that input on foreground and remote
+refreshes.
 The delivery flag alone cannot turn either outcome into a sent or unconfirmed
 follow-up. A queued input can still be rejected or revoked later. If a local
 send was refused before any input was recorded, check a newly reported
@@ -2041,9 +2072,10 @@ including after failed approval or unconfirmed follow-up delivery. Cancel is
 available on a ready request awaiting approval and keeps it inert in the
 current workspace session. After authorization, use the request ID to send or
 reconcile the optional follow-up under shared automatic backoff while active.
-Read back an uncertain authorization by the same request ID before offering
-another write. Offer `Check status` for an unconfirmed approval. When the
-request can still be submitted, use Allow Cloud Browser.
+Read back an uncertain authorization by the same request ID after an ambiguous
+write error. If the readback confirms authorization, continue immediately; if
+the request is still pending or the readback fails, keep `Allow Cloud Browser`
+available (which always re-reads canonical request status before writing).
 If an already-completed request has no recorded follow-up and no pending
 Android submission, use its original Continue action.
 
@@ -2057,11 +2089,12 @@ the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
 Use the shared reset confirmation with the account label and verify the
-account again before submitting. If the workspace reauthorizes while verifying
-the account, reload the card and require another confirmation. Once submission
-starts, `Check original reset` checks an uncertain result with the link's original
-idempotency key, including when the account has since used its last credit. Show
-a distinct outcome when the request was already redeemed.
+account again before submitting. If the workspace reauthorizes, mounted reset
+cards reload canonical account status from the server and require confirmation
+again. Once submission starts, `Check original reset` checks an uncertain
+result with the link's original idempotency key, including when the account has
+since used its last credit. Show a distinct outcome when the request was already
+redeemed.
 
 ### Billing and Link Wallet handoffs
 
@@ -2097,10 +2130,11 @@ verifying or sending. A failed or unconfirmed send keeps Continue available if
 the same consent is still authorized.
 On Continue, reopening, foreground return, and a wallet change, check the
 known input receipt before refreshing provider consent. The original receipt
-settles delivery even after consent expires. Retain that input identity and
-any unconfirmed delivery when the same user reauthorizes the same workspace.
-Only an explicit Continue can submit, after verifying the exact authorization
-again. Keep the original follow-up text when retrying the same input.
+settles delivery even after consent expires. After workspace reauthorization,
+mounted cards re-read canonical provider status and reconcile recorded
+follow-up receipts from chat history. Only an explicit Continue can submit,
+after verifying the exact authorization again. Keep the original follow-up text
+when retrying the same input.
 
 ### Action card acceptance
 
@@ -2108,6 +2142,17 @@ again. Keep the original follow-up text when retrying the same input.
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Test custom connector connect (`/_<slug>/connect`) and reconnect
+  (`/custom:<uuid>/reconnect/<connectionId>`) cards across `oauth` (browser
+  authorization + completion poll), `automatic` (immediate `connected` receipt),
+  `manual` (secret/variable inputs with `FLAG_SECURE`, obfuscation, configured
+  hints on reconnect, and clearing on dismissal), and `none` auth modes. Verify
+  integration-managed (`feishu`) custom reconnect shows `Action unavailable` and
+  connect uses managed status fields without account-list calls. Verify valid
+  PNG `iconDataUrl` rendering and deterministic monogram fallback on custom
+  connect, custom reconnect, and custom member-approval cards, exclusive overlay
+  locking with mail draft reconnect, and layout reachability at 320dp, 200% font
+  scale, and dark theme.
 - Open a reply with retired Desktop Shell and legacy Computer Use authorization
   links (bare relative and labeled absolute with a follow-up). Check that both
   cards show remote device guidance without controls. Verify that table labels
@@ -2240,7 +2285,8 @@ original version clears an older thumbnail and keeps the action to open
 the authorized original.
 
 For inline videos and sent video attachments, load local extracted video frames
-(when a readable local attachment file exists) or independent poster art via the
+(when a readable local attachment file exists or retained from upload in the
+shared image cache) or independent poster art via the
 persistent image cache; never fetch original remote video bytes during transcript
 scrolling. Render a centered circular Material 3 Play badge over available poster
 art, or a playable fallback video tile (`videocam` / Play badge, description, and
@@ -2249,7 +2295,9 @@ video tile (without an overriding outer link) or a sent video attachment tile
 opens the shared [video viewer](artifacts-and-sharing.md#video-and-audio-playback)
 and starts playback immediately for that initially opened video. Sent video and
 audio attachments with a readable local file play directly from local storage
-without redundant network transfers.
+without redundant network transfers. Realtime chat artifact catalog updates
+refresh actively visible inline and attachment images in place without flashing
+placeholders when their confirmed version is unchanged.
 
 | Status                      | Frame body and action                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2595,8 +2643,9 @@ are reached through Find.
   be edited after recovery. Remove a targeted connector and check the review
   closes without applying any further grants.
 - Lose the Cloud Browser approval response and its first readback. Verify
-  Check status and realtime catch-up recover the original request. Check that
-  catch-up also refreshes ready and failed reads and reconciles pending follow-up
+  retrying `Allow Cloud Browser` and realtime catch-up re-read and recover the
+  original request without duplicating writes. Check that catch-up also
+  refreshes ready and failed reads and reconciles pending follow-up
   delivery. An approval completed elsewhere offers Continue without Cancel. During
   Codex reset checks, submission and readback, verify the account summary
   stays visible. Check the unsupported-account notice and verify that billing

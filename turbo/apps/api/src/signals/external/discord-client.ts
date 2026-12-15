@@ -293,348 +293,13 @@ async function requestDiscord<T>(
   );
 }
 
-function fetchDiscordCurrentUser(
+function discordGet<T>(
   args: DiscordBotCredentials,
+  path: string,
+  schema: ZodType<T>,
   signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordUser>> {
-  return requestDiscord(
-    { ...args, path: "/users/@me", method: "GET", schema: discordUserSchema },
-    signal,
-  );
-}
-
-async function fetchDiscordCurrentApplication(
-  args: DiscordBotCredentials & { readonly applicationId: string },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordApplication>> {
-  const result = await requestDiscord(
-    {
-      ...args,
-      path: "/applications/@me",
-      method: "GET",
-      schema: discordApplicationSchema,
-    },
-    signal,
-  );
-  if (result.kind === "unavailable") {
-    // App metadata failure is not evidence that a bound conversation is missing.
-    return discordError(result.status, "Discord application lookup failed");
-  }
-  if (result.kind === "ok" && result.data.id !== args.applicationId) {
-    return discordError(502, "Discord application identity does not match");
-  }
-  return result;
-}
-
-function fetchDiscordInvite(code: string, signal: AbortSignal) {
-  // Invites are public metadata. Never follow the supplied URL or attach a
-  // bot token, and never call the user-only endpoint that accepts an invite.
-  return requestDiscord(
-    {
-      path: `/invites/${encodeURIComponent(code)}?with_expiration=true`,
-      method: "GET",
-      schema: discordInviteSchema,
-    },
-    signal,
-  );
-}
-
-function fetchDiscordChannel(
-  args: DiscordBotCredentials & { readonly channelId: string },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordChannel>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/channels/${snowflake(args.channelId)}`,
-      method: "GET",
-      schema: discordChannelSchema,
-    },
-    signal,
-  );
-}
-
-function fetchDiscordGuild(
-  args: DiscordBotCredentials & { readonly guildId: string },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordGuild>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/guilds/${snowflake(args.guildId)}`,
-      method: "GET",
-      schema: discordGuildSchema,
-    },
-    signal,
-  );
-}
-
-function fetchDiscordGuildMember(
-  args: DiscordBotCredentials & {
-    readonly guildId: string;
-    readonly userId: string;
-  },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordMember>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/guilds/${snowflake(args.guildId)}/members/${snowflake(args.userId)}`,
-      method: "GET",
-      schema: discordMemberSchema,
-    },
-    signal,
-  );
-}
-
-function fetchDiscordGuildRoles(
-  args: DiscordBotCredentials & { readonly guildId: string },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordRole[]>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/guilds/${snowflake(args.guildId)}/roles`,
-      method: "GET",
-      schema: array(discordRoleSchema),
-    },
-    signal,
-  );
-}
-
-function fetchDiscordThreadMember(
-  args: DiscordBotCredentials & {
-    readonly threadId: string;
-    readonly userId: string;
-  },
-  signal?: AbortSignal,
-): Promise<DiscordApiResult<DiscordThreadMember>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/channels/${snowflake(args.threadId)}/thread-members/${snowflake(args.userId)}`,
-      method: "GET",
-      schema: discordThreadMemberSchema,
-    },
-    signal,
-  );
-}
-
-function fetchDiscordGuildChannels(
-  args: DiscordBotCredentials & { readonly guildId: string },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordChannel[]>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/guilds/${snowflake(args.guildId)}/channels`,
-      method: "GET",
-      schema: array(discordChannelSchema),
-    },
-    signal,
-  );
-}
-
-function fetchDiscordMessages(
-  args: DiscordBotCredentials & {
-    readonly channelId: string;
-    readonly before?: string;
-    readonly limit: number;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordMessage[]>> {
-  const query = new URLSearchParams({
-    limit: String(number().int().min(1).max(100).parse(args.limit)),
-  });
-  if (args.before !== undefined) {
-    query.set("before", snowflake(args.before));
-  }
-  return requestDiscord(
-    {
-      ...args,
-      path: `/channels/${snowflake(args.channelId)}/messages?${query.toString()}`,
-      method: "GET",
-      schema: array(discordMessageSchema),
-    },
-    signal,
-  );
-}
-
-function fetchDiscordMessage(
-  args: DiscordBotCredentials & {
-    readonly channelId: string;
-    readonly messageId: string;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordMessage>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}`,
-      method: "GET",
-      schema: discordMessageSchema,
-    },
-    signal,
-  );
-}
-
-function createDiscordMessage(
-  args: DiscordBotCredentials & {
-    readonly channelId: string;
-    readonly content: string;
-    readonly replyToMessageId?: string;
-    readonly components?: readonly DiscordActionRow[];
-    readonly files?: readonly DiscordUploadFile[];
-    readonly nonce?: string;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordMessage>> {
-  const files = args.files ?? [];
-  if (files.length > 10) {
-    return Promise.resolve(
-      discordError(400, "Discord allows at most 10 attachments per message"),
-    );
-  }
-  const content = string().max(2000).parse(args.content);
-  if (!content && files.length === 0) {
-    return Promise.resolve(
-      discordError(400, "Discord message content or an attachment is required"),
-    );
-  }
-  const payload = {
-    content,
-    allowed_mentions: allowedMentions,
-    ...(args.components !== undefined
-      ? {
-          components: array(discordActionRowSchema)
-            .max(5)
-            .parse(args.components),
-        }
-      : {}),
-    ...(args.replyToMessageId !== undefined
-      ? {
-          message_reference: {
-            message_id: snowflake(args.replyToMessageId),
-            fail_if_not_exists: true,
-          },
-        }
-      : {}),
-    ...(args.nonce !== undefined
-      ? {
-          nonce: string().min(1).max(25).parse(args.nonce),
-          enforce_nonce: true,
-        }
-      : {}),
-    ...(files.length > 0
-      ? {
-          attachments: files.map((file, index) => {
-            return {
-              id: index,
-              filename: string().min(1).parse(file.filename),
-              ...(file.description !== undefined
-                ? { description: file.description }
-                : {}),
-            };
-          }),
-        }
-      : {}),
-  };
-  let body: string | FormData = JSON.stringify(payload);
-  if (files.length > 0) {
-    const form = new FormData();
-    form.append("payload_json", body);
-    for (const [index, file] of files.entries()) {
-      form.append(`files[${index}]`, file.data, file.filename);
-    }
-    body = form;
-  }
-  return requestDiscord(
-    {
-      botToken: args.botToken,
-      path: `/channels/${snowflake(args.channelId)}/messages`,
-      method: "POST",
-      schema: discordMessageSchema,
-      body,
-    },
-    signal,
-  );
-}
-
-function editDiscordMessage(
-  args: DiscordBotCredentials & {
-    readonly channelId: string;
-    readonly messageId: string;
-    readonly content: string;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordMessage>> {
-  return requestDiscord(
-    {
-      botToken: args.botToken,
-      path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}`,
-      method: "PATCH",
-      schema: discordMessageSchema,
-      body: JSON.stringify({
-        content: string().min(1).max(2000).parse(args.content),
-        allowed_mentions: allowedMentions,
-      }),
-    },
-    signal,
-  );
-}
-
-function openDiscordDm(
-  args: DiscordBotCredentials & { readonly userId: string },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordChannel>> {
-  return requestDiscord(
-    {
-      botToken: args.botToken,
-      path: "/users/@me/channels",
-      method: "POST",
-      schema: discordChannelSchema,
-      body: JSON.stringify({ recipient_id: snowflake(args.userId) }),
-    },
-    signal,
-  );
-}
-
-function createDiscordThreadFromMessage(
-  args: DiscordBotCredentials & {
-    readonly channelId: string;
-    readonly messageId: string;
-    readonly name: string;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordChannel>> {
-  return requestDiscord(
-    {
-      botToken: args.botToken,
-      path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}/threads`,
-      method: "POST",
-      schema: discordChannelSchema,
-      body: JSON.stringify({
-        name: string().min(1).max(100).parse(args.name),
-        auto_archive_duration: 1440,
-      }),
-    },
-    signal,
-  );
-}
-
-function sendDiscordTyping(
-  args: DiscordBotCredentials & { readonly channelId: string },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<undefined>> {
-  return requestDiscord(
-    {
-      ...args,
-      path: `/channels/${snowflake(args.channelId)}/typing`,
-      method: "POST",
-      schema: zUndefined(),
-    },
-    signal,
-  );
+): Promise<DiscordApiResult<T>> {
+  return requestDiscord({ ...args, path, method: "GET", schema }, signal);
 }
 
 const buttonSchema = union([
@@ -725,82 +390,363 @@ function interactionToken(token: string): string {
   return encodeURIComponent(string().min(1).max(2048).parse(token));
 }
 
-function createDiscordInteractionResponse(
-  args: {
-    readonly interactionId: string;
-    readonly interactionToken: string;
-    readonly response: DiscordInteractionResponse;
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<undefined>> {
-  const response = interactionResponseSchema.parse(args.response);
-  const body =
-    response.type === 4 || response.type === 7
-      ? {
-          ...response,
-          data: { ...response.data, allowed_mentions: allowedMentions },
-        }
-      : response;
-  return requestDiscord(
-    {
-      path: `/interactions/${snowflake(args.interactionId)}/${interactionToken(args.interactionToken)}/callback`,
-      method: "POST",
-      schema: zUndefined(),
-      body: JSON.stringify(body),
-    },
-    signal,
-  );
-}
-
-function editDiscordOriginalInteractionResponse(
-  args: {
-    readonly applicationId: string;
-    readonly interactionToken: string;
-    readonly content: string;
-    readonly components?: readonly DiscordActionRow[];
-  },
-  signal: AbortSignal,
-): Promise<DiscordApiResult<DiscordMessage>> {
-  const body = {
-    content: string().max(2000).parse(args.content),
-    allowed_mentions: allowedMentions,
-    ...(args.components !== undefined
-      ? {
-          components: array(discordActionRowSchema)
-            .max(5)
-            .parse(args.components),
-        }
-      : {}),
-  };
-  return requestDiscord(
-    {
-      path: `/webhooks/${snowflake(args.applicationId)}/${interactionToken(args.interactionToken)}/messages/@original`,
-      method: "PATCH",
-      schema: discordMessageSchema,
-      body: JSON.stringify(body),
-    },
-    signal,
-  );
-}
-
 /** Shared REST surface for native tools, ingress, interactions, and delivery. */
 export const discordClient = Object.freeze({
-  fetchDiscordCurrentUser,
-  fetchDiscordCurrentApplication,
-  fetchDiscordInvite,
-  fetchDiscordChannel,
-  fetchDiscordGuild,
-  fetchDiscordGuildMember,
-  fetchDiscordGuildRoles,
-  fetchDiscordThreadMember,
-  fetchDiscordGuildChannels,
-  fetchDiscordMessages,
-  fetchDiscordMessage,
-  createDiscordMessage,
-  editDiscordMessage,
-  openDiscordDm,
-  createDiscordThreadFromMessage,
-  sendDiscordTyping,
-  createDiscordInteractionResponse,
-  editDiscordOriginalInteractionResponse,
+  fetchDiscordCurrentUser(
+    args: DiscordBotCredentials,
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordUser>> {
+    return discordGet(args, "/users/@me", discordUserSchema, signal);
+  },
+  async fetchDiscordCurrentApplication(
+    args: DiscordBotCredentials & { readonly applicationId: string },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordApplication>> {
+    const result = await discordGet(
+      args,
+      "/applications/@me",
+      discordApplicationSchema,
+      signal,
+    );
+    if (result.kind === "unavailable") {
+      // App metadata failure is not evidence that a bound conversation is missing.
+      return discordError(result.status, "Discord application lookup failed");
+    }
+    if (result.kind === "ok" && result.data.id !== args.applicationId) {
+      return discordError(502, "Discord application identity does not match");
+    }
+    return result;
+  },
+  fetchDiscordInvite(code: string, signal: AbortSignal) {
+    // Invites are public metadata. Never follow the supplied URL or attach a
+    // bot token, and never call the user-only endpoint that accepts an invite.
+    return requestDiscord(
+      {
+        path: `/invites/${encodeURIComponent(code)}?with_expiration=true`,
+        method: "GET",
+        schema: discordInviteSchema,
+      },
+      signal,
+    );
+  },
+  fetchDiscordChannel(
+    args: DiscordBotCredentials & { readonly channelId: string },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordChannel>> {
+    return discordGet(
+      args,
+      `/channels/${snowflake(args.channelId)}`,
+      discordChannelSchema,
+      signal,
+    );
+  },
+  fetchDiscordGuild(
+    args: DiscordBotCredentials & { readonly guildId: string },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordGuild>> {
+    return discordGet(
+      args,
+      `/guilds/${snowflake(args.guildId)}`,
+      discordGuildSchema,
+      signal,
+    );
+  },
+  fetchDiscordGuildMember(
+    args: DiscordBotCredentials & {
+      readonly guildId: string;
+      readonly userId: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMember>> {
+    return discordGet(
+      args,
+      `/guilds/${snowflake(args.guildId)}/members/${snowflake(args.userId)}`,
+      discordMemberSchema,
+      signal,
+    );
+  },
+  fetchDiscordGuildRoles(
+    args: DiscordBotCredentials & { readonly guildId: string },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordRole[]>> {
+    return discordGet(
+      args,
+      `/guilds/${snowflake(args.guildId)}/roles`,
+      array(discordRoleSchema),
+      signal,
+    );
+  },
+  fetchDiscordThreadMember(
+    args: DiscordBotCredentials & {
+      readonly threadId: string;
+      readonly userId: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordThreadMember>> {
+    return discordGet(
+      args,
+      `/channels/${snowflake(args.threadId)}/thread-members/${snowflake(args.userId)}`,
+      discordThreadMemberSchema,
+      signal,
+    );
+  },
+  fetchDiscordGuildChannels(
+    args: DiscordBotCredentials & { readonly guildId: string },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordChannel[]>> {
+    return discordGet(
+      args,
+      `/guilds/${snowflake(args.guildId)}/channels`,
+      array(discordChannelSchema),
+      signal,
+    );
+  },
+  fetchDiscordMessages(
+    args: DiscordBotCredentials & {
+      readonly channelId: string;
+      readonly before?: string;
+      readonly limit: number;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMessage[]>> {
+    const query = new URLSearchParams({
+      limit: String(number().int().min(1).max(100).parse(args.limit)),
+    });
+    if (args.before !== undefined) {
+      query.set("before", snowflake(args.before));
+    }
+    return discordGet(
+      args,
+      `/channels/${snowflake(args.channelId)}/messages?${query.toString()}`,
+      array(discordMessageSchema),
+      signal,
+    );
+  },
+  fetchDiscordMessage(
+    args: DiscordBotCredentials & {
+      readonly channelId: string;
+      readonly messageId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMessage>> {
+    return discordGet(
+      args,
+      `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}`,
+      discordMessageSchema,
+      signal,
+    );
+  },
+  createDiscordMessage(
+    args: DiscordBotCredentials & {
+      readonly channelId: string;
+      readonly content: string;
+      readonly replyToMessageId?: string;
+      readonly components?: readonly DiscordActionRow[];
+      readonly files?: readonly DiscordUploadFile[];
+      readonly nonce?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMessage>> {
+    const files = args.files ?? [];
+    if (files.length > 10) {
+      return Promise.resolve(
+        discordError(400, "Discord allows at most 10 attachments per message"),
+      );
+    }
+    const content = string().max(2000).parse(args.content);
+    if (!content && files.length === 0) {
+      return Promise.resolve(
+        discordError(
+          400,
+          "Discord message content or an attachment is required",
+        ),
+      );
+    }
+    const payload = {
+      content,
+      allowed_mentions: allowedMentions,
+      ...(args.components !== undefined
+        ? {
+            components: array(discordActionRowSchema)
+              .max(5)
+              .parse(args.components),
+          }
+        : {}),
+      ...(args.replyToMessageId !== undefined
+        ? {
+            message_reference: {
+              message_id: snowflake(args.replyToMessageId),
+              fail_if_not_exists: true,
+            },
+          }
+        : {}),
+      ...(args.nonce !== undefined
+        ? {
+            nonce: string().min(1).max(25).parse(args.nonce),
+            enforce_nonce: true,
+          }
+        : {}),
+      ...(files.length > 0
+        ? {
+            attachments: files.map((file, index) => {
+              return {
+                id: index,
+                filename: string().min(1).parse(file.filename),
+                ...(file.description !== undefined
+                  ? { description: file.description }
+                  : {}),
+              };
+            }),
+          }
+        : {}),
+    };
+    let body: string | FormData = JSON.stringify(payload);
+    if (files.length > 0) {
+      const form = new FormData();
+      form.append("payload_json", body);
+      for (const [index, file] of files.entries()) {
+        form.append(`files[${index}]`, file.data, file.filename);
+      }
+      body = form;
+    }
+    return requestDiscord(
+      {
+        botToken: args.botToken,
+        path: `/channels/${snowflake(args.channelId)}/messages`,
+        method: "POST",
+        schema: discordMessageSchema,
+        body,
+      },
+      signal,
+    );
+  },
+  editDiscordMessage(
+    args: DiscordBotCredentials & {
+      readonly channelId: string;
+      readonly messageId: string;
+      readonly content: string;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMessage>> {
+    return requestDiscord(
+      {
+        botToken: args.botToken,
+        path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}`,
+        method: "PATCH",
+        schema: discordMessageSchema,
+        body: JSON.stringify({
+          content: string().min(1).max(2000).parse(args.content),
+          allowed_mentions: allowedMentions,
+        }),
+      },
+      signal,
+    );
+  },
+  openDiscordDm(
+    args: DiscordBotCredentials & { readonly userId: string },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordChannel>> {
+    return requestDiscord(
+      {
+        botToken: args.botToken,
+        path: "/users/@me/channels",
+        method: "POST",
+        schema: discordChannelSchema,
+        body: JSON.stringify({ recipient_id: snowflake(args.userId) }),
+      },
+      signal,
+    );
+  },
+  createDiscordThreadFromMessage(
+    args: DiscordBotCredentials & {
+      readonly channelId: string;
+      readonly messageId: string;
+      readonly name: string;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordChannel>> {
+    return requestDiscord(
+      {
+        botToken: args.botToken,
+        path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}/threads`,
+        method: "POST",
+        schema: discordChannelSchema,
+        body: JSON.stringify({
+          name: string().min(1).max(100).parse(args.name),
+          auto_archive_duration: 1440,
+        }),
+      },
+      signal,
+    );
+  },
+  sendDiscordTyping(
+    args: DiscordBotCredentials & { readonly channelId: string },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<undefined>> {
+    return requestDiscord(
+      {
+        ...args,
+        path: `/channels/${snowflake(args.channelId)}/typing`,
+        method: "POST",
+        schema: zUndefined(),
+      },
+      signal,
+    );
+  },
+  createDiscordInteractionResponse(
+    args: {
+      readonly interactionId: string;
+      readonly interactionToken: string;
+      readonly response: DiscordInteractionResponse;
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<undefined>> {
+    const response = interactionResponseSchema.parse(args.response);
+    const body =
+      response.type === 4 || response.type === 7
+        ? {
+            ...response,
+            data: { ...response.data, allowed_mentions: allowedMentions },
+          }
+        : response;
+    return requestDiscord(
+      {
+        path: `/interactions/${snowflake(args.interactionId)}/${interactionToken(args.interactionToken)}/callback`,
+        method: "POST",
+        schema: zUndefined(),
+        body: JSON.stringify(body),
+      },
+      signal,
+    );
+  },
+  editDiscordOriginalInteractionResponse(
+    args: {
+      readonly applicationId: string;
+      readonly interactionToken: string;
+      readonly content: string;
+      readonly components?: readonly DiscordActionRow[];
+    },
+    signal: AbortSignal,
+  ): Promise<DiscordApiResult<DiscordMessage>> {
+    const body = {
+      content: string().max(2000).parse(args.content),
+      allowed_mentions: allowedMentions,
+      ...(args.components !== undefined
+        ? {
+            components: array(discordActionRowSchema)
+              .max(5)
+              .parse(args.components),
+          }
+        : {}),
+    };
+    return requestDiscord(
+      {
+        path: `/webhooks/${snowflake(args.applicationId)}/${interactionToken(args.interactionToken)}/messages/@original`,
+        method: "PATCH",
+        schema: discordMessageSchema,
+        body: JSON.stringify(body),
+      },
+      signal,
+    );
+  },
 });

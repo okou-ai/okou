@@ -100,20 +100,12 @@ export async function readConnectorAccountCompletion(
   return false;
 }
 
-export async function resolveCustomConnectorAccountMutation(
+export async function resolveDefaultConnectorAccountMutation(
   createClient: ApiClientFactory,
-  customConnectorId: string,
-  account: CustomConnectorAccountMutationIntent,
+  target: ConnectorAccountTarget,
   signal: AbortSignal,
 ): Promise<ConnectorAccountMutationIntent> {
-  if (account.intent !== "default") {
-    return account;
-  }
-  const page = await readConnectorAccountPage(
-    createClient,
-    { kind: "custom", customConnectorId },
-    signal,
-  );
+  const page = await readConnectorAccountPage(createClient, target, signal);
   signal.throwIfAborted();
   if (page.defaultConnection) {
     return {
@@ -122,11 +114,26 @@ export async function resolveCustomConnectorAccountMutation(
     };
   }
   if (page.connections.length > 0) {
-    throw new Error(
+    throw new ConnectorConnectionError(
       "This connector has saved accounts but no default. Choose an account in Connectors settings.",
     );
   }
   return { intent: "add" };
+}
+
+export async function resolveCustomConnectorAccountMutation(
+  createClient: ApiClientFactory,
+  customConnectorId: string,
+  account: CustomConnectorAccountMutationIntent,
+  signal: AbortSignal,
+): Promise<ConnectorAccountMutationIntent> {
+  return account.intent === "default"
+    ? await resolveDefaultConnectorAccountMutation(
+        createClient,
+        { kind: "custom", customConnectorId },
+        signal,
+      )
+    : account;
 }
 
 export async function readConnectorOAuthCompletion(
@@ -228,10 +235,6 @@ export function createConnectorAccountAccessSettingsSignals(
   return { policies$, open$, close$, updatePolicy$ };
 }
 
-const invalidateConnectorAccounts$ = command(({ set }, signal: AbortSignal) => {
-  set(settingsConnectorAccounts.reload$, signal);
-});
-
 export const readConnectorAccount$ = command(
   async (
     { get },
@@ -273,7 +276,7 @@ export const renameConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(invalidateConnectorAccounts$, signal);
+    set(settingsConnectorAccounts.reload$, signal);
   },
 );
 
@@ -317,7 +320,7 @@ export const deleteConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(invalidateConnectorAccounts$, signal);
+    set(settingsConnectorAccounts.reload$, signal);
     set(invalidateConnectorAccountProjection$, args.target);
     set(reloadUserConnectedConnectors$);
     return result.body;

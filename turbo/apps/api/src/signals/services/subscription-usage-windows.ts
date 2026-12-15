@@ -32,11 +32,11 @@ export function providerUsageWindow(args: {
 }
 
 // Pick the first live measured window, falling back to a live reset-only window.
-export function selectLiveWindow(
-  candidates: readonly SubscriptionUsageWindowMetadata[],
+export function selectLiveWindow<T extends SubscriptionUsageWindowMetadata>(
+  candidates: readonly T[],
   nowMs: number,
-): SubscriptionUsageWindowMetadata | null {
-  let resetOnly: SubscriptionUsageWindowMetadata | null = null;
+): T | null {
+  let resetOnly: T | null = null;
   for (const window of candidates) {
     if (window.resetAt !== null && window.resetAt.getTime() <= nowMs) {
       continue;

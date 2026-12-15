@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
@@ -25,7 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -47,31 +50,27 @@ internal data class DevicePushStatus(
 internal fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: Int) {
     val context = LocalContext.current
     val events by diagnostics.snapshots.collectAsStateWithLifecycle(PushDiagnosticSnapshot())
-    val device by
-        produceState<DevicePushStatus?>(null, foregroundRevision, context) {
-            value =
-                withContext(Dispatchers.IO) {
-                    val manager = context.getSystemService(NotificationManager::class.java)
-                    val importance =
-                        manager
-                            ?.getNotificationChannel(
-                                PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
-                            )
-                            ?.importance
-                    val channel =
-                        when {
-                            importance == null -> R.string.settings_push_diagnostics_channel_missing
-                            importance == NotificationManager.IMPORTANCE_NONE ->
-                                R.string.settings_notifications_off
-                            else -> R.string.settings_notifications_on
-                        }
-                    DevicePushStatus(
-                        isPlayServicesAvailable(context),
-                        NotificationManagerCompat.from(context).areNotificationsEnabled(),
-                        channel,
-                    )
-                }
-        }
+    var device by remember(context) { mutableStateOf<DevicePushStatus?>(null) }
+    LaunchedWhenInteractive(foregroundRevision, context) {
+        device =
+            withContext(Dispatchers.IO) {
+                val manager = context.getSystemService(NotificationManager::class.java)
+                val channelId = PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS
+                val importance = manager?.getNotificationChannel(channelId)?.importance
+                val channel =
+                    when {
+                        importance == null -> R.string.settings_push_diagnostics_channel_missing
+                        importance == NotificationManager.IMPORTANCE_NONE ->
+                            R.string.settings_notifications_off
+                        else -> R.string.settings_notifications_on
+                    }
+                DevicePushStatus(
+                    isPlayServicesAvailable(context),
+                    NotificationManagerCompat.from(context).areNotificationsEnabled(),
+                    channel,
+                )
+            }
+    }
     PushDiagnosticsContent(device, events)
 }
 

@@ -10,6 +10,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.foundation.background
@@ -298,6 +299,9 @@ internal fun ModelPickerContent(
                 enabled = true,
                 supportingText = stringResource(R.string.settings_auto_model_detail),
                 modifier = rowFocus(null),
+                leading = {
+                    SettingsIcon(modelProviderIcon(UserModelsModelsItemProvider.BUILT_IN))
+                },
                 onClick = { activateModel(null) },
             )
             for (choice in choices) {
@@ -315,6 +319,7 @@ internal fun ModelPickerContent(
                                 else -> null
                             },
                         modifier = rowFocus(choice.id, choice.canSelect),
+                        leading = { SettingsIcon(modelProviderIcon(choice.provider)) },
                         onClick = { activateModel(choice.id) },
                     )
                 }

@@ -1,3 +1,8 @@
+import {
+  liveExpiringEntry,
+  setBoundedExpiringEntry,
+  type ExpiringEntry,
+} from "../../lib/bounded-expiring-map";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
@@ -28,7 +33,7 @@ const typingInFlight = singleton(() => {
   return new Set<string>();
 });
 const recentTyping = singleton(() => {
-  return new Map<string, number>();
+  return new Map<string, ExpiringEntry>();
 });
 
 function recordTypingOutcome(
@@ -71,7 +76,7 @@ export async function sendAgentPhoneRunTyping(
   const recent = recentTyping();
   const reason = inFlight.has(context.conversationId)
     ? "in_flight"
-    : (recent.get(context.conversationId) ?? 0) > now()
+    : liveExpiringEntry(recent, context.conversationId)
       ? "recent_success"
       : inFlight.size >= MAX_TYPING_ENTRIES
         ? "in_flight_capacity"
@@ -119,18 +124,11 @@ export async function sendAgentPhoneRunTyping(
   inFlight.delete(context.conversationId);
 
   // Install the short repeat hold only after the provider accepts the request.
-  recent.delete(context.conversationId);
-  if (recent.size >= MAX_TYPING_ENTRIES) {
-    for (const [conversationId, until] of recent) {
-      if (until <= now()) {
-        recent.delete(conversationId);
-      }
-    }
-    const oldest = recent.keys().next();
-    if (recent.size >= MAX_TYPING_ENTRIES && !oldest.done) {
-      recent.delete(oldest.value);
-    }
-  }
-  recent.set(context.conversationId, now() + TYPING_REPEAT_HOLD_MS);
+  setBoundedExpiringEntry(
+    recent,
+    context.conversationId,
+    { until: now() + TYPING_REPEAT_HOLD_MS },
+    MAX_TYPING_ENTRIES,
+  );
   recordTypingOutcome(context, "sent", { durationMs: now() - startedAt });
 }

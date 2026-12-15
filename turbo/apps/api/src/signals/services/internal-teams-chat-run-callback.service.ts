@@ -1,10 +1,8 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { teamsDeliveryAccess$ } from "./teams-delivery-access.service";
-import { db$, type ReadonlyDb } from "../external/db";
+import { db$ } from "../external/db";
 import { teamsModelRecoveryCard } from "./teams-model-recovery-card";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
@@ -16,10 +14,10 @@ import {
   sendTeamsMessageReply,
 } from "../external/teams-bot-client";
 import { settleIncludingAbort } from "../utils";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
+  prepareChannelChatDeliveryContent$,
   replyToFooter,
   runChannelChatDeliveryDispatch,
 } from "./channel-chat-delivery.service";
@@ -28,45 +26,53 @@ import type { TeamsDeliveryTarget } from "./teams-chat-callback-payload";
 const L = logger("InternalCallbacksTeamsChat");
 const TEAMS_THINKING_REACTION_TYPE = "1f4ad_thoughtballoon";
 
-function teamsBindingQuery(
-  db: ReadonlyDb,
-  args: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly chatThreadId: string;
-    readonly target: TeamsDeliveryTarget;
+const loadTeamsBinding$ = command(
+  async (
+    { get },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly chatThreadId: string;
+      readonly target: TeamsDeliveryTarget;
+    },
+    signal: AbortSignal,
+  ) => {
+    const [binding] = await get(db$)
+      .select({
+        serviceUrl: teamsOrgInstallations.serviceUrl,
+      })
+      .from(teamsChatThreadRoutes)
+      .innerJoin(
+        teamsOrgConnections,
+        eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
+      )
+      .innerJoin(
+        teamsOrgInstallations,
+        eq(
+          teamsOrgInstallations.teamsTenantId,
+          teamsOrgConnections.teamsTenantId,
+        ),
+      )
+      .where(
+        and(
+          eq(teamsChatThreadRoutes.chatThreadId, args.chatThreadId),
+          eq(teamsChatThreadRoutes.conversationId, args.target.conversationId),
+          eq(teamsChatThreadRoutes.threadId, args.target.threadId),
+          eq(teamsChatThreadRoutes.userId, args.userId),
+          eq(teamsChatThreadRoutes.connectionId, args.target.connectionId),
+          eq(teamsOrgConnections.userId, args.userId),
+          eq(teamsOrgConnections.teamsTenantId, args.target.tenantId),
+          teamsAccountOwnerCondition({
+            orgId: args.orgId,
+            userId: args.userId,
+          }),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return binding;
   },
-) {
-  return db
-    .select({
-      serviceUrl: teamsOrgInstallations.serviceUrl,
-    })
-    .from(teamsChatThreadRoutes)
-    .innerJoin(
-      teamsOrgConnections,
-      eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-    )
-    .innerJoin(
-      teamsOrgInstallations,
-      eq(
-        teamsOrgInstallations.teamsTenantId,
-        teamsOrgConnections.teamsTenantId,
-      ),
-    )
-    .where(
-      and(
-        eq(teamsChatThreadRoutes.chatThreadId, args.chatThreadId),
-        eq(teamsChatThreadRoutes.conversationId, args.target.conversationId),
-        eq(teamsChatThreadRoutes.threadId, args.target.threadId),
-        eq(teamsChatThreadRoutes.userId, args.userId),
-        eq(teamsChatThreadRoutes.connectionId, args.target.connectionId),
-        eq(teamsOrgConnections.userId, args.userId),
-        eq(teamsOrgConnections.teamsTenantId, args.target.tenantId),
-        teamsAccountOwnerCondition({ orgId: args.orgId, userId: args.userId }),
-      ),
-    )
-    .limit(1);
-}
+);
 
 function buildTeamsResponseText(args: {
   readonly mainText: string;
@@ -206,7 +212,7 @@ const postTeamsChatReply$ = command(
 
 const deliverTeamsChatReply$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly runId: string;
       readonly chatEventId: string;
@@ -224,32 +230,22 @@ const deliverTeamsChatReply$ = command(
       },
       signal,
     );
-    const [binding] = await teamsBindingQuery(get(db$), {
-      ...run,
-      target: args.target,
-    });
-    signal.throwIfAborted();
+    const binding = await set(
+      loadTeamsBinding$,
+      { ...run, target: args.target },
+      signal,
+    );
     if (!binding) {
       return "skipped_revoked";
     }
-    const content = await set(
-      formatIntegrationChatMessage$,
+    const { content, modelRecoveryEventId } = await set(
+      prepareChannelChatDeliveryContent$,
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        ...run,
+        chatEventId: args.chatEventId,
         content: messageContent,
         error: messageError,
         runFailureId,
-      },
-      signal,
-    );
-    const recovery = await set(
-      integrationModelRecoveryForDelivery$,
-      {
-        ...run,
-        eventId: args.chatEventId,
-        runFailureId,
-        error: messageError,
       },
       signal,
     );
@@ -261,7 +257,7 @@ const deliverTeamsChatReply$ = command(
         target: args.target,
         installationServiceUrl: binding.serviceUrl,
         content,
-        modelRecoveryEventId: recovery?.eventId,
+        modelRecoveryEventId,
       },
       signal,
     );
@@ -295,7 +291,7 @@ export const dispatchTeamsChatDeliveryOnce$ = command(
 
 export const deliverTeamsChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -305,19 +301,12 @@ export const deliverTeamsChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
-    const [eventRows, bindingRows] = await Promise.all([
-      db
-        .select({ content: canonicalChatEventContent() })
-        .from(chatEvents)
-        .where(admissionFailureEventCondition(args))
-        .limit(1),
-      teamsBindingQuery(db, args),
-    ]);
-    signal.throwIfAborted();
-    const event = eventRows[0];
-    const binding = bindingRows[0];
-    if (!event?.content || !binding) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    if (!event) {
+      return;
+    }
+    const binding = await set(loadTeamsBinding$, args, signal);
+    if (!binding) {
       return;
     }
     const recovery = await set(

@@ -9,6 +9,7 @@ import {
   requireGrantOwnership,
 } from "./usage-pack-grant-ownership";
 import type {
+  BillingRenewal,
   UsagePackChangeConfirmResponse,
   UsagePackChangePreviewResponse,
   UsagePackManagementResponse,
@@ -44,7 +45,9 @@ import {
   sql,
 } from "drizzle-orm";
 import { type PgUpdateSetSource, QueryBuilder } from "drizzle-orm/pg-core";
-import { command, computed, type Computed } from "ccstate";
+
+import { isConcurrencyPriceId } from "./org-concurrency-entitlements.service";
+import { command } from "ccstate";
 import {
   pgBooleanDecoder,
   pgInt8ToSafeIntegerDecoder,
@@ -52,7 +55,13 @@ import {
 
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
+import {
+  db$,
+  rawSqlReadDb$,
+  writeDb$,
+  type Db,
+  type ReadonlyDb,
+} from "../external/db";
 import {
   getStripeClient,
   type StripeClient,
@@ -87,6 +96,8 @@ import {
   usagePackUsdForKnownPriceId,
 } from "./billing-checkout.service";
 import {
+  appliedInvoiceDiscounts,
+  discountExpansion,
   invoiceLineAmount,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
   invoiceLineDiscountTotal,
@@ -103,9 +114,9 @@ import {
   type StripeInvoiceLineLike,
 } from "./stripe-billing-helpers";
 import {
+  activeAllocationForMember,
   activeMemberAllocations,
   activeOrgUsagePackSubscriptionWhere,
-  isProjectedUsagePackAllocation,
   loadUsagePackChangeContextByWhere,
   OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES as OPEN_CHANGE_STATUSES,
   packageQuantitiesFromAllocations as packageQuantitiesForAllocations,
@@ -113,11 +124,13 @@ import {
   packageQuantitiesMatch as quantitiesMatch,
   parseUsagePackUsd as usagePackUsd,
   pgInvalidInputGuardMessage,
+  projectedUsagePackMemberQuantities,
   resolveUsagePackSubscriptionId,
   subscriptionUsagePackRecurringDuration as subscriptionRecurringDuration,
   tableInsertSelectProjection,
   tableJsonRowsExpression,
   TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES as TERMINAL_SUBSCRIPTION_STATUSES,
+  usagePackAllocationChangeIdentityWhere,
   usagePackInvoiceFulfillmentExists,
   usagePackItemPeriod,
   usagePackScheduleTargetItems,
@@ -310,23 +323,6 @@ function invoiceLineRefundableAmountWithTax(
   return Number.isSafeInteger(refundableAmount) ? refundableAmount : null;
 }
 
-function subscriptionScheduleId(
-  subscription: UsagePackChangeSubscriptionInput,
-): string | null {
-  return stripeObjectId(subscription.schedule);
-}
-
-function activeAllocationForMember(
-  context: UsagePackChangeContext,
-  userId: string,
-): UsagePackAllocationRow | null {
-  return (
-    activeMemberAllocations(context.allocations).find((allocation) => {
-      return allocation.userId === userId;
-    }) ?? null
-  );
-}
-
 function validateStripeSubscriptionIdentity(
   context: UsagePackChangeContext,
   subscription: UsagePackChangeSubscriptionInput,
@@ -413,20 +409,6 @@ function changeUpdateItems(
   ];
 }
 
-function safeInvoiceAmount(invoice: StripeInvoice, label: string): number {
-  return sharedSafeInvoiceAmount(
-    invoice,
-    `Stripe ${label} preview has an invalid amount`,
-  );
-}
-
-function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
-  return sharedInvoiceLineAmountWithTax(line, {
-    subtractDiscounts: true,
-    errorMessage: "Stripe usage pack preview line has an invalid amount",
-  });
-}
-
 function invoiceAutomaticTaxParam(
   invoice: StripeInvoice,
 ): StripeInvoiceAutomaticTaxParam | null {
@@ -491,7 +473,13 @@ function usagePackAllocationAdditionCharge(
     return total + item.amountCents;
   }, 0);
   const amount = prorationLines.reduce((total, line) => {
-    return total + invoiceLineAmountWithTax(line);
+    return (
+      total +
+      sharedInvoiceLineAmountWithTax(line, {
+        subtractDiscounts: true,
+        errorMessage: "Stripe usage pack preview line has an invalid amount",
+      })
+    );
   }, 0);
   if (
     invoice.currency.length !== 3 ||
@@ -590,16 +578,126 @@ export const getUsagePackManagement$ = command(
   },
 );
 
-export function usagePackManagement(orgId$: Computed<string>) {
-  return computed(async (get): Promise<UsagePackManagementResponse | null> => {
+function renewalLine(
+  line: StripeInvoiceLine,
+  planPrice: string | null,
+): BillingRenewal["lines"][number] {
+  const id = invoiceLinePriceId(line);
+  const kind =
+    !id ||
+    invoiceLineIsProration(line) ||
+    line.parent?.type === "invoice_item_details"
+      ? "other"
+      : isConcurrencyPriceId(id)
+        ? "slots"
+        : id === planPrice
+          ? "plan"
+          : "packages";
+  return { kind, quantity: line.quantity ?? null, amountCents: line.amount };
+}
+
+function renewalPricing(
+  invoice: StripeInvoice,
+  lines: readonly StripeInvoiceLine[],
+  planPrice: string | null,
+): BillingRenewal | undefined {
+  const appliedDiscounts = appliedInvoiceDiscounts(invoice);
+  if (
+    !appliedDiscounts.length ||
+    typeof invoice.subtotal !== "number" ||
+    typeof invoice.total !== "number"
+  ) {
+    return;
+  }
+  return {
+    lines: lines.map((line) => {
+      return renewalLine(line, planPrice);
+    }),
+    subtotalCents: invoice.subtotal,
+    appliedDiscounts,
+    totalCents: invoice.total,
+    amountDueCents: invoice.amount_due,
+  };
+}
+
+async function planPricing(
+  subscription: string,
+  planPrice: string | null,
+  signal: AbortSignal,
+) {
+  const stripe = getStripeClient();
+  const invoice = await stripe.invoices.createPreview({
+    subscription,
+    preview_mode: "next",
+    ...discountExpansion(),
+  });
+  const lines = await listCompleteInvoiceLines(stripe, invoice, signal);
+  const planLines = lines.filter((line) => {
+    const id = invoiceLinePriceId(line);
+    return (
+      id !== null &&
+      !isConcurrencyPriceId(id) &&
+      !invoiceLineIsProration(line) &&
+      line.parent?.type !== "invoice_item_details"
+    );
+  });
+  if (!planLines.length || invoice.currency !== "usd") {
+    return;
+  }
+  const monthlyAmountCents = planLines.reduce((sum, line) => {
+    return (
+      sum +
+      sharedInvoiceLineAmountWithTax(line, {
+        subtractDiscounts: true,
+        errorMessage: "Stripe usage pack preview line has an invalid amount",
+      })
+    );
+  }, 0);
+  if (monthlyAmountCents < 0) {
+    return;
+  }
+  return {
+    monthlyAmountCents,
+    subtotalCents: planLines.reduce((total, line) => {
+      return total + line.amount;
+    }, 0),
+    renewal: renewalPricing(invoice, lines, planPrice),
+    currency: invoice.currency,
+    appliedDiscounts: appliedInvoiceDiscounts(invoice, planLines),
+  };
+}
+
+export const usagePackManagement$ = command(
+  async (
+    { get },
+    orgId: string,
+    includePricing: boolean,
+    signal: AbortSignal,
+  ): Promise<UsagePackManagementResponse | null | "pricing_unavailable"> => {
     const context = await loadUsagePackChangeContextByWhere(
       get(db$),
-      activeOrgUsagePackSubscriptionWhere(get(orgId$)),
+      activeOrgUsagePackSubscriptionWhere(orgId),
       { orderByUpdatedAtDesc: true },
     );
-    return usagePackManagementResponse(context);
-  });
-}
+    signal.throwIfAborted();
+    const management = usagePackManagementResponse(context);
+    const id = context?.subscription.stripeSubscriptionId;
+    if (!management || !includePricing || !id) {
+      return management;
+    }
+    // Keep absent renewals distinct from failed provider requests.
+    const pricing = await settle(
+      planPricing(id, context.subscription.stripePlanPriceId, signal),
+      signal,
+    );
+    if (!pricing.ok) {
+      return "pricing_unavailable";
+    }
+    return pricing.value
+      ? { ...management, currentPricing: pricing.value }
+      : management;
+  },
+);
 
 function usagePackChangePreviewBlock(
   subscription: UsagePackChangeSubscriptionInput,
@@ -620,7 +718,7 @@ function usagePackChangeRecurringPreviewParams(
   sourcePriceId: string,
   targetPriceId: string,
 ): StripeInvoiceCreatePreviewParams {
-  if (!subscriptionScheduleId(subscription)) {
+  if (!stripeObjectId(subscription.schedule)) {
     return {
       subscription: subscription.id,
       preview_mode: "recurring",
@@ -739,10 +837,16 @@ async function previewUsagePackChangeInStripe(
     targetStripePriceId,
     prorationTimestamp,
     immediateAmountCents: immediatePreview
-      ? safeInvoiceAmount(immediatePreview, "immediate")
+      ? sharedSafeInvoiceAmount(
+          immediatePreview,
+          "Stripe immediate preview has an invalid amount",
+        )
       : 0,
     nextRecurringAmountCents: recurringPreview
-      ? safeInvoiceAmount(recurringPreview, "recurring")
+      ? sharedSafeInvoiceAmount(
+          recurringPreview,
+          "Stripe recurring preview has an invalid amount",
+        )
       : 0,
     currency,
     effectiveAt:
@@ -804,31 +908,44 @@ function allocationChangePreviewSource(
   values: ReturnType<typeof allocationChangePreviewValues>,
 ) {
   return tableInsertSelectProjection(usagePackAllocationChanges, {
+    ...values,
     id: sql`gen_random_uuid()`,
-    usagePackSubscriptionId: values.usagePackSubscriptionId,
-    orgId: values.orgId,
-    userId: values.userId,
-    sourceAllocationId: values.sourceAllocationId,
-    kind: values.kind,
     status: sql`'previewed'`,
-    sourceUsagePackUsd: values.sourceUsagePackUsd,
-    sourceStripePriceId: values.sourceStripePriceId,
-    targetUsagePackUsd: values.targetUsagePackUsd,
-    targetStripePriceId: values.targetStripePriceId,
-    prorationTimestamp: values.prorationTimestamp,
-    immediateAmountCents: values.immediateAmountCents,
-    nextRecurringAmountCents: values.nextRecurringAmountCents,
-    currency: values.currency,
-    effectiveAt: values.effectiveAt,
-    previewExpiresAt: values.previewExpiresAt,
-    createdAt: values.createdAt,
-    updatedAt: values.updatedAt,
   });
 }
 
 const usagePackPreviewRetirementFailure = object({
   code: literal("22012"),
 });
+
+function openSubscriptionChangeQuery(db: Db, orgId: string) {
+  return db
+    .select({ id: usagePackSubscriptionChanges.id })
+    .from(usagePackSubscriptionChanges)
+    .where(
+      and(
+        eq(usagePackSubscriptionChanges.orgId, orgId),
+        inArray(usagePackSubscriptionChanges.status, [
+          "previewed",
+          "applying",
+          "pending_payment",
+        ]),
+      ),
+    );
+}
+
+function findBoundAllocationChangeByInvoice(db: ReadonlyDb, invoiceId: string) {
+  return db
+    .select()
+    .from(usagePackAllocationChanges)
+    .where(
+      and(
+        eq(usagePackAllocationChanges.stripeInvoiceId, invoiceId),
+        isNull(usagePackAllocationChanges.subscriptionChangeId),
+      ),
+    )
+    .limit(1);
+}
 
 const persistUsagePackChangePreview$ = command(
   async (
@@ -843,6 +960,7 @@ const persistUsagePackChangePreview$ = command(
   ): Promise<UsagePackAllocationChangeRow | undefined> => {
     const { context, source, args, preview } = input;
     const db = set(writeDb$);
+
     // A quote is not accepted financial intent. Existing uniqueness handles
     // competing quotes; confirmation revalidates before claiming payment.
     // A Plan preview may have committed while Stripe prepared these prices;
@@ -851,19 +969,7 @@ const persistUsagePackChangePreview$ = command(
       .select({
         root: usagePackSubscriptions,
         hasOpenPlanChange: exists(
-          db
-            .select({ id: usagePackSubscriptionChanges.id })
-            .from(usagePackSubscriptionChanges)
-            .where(
-              and(
-                eq(usagePackSubscriptionChanges.orgId, args.orgId),
-                inArray(usagePackSubscriptionChanges.status, [
-                  "previewed",
-                  "applying",
-                  "pending_payment",
-                ]),
-              ),
-            ),
+          openSubscriptionChangeQuery(db, args.orgId),
         ).mapWith(pgBooleanDecoder),
       })
       .from(usagePackSubscriptions)
@@ -1052,20 +1158,10 @@ export const previewUsagePackAllocationChange$ = command(
     signal: AbortSignal,
   ): Promise<UsagePackChangePreviewResult> => {
     const db = set(writeDb$);
-    const [openSubscriptionChange] = await db
-      .select({ id: usagePackSubscriptionChanges.id })
-      .from(usagePackSubscriptionChanges)
-      .where(
-        and(
-          eq(usagePackSubscriptionChanges.orgId, args.orgId),
-          inArray(usagePackSubscriptionChanges.status, [
-            "previewed",
-            "applying",
-            "pending_payment",
-          ]),
-        ),
-      )
-      .limit(1);
+    const [openSubscriptionChange] = await openSubscriptionChangeQuery(
+      db,
+      args.orgId,
+    ).limit(1);
     signal.throwIfAborted();
     if (openSubscriptionChange) {
       return { status: "conflict" };
@@ -1094,7 +1190,7 @@ export const previewUsagePackAllocationChange$ = command(
         ? { status: "ready", preview: storedUsagePackChangePreview(existing) }
         : { status: "conflict" };
     }
-    const source = activeAllocationForMember(context, args.userId);
+    const source = activeAllocationForMember(context.allocations, args.userId);
     if (!source) {
       return { status: "not_found" };
     }
@@ -1153,70 +1249,20 @@ export const previewUsagePackAllocationChange$ = command(
   },
 );
 
-function projectedUsagePackQuantities(
-  context: UsagePackChangeContext,
-  changes: readonly UsagePackAllocationChangeRow[],
-  validateSource: boolean,
-): ReadonlyMap<string, number> {
-  const packageByOwner = new Map<string, string>();
-  for (const allocation of context.allocations) {
-    if (isProjectedUsagePackAllocation(allocation)) {
-      packageByOwner.set(
-        allocationOwnerKey(allocation),
-        allocation.stripePriceId,
-      );
-    }
-  }
-  for (const change of changes) {
-    const ownerKey = `user:${change.userId}`;
-    if (validateSource) {
-      const currentPriceId = packageByOwner.get(ownerKey);
-      if (
-        (change.kind === "addition" && currentPriceId !== undefined) ||
-        (change.kind !== "addition" &&
-          currentPriceId !== change.sourceStripePriceId)
-      ) {
-        throw new Error(
-          `Usage pack change ${change.id} no longer matches its source allocation`,
-        );
-      }
-    }
-    if (change.kind === "removal") {
-      packageByOwner.delete(ownerKey);
-    } else if (change.targetStripePriceId) {
-      packageByOwner.set(ownerKey, change.targetStripePriceId);
-    } else if (validateSource) {
-      throw new Error(`Usage pack change ${change.id} has no target Price`);
-    }
-  }
-  const quantities = new Map<string, number>();
-  for (const priceId of packageByOwner.values()) {
-    quantities.set(priceId, (quantities.get(priceId) ?? 0) + 1);
-  }
-  return quantities;
-}
-
 function projectedPackageQuantities(
   context: UsagePackChangeContext,
   proposedChange: UsagePackAllocationChangeRow,
 ): ReadonlyMap<string, number> {
-  return projectedUsagePackQuantities(
-    context,
+  return projectedUsagePackMemberQuantities(
+    context.allocations,
     [
       ...context.changes.filter((change) => {
         return change.status === "scheduled" && change.id !== proposedChange.id;
       }),
       proposedChange,
     ],
-    false,
+    { validateSource: false },
   );
-}
-
-function subscriptionProjectionUpdateItems(
-  subscription: UsagePackChangeSubscriptionInput,
-  quantities: ReadonlyMap<string, number>,
-): StripeSubscriptionUpdateItemParam[] {
-  return usagePackSubscriptionUpdateItems(subscription, quantities);
 }
 
 function projectionFingerprint(
@@ -1390,7 +1436,7 @@ async function syncUsagePackProjection(
   }
   const projectionId = `${projectionFingerprint(args.currentQuantities)}:${projectionFingerprint(args.renewalQuantities)}`;
   const stripe = getStripeClient();
-  const scheduleId = subscriptionScheduleId(subscription);
+  const scheduleId = stripeObjectId(subscription.schedule);
   if (scheduleId) {
     const schedule =
       args.schedule ??
@@ -1414,7 +1460,7 @@ async function syncUsagePackProjection(
     await stripe.subscriptions.update(
       subscription.id,
       {
-        items: subscriptionProjectionUpdateItems(
+        items: usagePackSubscriptionUpdateItems(
           subscription,
           args.currentQuantities,
         ),
@@ -1761,7 +1807,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
       desired.current,
       packageQuantitiesForSubscription(subscription),
     );
-    const scheduleId = subscriptionScheduleId(subscription);
+    const scheduleId = stripeObjectId(subscription.schedule);
     if (!scheduleId) {
       if (!currentMatches) {
         await syncUsagePackProjection(
@@ -1914,6 +1960,25 @@ async function updateProjectedUsagePackSchedule(
   return scheduleId;
 }
 
+async function ensureUsagePackSchedule(
+  subscription: UsagePackChangeSubscriptionInput,
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<{
+  readonly existingScheduleId: string | null;
+  readonly createdSchedule: StripeSubscriptionSchedule | null;
+}> {
+  const existingScheduleId = stripeObjectId(subscription.schedule);
+  const createdSchedule = existingScheduleId
+    ? null
+    : await getStripeClient().subscriptionSchedules.create(
+        { from_subscription: subscription.id },
+        { idempotencyKey: `usage-pack-change:${operationId}:schedule-create` },
+      );
+  signal?.throwIfAborted();
+  return { existingScheduleId, createdSchedule };
+}
+
 async function scheduleUsagePackAllocationChange(
   context: UsagePackChangeContext,
   change: UsagePackAllocationChangeRow,
@@ -1928,14 +1993,11 @@ async function scheduleUsagePackAllocationChange(
       "A usage pack subscription cannot be scheduled without a package",
     );
   }
-  const existingScheduleId = subscriptionScheduleId(subscription);
-  const createdSchedule = existingScheduleId
-    ? null
-    : await getStripeClient().subscriptionSchedules.create(
-        { from_subscription: subscription.id },
-        { idempotencyKey: `usage-pack-change:${operationId}:schedule-create` },
-      );
-  signal?.throwIfAborted();
+  const { existingScheduleId, createdSchedule } = await ensureUsagePackSchedule(
+    subscription,
+    operationId,
+    signal,
+  );
   const scheduleId = await updateProjectedUsagePackSchedule(
     subscription,
     {
@@ -2124,6 +2186,35 @@ async function applyDeferredUsagePackChange(
   };
 }
 
+const markAllocationChangeScheduled$ = command(
+  async (
+    { set },
+    args: {
+      readonly changeId: string;
+      readonly stripeScheduleId: string | null;
+      readonly effectiveAt: Date;
+    },
+    signal: AbortSignal | undefined,
+  ): Promise<void> => {
+    const db = set(writeDb$);
+    await db
+      .update(usagePackAllocationChanges)
+      .set({
+        status: "scheduled",
+        stripeScheduleId: args.stripeScheduleId,
+        effectiveAt: args.effectiveAt,
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(usagePackAllocationChanges.id, args.changeId),
+          eq(usagePackAllocationChanges.status, "applying"),
+        ),
+      );
+    signal?.throwIfAborted();
+  },
+);
+
 const scheduleDeferredUsagePackChange$ = command(
   async function scheduleDeferredUsagePackChange(
     { set },
@@ -2132,8 +2223,6 @@ const scheduleDeferredUsagePackChange$ = command(
     subscription: UsagePackChangeSubscriptionInput,
     signal: AbortSignal | undefined,
   ): Promise<DeferredUsagePackChangeResult> {
-    const db = set(writeDb$);
-
     const scheduled = await applyDeferredUsagePackChange(
       context,
       change,
@@ -2143,22 +2232,15 @@ const scheduleDeferredUsagePackChange$ = command(
     if ("emptyCancellation" in scheduled) {
       return scheduled;
     }
-    const updatedAt = nowDate();
-    await db
-      .update(usagePackAllocationChanges)
-      .set({
-        status: "scheduled",
+    await set(
+      markAllocationChangeScheduled$,
+      {
+        changeId: change.id,
         stripeScheduleId: scheduled.stripeScheduleId,
         effectiveAt: scheduled.effectiveAt,
-        updatedAt,
-      })
-      .where(
-        and(
-          eq(usagePackAllocationChanges.id, change.id),
-          eq(usagePackAllocationChanges.status, "applying"),
-        ),
-      );
-    signal?.throwIfAborted();
+      },
+      signal,
+    );
     return scheduled;
   },
 );
@@ -2208,7 +2290,7 @@ const applyImmediateUsagePackMemberRemoval$ = command(
       },
       signal,
     );
-    const scheduleId = subscriptionScheduleId(subscription);
+    const scheduleId = stripeObjectId(subscription.schedule);
     if (
       scheduleId &&
       change.stripeScheduleId === scheduleId &&
@@ -2299,21 +2381,13 @@ function pendingUpdateExpiry(subscription: StripeSubscription): Date | null {
   return unixDate(subscription.pending_update?.expires_at);
 }
 
-function allocationOwnerKey(allocation: UsagePackAllocationRow): string {
-  if (allocation.userId) {
-    return `user:${allocation.userId}`;
-  }
-  if (allocation.invitationId) {
-    return `invitation:${allocation.invitationId}`;
-  }
-  throw new Error(`Usage pack allocation ${allocation.id} has no owner`);
-}
-
 function projectedQuantitiesAfterChanges(
   context: UsagePackChangeContext,
   changes: readonly UsagePackAllocationChangeRow[],
 ): ReadonlyMap<string, number> {
-  return projectedUsagePackQuantities(context, changes, true);
+  return projectedUsagePackMemberQuantities(context.allocations, changes, {
+    validateSource: true,
+  });
 }
 
 function deduplicateChangeSets(
@@ -2410,7 +2484,28 @@ function changesReflectedBySubscription(
   return reflected;
 }
 
-const reflectedUsagePackBatchFailure = object({ code: literal("22012") });
+const usagePackBatchFailure = object({ code: literal("22012") });
+
+async function executeAtomicUsagePackBatch(
+  query: Promise<readonly { readonly count: number }[]>,
+  emptyMessage: string,
+): Promise<number> {
+  const result = await settle(query);
+  if (result.ok) {
+    const row = result.value[0];
+    if (!row) {
+      throw new Error(emptyMessage);
+    }
+    return row.count;
+  }
+  if (
+    result.error instanceof DrizzleQueryError &&
+    usagePackBatchFailure.safeParse(result.error.cause).success
+  ) {
+    return 0;
+  }
+  throw result.error;
+}
 
 const commitReflectedUsagePackChanges$ = command(
   async function commitReflectedUsagePackChanges(
@@ -2514,31 +2609,18 @@ const commitReflectedUsagePackChanges$ = command(
     const publishedCount = sql`(${db.select({ value: count() }).from(published)})`;
     const inputCount = sql`(${db.select({ value: count() }).from(input)})`;
     // A lost source, replacement or final identity aborts every write in the batch.
-    const result = await settle(
+    return await executeAtomicUsagePackBatch(
       db
         .with(input, retired, replacement, superseded, published)
         .select({
-          applied:
+          count:
             sql`${publishedCount} / CASE WHEN ${eq(publishedCount, inputCount)} THEN 1 ELSE 0 END`.mapWith(
               pgInt8ToSafeIntegerDecoder,
             ),
         })
         .from(sql`(SELECT 1) AS reflected_batch_result`),
+      "Reflected usage pack batch returned no result",
     );
-    if (result.ok) {
-      const row = result.value[0];
-      if (!row) {
-        throw new Error("Reflected usage pack batch returned no result");
-      }
-      return row.applied;
-    }
-    if (
-      result.error instanceof DrizzleQueryError &&
-      reflectedUsagePackBatchFailure.safeParse(result.error.cause).success
-    ) {
-      return 0;
-    }
-    throw result.error;
   },
 );
 
@@ -2708,8 +2790,6 @@ function canceledUsagePackChangeValues(
   };
 }
 
-const canceledUsagePackBatchFailure = object({ code: literal("22012") });
-
 const finalizeCanceledUsagePackChanges$ = command(
   async function finalizeCanceledUsagePackChanges(
     { set },
@@ -2760,31 +2840,18 @@ const finalizeCanceledUsagePackChanges$ = command(
     // The denominator depends on actual RETURNING counts, so PostgreSQL checks
     // it at execution rather than folding a constant error during planning.
     // 22012 is emitted only by this batch guard; it aborts every preceding CTE.
-    const result = await settle(
+    return await executeAtomicUsagePackBatch(
       db
         .with(input, sources, retired, finalized)
         .select({
-          finalized:
+          count:
             sql`${finalizedCount} / CASE WHEN ${eq(finalizedCount, inputCount)} THEN 1 ELSE 0 END`.mapWith(
               pgInt8ToSafeIntegerDecoder,
             ),
         })
         .from(sql`(SELECT 1) AS canceled_batch_result`),
+      "Canceled usage pack batch returned no result",
     );
-    if (result.ok) {
-      const row = result.value[0];
-      if (!row) {
-        throw new Error("Canceled usage pack batch returned no result");
-      }
-      return row.finalized;
-    }
-    if (
-      result.error instanceof DrizzleQueryError &&
-      canceledUsagePackBatchFailure.safeParse(result.error.cause).success
-    ) {
-      return 0;
-    }
-    throw result.error;
   },
 );
 
@@ -2808,18 +2875,25 @@ async function refreshScheduledChangesForUpgrade(
   );
 }
 
-export const reconcileUsagePackAllocationChangeSubscription$ = command(
-  async function reconcileUsagePackAllocationChangeSubscription(
+const loadReconcilableSubscriptionContext$ = command(
+  async (
     { set },
-    subscription: UsagePackChangeSubscriptionInput,
-  ): Promise<{ readonly reconciled: number; readonly orgId: string | null }> {
+    subscription: {
+      readonly id: string;
+      readonly metadata?: Readonly<Record<string, string>> | null;
+    },
+    mismatchMessage: string,
+  ): Promise<
+    | { readonly kind: "unowned"; readonly orgId: string | null }
+    | { readonly kind: "ready"; readonly context: UsagePackChangeContext }
+  > => {
     const usagePackSubscriptionId = await set(
       resolveUsagePackSubscriptionIdOwned$,
       subscription.id,
       [subscription.metadata],
     );
     if (!usagePackSubscriptionId) {
-      return { reconciled: 0, orgId: null };
+      return { kind: "unowned", orgId: null };
     }
     const context = await set(
       loadUsagePackChangeContextForPhase$,
@@ -2831,13 +2905,29 @@ export const reconcileUsagePackAllocationChangeSubscription$ = command(
       );
     }
     if (!context.subscription.stripeSubscriptionId) {
-      return { reconciled: 0, orgId: context.subscription.orgId };
+      return { kind: "unowned", orgId: context.subscription.orgId };
     }
     if (subscription.id !== context.subscription.stripeSubscriptionId) {
-      throw new Error(
-        "Stripe subscription does not match the usage pack record",
-      );
+      throw new Error(mismatchMessage);
     }
+    return { kind: "ready", context };
+  },
+);
+
+export const reconcileUsagePackAllocationChangeSubscription$ = command(
+  async function reconcileUsagePackAllocationChangeSubscription(
+    { set },
+    subscription: UsagePackChangeSubscriptionInput,
+  ): Promise<{ readonly reconciled: number; readonly orgId: string | null }> {
+    const loaded = await set(
+      loadReconcilableSubscriptionContext$,
+      subscription,
+      "Stripe subscription does not match the usage pack record",
+    );
+    if (loaded.kind === "unowned") {
+      return { reconciled: 0, orgId: loaded.orgId };
+    }
+    const { context } = loaded;
     if (
       subscription.status === "canceled" ||
       subscription.status === "incomplete_expired"
@@ -2876,30 +2966,14 @@ export const reconcileUsagePackAllocationChangeSubscriptionDeleted$ = command(
       readonly metadata?: Readonly<Record<string, string>> | null;
     },
   ): Promise<void> {
-    const usagePackSubscriptionId = await set(
-      resolveUsagePackSubscriptionIdOwned$,
-      subscription.id,
-      [subscription.metadata],
+    const loaded = await set(
+      loadReconcilableSubscriptionContext$,
+      subscription,
+      "Deleted Stripe subscription does not match usage pack",
     );
-    if (!usagePackSubscriptionId) {
-      return;
+    if (loaded.kind === "ready") {
+      await set(finalizeCanceledUsagePackChanges$, loaded.context);
     }
-    const context = await set(
-      loadUsagePackChangeContextForPhase$,
-      usagePackSubscriptionId,
-    );
-    if (!context) {
-      throw new Error(
-        `Unknown usage pack subscription: ${usagePackSubscriptionId}`,
-      );
-    }
-    if (!context.subscription.stripeSubscriptionId) {
-      return;
-    }
-    if (context.subscription.stripeSubscriptionId !== subscription.id) {
-      throw new Error("Deleted Stripe subscription does not match usage pack");
-    }
-    await set(finalizeCanceledUsagePackChanges$, context);
   },
 );
 
@@ -3172,16 +3246,7 @@ const findUsagePackChangeForInvoice$ = command(
   ): Promise<UsagePackAllocationChangeRow | null> {
     const db = get(db$);
 
-    const [bound] = await db
-      .select()
-      .from(usagePackAllocationChanges)
-      .where(
-        and(
-          eq(usagePackAllocationChanges.stripeInvoiceId, invoice.id),
-          isNull(usagePackAllocationChanges.subscriptionChangeId),
-        ),
-      )
-      .limit(1);
+    const [bound] = await findBoundAllocationChangeByInvoice(db, invoice.id);
     if (bound) {
       if (bound.usagePackSubscriptionId !== usagePackSubscriptionId) {
         throw new Error(
@@ -3597,25 +3662,6 @@ const prepareSubscriptionChangeFulfillment$ = command(
   },
 );
 
-function fulfillmentChangeIdentity(change: UsagePackAllocationChangeRow) {
-  return and(
-    eq(usagePackAllocationChanges.orgId, change.orgId),
-    eq(
-      usagePackAllocationChanges.usagePackSubscriptionId,
-      change.usagePackSubscriptionId,
-    ),
-    eq(usagePackAllocationChanges.kind, change.kind),
-    sql`${usagePackAllocationChanges.subscriptionChangeId} IS NOT DISTINCT FROM ${change.subscriptionChangeId}`,
-    sql`${usagePackAllocationChanges.userId} IS NOT DISTINCT FROM ${change.userId}`,
-    sql`${usagePackAllocationChanges.sourceAllocationId} IS NOT DISTINCT FROM ${change.sourceAllocationId}`,
-    sql`${usagePackAllocationChanges.replacementAllocationId} IS NOT DISTINCT FROM ${change.replacementAllocationId}`,
-    sql`${usagePackAllocationChanges.sourceStripePriceId} IS NOT DISTINCT FROM ${change.sourceStripePriceId}`,
-    sql`${usagePackAllocationChanges.targetStripePriceId} IS NOT DISTINCT FROM ${change.targetStripePriceId}`,
-    sql`${usagePackAllocationChanges.sourceUsagePackUsd} IS NOT DISTINCT FROM ${change.sourceUsagePackUsd}`,
-    sql`${usagePackAllocationChanges.targetUsagePackUsd} IS NOT DISTINCT FROM ${change.targetUsagePackUsd}`,
-  );
-}
-
 function requireSubscriptionChangeFulfillmentRoot(
   root: UsagePackSubscriptionChangeRow | undefined,
   expectedRoot: UsagePackSubscriptionChangeRow,
@@ -3640,47 +3686,9 @@ function subscriptionChangeFulfillmentCondition(
     eq(usagePackAllocationChanges.id, change.id),
     inArray(usagePackAllocationChanges.kind, ["addition", "upgrade"]),
     eq(usagePackAllocationChanges.status, "applied"),
-    fulfillmentChangeIdentity(change),
+    usagePackAllocationChangeIdentityWhere(change),
     isNotNull(usagePackAllocationChanges.replacementAllocationId),
   );
-}
-
-function subscriptionChangePurchasedGrantValues(
-  rootId: string,
-  change: UsagePackAllocationChangeRow,
-  args: SubscriptionChangeFulfillmentArgs,
-  prepared: PreparedSubscriptionChangeGrant,
-): UsagePackCreditGrantArgs {
-  return {
-    orgId: change.orgId,
-    userId: change.userId,
-    grantType: "purchased",
-    idempotencyKey: `usage-pack-subscription-change:${rootId}:${change.id}:${args.invoice.id}:purchased`,
-    amount: prepared.purchasedCredits,
-    expiresAt: new Date(args.periodEnd * 1000),
-    refundSource: {
-      type: "invoice",
-      invoiceId: args.invoice.id,
-      invoiceLineId: prepared.stripeInvoiceLineId,
-      amountCents: prepared.sourceAmountCents,
-    },
-  };
-}
-
-function subscriptionChangeBonusGrantValues(
-  rootId: string,
-  change: UsagePackAllocationChangeRow,
-  args: SubscriptionChangeFulfillmentArgs,
-  prepared: PreparedSubscriptionChangeGrant,
-): UsagePackCreditGrantArgs {
-  return {
-    orgId: change.orgId,
-    userId: change.userId,
-    grantType: "bonus",
-    idempotencyKey: `usage-pack-subscription-change:${rootId}:${change.id}:${args.invoice.id}:bonus`,
-    amount: prepared.bonusCredits,
-    expiresAt: new Date(args.periodEnd * 1000),
-  };
 }
 
 function subscriptionChangeGrants(
@@ -3689,12 +3697,38 @@ function subscriptionChangeGrants(
   args: SubscriptionChangeFulfillmentArgs,
   prepared: PreparedSubscriptionChangeGrant,
 ): UsagePackCreditGrantArgs[] {
+  const base = {
+    orgId: change.orgId,
+    userId: change.userId,
+    expiresAt: new Date(args.periodEnd * 1000),
+  };
+  const keyPrefix = `usage-pack-subscription-change:${rootId}:${change.id}:${args.invoice.id}`;
   return [
     ...(prepared.purchasedCredits > 0
-      ? [subscriptionChangePurchasedGrantValues(rootId, change, args, prepared)]
+      ? [
+          {
+            ...base,
+            grantType: "purchased" as const,
+            idempotencyKey: `${keyPrefix}:purchased`,
+            amount: prepared.purchasedCredits,
+            refundSource: {
+              type: "invoice" as const,
+              invoiceId: args.invoice.id,
+              invoiceLineId: prepared.stripeInvoiceLineId,
+              amountCents: prepared.sourceAmountCents,
+            },
+          },
+        ]
       : []),
     ...(prepared.bonusCredits > 0
-      ? [subscriptionChangeBonusGrantValues(rootId, change, args, prepared)]
+      ? [
+          {
+            ...base,
+            grantType: "bonus" as const,
+            idempotencyKey: `${keyPrefix}:bonus`,
+            amount: prepared.bonusCredits,
+          },
+        ]
       : []),
   ];
 }
@@ -3996,16 +4030,7 @@ const refundCanceledChangeOfTerminalSubscription$ = command(
   ): Promise<UsagePackChangeInvoiceOutcome> {
     const db = get(db$);
 
-    const [change] = await db
-      .select()
-      .from(usagePackAllocationChanges)
-      .where(
-        and(
-          eq(usagePackAllocationChanges.stripeInvoiceId, invoice.id),
-          isNull(usagePackAllocationChanges.subscriptionChangeId),
-        ),
-      )
-      .limit(1);
+    const [change] = await findBoundAllocationChangeByInvoice(db, invoice.id);
     if (!change || !isCanceledChangeForInvoice(change, invoice.id)) {
       return { handled: false, orgId: null };
     }
@@ -4587,7 +4612,7 @@ export const prepareUsagePackChangeConfirmation$ = command(
       const previewedChange = and(
         eq(usagePackAllocationChanges.id, change.id),
         eq(usagePackAllocationChanges.status, "previewed"),
-        fulfillmentChangeIdentity(change),
+        usagePackAllocationChangeIdentityWhere(change),
       );
       if (!change.previewExpiresAt || change.previewExpiresAt <= at) {
         const [expired] = await db
@@ -5087,9 +5112,8 @@ const prepareCandidateDeferredSchedule$ = command(
       return { kind: "unchanged", context };
     }
     validateCurrentStripeProjection(context, subscription);
-    // This is the original applyDeferred preparation, including both calculations.
-    const remainingQuantities = projectedPackageQuantities(context, change);
-    if (remainingQuantities.size === 0) {
+    const targetQuantities = projectedPackageQuantities(context, change);
+    if (targetQuantities.size === 0) {
       if (change.kind !== "removal") {
         throw new Error("A usage pack downgrade must retain a package");
       }
@@ -5104,19 +5128,8 @@ const prepareCandidateDeferredSchedule$ = command(
       };
     }
     const period = usagePackItemPeriod(subscription);
-    const targetQuantities = projectedPackageQuantities(context, change);
-    if (targetQuantities.size === 0) {
-      throw new Error(
-        "A usage pack subscription cannot be scheduled without a package",
-      );
-    }
-    const existingScheduleId = subscriptionScheduleId(subscription);
-    const createdSchedule = existingScheduleId
-      ? null
-      : await getStripeClient().subscriptionSchedules.create(
-          { from_subscription: subscription.id },
-          { idempotencyKey: `usage-pack-change:${change.id}:schedule-create` },
-        );
+    const { existingScheduleId, createdSchedule } =
+      await ensureUsagePackSchedule(subscription, change.id);
     return {
       kind: "schedule",
       context,
@@ -5149,23 +5162,15 @@ const finishCandidateDeferredSchedule$ = command(
       },
       signal,
     );
-    const updatedAt = nowDate();
-    const db = set(writeDb$);
-    await db
-      .update(usagePackAllocationChanges)
-      .set({
-        status: "scheduled",
+    await set(
+      markAllocationChangeScheduled$,
+      {
+        changeId: prepared.change.id,
         stripeScheduleId: scheduleId,
         effectiveAt: new Date(prepared.period.end * 1000),
-        updatedAt,
-      })
-      .where(
-        and(
-          eq(usagePackAllocationChanges.id, prepared.change.id),
-          eq(usagePackAllocationChanges.status, "applying"),
-        ),
-      );
-    signal.throwIfAborted();
+      },
+      signal,
+    );
   },
 );
 

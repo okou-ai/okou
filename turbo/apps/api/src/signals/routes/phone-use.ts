@@ -5,7 +5,7 @@ import {
 } from "../services/audit-event-sql";
 import { joinAll, settle } from "../utils";
 import { createHash } from "node:crypto";
-import { command, type Command } from "ccstate";
+import { command, type Command, type Computed } from "ccstate";
 import {
   and,
   asc,
@@ -19,6 +19,7 @@ import {
   not,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import {
   phoneUseContract as contract,
@@ -384,29 +385,18 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!device) {
     throw new Error("Device registration returned no row");
   }
-  const retired = await set(writeDb$)
-    .update(operations)
-    .set({
+  await set(
+    retirePhoneOperations$,
+    {
       status: "unknown",
       error: "Native connection replaced; reconcile on the phone",
-      completedAt: nowDate(),
-    })
-    .where(
-      and(
+      where: and(
         eq(operations.deviceId, device.id),
-        inArray(operations.status, ["queued", "running", "approval_required"]),
         phoneOperationRegistrationEnded(device.generation - 1),
       ),
-    )
-    .returning({
-      id: operations.id,
-      orgId: operations.orgId,
-      userId: operations.userId,
-    });
-  signal.throwIfAborted();
-  for (const row of retired) {
-    publishPhoneUseResultChanged(row);
-  }
+    },
+    signal,
+  );
   await publishPhoneUseDevicesChanged(device);
   signal.throwIfAborted();
   if (device.generation > 1) {
@@ -422,128 +412,175 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return { status: 200 as const, body: deviceView(device) };
 });
-const heartbeatBody$ = bodyResultOf(contract.heartbeat),
-  heartbeatPath$ = pathParamsOf(contract.heartbeat);
-const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(heartbeatBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const path = get(heartbeatPath$);
-  const device = await set(host$, path.deviceId, body.data.generation, signal);
-  const lastSeenAt = nowDate();
-  await set(writeDb$)
-    .update(devices)
-    .set({ ready: body.data.ready, lastSeenAt })
-    .where(
-      and(
-        eq(devices.id, path.deviceId),
-        eq(devices.generation, body.data.generation),
-      ),
+
+function hostRouteCommand<
+  TBody extends { readonly generation: number },
+  TResult,
+>(
+  body$: Computed<
+    Promise<
+      | { readonly ok: true; readonly data: TBody }
+      | {
+          readonly ok: false;
+          readonly response: {
+            readonly status: 400;
+            readonly body: {
+              readonly error: {
+                readonly message: string;
+                readonly code: string;
+              };
+            };
+          };
+        }
+    >
+  >,
+  path$: Computed<{ readonly deviceId: string }>,
+  inner$: Command<
+    Promise<TResult>,
+    [typeof devices.$inferSelect, TBody, AbortSignal]
+  >,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const body = await get(body$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const device = await set(
+      host$,
+      get(path$).deviceId,
+      body.data.generation,
+      signal,
     );
-  signal.throwIfAborted();
-  if (
-    device.ready !== body.data.ready ||
-    device.lastSeenAt.getTime() <= now() - 45_000
-  ) {
+    return set(inner$, device, body.data, signal);
+  });
+}
+
+const retirePhoneOperations$ = command(
+  async (
+    { set },
+    args: {
+      readonly status: "unknown" | SQL;
+      readonly error: string;
+      readonly where: SQL | undefined;
+    },
+    signal: AbortSignal,
+  ) => {
+    const retired = await set(writeDb$)
+      .update(operations)
+      .set({
+        status: args.status,
+        error: args.error,
+        completedAt: nowDate(),
+      })
+      .where(
+        and(
+          inArray(operations.status, [
+            "queued",
+            "running",
+            "approval_required",
+          ]),
+          args.where,
+        ),
+      )
+      .returning({
+        id: operations.id,
+        orgId: operations.orgId,
+        userId: operations.userId,
+      });
+    signal.throwIfAborted();
+    for (const row of retired) {
+      publishPhoneUseResultChanged(row);
+    }
+  },
+);
+
+const heartbeat$ = hostRouteCommand(
+  bodyResultOf(contract.heartbeat),
+  pathParamsOf(contract.heartbeat),
+  command(async ({ set }, device, data, signal: AbortSignal) => {
+    const lastSeenAt = nowDate();
+    await set(writeDb$)
+      .update(devices)
+      .set({ ready: data.ready, lastSeenAt })
+      .where(
+        and(eq(devices.id, device.id), eq(devices.generation, data.generation)),
+      );
+    signal.throwIfAborted();
+    if (
+      device.ready !== data.ready ||
+      device.lastSeenAt.getTime() <= now() - 45_000
+    ) {
+      await publishPhoneUseDevicesChanged(device);
+      signal.throwIfAborted();
+    }
+    return {
+      status: 200 as const,
+      body: {
+        ok: true as const,
+        readyUntil: new Date(lastSeenAt.getTime() + 45_000).toISOString(),
+      },
+    };
+  }),
+);
+const disconnect$ = hostRouteCommand(
+  bodyResultOf(contract.disconnect),
+  pathParamsOf(contract.disconnect),
+  command(async ({ set }, device, data, signal: AbortSignal) => {
+    const [disconnected] = await set(writeDb$)
+      .update(devices)
+      .set({ ready: false, generation: sql`${devices.generation}+1` })
+      .where(
+        and(eq(devices.id, device.id), eq(devices.generation, data.generation)),
+      )
+      .returning({
+        id: devices.id,
+        auditEventId: remoteConnectionAuditSql(
+          devices,
+          "ios",
+          "session.ended",
+        ).as("audit_event_id"),
+      });
+    signal.throwIfAborted();
+    if (!disconnected) {
+      conflict("Native connection was replaced");
+    }
+    await set(
+      retirePhoneOperations$,
+      {
+        status: "unknown",
+        error: "Stopped on the phone; effects must be reconciled",
+        where: and(
+          eq(operations.deviceId, device.id),
+          phoneOperationRegistrationEnded(data.generation),
+        ),
+      },
+      signal,
+    );
     await publishPhoneUseDevicesChanged(device);
     signal.throwIfAborted();
-  }
-  return {
-    status: 200 as const,
-    body: {
-      ok: true as const,
-      readyUntil: new Date(lastSeenAt.getTime() + 45_000).toISOString(),
-    },
-  };
-});
-const disconnectBody$ = bodyResultOf(contract.disconnect),
-  disconnectPath$ = pathParamsOf(contract.disconnect);
-const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(disconnectBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const path = get(disconnectPath$);
-  await set(host$, path.deviceId, body.data.generation, signal);
-  const [disconnected] = await set(writeDb$)
-    .update(devices)
-    .set({ ready: false, generation: sql`${devices.generation}+1` })
-    .where(
-      and(
-        eq(devices.id, path.deviceId),
-        eq(devices.generation, body.data.generation),
-      ),
-    )
-    .returning({
-      id: devices.id,
-      auditEventId: remoteConnectionAuditSql(
-        devices,
-        "ios",
-        "session.ended",
-      ).as("audit_event_id"),
-    });
-  signal.throwIfAborted();
-  if (!disconnected) {
-    conflict("Native connection was replaced");
-  }
-  const retired = await set(writeDb$)
-    .update(operations)
-    .set({
-      status: "unknown",
-      error: "Stopped on the phone; effects must be reconciled",
-      completedAt: nowDate(),
-    })
-    .where(
-      and(
-        eq(operations.deviceId, path.deviceId),
-        inArray(operations.status, ["queued", "running", "approval_required"]),
-        phoneOperationRegistrationEnded(body.data.generation),
-      ),
-    )
-    .returning({
-      id: operations.id,
-      orgId: operations.orgId,
-      userId: operations.userId,
-    });
-  signal.throwIfAborted();
-  for (const row of retired) {
-    publishPhoneUseResultChanged(row);
-  }
-  await publishPhoneUseDevicesChanged(get(organizationAuthContext$));
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { ok: true as const } };
-});
-const realtimeBody$ = bodyResultOf(contract.realtime),
-  realtimePath$ = pathParamsOf(contract.realtime);
-const realtime$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(realtimeBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const device = await set(
-    host$,
-    get(realtimePath$).deviceId,
-    body.data.generation,
-    signal,
-  );
-  const channel = phoneUseChannel(
-    device.orgId,
-    device.userId,
-    device.id,
-    device.generation,
-  );
-  return {
-    status: 200 as const,
-    body: {
-      channel,
-      tokenRequest: await createPhoneUseToken(channel, device.userId, signal),
-    },
-  };
-});
+    return { status: 200 as const, body: { ok: true as const } };
+  }),
+);
+const realtime$ = hostRouteCommand(
+  bodyResultOf(contract.realtime),
+  pathParamsOf(contract.realtime),
+  command(async (_ctx, device, _data, signal: AbortSignal) => {
+    const channel = phoneUseChannel(
+      device.orgId,
+      device.userId,
+      device.id,
+      device.generation,
+    );
+    return {
+      status: 200 as const,
+      body: {
+        channel,
+        tokenRequest: await createPhoneUseToken(channel, device.userId, signal),
+      },
+    };
+  }),
+);
 const chats$ = command(async ({ get }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const rows = await get(db$)
@@ -598,35 +635,20 @@ const closeRunAdmission$ = command(
     claim: { runId: string; grantId: string; deviceGeneration: number },
     signal: AbortSignal,
   ) => {
-    const retired = await set(writeDb$)
-      .update(operations)
-      .set({
+    await set(
+      retirePhoneOperations$,
+      {
         status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
         error:
           "Run phone admission closed; authorized in-flight effects may finish",
-        completedAt: nowDate(),
-      })
-      .where(
-        and(
+        where: and(
           eq(operations.runId, claim.runId),
           eq(operations.grantId, claim.grantId),
           phoneOperationGenerationMatches(claim.deviceGeneration),
-          inArray(operations.status, [
-            "queued",
-            "running",
-            "approval_required",
-          ]),
         ),
-      )
-      .returning({
-        id: operations.id,
-        orgId: operations.orgId,
-        userId: operations.userId,
-      });
-    signal.throwIfAborted();
-    for (const row of retired) {
-      publishPhoneUseResultChanged(row);
-    }
+      },
+      signal,
+    );
   },
 );
 type PhoneRunGrant = Awaited<ReturnType<(typeof runGrant$)["write"]>>;
@@ -781,27 +803,35 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     body: { ...operationView(row), ...(realtime ? { realtime } : {}) },
   };
 });
+const loadAuthorizedPhoneOperation$ = command(
+  async ({ get, set }, operationId: string, signal: AbortSignal) => {
+    const grant = await set(runGrant$, { operationId }, signal);
+    const [row] = await get(db$)
+      .select()
+      .from(operations)
+      .where(
+        and(
+          operationOwner(get(organizationAuthContext$)),
+          eq(operations.id, operationId),
+          eq(operations.grantId, grant.id),
+          eq(operations.runId, grant.runId),
+          eq(operations.deviceId, grant.deviceId),
+          phoneOperationGenerationMatches(grant.deviceGeneration),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return row;
+  },
+);
 const getQuery$ = queryOf(contract.get);
 const getPath$ = pathParamsOf(contract.get);
 const get$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { operationId } = get(getPath$);
-  const grant = await set(runGrant$, { operationId }, signal);
-  const auth = get(organizationAuthContext$);
-  const [row] = await get(db$)
-    .select()
-    .from(operations)
-    .where(
-      and(
-        operationOwner(auth),
-        eq(operations.id, operationId),
-        eq(operations.grantId, grant.id),
-        eq(operations.runId, grant.runId),
-        eq(operations.deviceId, grant.deviceId),
-        phoneOperationGenerationMatches(grant.deviceGeneration),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
+  const row = await set(
+    loadAuthorizedPhoneOperation$,
+    get(getPath$).operationId,
+    signal,
+  );
   if (!row) {
     missing();
   }
@@ -830,7 +860,9 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
     const [device] = await get(db$)
       .select()
       .from(devices)
-      .where(and(owned(auth), eq(devices.id, row.deviceId)))
+      .where(
+        and(owned(get(organizationAuthContext$)), eq(devices.id, row.deviceId)),
+      )
       .limit(1);
     signal.throwIfAborted();
     if (device) {
@@ -857,24 +889,11 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 const screenshotPath$ = pathParamsOf(contract.screenshot);
 const screenshot$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { operationId } = get(screenshotPath$);
-  const grant = await set(runGrant$, { operationId }, signal);
-  const auth = get(organizationAuthContext$);
-  const [row] = await get(db$)
-    .select()
-    .from(operations)
-    .where(
-      and(
-        operationOwner(auth),
-        eq(operations.id, operationId),
-        eq(operations.grantId, grant.id),
-        eq(operations.runId, grant.runId),
-        eq(operations.deviceId, grant.deviceId),
-        phoneOperationGenerationMatches(grant.deviceGeneration),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
+  const row = await set(
+    loadAuthorizedPhoneOperation$,
+    get(screenshotPath$).operationId,
+    signal,
+  );
   if (!row?.screenshotKey) {
     missing();
   }
@@ -895,16 +914,13 @@ const retireEndedOperations$ = command(
     device: typeof devices.$inferSelect,
     signal: AbortSignal,
   ) => {
-    const retired = await set(writeDb$)
-      .update(operations)
-      .set({
+    await set(
+      retirePhoneOperations$,
+      {
         status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
         error:
           "Operation expired or its Run/grant ended; inspect uncertain effects before another input",
-        completedAt: nowDate(),
-      })
-      .where(
-        and(
+        where: and(
           eq(operations.deviceId, device.id),
           exists(
             get(db$)
@@ -917,26 +933,14 @@ const retireEndedOperations$ = command(
                 ),
               ),
           ),
-          inArray(operations.status, [
-            "queued",
-            "running",
-            "approval_required",
-          ]),
           or(
             lte(operations.expiresAt, nowDate()),
             not(phoneOperationDeviceAuthority(device, false)),
           ),
         ),
-      )
-      .returning({
-        id: operations.id,
-        orgId: operations.orgId,
-        userId: operations.userId,
-      });
-    signal.throwIfAborted();
-    for (const row of retired) {
-      publishPhoneUseResultChanged(row);
-    }
+      },
+      signal,
+    );
   },
 );
 const activeNativeRun$ = command(
@@ -1080,52 +1084,41 @@ const claimPhoneOperation$ = command(
     };
   },
 );
-const nextBody$ = bodyResultOf(contract.next),
-  nextPath$ = pathParamsOf(contract.next);
-const next$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(nextBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const device = await set(
-    host$,
-    get(nextPath$).deviceId,
-    body.data.generation,
-    signal,
-  );
-  await set(retireEndedOperations$, device, signal);
-  signal.throwIfAborted();
-  if (body.data.activeRunId) {
-    const active = await set(
-      activeNativeRun$,
-      device,
-      {
-        ...(body.data.threadId ? { threadId: body.data.threadId } : {}),
-        runId: body.data.activeRunId,
-        ...(body.data.activeGrantId
-          ? { grantId: body.data.activeGrantId }
-          : {}),
-      },
-      signal,
-    );
+const next$ = hostRouteCommand(
+  bodyResultOf(contract.next),
+  pathParamsOf(contract.next),
+  command(async ({ set }, device, data, signal: AbortSignal) => {
+    await set(retireEndedOperations$, device, signal);
     signal.throwIfAborted();
-    if (!active.active) {
-      return {
-        status: 200 as const,
-        body: {
-          operation: null,
-          sessionEnded: true,
-          stopRequested: active.stopped,
+    if (data.activeRunId) {
+      const active = await set(
+        activeNativeRun$,
+        device,
+        {
+          ...(data.threadId ? { threadId: data.threadId } : {}),
+          runId: data.activeRunId,
+          ...(data.activeGrantId ? { grantId: data.activeGrantId } : {}),
         },
-      };
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!active.active) {
+        return {
+          status: 200 as const,
+          body: {
+            operation: null,
+            sessionEnded: true,
+            stopRequested: active.stopped,
+          },
+        };
+      }
     }
-  }
-  if (!device.ready) {
-    return { status: 200 as const, body: { operation: null } };
-  }
-  return set(claimPhoneOperation$, device, body.data, signal);
-});
+    if (!device.ready) {
+      return { status: 200 as const, body: { operation: null } };
+    }
+    return set(claimPhoneOperation$, device, data, signal);
+  }),
+);
 const retainScreenshot$ = command(
   async (
     { set },
@@ -1176,167 +1169,151 @@ const retainScreenshot$ = command(
     return key;
   },
 );
-const completeBody$ = bodyResultOf(contract.complete),
-  completePath$ = pathParamsOf(contract.complete);
-const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(completeBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const device = await set(
-    host$,
-    get(completePath$).deviceId,
-    body.data.generation,
-    signal,
-  );
-  const [row] = await get(db$)
-    .select()
-    .from(operations)
-    .where(
-      and(
-        eq(operations.id, body.data.operationId),
-        eq(operations.deviceId, device.id),
-        eq(operations.claimedGeneration, device.generation),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  if (!row) {
-    missing();
-  }
-  if (!["running", "approval_required"].includes(row.status)) {
+const complete$ = hostRouteCommand(
+  bodyResultOf(contract.complete),
+  pathParamsOf(contract.complete),
+  command(async ({ get, set }, device, data, signal: AbortSignal) => {
+    const [row] = await get(db$)
+      .select()
+      .from(operations)
+      .where(
+        and(
+          eq(operations.id, data.operationId),
+          eq(operations.deviceId, device.id),
+          eq(operations.claimedGeneration, device.generation),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!row) {
+      missing();
+    }
+    if (!["running", "approval_required"].includes(row.status)) {
+      return { status: 200 as const, body: { ok: true as const } };
+    }
+    const result = data.result;
+    if (
+      row.status === "approval_required" &&
+      result.status === "approval_required"
+    ) {
+      return { status: 200 as const, body: { ok: true as const } };
+    }
+    let screenshotKey: string | undefined;
+    if (result.screenshotBase64) {
+      screenshotKey = await set(
+        retainScreenshot$,
+        {
+          operationId: row.id,
+          generation: device.generation,
+          orgId: device.orgId,
+          userId: device.userId,
+          base64: result.screenshotBase64,
+        },
+        signal,
+      );
+    }
+    const [updated] = await set(writeDb$)
+      .update(operations)
+      .set({
+        status: result.status,
+        result: {
+          ...result.data,
+          ...(screenshotKey || row.screenshotKey
+            ? {
+                screenshotPhase:
+                  row.action.kind === "observe"
+                    ? "observation"
+                    : "before_input",
+              }
+            : {}),
+        },
+        error: result.error ?? null,
+        screenshotKey: screenshotKey ?? row.screenshotKey,
+        completedAt: result.status === "approval_required" ? null : nowDate(),
+        expiresAt:
+          result.status === "approval_required"
+            ? new Date(now() + 5 * 60_000)
+            : row.expiresAt,
+      })
+      .where(
+        and(
+          eq(operations.id, row.id),
+          eq(operations.status, row.status),
+          eq(operations.claimedGeneration, device.generation),
+        ),
+      )
+      .returning({
+        ...getTableColumns(operations),
+        auditEventId:
+          sql`CASE WHEN ${operations.status} <> 'approval_required' THEN ${auditEventSql(
+            {
+              orgId: operations.orgId,
+              userId: operations.userId,
+              type: "remote_device",
+              action: "operation.completed",
+              runId: operations.runId,
+              deviceId: device.id,
+              connectionId: device.id,
+              connectionKind: "ios",
+              sourceEventId: sql`'ios:' || ${operations.id}::text || ':' || ${operations.status}`,
+              outcome: result.status === "succeeded" ? "success" : "failure",
+              details: auditDetailsSql({
+                operation: sql`${operations.action}->>'kind'`,
+              }),
+            },
+          )} ELSE NULL::uuid END`
+            .mapWith(pgTextDecoder)
+            .as("audit_event_id"),
+      });
+    signal.throwIfAborted();
+    if (updated) {
+      publishPhoneUseResultChanged(updated);
+    }
     return { status: 200 as const, body: { ok: true as const } };
-  }
-  const result = body.data.result;
-  if (
-    row.status === "approval_required" &&
-    result.status === "approval_required"
-  ) {
-    return { status: 200 as const, body: { ok: true as const } };
-  }
-  let screenshotKey: string | undefined;
-  if (result.screenshotBase64) {
-    screenshotKey = await set(
-      retainScreenshot$,
-      {
-        operationId: row.id,
-        generation: device.generation,
-        orgId: device.orgId,
-        userId: device.userId,
-        base64: result.screenshotBase64,
-      },
-      signal,
-    );
-  }
-  const [updated] = await set(writeDb$)
-    .update(operations)
-    .set({
-      status: result.status,
-      result: {
-        ...result.data,
-        ...(screenshotKey || row.screenshotKey
-          ? {
-              screenshotPhase:
-                row.action.kind === "observe" ? "observation" : "before_input",
-            }
-          : {}),
-      },
-      error: result.error ?? null,
-      screenshotKey: screenshotKey ?? row.screenshotKey,
-      completedAt: result.status === "approval_required" ? null : nowDate(),
-      expiresAt:
-        result.status === "approval_required"
-          ? new Date(now() + 5 * 60_000)
-          : row.expiresAt,
-    })
-    .where(
-      and(
-        eq(operations.id, row.id),
-        eq(operations.status, row.status),
-        eq(operations.claimedGeneration, device.generation),
-      ),
-    )
-    .returning({
-      ...getTableColumns(operations),
-      auditEventId:
-        sql`CASE WHEN ${operations.status} <> 'approval_required' THEN ${auditEventSql(
-          {
-            orgId: operations.orgId,
-            userId: operations.userId,
-            type: "remote_device",
-            action: "operation.completed",
-            runId: operations.runId,
-            deviceId: device.id,
-            connectionId: device.id,
-            connectionKind: "ios",
-            sourceEventId: sql`'ios:' || ${operations.id}::text || ':' || ${operations.status}`,
-            outcome: result.status === "succeeded" ? "success" : "failure",
-            details: auditDetailsSql({
-              operation: sql`${operations.action}->>'kind'`,
-            }),
-          },
-        )} ELSE NULL::uuid END`
-          .mapWith(pgTextDecoder)
-          .as("audit_event_id"),
-    });
-  signal.throwIfAborted();
-  if (updated) {
-    publishPhoneUseResultChanged(updated);
-  }
-  return { status: 200 as const, body: { ok: true as const } };
-});
+  }),
+);
 
-const validateBody$ = bodyResultOf(contract.validate),
-  validatePath$ = pathParamsOf(contract.validate);
-const validate$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(validateBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const device = await set(
-    host$,
-    get(validatePath$).deviceId,
-    body.data.generation,
-    signal,
-  );
-  const [operation] = await get(db$)
-    .select({
-      id: operations.id,
-      runId: operations.runId,
-      grantId: operations.grantId,
-    })
-    .from(operations)
-    .where(
-      and(
-        eq(operations.id, body.data.operationId),
-        eq(operations.deviceId, device.id),
-        eq(operations.claimedGeneration, device.generation),
-        phoneOperationDeviceAuthority(device, true),
-        inArray(operations.status, ["running", "approval_required"]),
-        gt(operations.expiresAt, nowDate()),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  if (
-    !device.ready ||
-    !operation ||
-    (await set(
-      stoppedPhoneRun$,
-      {
-        runId: operation.runId,
-        deviceId: device.id,
-        grantId: operation.grantId,
-      },
-      signal,
-    ))
-  ) {
-    deny("Operation authority has expired or was revoked");
-  }
-  return { status: 200 as const, body: { ok: true as const } };
-});
+const validate$ = hostRouteCommand(
+  bodyResultOf(contract.validate),
+  pathParamsOf(contract.validate),
+  command(async ({ get, set }, device, data, signal: AbortSignal) => {
+    const [operation] = await get(db$)
+      .select({
+        id: operations.id,
+        runId: operations.runId,
+        grantId: operations.grantId,
+      })
+      .from(operations)
+      .where(
+        and(
+          eq(operations.id, data.operationId),
+          eq(operations.deviceId, device.id),
+          eq(operations.claimedGeneration, device.generation),
+          phoneOperationDeviceAuthority(device, true),
+          inArray(operations.status, ["running", "approval_required"]),
+          gt(operations.expiresAt, nowDate()),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (
+      !device.ready ||
+      !operation ||
+      (await set(
+        stoppedPhoneRun$,
+        {
+          runId: operation.runId,
+          deviceId: device.id,
+          grantId: operation.grantId,
+        },
+        signal,
+      ))
+    ) {
+      deny("Operation authority has expired or was revoked");
+    }
+    return { status: 200 as const, body: { ok: true as const } };
+  }),
+);
 
 export const phoneUseRoutes: readonly RouteEntry[] = [
   { route: contract.devices, handler: guard(list$, "both") },

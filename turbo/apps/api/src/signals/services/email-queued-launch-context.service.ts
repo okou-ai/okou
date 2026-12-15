@@ -8,66 +8,59 @@ import {
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { db$ } from "../external/db";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  chatThreadOwnerJoinCondition,
+  createQueuedDelivery,
+  type IntegrationLaunchSource,
+} from "./channel-chat-delivery.service";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 import type { EmailDeliveryTarget } from "./email-chat-callback-payload";
 
-interface EmailQueuedSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
+const emailLaunchContextColumns = Object.freeze({
+  messageText: chatEmailContext.messageText,
+  emailMessageId: chatEmailContext.emailMessageId,
+  userLinkId: emailUserLinks.id,
+  emailAddress: emailUserLinks.emailAddress,
+  subject: emailChannelMessages.subject,
+  messageId: emailChannelMessages.messageId,
+  inReplyTo: emailChannelMessages.inReplyTo,
+  references: emailChannelMessages.references,
+  chatThreadId: chatEmailContext.chatThreadId,
+});
+
+function emailUserLinkJoinCondition(args: {
   readonly userId: string;
+  readonly orgId: string;
+}) {
+  return and(
+    eq(emailUserLinks.id, chatEmailContext.userLinkId),
+    eq(emailUserLinks.userId, args.userId),
+    eq(emailUserLinks.orgId, args.orgId),
+    isNull(emailUserLinks.disconnectedAt),
+  );
 }
 
-function createEmailQueuedContext(args: EmailQueuedSource) {
+function createEmailQueuedContext(args: IntegrationLaunchSource) {
   return computed(async (get) => {
     const [row] = await get(db$)
-      .select({
-        messageText: chatEmailContext.messageText,
-        emailMessageId: chatEmailContext.emailMessageId,
-        userLinkId: emailUserLinks.id,
-        emailAddress: emailUserLinks.emailAddress,
-        subject: emailChannelMessages.subject,
-        messageId: emailChannelMessages.messageId,
-        inReplyTo: emailChannelMessages.inReplyTo,
-        references: emailChannelMessages.references,
-        chatThreadId: chatEmailContext.chatThreadId,
-      })
+      .select(emailLaunchContextColumns)
       .from(chatEvents)
       .innerJoin(
         chatEmailContext,
-        and(
-          eq(chatEmailContext.id, chatEvents.contextId),
-          eq(chatEmailContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatEmailContext.id,
+          chatEmailContext.chatThreadId,
         ),
       )
       .innerJoin(
         emailChannelMessages,
         eq(emailChannelMessages.id, chatEmailContext.emailMessageId),
       )
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .innerJoin(
-        emailUserLinks,
-        and(
-          eq(emailUserLinks.id, chatEmailContext.userLinkId),
-          eq(emailUserLinks.userId, args.userId),
-          eq(emailUserLinks.orgId, args.orgId),
-          isNull(emailUserLinks.disconnectedAt),
-        ),
-      )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "email"),
-        ),
-      )
+      .innerJoin(chatThreads, chatThreadOwnerJoinCondition(args))
+      .innerJoin(emailUserLinks, emailUserLinkJoinCondition(args))
+      .where(chatEventLaunchWhere(args, "email"))
       .limit(1);
     return row ?? null;
   });
@@ -82,16 +75,15 @@ function emailDeliveryFromContext(
   };
 }
 
-export function createEmailQueuedDelivery(args: EmailQueuedSource) {
-  const context$ = createEmailQueuedContext(args);
-  return computed(async (get) => {
-    const context = await get(context$);
-    return context ? emailDeliveryFromContext(context) : null;
-  });
+export function createEmailQueuedDelivery(args: IntegrationLaunchSource) {
+  return createQueuedDelivery(
+    createEmailQueuedContext(args),
+    emailDeliveryFromContext,
+  );
 }
 
 export const loadEmailActivePrompt$ = command(
-  async ({ get }, args: EmailQueuedSource) => {
+  async ({ get }, args: IntegrationLaunchSource) => {
     const row = await get(createEmailQueuedContext(args));
     if (!row) {
       return null;
@@ -123,40 +115,18 @@ export function createEmailThreadContext(
     if (!event.contextId) {
       throw new Error("Email input is missing its canonical context identity");
     }
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        messageText: chatEmailContext.messageText,
-        emailMessageId: chatEmailContext.emailMessageId,
-        userLinkId: emailUserLinks.id,
-        emailAddress: emailUserLinks.emailAddress,
-        subject: emailChannelMessages.subject,
-        messageId: emailChannelMessages.messageId,
-        inReplyTo: emailChannelMessages.inReplyTo,
-        references: emailChannelMessages.references,
-        chatThreadId: chatEmailContext.chatThreadId,
-      })
+    const owner = { userId: event.userId, orgId };
+    const [row] = await get(db$)
+      .select(emailLaunchContextColumns)
       .from(chatEmailContext)
-      .innerJoin(
-        emailUserLinks,
-        and(
-          eq(emailUserLinks.id, chatEmailContext.userLinkId),
-          eq(emailUserLinks.userId, event.userId),
-          eq(emailUserLinks.orgId, orgId),
-          isNull(emailUserLinks.disconnectedAt),
-        ),
-      )
+      .innerJoin(emailUserLinks, emailUserLinkJoinCondition(owner))
       .innerJoin(
         emailChannelMessages,
         eq(emailChannelMessages.id, chatEmailContext.emailMessageId),
       )
       .innerJoin(
         chatThreads,
-        and(
-          eq(chatThreads.id, chatEmailContext.chatThreadId),
-          eq(chatThreads.userId, event.userId),
-          eq(chatThreads.orgId, orgId),
-        ),
+        chatThreadOwnerJoinCondition(owner, chatEmailContext.chatThreadId),
       )
       .where(
         and(

@@ -48,15 +48,10 @@ internal enum class BrowserEditorProblem {
     FileFailed,
 }
 
-internal enum class BrowserActionWrite(val settled: ActionState) {
+private enum class BrowserActionWrite(val settled: ActionState) {
     Apply(ActionState.SUCCEEDED),
     Cancel(ActionState.CANCELLED),
 }
-
-internal data class BrowserActionRecovery(
-    val write: BrowserActionWrite? = null,
-    val followupUnconfirmed: Boolean = false,
-)
 
 internal data class BrowserActionEditor(
     val source: String,
@@ -85,7 +80,6 @@ internal data class BrowserActionEntry(
     val editor: BrowserActionEditor? = null,
     val operation: BrowserActionOperation? = null,
     val problem: BrowserActionProblem? = null,
-    val pendingWrite: BrowserActionWrite? = null,
     val followup: FollowupState = FollowupState.Ready,
 ) {
     val followupEventId: String?
@@ -99,23 +93,14 @@ internal data class BrowserActionEntry(
             problem == BrowserActionProblem.Expired || problem == BrowserActionProblem.Unavailable
 
     val canStart: Boolean
-        get() =
-            pending &&
-                operation == null &&
-                pendingWrite == null &&
-                !terminalProblem &&
-                editor == null
+        get() = pending && operation == null && !terminalProblem && editor == null
 
     val showsCheck: Boolean
-        get() =
-            pendingWrite != null ||
-                followup == FollowupState.Unconfirmed ||
-                action?.state == ActionState.APPLYING
+        get() = followup == FollowupState.Unconfirmed || action?.state == ActionState.APPLYING
 
     val canContinue: Boolean
         get() =
             !terminalProblem &&
-                pendingWrite == null &&
                 followup == FollowupState.Ready &&
                 (action?.state == ActionState.SUCCEEDED || action?.state == ActionState.CANCELLED)
 
@@ -130,7 +115,6 @@ internal constructor(
     changes: Flow<ChatChanges>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    recovered: Map<String, BrowserActionRecovery> = emptyMap(),
     private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     private val continuation = ChatActionContinuation(composer, history)
@@ -140,7 +124,6 @@ internal constructor(
     private val jobs = mutableMapOf<String, Job>()
     private val invalidated = mutableMapOf<String, Boolean>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
-    private val recovery = recovered.toMutableMap()
     private var retired = false
 
     init {
@@ -365,7 +348,6 @@ internal constructor(
         if (
             !entry.pending ||
                 entry.operation != null ||
-                entry.pendingWrite != null ||
                 entry.terminalProblem ||
                 editor.problem == BrowserEditorProblem.InvalidValue ||
                 editor.problem == BrowserEditorProblem.CheckFailed
@@ -418,8 +400,6 @@ internal constructor(
         run(request, BrowserActionOperation.FollowingUp) { deliver(request, action) }
     }
 
-    internal fun recoverEntries(): Map<String, BrowserActionRecovery> = recovery.toMap()
-
     private fun current(request: BrowserUserActionRequest): BrowserActionEntry? =
         entries.value[request.token]?.takeIf { it.request == request }
 
@@ -430,10 +410,6 @@ internal constructor(
         val previous = current(request) ?: return
         val next = change(previous)
         if (next != previous) entries.value = entries.value + (request.token to next)
-        val state =
-            BrowserActionRecovery(next.pendingWrite, next.followup == FollowupState.Unconfirmed)
-        if (state.write != null || state.followupUnconfirmed) recovery[request.token] = state
-        else recovery.remove(request.token)
     }
 
     private fun updateEditor(
@@ -504,17 +480,7 @@ internal constructor(
         if (retired || request !in visible.keys) return
         val current = entries.value[request.token]
         if (current == null) {
-            val saved = recovery[request.token]
-            entries.value =
-                entries.value +
-                    (request.token to
-                        BrowserActionEntry(
-                            request,
-                            pendingWrite = saved?.write,
-                            followup =
-                                if (saved?.followupUnconfirmed == true) FollowupState.Unconfirmed
-                                else FollowupState.Ready,
-                        ))
+            entries.value = entries.value + (request.token to BrowserActionEntry(request))
         } else if (current.request != request) {
             return
         }
@@ -530,10 +496,9 @@ internal constructor(
                 val action =
                     readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
                 currentCoroutineContext().ensureActive()
-                val write = publishAction(request, action, settlePending = explicit)
+                publishAction(request, action)
                 val proofNeeded = current(request)?.followup == FollowupState.Unconfirmed
-                if (write?.settled == action.state && !proofNeeded) deliver(request, action)
-                else if (proofNeeded && action.callbackDelivered != true)
+                if (proofNeeded && action.callbackDelivered != true)
                     checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
@@ -549,10 +514,9 @@ internal constructor(
     private suspend fun publishAction(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
-        settlePending: Boolean = false,
-    ): BrowserActionWrite? {
+        notifyCallback: Boolean = false,
+    ) {
         val previous = current(request)
-        val write = previous?.pendingWrite
         val callback = action.callback()
         // The delivery flag only proves an input exists. A queued input can still change,
         // but rechecking a final receipt would turn it back into an uncertain send.
@@ -566,11 +530,6 @@ internal constructor(
                 action = action,
                 problem = null,
                 editor = it.editor.takeIf { action.state == ActionState.PENDING },
-                pendingWrite =
-                    it.pendingWrite.takeIf {
-                        action.state == ActionState.APPLYING ||
-                            action.state == ActionState.PENDING && !settlePending
-                    },
                 followup =
                     when {
                         callback == null -> FollowupState.Ready
@@ -584,10 +543,9 @@ internal constructor(
                 request,
                 action,
                 explicit = false,
-                notify = write != null || previous?.followup == FollowupState.Unconfirmed,
+                notify = notifyCallback || previous?.followup == FollowupState.Unconfirmed,
             )
         }
-        return write
     }
 
     private suspend fun write(
@@ -597,7 +555,6 @@ internal constructor(
     ) {
         update(request) {
             it.copy(
-                pendingWrite = kind,
                 problem = null,
                 operation =
                     if (kind == BrowserActionWrite.Apply) BrowserActionOperation.Applying
@@ -617,25 +574,47 @@ internal constructor(
                 ) {
                     update(request) {
                         it.copy(
-                            pendingWrite = null,
                             editor = it.editor?.copy(problem = BrowserEditorProblem.InvalidValue),
                         )
                     }
-                } else {
-                    val conflict = error is ApiFailure.Http && error.status == 409
-                    val rejected =
-                        conflict ||
-                            error.definitivelyRejectedWrite() ||
-                            error.canRetryUnexecutedWrite()
-                    update(request) {
-                        it.copy(
-                            editor = null,
-                            pendingWrite = it.pendingWrite.takeUnless { rejected },
-                            problem = if (rejected) BrowserActionProblem.WriteFailed else null,
-                        )
+                    return
+                }
+                val conflict = error is ApiFailure.Http && error.status == 409
+                val rejected =
+                    conflict || error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite()
+                update(request) {
+                    it.copy(
+                        editor = null,
+                        problem = if (rejected) BrowserActionProblem.WriteFailed else null,
+                    )
+                }
+                if (surfaceAccessFailure(request, error)) return
+                if (rejected) {
+                    if (conflict) markInvalidated(request.token)
+                    return
+                }
+                val fresh =
+                    try {
+                        readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
+                    } catch (readError: ApiFailure) {
+                        currentCoroutineContext().ensureActive()
+                        if (!surfaceAccessFailure(request, readError)) {
+                            update(request) { it.copy(problem = BrowserActionProblem.WriteFailed) }
+                        }
+                        return
+                    } catch (_: BrowserActionMismatch) {
+                        currentCoroutineContext().ensureActive()
+                        unavailable(request)
+                        return
                     }
-                    if (!surfaceAccessFailure(request, error) && conflict)
-                        markInvalidated(request.token)
+                currentCoroutineContext().ensureActive()
+                publishAction(request, fresh, notifyCallback = true)
+                when {
+                    fresh.state == kind.settled &&
+                        current(request)?.followup != FollowupState.Unconfirmed ->
+                        deliver(request, fresh)
+                    fresh.state == ActionState.PENDING ->
+                        update(request) { it.copy(problem = BrowserActionProblem.WriteFailed) }
                 }
                 return
             } catch (_: BrowserActionMismatch) {
@@ -644,7 +623,7 @@ internal constructor(
             }
         // Both responses and loss of their delivery retire the original draft.
         update(request) { it.copy(editor = null) }
-        publishAction(request, action)
+        publishAction(request, action, notifyCallback = true)
         if (action.state == kind.settled) deliver(request, action)
     }
 
@@ -767,7 +746,6 @@ internal constructor(
                 update(request) {
                     it.copy(
                         editor = null,
-                        pendingWrite = null,
                         followup = FollowupState.Ready,
                         problem = BrowserActionProblem.Expired,
                     )
@@ -797,7 +775,6 @@ internal constructor(
     override fun onCleared() {
         retired = true
         entries.value = emptyMap()
-        recovery.clear()
         invalidated.clear()
         returnedFiles.clear()
     }
