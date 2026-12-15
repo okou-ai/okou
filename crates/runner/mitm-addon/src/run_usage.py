@@ -237,7 +237,7 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
     if flow.request.method.upper() != "POST" and not websocket:
         return
     target = model_usage_request.normalized_target(flow)
-    if model_usage_request.is_non_inference_antigravity_request(
+    if model_usage_request.is_non_inference_request(
         flow, namespace=namespace, target=target, websocket=websocket
     ):
         return
