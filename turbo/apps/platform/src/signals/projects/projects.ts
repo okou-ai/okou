@@ -1,3 +1,4 @@
+import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -249,7 +250,9 @@ export const syncProjects$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(owner.events$, result);
+    if (!sameMetadataEvents(get(owner.events$), result)) {
+      set(owner.events$, result);
+    }
     set(owner.initialSyncSettled$, true);
     if (result.events.length === 0) {
       return;

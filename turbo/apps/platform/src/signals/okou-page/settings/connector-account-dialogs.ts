@@ -390,6 +390,20 @@ export const connectorAccountRenameDraft$ = computed((get) => {
   return get(internalConnectorAccountRenameDraft$);
 });
 
+export const connectorRenameAccount$ = computed((get) => {
+  return get(connectorAccountRenameDraft$)?.account;
+});
+
+export const connectorRenameMenuClosingId$ = computed((get) => {
+  const draft = get(connectorAccountRenameDraft$);
+  return draft?.phase === "closing-menu" ? draft.account.id : null;
+});
+
+export const connectorRenameEditingId$ = computed((get) => {
+  const draft = get(connectorAccountRenameDraft$);
+  return draft?.phase === "editing" ? draft.account.id : null;
+});
+
 export const startConnectorAccountRename$ = command(
   ({ set }, account: ConnectorAccountConnection) => {
     set(resetConnectorAccountRenameSave$);

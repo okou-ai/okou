@@ -1,3 +1,4 @@
+import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import type { Command } from "ccstate";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
@@ -40,7 +41,6 @@ import {
   BrandGoogleSlides,
 } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { ProgressRing } from "@okouai/ui/components/ui/progress-ring";
 import type {
   ChatThreadArtifactFile,
   ChatThreadArtifactGoogleDriveRecovery,
@@ -53,10 +53,7 @@ import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import type { PlatformConnectorAccountMutationIntent } from "../../signals/connector-domain.ts";
-import {
-  attachmentDownloadProgress$,
-  downloadAttachment$,
-} from "../../signals/attachment-download.ts";
+import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-artifact-export.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
@@ -958,7 +955,6 @@ export function ArtifactDownloadMenu({
     useLastResolved(artifactPaywallLocked$) === true &&
     !authenticatedWebFile(url);
   const downloadPending = downloadLoadable.state === "loading";
-  const downloadPercent = useGet(attachmentDownloadProgress$).get(url) ?? null;
   const menuBusy = downloadPending || pdfExportPending || docxExportPending;
   const downloadName = artifactDownloadFilename(artifactKind, filename, url);
   const drive = useArtifactDriveMenu({
@@ -1015,9 +1011,9 @@ export function ArtifactDownloadMenu({
           }
         >
           {downloadPending ? (
-            <ProgressRing
+            <AttachmentDownloadProgress
               label={label}
-              percent={downloadPercent}
+              url={url}
               className={iconSize === 18 ? "size-4.5" : undefined}
             />
           ) : menuBusy ? (

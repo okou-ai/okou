@@ -1,3 +1,4 @@
+import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -140,7 +141,9 @@ const retainedHiddenThreadsState$ = state<
 const chatThreadEventSyncVersion$ = state(0);
 
 const clearBootstrapThreadMeta$ = command(({ get, set }) => {
-  set(bootstrapThreadMetaState$, new Map());
+  if (get(bootstrapThreadMetaState$).size > 0) {
+    set(bootstrapThreadMetaState$, new Map());
+  }
   set(chatThreadEventSyncVersion$, get(chatThreadEventSyncVersion$) + 1);
 });
 
@@ -301,7 +304,7 @@ function retainHiddenThreads(
       stale: previous?.stale === true || !bridged,
     });
   }
-  return next;
+  return next.size === 0 && retained.size === 0 ? retained : next;
 }
 
 const applyPersistedChatThreadEventResult$ = command(
@@ -310,6 +313,15 @@ const applyPersistedChatThreadEventResult$ = command(
     result: ChatThreadEventQueryResult,
     signal: AbortSignal,
   ): void => {
+    // Retained hidden threads already include this stream. Replaying it would
+    // replace their bases (even an empty Map) and invalidate the whole list.
+    if (sameMetadataEvents(get(chatThreadEventState$), result)) {
+      if (get(threadEdits.edits$).length > 0) {
+        set(threadEdits.reconcile$);
+        set(syncCurrentChatThreadDocumentTitle$, signal);
+      }
+      return;
+    }
     const known = get(canonicalThreadMetaMap$);
     const retained = get(retainedHiddenThreadsState$);
     const state: ChatThreadEventState = {
