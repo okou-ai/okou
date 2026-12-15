@@ -482,12 +482,8 @@ export const openThreadMailDraft$ = command(
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-const workspaceRemote$ = state<{
-  page: number;
-  connectionId: string;
-  name: string;
-  type: NodeTab;
-} | null>(null);
+type RemoteTarget = Extract<ThreadSidebarTarget, { type: NodeTab }>;
+const workspaceRemote$ = state<(RemoteTarget & { page: number }) | null>(null);
 export const workspaceRemoteTarget$ = computed((get) => {
   const target = get(workspaceRemote$);
   return target?.page === get(pageVersion$) ? target : null;
@@ -497,19 +493,11 @@ export const closeWorkspaceRemote$ = command(({ set }) => {
 });
 
 export const openThreadRemote$ = command(
-  (
-    { get, set },
-    threadId: string | undefined,
-    connectionId: string,
-    name: string,
-    kind: NodeTab,
-  ) => {
+  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     if (!threadId) {
       set(workspaceRemote$, {
         page: get(pageVersion$),
-        connectionId,
-        name,
-        type: kind,
+        ...target,
       });
       return;
     }
@@ -519,12 +507,7 @@ export const openThreadRemote$ = command(
       },
     );
     if (thread) {
-      set(
-        openOnThread$,
-        thread,
-        { type: kind, connectionId, name },
-        get(pageSignal$),
-      );
+      set(openOnThread$, thread, target, get(pageSignal$));
     }
   },
 );

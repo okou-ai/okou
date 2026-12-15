@@ -36,6 +36,7 @@ import { usedPercent } from "../../signals/node-resources.ts";
 import { transferRate } from "./node-resources.tsx";
 
 interface TerminalProps {
+  readonly cwd?: string;
   readonly connectionId: string;
   readonly name: string;
   readonly signals: TerminalSignals;
@@ -475,6 +476,7 @@ export function RemoteTerminal(props: TerminalProps) {
           key={generation}
           ref={mount}
           data-connection-id={connectionId}
+          data-cwd={props.cwd}
           data-embedded={props.embedded || undefined}
           data-resume={phase === "disconnected" ? id : undefined}
           className={cn(

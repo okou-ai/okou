@@ -345,6 +345,7 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
             initial={node.type}
             name={node.name}
             connectionId={node.connectionId}
+            cwd={node.cwd}
             onClose={close}
           />
         ) : null,

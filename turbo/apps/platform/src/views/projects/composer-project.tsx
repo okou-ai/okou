@@ -399,6 +399,7 @@ function ComposerLocalFolderPill({
               threadId={signals.threadId}
               connectionId={connectionId}
               device={device}
+              cwd={path}
             >
               {pill}
             </FolderDeviceMenu>

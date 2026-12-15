@@ -292,6 +292,7 @@ function usePopout(
 export function RemoteNodeSidebar({
   panel,
   connectionId,
+  cwd,
   initial,
   name,
   onClose,
@@ -299,6 +300,7 @@ export function RemoteNodeSidebar({
   readonly panel: NodeSidebarSignals;
   readonly connectionId: string;
   readonly initial: NodeTab;
+  readonly cwd?: string;
   readonly name?: string;
   readonly onClose: () => void;
 }) {
@@ -390,6 +392,7 @@ export function RemoteNodeSidebar({
       {terminal && (
         <div hidden={tab !== "terminal"} className="min-h-0 flex-1">
           <RemoteTerminal
+            cwd={cwd}
             embedded
             signals={panel.terminal}
             name={title}

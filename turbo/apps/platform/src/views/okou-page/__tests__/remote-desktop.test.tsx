@@ -1,3 +1,4 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -510,6 +511,46 @@ test("switching away from the desktop shortcut releases control without discardi
   click(await findFastControl("button", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
+
+test.each(["project", "chat"])(
+  "new terminals from the %s composer start in the bound folder",
+  async (entry) => {
+    const connectionId = crypto.randomUUID();
+    const local = {
+      ...project("Build"),
+      connectionId,
+      path: "/Users/dev/my site",
+    };
+    const thread = chatListThread(904, "Edit site", { projectId: local.id });
+    mockChatLifecycle(context, { threadId: thread.id });
+    mockDevice(connectionId);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: [FeatureSwitchKey.WebTerminal, FeatureSwitchKey.Computers],
+      });
+    });
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids: [], requests });
+    await projectEditor(context, [local], {
+      threads: [thread],
+      path:
+        entry === "project" ? "/projects/" + local.id : "/chats/" + thread.id,
+    });
+    click(await findFastControl("button", /Build Mac.*site/));
+    const menu = within(await screen.findByRole("dialog"));
+    if (entry === "project") {
+      click(await menu.findByText("Build Mac"));
+      click(await findFastControl("button", "Terminal"));
+    } else {
+      click(await menu.findByText("Terminal"));
+    }
+    await waitFor(() => {
+      expect(requests).toStrictEqual([{ type: "create", cwd: local.path }]);
+    });
+  },
+);
 
 test.each([true, false])(
   "the inactive terminal tab opens the first shell or creates one only on click (existing shells: %s)",
