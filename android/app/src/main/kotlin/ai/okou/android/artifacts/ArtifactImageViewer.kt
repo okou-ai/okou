@@ -16,7 +16,6 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
@@ -209,8 +208,7 @@ internal fun ImageViewerPage(
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
-    val focusOnEntry: (() -> Boolean)? =
-        if (remember(adjacent) { preserveEntryFocus() }) null else ({ !preserveEntryFocus() })
+    val focusOnEntry = rememberEntryFocusPredicate(enabled = true, adjacent, preserveEntryFocus)
     val showEarlySkeleton = remember { adjacent }
     val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
@@ -294,31 +292,17 @@ internal fun ImageViewerPage(
             else -> null
         }
     val emptyPageFocus =
-        if (image == null && focusForPaging) {
-            val focus = remember { FocusRequester() }
-            val label =
+        Modifier.viewportPagingFocus(
+            enabled = image == null && focusForPaging,
+            contentDescription =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
-                else description
+                else description,
+            pagingActions = pagingActions,
+            focusOnEntry = focusOnEntry,
             // Let a pending source return reach the image once it replaces the loading state.
-            val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onFailureFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onFailureFocusRestored()
-                }
-            }
-            if (unavailable) {
-                LaunchedWhenInteractive(focus) { focus.requestFocus() }
-            }
-            Modifier.focusRequester(focus).focusable().semantics {
-                if (label != null) contentDescription = label
-                customActions = pagingActions
-            }
-        } else Modifier
+            onFocusRestored = onViewportFocusRestored.takeIf { problem != null },
+            focusOnCondition = unavailable,
+        )
     val waiting = !adjacent && image == null && problem == null
     val loading =
         when {
@@ -641,52 +625,32 @@ private fun ImageViewport(
             ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
         val feedback =
-            if (sharing) R.string.artifact_share_preparing
-            else
-                when (saveResult) {
-                    ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                    ArtifactSaveResult.Saved,
-                    null ->
-                        if (hasImage) {
-                            problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
-                        } else null
-                }
-        Column(
-            Modifier.align(Alignment.BottomCenter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (feedback != null) {
-                Surface(
-                    modifier = Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(4.dp),
-                ) {
-                    Text(
-                        stringResource(feedback),
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-        }
+            resolveViewerActionFeedback(
+                sharing = sharing,
+                saveResult = saveResult,
+                fallbackMessage =
+                    if (hasImage) {
+                        problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
+                    } else null,
+            )
+        ViewerActionFeedbackOverlay(
+            feedback = feedback,
+            snackbar = shareSnackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
 @Composable
 internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    BoxWithConstraints(
-        modifier.background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (loading) ViewerLoadingSkeleton(4f / 3f, rememberSystemAnimationScale(), announce = true)
-    }
+    ViewerStartupPlaceholder(
+        loading = loading,
+        ratio = 4f / 3f,
+        loadingLabel = R.string.artifact_image_loading,
+        tag = "artifact_image_loading_skeleton",
+        modifier = modifier,
+        announce = true,
+    )
 }
 
 @Composable
@@ -817,16 +781,11 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry != null) {
-        LaunchedWhenInteractive(focus) {
-            if (focusOnEntry()) focus.requestFocus()
-        }
-    }
-    if (onViewportFocusRestored != null) {
-        LaunchedWhenInteractive(focus) {
-            if (focus.requestFocus()) onViewportFocusRestored()
-        }
-    }
+    ViewportFocusEffects(
+        focus = focus,
+        focusOnEntry = focusOnEntry,
+        onFocusRestored = onViewportFocusRestored,
+    )
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image
     // at the captured viewpoint until the interactive surface has restored it.
     if (!transformReady) RestoringViewerImage(image, zoomable, previousPoint)

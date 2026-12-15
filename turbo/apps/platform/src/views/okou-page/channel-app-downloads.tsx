@@ -233,7 +233,7 @@ export function ChannelAppDownloads() {
               </PopoverTrigger>
               <PopoverContent
                 align="end"
-                className="w-80 max-w-[calc(100vw-2rem)]"
+                className="w-max max-w-[calc(100vw-2rem)]"
                 aria-label={t(($) => {
                   return $.remoteDevices.linux;
                 })}

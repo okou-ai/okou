@@ -427,7 +427,7 @@ assert_exited "$case_dir" transfer
 # Cancellation retires the external transfer rather than submitting again.
 check_cancellation() {
   local scenario=$1 bin=$2 binary=$3 case_dir="$test_root/$1" owner ready_marker status=0
-  local -a command=(python3 "$helper" "$binary" metal@host.vm3.ai "$destination" touch "$case_dir/launched")
+  local -a command=(python3 -B "${4:-$helper}" "$binary" metal@host.vm3.ai "$destination" touch "$case_dir/launched")
   if [ "$scenario" = cancelled ]; then
     # Signal the workflow entry PID, including the shell-to-owner handoff.
     command=("${rootfs_step[@]}")
@@ -500,6 +500,9 @@ check_cancellation() {
       ;;
   esac
   test ! -e "$destination"
+  if [[ "$scenario" == publish-cancelled || "$scenario" == cleanup-cancelled ]]; then
+    printf '%s\n' 0 1 2 | cmp - "$case_dir/chunks"
+  fi
   assert_stage_removed "$scenario"
   rmdir "$case_dir/tmp"
 }
@@ -507,8 +510,14 @@ check_cancellation cancelled bin "$test_root/test binary"
 check_cancellation probe-cancelled guard-bin "$test_root/test binary"
 check_cancellation recovery-cancelled guard-bin "$test_root/test binary"
 check_cancellation mkdir-cancelled guard-bin "$large"
-check_cancellation publish-cancelled bin "$large"
-check_cancellation cleanup-cancelled bin "$large"
+# Keep the real chunk boundary in chunk-reset above. These two checkpoints
+# need a completed multi-chunk upload inside the readiness deadline.
+small="$test_root/small-chunked-binary"
+cp "$test_root/test binary" "$small"
+truncate -s $((129 * 1024 + 37)) "$small"
+small_helper="$repo_root/.github/scripts/tests/fixtures/stage-small-chunks.py"
+check_cancellation publish-cancelled bin "$small" "$small_helper"
+check_cancellation cleanup-cancelled bin "$small" "$small_helper"
 check_cancellation guarded-cancelled guard-bin "$large"
 check_cancellation durable-cancelled guard-bin "$test_root/test binary"
 check_cancellation durable-cleanup-blocked guard-bin "$test_root/test binary"

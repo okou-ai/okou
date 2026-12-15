@@ -1,13 +1,12 @@
 """Content-Encoding budgets through catalog hooks, replay, and single-flight recovery."""
 
-import asyncio
-
 import pytest
 
 import codex_model_catalog_cache as catalog_cache
 import mitm_addon
 from tests.codex_model_catalog_cache_helpers import (
     CATALOG_BODY,
+    assert_catalog_cache_handoff,
     catalog_flow,
     catalog_response,
     finish_response,
@@ -67,53 +66,15 @@ async def test_catalog_encoding_budget_bounds_conversion_and_storage(
 
 @pytest.mark.parametrize("encoding", ["identity", "br"])
 async def test_exhausted_catalog_headers_release_follower_before_body(real_flow, encoding):
-    other_owners = [
-        catalog_flow(real_flow, version=f"other-owner-{index}")
-        for index in range(catalog_cache.MAX_IN_FLIGHT_REQUESTS - 1)
-    ]
-    for other_owner in other_owners:
-        await prepare_miss(other_owner)
-    owner = catalog_flow(real_flow)
-    if encoding == "br":
-        await prepare_prefetch_miss(owner)
-    else:
-        await prepare_miss(owner)
-    follower = catalog_flow(real_flow)
-    follower_prepare = asyncio.create_task(
-        catalog_cache.prepare_request(follower, request_end_stream=True)
+    upstream = catalog_response()
+    fields = encoding_budget_fields(upstream.headers.fields, encoding, "single", VALUE_LIMIT + 1)
+    upstream.headers.fields = fields
+
+    await assert_catalog_cache_handoff(
+        real_flow, upstream, prefetch=encoding == "br", bypass_reason="response_encoding"
     )
-    try:
-        await asyncio.sleep(0)
-        assert not follower_prepare.done()
-        owner.response = catalog_response()
-        owner.response.headers.fields = encoding_budget_fields(
-            owner.response.headers.fields, encoding, "single", VALUE_LIMIT + 1
-        )
 
-        mitm_addon.responseheaders(owner)
-
-        await asyncio.wait_for(follower_prepare, timeout=1)
-        assert follower.response is None
-        assert follower.request.headers["Accept-Encoding"] == "identity"
-        assert catalog_cache.finalize_response(owner) is None
-        assert encoding_inspections(owner.response.headers.fields) == []
-
-        # The replacement owner can store a response while the bypassed owner's
-        # body has not completed; a later request observes the replacement.
-        follower.response = catalog_response()
-        await finish_response(follower)
-        hit = catalog_flow(real_flow)
-        await catalog_cache.prepare_request(hit, request_end_stream=True)
-        assert hit.response is not None
-        assert hit.response.content == CATALOG_BODY
-    finally:
-        if not follower_prepare.done():
-            follower_prepare.cancel()
-        await asyncio.gather(follower_prepare, return_exceptions=True)
-        catalog_cache.release_flow_state(owner)
-        catalog_cache.release_flow_state(follower)
-        for other_owner in other_owners:
-            catalog_cache.release_flow_state(other_owner)
+    assert encoding_inspections(fields) == []
 
 
 @pytest.mark.parametrize(

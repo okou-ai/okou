@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.boundedRetryDelayMillis
@@ -25,18 +24,12 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -47,24 +40,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -216,45 +198,20 @@ internal fun PresentationViewerPage(
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
     var siteScroll by scrollPosition
 
-    var keepViewportFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!active) keepViewportFocus = false }
-    val restoringViewportFocus by rememberUpdatedState(onViewportFocusRestored != null)
-    val latestOnViewportFocusRestored by rememberUpdatedState(onViewportFocusRestored)
-    val needsViewportFocus =
-        active && (focusForPaging || onViewportFocusRestored != null || keepViewportFocus)
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
     val pagingModifier =
-        if (needsViewportFocus) {
-            val focus = remember { FocusRequester() }
-            val focusOnEntry: (() -> Boolean)? =
-                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
-                else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onViewportFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) {
-                        keepViewportFocus = true
-                        latestOnViewportFocusRestored?.invoke()
-                    }
-                }
-            }
-            Modifier.focusRequester(focus)
-                .onFocusChanged {
-                    if (!it.hasFocus && !restoringViewportFocus) keepViewportFocus = false
-                }
-                .focusable()
-                .semantics {
-                    contentDescription = label
-                    if (pagingActions.isNotEmpty()) customActions = pagingActions
-                }
-        } else {
-            Modifier.semantics { contentDescription = label }
-        }
+        Modifier.viewportPagingFocus(
+            enabled = focusForPaging,
+            contentDescription = label,
+            pagingActions = pagingActions,
+            focusOnEntry =
+                rememberEntryFocusPredicate(active && focusForPaging, adjacent, preserveEntryFocus),
+            onFocusRestored = onViewportFocusRestored,
+            keepFocusAfterRestore = true,
+            active = active,
+            fallbackContentDescription = true,
+        )
 
     Box(modifier.fillMaxSize().then(pagingModifier)) {
         BoxWithConstraints(
@@ -296,49 +253,24 @@ internal fun PresentationViewerPage(
                     )
             }
             val refreshFeedback = if (documentVisible) problem?.previewLabel() else null
-            Column(
-                Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (refreshFeedback != null) {
-                    Surface(
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(4.dp),
-                    ) {
-                        Text(
-                            stringResource(refreshFeedback),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-            }
+            ViewerActionFeedbackOverlay(
+                feedback = refreshFeedback,
+                snackbar = shareSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
 
 @Composable
 internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    BoxWithConstraints(
-        modifier.background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (loading) {
-            ViewerLoadingSkeleton(
-                ratio = PresentationSkeletonAspectRatio,
-                animationScale = rememberSystemAnimationScale(),
-                announce = LocalDestinationInteractive.current,
-                loadingLabel = R.string.artifact_preview_loading,
-                tag = "artifact_preview_loading",
-            )
-        }
-    }
+    ViewerStartupPlaceholder(
+        loading = loading,
+        ratio = PresentationSkeletonAspectRatio,
+        loadingLabel = R.string.artifact_preview_loading,
+        tag = "artifact_preview_loading",
+        modifier = modifier,
+    )
 }
 
 @Composable

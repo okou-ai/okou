@@ -78,7 +78,8 @@ test("An Intel Mac user sees the compatibility requirement instead of an incompa
   expect(getAction("button", "Get for iOS", apps)).toBeEnabled();
 });
 
-test("A user can open the Linux install command from the computer card", async () => {
+test("A user can open and copy the Linux install command from the computer card", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
   await openChannels();
   const apps = await screen.findByRole("region", { name: "Okou apps" });
   expect(
@@ -90,5 +91,8 @@ test("A user can open the Linux install command from the computer card", async (
   click(getAction("button", "Linux", apps));
   const dialog = await screen.findByRole("dialog", { name: "Linux" });
   expect(within(dialog).getByText(command)).toBeInTheDocument();
-  expect(getAction("button", "Copy command", dialog)).toBeEnabled();
+  click(getAction("button", "Copy command", dialog));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([command]);
+  });
 });
