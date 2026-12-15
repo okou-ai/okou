@@ -39,9 +39,8 @@ def pack(home):
     """Only the dedicated producer calls this, after the emulator exits."""
     root = home.parent
     snapshot = home / f"{home.name}.avd/snapshots/default_boot"
-    for name in ("snapshot.pb", "ram.img"):
-        if not (snapshot / name).stat().st_size:
-            raise ValueError("missing Quick Boot data")
+    if not (snapshot / "snapshot.pb").stat().st_size:
+        raise ValueError("missing Quick Boot metadata")
     size = 0
     for entry in home.rglob("*"):
         if entry.is_symlink() or not (entry.is_dir() or entry.is_file()):
