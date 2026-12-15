@@ -9,17 +9,13 @@ import { useTranslation } from "react-i18next";
 import { ArrowUpRight, ChevronDown, Plus } from "lucide-react";
 import { Button, Card, Skeleton, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
-import { formatRelativeTimestamp } from "../../i18n/format.ts";
-import {
-  relativeTimeFormat$,
-  monthDayTimeFormat$,
-} from "../../signals/locale-formatters.ts";
+import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
 import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
 import {
-  computersData$,
-  monitorComputers$,
+  activeComputerThreads$,
+  queueData$,
   reloadQueueData$,
 } from "../../signals/queue-page/queue-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -30,9 +26,15 @@ import {
   ResourceControls,
 } from "./remote-access-directory.tsx";
 
-function ActivityBar({ data }: { readonly data: QueueResponse }) {
+function ActivityBar({
+  data,
+  mine,
+}: {
+  readonly data: QueueResponse;
+  readonly mine: number;
+}) {
   const { active, limit, available } = data.concurrency;
-  const occupied = Math.min(data.myComputers?.length ?? 0, active);
+  const occupied = Math.min(mine, active);
   if (!limit) {
     return <div aria-hidden className="h-1.5" />;
   }
@@ -131,7 +133,11 @@ function Capacity({ data }: { readonly data: QueueResponse | undefined }) {
 function CapacityUsage({ data }: { readonly data: QueueResponse }) {
   const { t } = useTranslation();
   const { active, limit, available, memberUsage } = data.concurrency;
-  const mine = data.myComputers?.length;
+  const user = useLastResolved(user$);
+  const mine =
+    memberUsage.find((member) => {
+      return member.userId === user?.id;
+    })?.active ?? 0;
 
   return (
     <>
@@ -158,7 +164,7 @@ function CapacityUsage({ data }: { readonly data: QueueResponse }) {
           </span>
         )}
       </div>
-      <ActivityBar data={data} />
+      <ActivityBar data={data} mine={mine} />
       <Collapsible.Root className="text-sm">
         <div
           className={cn(
@@ -166,7 +172,7 @@ function CapacityUsage({ data }: { readonly data: QueueResponse }) {
             "flex flex-wrap items-center gap-x-3 gap-y-2",
           )}
         >
-          {mine !== undefined && (
+          {user && (
             <div className="flex w-full flex-wrap gap-3 @lg:w-auto">
               <span className="inline-flex items-center gap-2">
                 <span className="size-2 rounded-full bg-primary" />
@@ -214,15 +220,14 @@ function CapacityUsage({ data }: { readonly data: QueueResponse }) {
   );
 }
 
-function ActiveComputers({ data }: { readonly data: QueueResponse }) {
+function ActiveComputers() {
   const { t } = useTranslation();
   const term = useGet(connectorsSearch$).trim().toLocaleLowerCase();
-  const relative = useGet(relativeTimeFormat$);
-  const date = useGet(monthDayTimeFormat$);
+  const threads = useLastResolved(activeComputerThreads$);
   const untitled = t(($) => {
     return $.projects.untitledThread;
   });
-  const matches = data.myComputers?.filter((item) => {
+  const matches = threads?.filter((item) => {
     return (item.title || untitled).toLocaleLowerCase().includes(term);
   });
   if (!matches) {
@@ -246,8 +251,13 @@ function ActiveComputers({ data }: { readonly data: QueueResponse }) {
         </p>
       )}
       {matches.map((item) => {
-        const body = (
-          <>
+        return (
+          <Link
+            key={item.id}
+            pathname="/chats/:threadId"
+            options={{ pathParams: { threadId: item.id } }}
+            className="flex items-center gap-3 rounded-xl p-2 hover:bg-state-hover"
+          >
             <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-nested-fill">
               <OkouLogomark className="size-4" />
               <span className="absolute right-0 bottom-0 size-2 rounded-full bg-emerald-500 ring-2 ring-background" />
@@ -255,28 +265,8 @@ function ActiveComputers({ data }: { readonly data: QueueResponse }) {
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {item.title || untitled}
             </span>
-            <time
-              className="shrink-0 text-xs text-muted-foreground"
-              dateTime={item.activeSince}
-            >
-              {formatRelativeTimestamp(item.activeSince, relative, date)}
-            </time>
-          </>
-        );
-        return item.threadId ? (
-          <Link
-            key={item.runId}
-            pathname="/chats/:threadId"
-            options={{ pathParams: { threadId: item.threadId } }}
-            className="flex items-center gap-3 rounded-xl p-2 hover:bg-state-hover"
-          >
-            {body}
             <ArrowUpRight className="text-muted-foreground" size={15} />
           </Link>
-        ) : (
-          <div key={item.runId} className="flex items-center gap-3 p-2">
-            {body}
-          </div>
         );
       })}
     </section>
@@ -285,15 +275,11 @@ function ActiveComputers({ data }: { readonly data: QueueResponse }) {
 
 export function ComputersDirectory() {
   const { t } = useTranslation();
-  const load = useLastLoadable(computersData$);
+  const load = useLastLoadable(queueData$);
   const refresh = useSet(reloadQueueData$);
-  const monitor = useSet(monitorComputers$);
   return (
     <PageScrollArea className="px-4 pt-6 pb-safe-or-16 sm:px-6 md:pt-10">
-      <div
-        ref={monitor}
-        className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-1 gap-6"
-      >
+      <div className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-1 gap-6">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="hidden text-lg font-semibold tracking-tight md:block">
             {t(($) => {
@@ -322,7 +308,7 @@ export function ComputersDirectory() {
         ) : (
           <Capacity data={load.state === "hasData" ? load.data : undefined} />
         )}
-        {load.state === "hasData" && <ActiveComputers data={load.data} />}
+        <ActiveComputers />
         <RemoteAccessDirectory />
       </div>
     </PageScrollArea>
