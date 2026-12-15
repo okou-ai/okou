@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
@@ -16,22 +15,17 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
@@ -44,8 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,13 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -190,31 +176,19 @@ internal fun VideoViewerPage(
     val preparingSpinner = rememberPreparationSkeleton(controller.preparing)
 
     val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val fallbackLabel =
+        if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
+        else R.string.artifact_video
+    val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
     val pagingModifier =
-        if (needsViewportFocus) {
-            val focus = remember { FocusRequester() }
-            val fallbackLabel =
-                if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
-                else R.string.artifact_video
-            val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
-            val focusOnEntry: (() -> Boolean)? =
-                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
-                else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onViewportFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onViewportFocusRestored()
-                }
-            }
-            Modifier.focusRequester(focus).focusable().semantics {
-                contentDescription = label
-                if (pagingActions.isNotEmpty()) customActions = pagingActions
-            }
-        } else Modifier
+        rememberViewportPagingFocusModifier(
+            enabled = needsViewportFocus,
+            contentDescription = label,
+            pagingActions = pagingActions,
+            focusOnEntry =
+                rememberEntryFocusPredicate(focusForPaging, adjacent, preserveEntryFocus),
+            onFocusRestored = onViewportFocusRestored,
+        )
 
     val posterDescription = description?.takeIf { it.isNotBlank() && !needsViewportFocus }
     val posterContent: @Composable () -> Unit = {
@@ -303,44 +277,22 @@ internal fun VideoViewerPage(
             }
 
             val feedback =
-                if (sharing) R.string.artifact_share_preparing
-                else
-                    when (saveResult) {
-                        ArtifactSaveResult.Saving -> R.string.artifact_saving
-                        ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                        ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                        ArtifactSaveResult.Saved,
-                        null ->
-                            if (failureLabel == null && hasPlayableSource) {
-                                preview?.problem?.videoProblemLabel()
-                                    ?: R.string.artifact_preview_only.takeIf {
-                                        preview?.access?.previewOnly == true
-                                    }
-                            } else null
-                    }
-            Column(
-                Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (feedback != null) {
-                    Surface(
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(4.dp),
-                    ) {
-                        Text(
-                            stringResource(feedback),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-            }
+                resolveViewerActionFeedback(
+                    sharing = sharing,
+                    saveResult = saveResult,
+                    fallbackMessage =
+                        if (failureLabel == null && hasPlayableSource) {
+                            preview?.problem?.videoProblemLabel()
+                                ?: R.string.artifact_preview_only.takeIf {
+                                    preview?.access?.previewOnly == true
+                                }
+                        } else null,
+                )
+            ViewerActionFeedbackOverlay(
+                feedback = feedback,
+                snackbar = shareSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         Box(
@@ -363,24 +315,15 @@ internal fun VideoViewerPage(
 
 @Composable
 internal fun ArtifactVideoStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    val animationScale = rememberSystemAnimationScale()
-    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                ViewerLoadingSkeleton(
-                    ratio = 16f / 9f,
-                    animationScale = animationScale,
-                    announce = true,
-                    loadingLabel = R.string.inline_video_loading,
-                    tag = "artifact_video_loading_skeleton",
-                )
-            }
-        }
-        Spacer(Modifier.fillMaxWidth().heightIn(min = VideoControlsBarHeight))
-    }
+    ViewerStartupPlaceholder(
+        loading = loading,
+        ratio = 16f / 9f,
+        loadingLabel = R.string.inline_video_loading,
+        tag = "artifact_video_loading_skeleton",
+        modifier = modifier,
+        announce = true,
+        bottomReservedHeight = VideoControlsBarHeight,
+    )
 }
 
 @StringRes
