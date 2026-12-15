@@ -2832,6 +2832,12 @@ describe("existing subscription changes", () => {
       }),
       [200],
     );
+    expect(context.mocks.stripe.invoices.createPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preview_mode: "recurring",
+        expand: ["total_discount_amounts.discount.source.coupon"],
+      }),
+    );
     expect(preview.body).toMatchObject({
       immediateAmountCents: 0,
       nextRecurringAmountCents: 0,
