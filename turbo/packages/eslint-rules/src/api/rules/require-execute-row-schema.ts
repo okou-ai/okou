@@ -133,7 +133,7 @@ function isRuntimeDecoded(
   const decoder = awaited.parent;
   if (
     decoder.type !== AST_NODE_TYPES.CallExpression ||
-    decoder.arguments.length !== 2 ||
+    (decoder.arguments.length !== 2 && decoder.arguments.length !== 3) ||
     decoder.arguments[1] !== awaited ||
     decoder.arguments[0]?.type === AST_NODE_TYPES.SpreadElement
   ) {

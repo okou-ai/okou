@@ -3894,7 +3894,11 @@ const commitThreadLaunch$ = command(
         signal.throwIfAborted();
         const outcome = await settle(
           withPgPoolAcquisitionCapture(args.poolCapture, async () => {
-            return parseRawRows(pendingLaunchRowSchema, await db.execute(plan));
+            return parseRawRows(
+              pendingLaunchRowSchema,
+              await db.execute(plan),
+              { jitless: true },
+            );
           }),
         );
         if (!outcome.ok) {

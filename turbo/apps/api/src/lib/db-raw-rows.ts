@@ -17,12 +17,17 @@ export const pgTimestampWithoutTimezoneToDateSchema = string()
   })
   .pipe(date());
 
-/** Decode query results without passing a transaction out of its owner. */
+/**
+ * Decode query results without passing a transaction out of its owner.
+ * For single-row writes on the first dispatch, jitless avoids compiling
+ * Zod's object parsers on the critical path.
+ */
 export function parseRawRows<TSchema extends ZodType>(
   rowSchema: TSchema,
   result: { readonly rows: readonly unknown[] },
+  options?: { readonly jitless: true },
 ): output<TSchema>[] {
   return result.rows.map((row) => {
-    return rowSchema.parse(row);
+    return rowSchema.parse(row, options);
   });
 }

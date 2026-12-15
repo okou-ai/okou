@@ -2134,6 +2134,7 @@ const executeNormalSendPublication$ = command(
       return parseRawRows(
         normalSendPublicationRowSchema,
         await db.execute(args.query),
+        { jitless: true },
       );
     };
     const result = await settle(

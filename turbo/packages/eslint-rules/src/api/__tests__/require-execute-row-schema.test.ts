@@ -28,6 +28,12 @@ ruleTester.run("require-execute-row-schema", requireExecuteRowSchema, {
     },
     {
       code: `${drizzlePreamble}
+        import { parseRawRows } from "../../lib/db-raw-rows";
+        const rows = parseRawRows(rowSchema, await tx.execute(query), { jitless: true });
+      `,
+    },
+    {
+      code: `${drizzlePreamble}
         import { parseRawRows as decode } from "../../lib/db-raw-rows.ts";
         const rows = decode(rowSchema, await tx.execute(query));
       `,
@@ -206,6 +212,13 @@ ruleTester.run("require-execute-row-schema", requireExecuteRowSchema, {
     },
   ],
   invalid: [
+    {
+      code: `${drizzlePreamble}
+        import { parseRawRows } from "../../lib/db-raw-rows";
+        parseRawRows(rowSchema, { jitless: true }, await tx.execute(query));
+      `,
+      errors: [{ messageId: "rawResult" }],
+    },
     {
       code: `${drizzlePreamble}
         import { parseRawRows } from "./other-decoder";
