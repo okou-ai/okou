@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
+import ai.okou.android.chat.ConnectorConversationAction.CustomAuthorization
 import ai.okou.android.chat.ConnectorConversationAction.CustomConnect
 import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.connectors.ConnectorAction
@@ -177,7 +178,7 @@ internal class ConnectorAuthorizationCardStore(
                 val id = panel.entryId
                 val entry = entries.value[id] ?: return@collect
                 val action = entry.action
-                if (action !is CustomConnect && action !is CustomReconnect) return@collect
+                if (action !is CustomAuthorization) return@collect
                 val connectionId = snapshot?.authorizedConnectionId
                 if (
                     connectionId != null &&
@@ -244,8 +245,7 @@ internal class ConnectorAuthorizationCardStore(
                     defaultAccountMismatch = entry.defaultAccountMismatch && account != null,
                 )
             }
-            is CustomConnect,
-            is CustomReconnect -> {
+            is CustomAuthorization -> {
                 val review = readCustom(action)
                 if (review == null) entry.copy(phase = Phase.Unavailable)
                 else
@@ -261,12 +261,11 @@ internal class ConnectorAuthorizationCardStore(
             }
         }
 
-    private suspend fun readCustom(action: Authorization): Review.Custom? {
+    private suspend fun readCustom(action: CustomAuthorization): Review.Custom? {
         val connector =
             when (action) {
                 is CustomConnect -> service.customConnectorBySlug(action.slug)
                 is CustomReconnect -> service.customConnectorById(action.customConnectorId)
-                is Authorize -> return null
             } ?: return null
         if (connector.integrationManaged) {
             if (action is CustomReconnect) return null
@@ -334,7 +333,7 @@ internal class ConnectorAuthorizationCardStore(
     ) {
         val entry = entries.value[id] ?: return
         val action = entry.action
-        if (action !is CustomConnect && action !is CustomReconnect) return
+        if (action !is CustomAuthorization) return
         if (
             entry.phase != Phase.Ready ||
                 entry.followup != FollowupState.Idle ||
@@ -485,33 +484,37 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    override suspend fun verifyFollowup(entry: Entry): Entry {
-        val action = entry.action
-        if (action is Authorize) {
-            val account = service.connection(action.slug, action.connectionId)
-            return when {
-                account?.connected == true && account.id == entry.connectedAccountId ->
-                    entry
-                        .withAccount(account)
-                        .copy(
-                            phase = Phase.Applied,
-                            followup = FollowupState.Sending,
-                        )
-                action.connectionId == null || account?.connected == false ->
-                    entry
-                        .withAccount(account)
-                        .copy(
-                            phase = Phase.Ready,
-                            followup = FollowupState.Idle,
-                            connectedAccountId = null,
-                            defaultAccountMismatch =
-                                action.connectionId == null &&
-                                    account != null &&
-                                    account.id != entry.connectedAccountId,
-                        )
-                else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+    override suspend fun verifyFollowup(entry: Entry): Entry =
+        when (val action = entry.action) {
+            is CustomAuthorization -> verifyCustomFollowup(entry, action)
+            is Authorize -> {
+                val account = service.connection(action.slug, action.connectionId)
+                when {
+                    account?.connected == true && account.id == entry.connectedAccountId ->
+                        entry
+                            .withAccount(account)
+                            .copy(
+                                phase = Phase.Applied,
+                                followup = FollowupState.Sending,
+                            )
+                    action.connectionId == null || account?.connected == false ->
+                        entry
+                            .withAccount(account)
+                            .copy(
+                                phase = Phase.Ready,
+                                followup = FollowupState.Idle,
+                                connectedAccountId = null,
+                                defaultAccountMismatch =
+                                    action.connectionId == null &&
+                                        account != null &&
+                                        account.id != entry.connectedAccountId,
+                            )
+                    else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+                }
             }
         }
+
+    private suspend fun verifyCustomFollowup(entry: Entry, action: CustomAuthorization): Entry {
         val review =
             readCustom(action)
                 ?: return entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)

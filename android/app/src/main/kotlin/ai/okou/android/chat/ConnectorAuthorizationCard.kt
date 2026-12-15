@@ -5,6 +5,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
+import ai.okou.android.chat.ConnectorConversationAction.CustomAuthorization
 import ai.okou.android.chat.ConnectorConversationAction.CustomConnect
 import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
@@ -86,8 +87,7 @@ internal fun ConnectorAuthorizationCard(
                 }
                 account?.label?.let { ConversationActionText(it) }
             }
-            is CustomConnect,
-            is CustomReconnect -> {
+            is CustomAuthorization -> {
                 val connector = entry?.customConnector
                 val displayName = connector?.displayName ?: (action as? CustomConnect)?.slug
                 if (displayName != null) {
@@ -143,8 +143,7 @@ internal fun ConnectorAuthorizationCard(
         ) {
             when (action) {
                 is Authorize -> model.openAuthorization(id, account)
-                is CustomConnect,
-                is CustomReconnect ->
+                is CustomAuthorization ->
                     model.openCustomAuthorization(
                         id,
                         entry?.customConnector,

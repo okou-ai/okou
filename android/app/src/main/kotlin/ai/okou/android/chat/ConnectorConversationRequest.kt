@@ -23,14 +23,16 @@ internal data class ConnectorConversationRequest(
 internal sealed interface ConnectorConversationAction {
     sealed interface Authorization : ConnectorConversationAction
 
+    sealed interface CustomAuthorization : Authorization
+
     sealed interface Policy : ConnectorConversationAction
 
     data class Authorize(val slug: String, val connectionId: String?) : Authorization
 
-    data class CustomConnect(val slug: String) : Authorization
+    data class CustomConnect(val slug: String) : CustomAuthorization
 
     data class CustomReconnect(val customConnectorId: String, val connectionId: String) :
-        Authorization
+        CustomAuthorization
 
     data class MemberApproval(
         val connector: String,
