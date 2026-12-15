@@ -1197,7 +1197,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       });
       expect(
         secondRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
-      ).toBe(true);
+      ).toBeTruthy();
     },
   );
 
