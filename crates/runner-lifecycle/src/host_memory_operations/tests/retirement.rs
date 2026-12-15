@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 
 use sandbox_mock::MockBackingProcess;
 
@@ -150,13 +149,7 @@ async fn paired_producer_panic_keeps_real_blocking_tail_owned_until_kernel_io_fi
     let (live, tail) = pair(&env).await;
     let path = env.dir.path().join("required-after-paired-producer-panic");
     let saved = path.clone();
-    let (mut writer, mut reader) = UnixStream::pair().unwrap();
-    writer
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    reader
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (mut writer, mut reader) = blocked_write_pair();
     let (panic_now, panicking) = oneshot::channel();
     let (finished, io_finished) = oneshot::channel();
     let task: super::super::MemoryOperationTask<()> = live

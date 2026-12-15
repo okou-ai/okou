@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::process::Stdio;
 
 use sandbox::SandboxBackingProcess;
@@ -153,13 +152,7 @@ async fn real_nonzero_child_exit_settles_only_vm_phase_while_required_disk_tail_
     .await;
     let tail = grant(&env.operations, Plan::CleanupIo { growth_bytes: MIB }).await;
     let path = env.dir.path().join("required-post-exit-publication");
-    let (mut writer, mut reader) = UnixStream::pair().unwrap();
-    writer
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    reader
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (mut writer, mut reader) = blocked_write_pair();
     let tail = tail
         .spawn(move |operation| async move {
             let mut operation = tokio::task::spawn_blocking(move || {
