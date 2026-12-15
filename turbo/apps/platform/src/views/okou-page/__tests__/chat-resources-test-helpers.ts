@@ -1,7 +1,4 @@
-import {
-  artifactCatalogContract,
-  type ArtifactSummary,
-} from "@okouai/api-contracts/contracts/artifact-catalog";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
@@ -103,7 +100,6 @@ export async function setupOverflowResources(
   context: TestContext,
   count: number,
   options: {
-    readonly paginated?: boolean;
     readonly withLinks?: boolean;
     readonly mock?: (catalog: readonly ArtifactSummary[]) => void;
   } = {},
@@ -175,16 +171,6 @@ export async function setupOverflowResources(
       cloudBrowserEnabled: false,
     });
   });
-  if (options.paginated) {
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      const offset = query.cursor ? Number(query.cursor) : 0;
-      const end = offset + 60;
-      return respond(200, {
-        artifacts: catalog.slice(offset, end),
-        nextCursor: end < catalog.length ? String(end) : null,
-      });
-    });
-  }
   options.mock?.(catalog);
   await setupPage({
     context,
