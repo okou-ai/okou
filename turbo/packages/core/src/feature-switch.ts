@@ -63,13 +63,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerSkipFolders]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Skip folders pasted or dropped into chat and explain that only files can be uploaded.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerProjectPicker]: {
     maintainer: "ethan@okou.ai",
     description:
