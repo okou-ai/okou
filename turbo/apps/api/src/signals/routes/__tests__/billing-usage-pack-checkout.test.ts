@@ -583,6 +583,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     expect(preview.body).toStrictEqual({
       status: "preview",
       purchaseType: "usage_pack",
+      promotionCodesEnabled: true,
       tier: "pro",
       immediateAmountCents: 2000,
       nextRecurringAmountCents: 4000,
