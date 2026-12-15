@@ -3524,12 +3524,23 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(compose.runOnIdle { player.isPlaying })
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
+        val model = artifactModel
+        val beforePause = checkNotNull(model.state.value.preview?.content)
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         assertTrue(compose.runOnUiThread { !player.isPlaying })
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
-        compose.runOnIdle { player.emitGenericError() }
+        // Resume refreshes the preview. Even a same-URL refresh clears the previous read's error.
+        waitUntilMainIdle("video preview refreshed after resume", 10_000) {
+            val content = model.state.value.preview?.content
+            content is ArtifactContent.Media && content !== beforePause
+        }
+        compose.runOnIdle {
+            val current = checkNotNull(players.current)
+            assertTrue(!current.isPlaying && !current.playWhenReady)
+            current.emitGenericError()
+        }
         awaitText("Couldn’t load preview")
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
         assertNull(compose.runOnIdle { players.current })
