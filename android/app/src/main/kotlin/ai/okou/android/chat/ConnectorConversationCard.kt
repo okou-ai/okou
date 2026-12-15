@@ -37,7 +37,7 @@ internal enum class ConnectorCardPhase {
 
 internal interface ConnectorCardEntry {
     val request: ConnectorConversationRequest
-    val phase: ConnectorCardPhase
+    val phase: Phase
     val followup: FollowupState
 }
 

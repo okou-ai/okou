@@ -98,21 +98,29 @@ internal constructor(
         for (key in cards.visibleKeys) refresh(key)
     }
 
+    private fun ElicitationEntry.reconciled(recorded: Boolean): ElicitationEntry =
+        if (
+            recorded &&
+                receipt != ElicitationReceipt.Unavailable &&
+                !(receipt == ElicitationReceipt.Loading &&
+                    operation == ElicitationOperation.Reading)
+        ) {
+            copy(receipt = ElicitationReceipt.Answered, problem = null)
+        } else {
+            this
+        }
+
     private fun project(
         request: ElicitationActionRequest,
         state: State,
         recorded: FollowupDelivery?,
     ): ElicitationCardState {
         val rawEntry = state.entries[request.receiptKey] ?: ElicitationEntry()
-        if (recorded != null && rawEntry.receipt != ElicitationReceipt.Unavailable) {
-            return ElicitationCardState(
-                rawEntry.copy(receipt = ElicitationReceipt.Answered, problem = null),
-                editor = null,
-            )
-        }
+        val entry = rawEntry.reconciled(recorded != null)
         return ElicitationCardState(
-            rawEntry,
-            state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
+            entry,
+            if (entry.receipt == ElicitationReceipt.Answered) null
+            else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
         )
     }
 
@@ -122,14 +130,7 @@ internal constructor(
     private fun effectiveEntry(
         key: ElicitationReceiptKey,
         current: State = state.value,
-    ): ElicitationEntry {
-        val raw = current.entries[key] ?: ElicitationEntry()
-        return if (raw.receipt != ElicitationReceipt.Unavailable && isRecorded(key)) {
-            raw.copy(receipt = ElicitationReceipt.Answered, problem = null)
-        } else {
-            raw
-        }
-    }
+    ): ElicitationEntry = (current.entries[key] ?: ElicitationEntry()).reconciled(isRecorded(key))
 
     private fun activeEditor(current: State = state.value): ElicitationEditor? =
         current.editor?.takeUnless { isRecorded(it.request.receiptKey) }

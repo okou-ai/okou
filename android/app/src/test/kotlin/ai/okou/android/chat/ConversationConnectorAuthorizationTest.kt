@@ -407,8 +407,8 @@ class ConversationConnectorAuthorizationTest {
                         BankingCardKey.forCard(bankingRequest, "msg-b", bankingBlock.originalUrl)
                     val keyC =
                         BankingCardKey.forCard(bankingRequest, "msg-c", bankingBlock.originalUrl)
-                    model.activate(keyA, bankingRequest)
-                    model.activate(keyB, bankingRequest)
+                    model.activate(keyA)
+                    model.activate(keyB)
                     model.observe(keyA, bankingRequest).first { !it.workspace.reading }
 
                     val emissions = mutableListOf<BankingCardState>()
