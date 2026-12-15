@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -1122,18 +1121,17 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
 test("The For you entry shows a prefetched read card and follows live feed changes", async () => {
   const first = proposal("Check the harbor lights");
   prefetchReadSummary(first);
-  let current: SuggestionCard | null = null;
+  const current = proposal("Inspect the new ferry");
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, {
-      unreadCount: current === null ? 0 : 1,
-      hasUnread: current !== null,
+      unreadCount: 1,
+      hasUnread: true,
       firstItem: current,
     });
   });
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.HideEmptyForYou]: true },
   });
   const row = await findFastControl("link", /For you/);
   expect(within(row).queryByText("Unread")).toBeNull();
@@ -1143,15 +1141,8 @@ test("The For you entry shows a prefetched read card and follows live feed chang
     ).toBeTruthy();
   });
   context.mocks.ably.trigger("agentSuggestionsChanged");
-  await waitFor(() => {
-    expect(queryFastControl("link", /For you/)).toBeNull();
-  });
-  current = proposal("Inspect the new ferry");
-  context.mocks.ably.trigger("agentSuggestionsChanged");
-  const restored = await findFastControl("link", /For you/);
-  await expect(
-    within(restored).findByText("Unread"),
-  ).resolves.toBeInTheDocument();
+
+  await expect(within(row).findByText("Unread")).resolves.toBeInTheDocument();
 });
 
 test("A delivery before the mobile chat list opens supersedes its unused Worker summary", async () => {
@@ -1168,7 +1159,6 @@ test("A delivery before the mobile chat list opens supersedes its unused Worker 
     context,
     host: "app.okou.ai",
     path: `/chats/${RUN_THREAD_ID}`,
-    featureSwitches: { [FeatureSwitchKey.HideEmptyForYou]: true },
   });
   const back = await findFastControl("link", "Back to chats");
   await waitFor(() => {
