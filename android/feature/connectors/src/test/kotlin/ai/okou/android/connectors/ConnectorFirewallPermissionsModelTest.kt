@@ -38,36 +38,32 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     @Test
-    fun consecutiveToolChangesUseTheLastConfirmedRevision() {
-        val first = "536e0f8c-5a1a-4006-aee0-682b0bf34ec9"
-        withModel(CONNECTOR_CALENDAR, configure = { it.firewallToolRevision = first }) {
-            fixture,
-            model ->
+    fun consecutiveToolChangesUseTheToolPermissionType() =
+        withModel(CONNECTOR_CALENDAR, configure = { it.firewallUsesTools = true }) { fixture, model
+            ->
             model.showPermissions()
             model.await {
-                it.permissions.data?.toolRevision == first &&
-                    it.permissionGrants.data?.toolRevision == first
+                it.permissions.data?.usesTools == true && it.permissionGrants.data != null
             }
             model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.AllowHour)
             model.savePermissions()
-            val saved = model.await {
+            model.await {
                 it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissions.data?.toolRevision != first
+                    it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
+                        ConnectorFirewallPolicy.Allow
             }
-            val next = checkNotNull(saved.permissions.data?.toolRevision)
-            assertEquals(next, saved.permissionGrants.data?.toolRevision)
             model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.Deny)
             model.savePermissions()
             model.await {
                 it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissions.data?.toolRevision != next
+                    it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
+                        ConnectorFirewallPolicy.Deny
             }
             assertEquals(
-                listOf(JsonPrimitive(first), JsonPrimitive(next)),
-                fixture.firewallWrites.map { it["toolRevision"] },
+                listOf(JsonPrimitive("tool"), JsonPrimitive("tool")),
+                fixture.firewallWrites.map { it["permissionType"] },
             )
         }
-    }
 
     @Test
     fun editorUsesOnePatchAndKeepsAnUnchangedTimer() {
@@ -103,9 +99,9 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             )
             assertEquals(
                 expiry,
-                receipt.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.expiresAt,
+                receipt.permissionGrants.data?.get(CALENDAR_WRITE)?.expiresAt,
             )
-            assertNull(receipt.permissionGrants.data?.rules?.get(CALENDAR_READ)?.expiresAt)
+            assertNull(receipt.permissionGrants.data?.get(CALENDAR_READ)?.expiresAt)
             assertNull(receipt.permissionSavePlan(Clock.System.now()))
         }
     }
@@ -120,7 +116,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             fixture.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow")
             changes.emit(ConnectorPermissionInvalidation.Refresh)
             val refreshed = model.await {
-                it.permissionGrants.data?.rules?.containsKey(CALENDAR_READ) == true
+                it.permissionGrants.data?.containsKey(CALENDAR_READ) == true
             }
             assertEquals(
                 mapOf(CALENDAR_WRITE to ConnectorFirewallChoice.Deny),
@@ -163,7 +159,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             model.savePermissions()
             val receipt = model.await {
                 it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissionGrants.data?.rules?.isEmpty() == true
+                    it.permissionGrants.data?.isEmpty() == true
             }
             assertFalse(receipt.permissionDraft.resetPending)
             assertEquals(2, fixture.firewallWrites.size)
@@ -211,7 +207,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             assertEquals(JsonPrimitive("patch"), fixture.firewallWrites.last()["mode"])
             assertEquals(
                 ConnectorFirewallPolicy.Deny,
-                saved.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.policy,
+                saved.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
             )
             assertNull(saved.permissionSavePlan(Clock.System.now()))
         }
@@ -221,7 +217,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             model.showPermissions()
             model.await {
-                it.permissions.data != null && it.permissionGrants.data?.rules?.isEmpty() == true
+                it.permissions.data != null && it.permissionGrants.data?.isEmpty() == true
             }
             fixture.loseFirewallReply = true
             model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.AllowAlways)
@@ -235,7 +231,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             val saved = model.await { it.permissionSave == ConnectorPermissionSave.Idle }
             assertEquals(2, fixture.firewallWrites.size)
             assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
-            assertTrue(saved.permissionGrants.data?.rules?.isEmpty() == true)
+            assertTrue(saved.permissionGrants.data?.isEmpty() == true)
             assertNull(saved.permissionSavePlan(Clock.System.now()))
         }
 
@@ -264,12 +260,12 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             model.showPermissions()
             assertNotNull(model.uiState.value.permissionGrants.data)
             val refreshed = model.await {
-                it.permissionGrants.data?.rules?.get(CALENDAR_READ)?.policy ==
+                it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
                     ConnectorFirewallPolicy.Allow
             }
             assertEquals(
                 ConnectorFirewallPolicy.Allow,
-                refreshed.permissionGrants.data?.rules?.get(CALENDAR_READ)?.policy,
+                refreshed.permissionGrants.data?.get(CALENDAR_READ)?.policy,
             )
         }
 
@@ -296,7 +292,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 }
                 assertEquals(
                     ConnectorFirewallPolicy.Allow,
-                    slack.permissionGrants.data?.rules?.get(CALENDAR_READ)?.policy,
+                    slack.permissionGrants.data?.get(CALENDAR_READ)?.policy,
                 )
             } finally {
                 gate.countDown()
@@ -305,12 +301,12 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             model.showPermissions()
             val calendar = model.await {
                 it.slug == CONNECTOR_CALENDAR &&
-                    it.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.policy ==
+                    it.permissionGrants.data?.get(CALENDAR_WRITE)?.policy ==
                         ConnectorFirewallPolicy.Deny
             }
             assertEquals(
                 ConnectorFirewallPolicy.Deny,
-                calendar.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.policy,
+                calendar.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
             )
         }
 
@@ -325,7 +321,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             fixture.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow")
             changes.emit(ConnectorPermissionInvalidation.Refresh)
             val refreshed = model.await {
-                it.permissionGrants.data?.rules?.get(CALENDAR_READ)?.policy ==
+                it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
                     ConnectorFirewallPolicy.Allow
             }
             assertEquals(
@@ -464,12 +460,12 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             val saved = model.await {
                 it.slug == CONNECTOR_CALENDAR &&
                     it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.policy ==
+                    it.permissionGrants.data?.get(CALENDAR_WRITE)?.policy ==
                         ConnectorFirewallPolicy.Deny
             }
             assertEquals(
                 ConnectorFirewallPolicy.Deny,
-                saved.permissionGrants.data?.rules?.get(CALENDAR_WRITE)?.policy,
+                saved.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
             )
             assertEquals(2, fixture.firewallWrites.size)
         }

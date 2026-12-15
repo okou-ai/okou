@@ -14,17 +14,14 @@ import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant1E
 import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2
 import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2Action
 import ai.okou.android.api.generated.ConnectorPermissionPatchMode
+import ai.okou.android.api.generated.ConnectorPermissionPatchPermissionType
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1Kind
 import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
 import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
+import ai.okou.android.api.generated.ConnectorPermissionsPermissionsPermissionType
 import ai.okou.android.api.generated.connectorPermissionGrants
 import kotlin.time.Instant
-
-internal data class ConnectorGrantSnapshot(
-    val rules: Map<String, ConnectorPermissionGrant>,
-    val toolRevision: String?,
-)
 
 internal class ConnectorPermissionService(private val api: ApiClient) {
     suspend fun catalog(slug: String): ConnectorPermissionCatalog {
@@ -63,11 +60,11 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                         ConnectorFirewallPolicy.Ask
                 },
             overrides = overrides,
-            toolRevision = result.toolRevision,
+            usesTools = result.permissionType == ConnectorPermissionsPermissionsPermissionType.TOOL,
         )
     }
 
-    suspend fun grants(slug: String): ConnectorGrantSnapshot =
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
         api.read {
                 connectorPermissionGrants(
                     it,
@@ -82,7 +79,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
     suspend fun save(
         slug: String,
         plan: ConnectorFirewallSavePlan,
-    ): ConnectorGrantSnapshot {
+    ): Map<String, ConnectorPermissionGrant> {
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
             api.reverify()
         }
@@ -111,7 +108,9 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                                     )
                             }
                         },
-                        toolRevision = plan.toolRevision,
+                        permissionType =
+                            if (plan.usesTools) ConnectorPermissionPatchPermissionType.TOOL
+                            else null,
                     ),
                 )
             }
@@ -120,11 +119,11 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
 
     private fun ConnectorPermissionGrants.activeGrants(
         slug: String,
-    ): ConnectorGrantSnapshot {
+    ): Map<String, ConnectorPermissionGrant> {
         if ((target as? ConnectorPermissionGrantsTargetVariant1)?.connectorSlug != slug) {
             throw ApiFailure.IncompatibleResponse()
         }
-        val rules = grants.associate {
+        return grants.associate {
             val expiration =
                 it.expiresAt?.let { value ->
                     try {
@@ -139,7 +138,6 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                 else ConnectorFirewallPolicy.Deny
             it.permission to ConnectorPermissionGrant(policy, expiration)
         }
-        return ConnectorGrantSnapshot(rules, toolRevision)
     }
 }
 

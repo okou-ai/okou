@@ -5,7 +5,6 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { v5 as uuidv5 } from "uuid";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -36,20 +35,6 @@ export function currentBinding(owner: ToolOwner) {
     and ${connectors.connectorSlug}=${owner.slug})`;
 }
 
-// Permissions are shared across accounts. Use one stable row even when the
-// default account changes, and its unique ID until the first tool edit.
-export function permissionAccount(owner: ToolOwner, value: SQL) {
-  return sql`(select ${value} from ${connectors} where
-    ${connectors.orgId}=${owner.orgId} and ${connectors.userId}=${owner.userId}
-    and ${connectors.connectorSlug}=${owner.slug}
-    order by ${connectors.createdAt}, ${connectors.id} limit 1)`;
-}
-
-export const storedToolRevision = sql`coalesce(${connectors.toolPermissionRevision},${connectors.id})`;
-export function currentToolRevision(owner: ToolOwner) {
-  return permissionAccount(owner, storedToolRevision);
-}
-
 export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp-tools'`.mapWith(
     pgBooleanDecoder,
@@ -66,10 +51,6 @@ export function toolRouteSelection(owner: ToolOwner) {
         ),
       mcp: entries.mcp,
       catalogHash: connectorCatalog.hash,
-      revision:
-        sql`case when ${toolPolicyCondition} then ${currentToolRevision(owner)} end`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
       binding:
         sql`case when ${toolPolicyCondition} then ${currentBinding(owner)} end`.mapWith(
           nullableDriverValueDecoder(pgTextDecoder),
@@ -86,7 +67,6 @@ export function toolRouteSelection(owner: ToolOwner) {
 export type ToolView = {
   kind: "tools";
   policy: ToolPolicy;
-  revision: string;
   binding: string | null;
   catalogHash: string;
 };
@@ -98,7 +78,6 @@ export function memberRoute(
         readonly firewall: typeof entries.$inferSelect.firewall | null;
         readonly mcp: typeof entries.$inferSelect.mcp;
         readonly catalogHash: string;
-        readonly revision: string | null;
         readonly binding: string | null;
       }
     | undefined,
@@ -119,8 +98,6 @@ export function memberRoute(
   return {
     kind: "tools",
     policy: { ...row.firewall, servers: row.mcp.servers },
-    // A disconnected catalog preview has no member revision to read or edit.
-    revision: row.revision ?? uuidv5(row.catalogHash, uuidv5.URL),
     binding: row.binding,
     catalogHash: row.catalogHash,
   };

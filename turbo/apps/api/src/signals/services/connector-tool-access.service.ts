@@ -8,12 +8,13 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { db$ } from "../external/db";
-import { nowDateSql } from "../../lib/time";
+import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import { effectiveToolRule, toolRulesWhere } from "./connector-tool-policy";
+import { nowDate, nowDateSql } from "../../lib/time";
 import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
   currentBinding,
-  currentToolRevision,
   toolPolicyCondition,
   type ToolOwner,
   type ToolView,
@@ -133,21 +134,28 @@ interface Dispatch {
   readonly owner: ToolRun;
   readonly view: ToolView;
   readonly threadId: string | null;
-  readonly expiresAt: Date | null;
+  readonly name: string;
+  readonly server: string;
   readonly stateRevision: string;
 }
 
 // Check the live account and authorization in one snapshot just before the call.
-// Every permission edit changes the tool revision, including a reset.
-export const canDispatchTool$ = command(
+export const currentToolDecision$ = command(
   async (
     { get },
-    { owner, view, threadId, expiresAt, stateRevision }: Dispatch,
+    { owner, view, threadId, name, server, stateRevision }: Dispatch,
   ) => {
     const now = nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
     const [row] = await get(db$)
-      .select({ id: connectors.id })
+      .select({
+        grant: {
+          permission: grants.permission,
+          action: grants.action,
+          expiresAt: grants.expiresAt,
+        },
+      })
       .from(connectorCatalog)
+      .leftJoin(grants, and(toolRulesWhere(owner), eq(grants.permission, name)))
       .innerJoin(activeAgentRuns, running(owner))
       .innerJoin(
         connectors,
@@ -161,7 +169,6 @@ export const canDispatchTool$ = command(
         and(
           eq(connectorCatalog.schemaVersion, 5),
           eq(connectorCatalog.hash, view.catalogHash),
-          sql`${currentToolRevision(owner)}=${view.revision}::uuid`,
           sql`${currentBinding(owner)}=${view.binding}`,
           sql`${connectors.updatedAt}::text=${stateRevision}`,
           or(
@@ -171,12 +178,12 @@ export const canDispatchTool$ = command(
           threadId
             ? eq(activeAgentRuns.chatThreadId, threadId)
             : isNull(activeAgentRuns.chatThreadId),
-          expiresAt
-            ? sql`${now}<${expiresAt.toISOString()}::timestamp`
-            : undefined,
           selectedAccount(owner),
         ),
       );
-    return Boolean(row);
+    if (!row) {
+      return null;
+    }
+    return effectiveToolRule(view, { name, server }, row.grant, nowDate());
   },
 );

@@ -274,8 +274,7 @@ fun ConnectorDetailHost(
             val current = matchingState ?: ConnectorUiState()
             val now =
                 if (showPermissions) {
-                    permissionTime
-                        ?: rememberConnectorPermissionTime(current.permissionGrants.data?.rules)
+                    permissionTime ?: rememberConnectorPermissionTime(current.permissionGrants.data)
                 } else null
             val canApply = now?.let(current::permissionSavePlan) != null
             val guardedBack = canApply || current.permissionSave == ConnectorPermissionSave.Saving

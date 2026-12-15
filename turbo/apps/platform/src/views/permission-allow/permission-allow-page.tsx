@@ -610,7 +610,7 @@ function PermissionAllowDoctorPage({
             {
               owner,
               connectorSlug,
-              toolRevision: metadata.toolRevision,
+              permissionType: metadata.permissionType,
               permission: focusedPermission.name,
               action,
               ...(action === "allow" ? { expiresIn } : {}),

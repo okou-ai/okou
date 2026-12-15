@@ -32,8 +32,7 @@ class ConnectorFirewallPermissionsDraftTest {
         )
 
     @Test
-    fun toolResetUsesReviewedRevisionAndOnlySavesNewExceptions() {
-        val revision = "842c94b8-0957-47d8-a893-764cc45009de"
+    fun toolResetOnlySavesNewExceptions() {
         val tools =
             ConnectorPermissionCatalog(
                 label = "Gmail",
@@ -45,7 +44,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 permissionDefault = ConnectorFirewallPolicy.Deny,
                 unknownPolicy = ConnectorFirewallPolicy.Deny,
                 overrides = emptyMap(),
-                toolRevision = revision,
+                usesTools = true,
             )
         assertFalse(tools.supports(OTHER_CONNECTOR_ENDPOINTS))
         val grants =
@@ -58,7 +57,7 @@ class ConnectorFirewallPermissionsDraftTest {
             ConnectorFirewallSavePlan(
                 true,
                 mapOf("trash_message" to ConnectorFirewallChoice.AllowHour),
-                revision,
+                usesTools = true,
             ),
             plan,
         )

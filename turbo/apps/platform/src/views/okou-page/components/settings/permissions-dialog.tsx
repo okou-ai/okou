@@ -759,7 +759,7 @@ function PermissionsSearchBar({
     editDraft(stateKey, {
       kind: "connector-policy",
       policy,
-      includeUnknown: !context.metadata.toolRevision,
+      includeUnknown: context.metadata.permissionType !== "tool",
     });
   };
   return (
@@ -1138,7 +1138,7 @@ function LoadedPermissionsDrawerContent({
           saving={saving}
           search={search}
         />
-        {!metadata.toolRevision && (
+        {metadata.permissionType !== "tool" && (
           <UnknownEndpointsToggle
             stateKey={stateKey}
             context={context}

@@ -1495,6 +1495,12 @@ data class ConnectorPermissionsPermissionsDefaultPolicy(
 )
 
 @Serializable
+enum class ConnectorPermissionsPermissionsPermissionType {
+    @SerialName("http") HTTP,
+    @SerialName("tool") TOOL,
+}
+
+@Serializable
 data class ConnectorPermissionsPermissions(
     val `connectorSlug`: String,
     val `label`: String,
@@ -1503,7 +1509,7 @@ data class ConnectorPermissionsPermissions(
     val `permissions`: List<ConnectorPermissionsPermissionsPermissionsItem>,
     val `categories`: ConnectorPermissionsPermissionsCategories?,
     val `defaultPolicy`: ConnectorPermissionsPermissionsDefaultPolicy,
-    val `toolRevision`: String? = null,
+    val `permissionType`: ConnectorPermissionsPermissionsPermissionType? = null,
 )
 
 @Serializable
@@ -1935,7 +1941,6 @@ data class ConnectorPermissionGrantsGrantsItem(
 data class ConnectorPermissionGrants(
     val `target`: ConnectorPermissionGrantsTarget,
     val `grants`: List<ConnectorPermissionGrantsGrantsItem>,
-    val `toolRevision`: String? = null,
 )
 
 @Serializable(with = ConnectorPermissionPatchTargetSerializer::class)
@@ -2126,11 +2131,17 @@ object ConnectorPermissionPatchGrantsItemSerializer :
 }
 
 @Serializable
+enum class ConnectorPermissionPatchPermissionType {
+    @SerialName("http") HTTP,
+    @SerialName("tool") TOOL,
+}
+
+@Serializable
 data class ConnectorPermissionPatch(
     val `target`: ConnectorPermissionPatchTarget,
     val `mode`: ConnectorPermissionPatchMode,
     val `grants`: List<ConnectorPermissionPatchGrantsItem>,
-    val `toolRevision`: String? = null,
+    val `permissionType`: ConnectorPermissionPatchPermissionType? = null,
 )
 
 @Serializable(with = ConnectorAccountsConnectionsItemTargetSerializer::class)

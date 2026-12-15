@@ -672,7 +672,7 @@ internal fun OkouApp(
                         connectorNavigation
                             ?.value
                             ?.takeIf { it.slug == directConnectorSlug }
-                            ?.let { it.slug to it.permissionGrants.data?.rules }
+                            ?.let { it.slug to it.permissionGrants.data }
                     }
                 }
             permissionState?.let { rememberConnectorPermissionTime(it.second) }

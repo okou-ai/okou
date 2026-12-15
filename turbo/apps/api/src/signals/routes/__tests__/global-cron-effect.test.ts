@@ -1395,7 +1395,6 @@ describe("Connector tool catalog promotion", () => {
       schemaVersion: 4,
       catalogDigest: baselineHash,
     });
-    expect((await read()).toolRevision).toBeUndefined();
     expect((await read()).grants).toStrictEqual(legacy.body.grants);
 
     expect(
@@ -1414,10 +1413,10 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    expect(preview.body.permissions.toolRevision).toBeTruthy();
+    expect(preview.body.permissions.permissionType).toBe("tool");
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(second.userId, second.orgId, second.orgRole);
-    expect((await read()).toolRevision).toBeTruthy();
+    expect((await read()).grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const detail = await accept(
       catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
@@ -1453,9 +1452,7 @@ describe("Connector tool catalog promotion", () => {
       categories: { search_threads: "Mail", trash_message: "Other" },
       displayOrder: ["Mail", "Other"],
     });
-    const { toolRevision } = await read();
-    expect(toolRevision).toBeTruthy();
-    expect(detail.body.permissions.toolRevision).toStrictEqual(toolRevision);
+    expect(detail.body.permissions.permissionType).toBe("tool");
     expect(
       detail.body.permissions.permissions
         .map((p) => {
@@ -1467,7 +1464,7 @@ describe("Connector tool catalog promotion", () => {
     mockNow(changedAt);
     const change = {
       target,
-      toolRevision,
+      permissionType: "tool" as const,
       mode: "patch" as const,
       grants: [
         {
@@ -1496,6 +1493,14 @@ describe("Connector tool catalog promotion", () => {
       );
     }
     expect((await read()).grants).toStrictEqual([]);
+    // An HTTP editor opened before promotion cannot grant a same-name tool.
+    await accept(
+      grants.apply({
+        headers,
+        body: { target, mode: "patch", grants: change.grants },
+      }),
+      [400],
+    );
     const saved = await accept(grants.apply({ headers, body: change }), [200]);
     expect(saved.body.grants).toStrictEqual([
       {
@@ -1504,7 +1509,11 @@ describe("Connector tool catalog promotion", () => {
         expiresAt: new Date(changedAt + 3_600_000).toISOString(),
       },
     ]);
-    await accept(grants.apply({ headers, body: change }), [400]);
+    // Same semantics as HTTP: a repeated patch preserves the original deadline.
+    mockNow(changedAt + 1000);
+    expect(
+      (await accept(grants.apply({ headers, body: change }), [200])).body,
+    ).toStrictEqual(saved.body);
     await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [400],
@@ -1605,7 +1614,7 @@ describe("Connector tool catalog promotion", () => {
         headers,
         body: {
           target: notion.target,
-          toolRevision: permissions.toolRevision,
+          permissionType: permissions.permissionType,
           mode: "patch",
           grants: [{ permission: "read_page", action: "allow" }],
         },
@@ -1739,7 +1748,7 @@ describe("Connector tool catalog promotion", () => {
         body: {
           target,
           mode: "patch",
-          toolRevision: body.toolRevision,
+          permissionType: "tool",
           grants: [{ permission: "search_threads", action: "deny" }],
         },
       }),
@@ -1752,7 +1761,7 @@ describe("Connector tool catalog promotion", () => {
         body: {
           target,
           mode: "replace",
-          toolRevision: presetOverride.body.toolRevision,
+          permissionType: "tool",
           grants: [],
         },
       }),
@@ -1768,7 +1777,7 @@ describe("Connector tool catalog promotion", () => {
         body: {
           target,
           mode: "patch",
-          toolRevision: saved.body.toolRevision,
+          permissionType: "tool",
           grants: [
             { permission: "create_filter", action: "allow", expiresIn: "7d" },
           ],
@@ -1799,8 +1808,17 @@ describe("Connector tool catalog promotion", () => {
       })
     )(connectorPermissionsContract);
     const first = googleProvider({ type: "string", maxLength: 128 });
-    const { api, agent, invoke, answer, setup, execution, runId } =
-      await startTools({ legacyGrant: true });
+    const {
+      api,
+      agent,
+      invoke,
+      answer,
+      saveAnswer,
+      resume,
+      setup,
+      execution,
+      runId,
+    } = await startTools({ legacyGrant: true });
     expect(execution.connectorRuntimeTargets).not.toContainEqual(
       expect.objectContaining(target),
     );
@@ -1835,10 +1853,9 @@ describe("Connector tool catalog promotion", () => {
       },
       [424],
     );
-    const beforeRefresh = await accept(
-      grants.get({ headers, query: target }),
-      [200],
-    );
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([]);
     const refreshes: string[] = [];
     server.use(
       http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
@@ -1866,24 +1883,32 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected local approval");
     }
     expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
-    const initial = await accept(grants.get({ headers, query: target }), [200]);
-    expect(initial.body.toolRevision).toBe(beforeRefresh.body.toolRevision);
+    // The approval takes effect immediately, even if Chat has not resumed.
+    await saveAnswer(local.body.requestId, { duration: "always" });
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([
+      { permission: invoke.toolName, action: "allow", expiresAt: null },
+    ]);
     await accept(
       grants.apply({
         headers,
         body: {
           target,
           mode: "replace",
-          toolRevision: initial.body.toolRevision,
+          permissionType: "tool",
           grants: [],
         },
       }),
       [200],
     );
-    await accept(answer(local.body.requestId, { duration: "always" }), [409]);
+    // Consuming an older approval cannot override a later reset.
+    await accept(resume(local.body.requestId), [409]);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([]);
+    ).toStrictEqual([
+      { permission: invoke.toolName, action: "deny", expiresAt: null },
+    ]);
     const fresh = await accept(
       api.tools({ headers: agent, body: call }),
       [200],
@@ -1931,10 +1956,12 @@ describe("Connector tool catalog promotion", () => {
     )(mcpConnectorsContract);
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const searchCalls = googleProvider({ type: "string" }, question);
-    const { actor, threadId, invoke, agent, answer } = await startTools({
-      tier: "team",
-      legacyGrant: true,
-    });
+    const { actor, threadId, invoke, agent, answer, resume } = await startTools(
+      {
+        tier: "team",
+        legacyGrant: true,
+      },
+    );
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
@@ -2085,22 +2112,53 @@ describe("Connector tool catalog promotion", () => {
       action: "call" as const,
       arguments: { id: "member" },
     };
-    const local = await accept(
-      api.tools({ headers: agent, body: call }),
-      [200],
-    );
-    if (local.body.kind !== "approval" || local.body.source !== "okou") {
-      throw new Error("Expected a member approval");
-    }
+    const request = async () => {
+      const { body } = await accept(
+        api.tools({ headers: agent, body: call }),
+        [200],
+      );
+      if (body.kind !== "approval" || body.source !== "okou") {
+        throw new Error("Expected member approval");
+      }
+      const query = { threadId, requestId: body.requestId };
+      const form = await accept(api.toolForm({ headers, query }), [200]);
+      if (!("token" in form.body)) {
+        throw new Error("Expected an unanswered form");
+      }
+      const { token } = form.body;
+      const submit = (duration: string) => {
+        return api.answerToolForm({
+          headers,
+          body: {
+            ...query,
+            token,
+            answer: { action: "accept", content: { duration } },
+          },
+        });
+      };
+      return { submit, requestId: body.requestId };
+    };
+    const local = await request();
+    const earlierAccount = await request();
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
     ).toStrictEqual([]);
     const at = now();
     mockNow(at);
-    const provider = await accept(
-      answer(local.body.requestId, { duration: "24h" }),
-      [200],
-    );
+    // Two submissions race. Only the accepted answer may set the duration.
+    const results = await Promise.all([
+      local.submit("1h"),
+      local.submit("24h"),
+    ]);
+    const winner = results.findIndex((result) => {
+      return result.status === 200;
+    });
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect([404, 409]).toContain(results[1 - winner]?.status);
+    const expiresAt = new Date(
+      at + (winner === 0 ? 1 : 24) * 3_600_000,
+    ).toISOString();
+    const provider = await accept(resume(local.requestId), [200]);
     if (
       provider.body.kind !== "approval" ||
       provider.body.source !== "provider"
@@ -2122,7 +2180,7 @@ describe("Connector tool catalog promotion", () => {
       {
         permission: invoke.toolName,
         action: "allow",
-        expiresAt: new Date(at + 86_400_000).toISOString(),
+        expiresAt,
       },
     ]);
     const inventoryBefore = await readRules();
@@ -2131,7 +2189,7 @@ describe("Connector tool catalog promotion", () => {
         target,
         permission: invoke.toolName,
         action: "allow",
-        expiresAt: new Date(at + 86_400_000).toISOString(),
+        expiresAt,
       },
     ]);
     const summaryCount = async () => {
@@ -2195,8 +2253,9 @@ describe("Connector tool catalog promotion", () => {
       email: "additional@example.test",
     });
     await workflows.connectConnector(actor, "gmail");
-    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    await accept(earlierAccount.submit("always"), [409]);
+    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
     await accept(
       answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
       [409],

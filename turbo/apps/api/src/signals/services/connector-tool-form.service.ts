@@ -5,7 +5,6 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import {
   discriminatedUnion,
   literal,
-  number,
   object,
   string,
   uuid,
@@ -32,6 +31,11 @@ import {
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import { mcpElicitations as forms } from "@okouai/db/schema/mcp-elicitation";
+import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
+import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
+import { connectorPermissionMutationSql } from "./connector-permissions-sql";
 import { reverificationDenied$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
 import { env } from "../../lib/env";
@@ -56,7 +60,6 @@ const formState = object({
   connectionId: uuid(),
   binding: string().regex(/^[0-9a-f]{64}$/u),
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
-  revision: uuid(),
   arguments: record(string(), json()),
   prompt: discriminatedUnion("kind", [
     object({ kind: literal("okou"), payload: mcpElicitationPayloadSchema }),
@@ -186,15 +189,10 @@ const pendingForm$ = command(
   },
 );
 
-const savedAnswer = object({
-  answer: mcpElicitationConsumedSchema.shape.answer,
-  answeredAt: number().int(),
-});
-
 async function readAnswer(value: string, owner: Owner, signal: AbortSignal) {
   const decoded = await decryptPersistentSecretValue(value, owner);
   signal.throwIfAborted();
-  return savedAnswer.parse(JSON.parse(decoded));
+  return mcpElicitationConsumedSchema.shape.answer.parse(JSON.parse(decoded));
 }
 
 // The answer and the Chat event are separate writes. Recover only the same
@@ -229,7 +227,7 @@ export const readToolForm$ = command(
       return unavailable;
     }
     if (pending.row.encryptedAnswer) {
-      const { answer } = await readAnswer(
+      const answer = await readAnswer(
         pending.row.encryptedAnswer,
         owner,
         signal,
@@ -289,25 +287,66 @@ export const answerToolForm$ = command(
       answer = body.answer;
     }
     const encryptedAnswer = await encryptPersistentSecretValue(
-      JSON.stringify({ answer, answeredAt: nowDate().getTime() }),
+      JSON.stringify(answer),
       owner,
       signal,
     );
     signal.throwIfAborted();
-    const [saved] = await set(writeDb$)
-      .update(forms)
-      .set({ encryptedAnswer })
-      .where(
-        and(
-          formOwner(owner, body.requestId),
-          isNull(forms.encryptedAnswer),
-          eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
-        ),
-      )
-      .returning({ id: forms.id });
-    signal.throwIfAborted();
-    if (!saved) {
-      return conflict("Confirmation was already answered");
+    const answerable = and(
+      formOwner(owner, body.requestId),
+      isNull(forms.encryptedAnswer),
+      eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
+    );
+    const db = set(writeDb$);
+    if (state.prompt.kind === "okou" && answer.action === "accept") {
+      if (!productAllowsTool(state.slug, state.toolName)) {
+        return unavailable;
+      }
+      const target = { kind: "builtin" as const, connectorSlug: state.slug };
+      const expiresIn = userPermissionGrantExpiresInSchema.parse(
+        answer.content.duration,
+      );
+      const mutation = connectorPermissionMutationSql(
+        { orgId: owner.orgId, userId: owner.userId, target },
+        {
+          target,
+          mode: "patch",
+          permissionType: "tool",
+          grants: [{ permission: state.toolName, action: "allow", expiresIn }],
+        },
+        nowDate(),
+        {
+          catalogHash: state.catalogHash,
+          approval: {
+            connectionId: state.connectionId,
+            binding: state.binding,
+            answerable,
+            encryptedAnswer,
+          },
+        },
+      );
+      const [saved] = parseRawRows(
+        object({ id: uuid() }),
+        await db.execute(mutation),
+      );
+      signal.throwIfAborted();
+      if (!saved) {
+        return conflict(
+          "Tool access changed or confirmation was already answered",
+        );
+      }
+      await publishConnectorPermissionUpdatedSafely(owner.userId);
+      signal.throwIfAborted();
+    } else {
+      const [saved] = await db
+        .update(forms)
+        .set({ encryptedAnswer })
+        .where(answerable)
+        .returning({ id: forms.id });
+      signal.throwIfAborted();
+      if (!saved) {
+        return conflict("Confirmation was already answered");
+      }
     }
     return {
       status: 200 as const,
@@ -329,7 +368,6 @@ export function refused(answer: McpElicitationResult) {
 
 export type ToolContinuation = {
   state: PendingToolCall;
-  answeredAt: Date;
   answer: McpElicitationResult;
 };
 export const consumeToolForm$ = command(
@@ -349,13 +387,9 @@ export const consumeToolForm$ = command(
     ) {
       return null;
     }
-    const { answer, answeredAt } = await readAnswer(
-      pending.row.encryptedAnswer,
-      owner,
-      signal,
-    );
+    const answer = await readAnswer(pending.row.encryptedAnswer, owner, signal);
     // Keep the saved answer recoverable until a matching Run resumes it.
-    // Only the winner of this delete may grant access or contact the provider.
+    // Only the winner of this delete may contact the provider.
     const [consumed] = await set(writeDb$)
       .delete(forms)
       .where(
@@ -367,8 +401,6 @@ export const consumeToolForm$ = command(
       )
       .returning({ id: forms.id });
     signal.throwIfAborted();
-    return consumed
-      ? { state: pending.state, answer, answeredAt: new Date(answeredAt) }
-      : null;
+    return consumed ? { state: pending.state, answer } : null;
   },
 );

@@ -66,7 +66,7 @@ export function connectorPermissionDraftChanges(args: {
       resolvePermissionDraftExpiration(params),
     );
   }
-  if (!metadata.toolRevision) {
+  if (metadata.permissionType !== "tool") {
     collectChange(
       UNKNOWN_PERMISSION_GRANT,
       base.unknown(),

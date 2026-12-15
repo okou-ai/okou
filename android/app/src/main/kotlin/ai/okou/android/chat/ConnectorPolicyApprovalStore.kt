@@ -47,7 +47,7 @@ internal class ConnectorPolicyApprovalStore(
         val description: String?,
         val defaultDecision: Boolean?,
         val grant: ConnectorPermissionGrant?,
-        val toolRevision: String? = null,
+        val usesTools: Boolean = false,
     ) {
         val allowed: Boolean?
             get() = grant?.allowed ?: defaultDecision
@@ -332,7 +332,7 @@ internal class ConnectorPolicyApprovalStore(
                                         review.description(item.name),
                                         review.defaultDecision(item.name),
                                         review.grants[item.name],
-                                        review.toolRevision,
+                                        review.usesTools,
                                     )
                                 }
                             }
@@ -480,9 +480,9 @@ internal class ConnectorPolicyApprovalStore(
             val permissions = items.map { it.name }
             val rules =
                 try {
-                    val revision =
-                        review.permissions.first { it.permission.slug == slug }.toolRevision
-                    actions.patch(slug, permissions, allow, duration, revision)
+                    val usesTools =
+                        review.permissions.first { it.permission.slug == slug }.usesTools
+                    actions.patch(slug, permissions, allow, duration, usesTools)
                 } catch (error: ApiFailure) {
                     if (index == 0) {
                         val current = entries.value.getValue(id)

@@ -65,13 +65,9 @@ public struct ChatBatchPermissions: Sendable {
           } else {
             metadata = try await permissions.metadata(slug: slug)
           }
-          let response = try await rules
-          guard response.toolRevision == metadata?.toolRevision else {
-            throw APIClientError.invalidResponse
-          }
-          return try ChatPermissionBatchSnapshot.Group(
+          return try await ChatPermissionBatchSnapshot.Group(
             connectorSlug: slug, items: action.items.filter { $0.connectorSlug == slug },
-            metadata: metadata, grants: response.rules(slug: slug))
+            metadata: metadata, grants: rules)
         }
       }
       var result: [ChatPermissionBatchSnapshot.Group] = []
@@ -109,7 +105,7 @@ public struct ChatBatchPermissions: Sendable {
       }
       try Task.checkCancellation()
       let saved = try await permissions.applyConnectorPermissions(
-        slug: group.connectorSlug, toolRevision: group.metadata?.toolRevision,
+        slug: group.connectorSlug, permissionType: group.metadata?.permissionType,
         edits: missing.map {
           ChatPermissionEdit(
             permission: $0.permission, action: "allow", expiresIn: duration.rawValue)

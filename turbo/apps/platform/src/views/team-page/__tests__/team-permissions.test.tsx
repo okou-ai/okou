@@ -230,13 +230,12 @@ test.each([
 );
 
 test("a filtered tool reset replaces all grants, including the hidden personal entry", async () => {
-  const toolRevision = "61000000-0000-4000-8000-000000000001";
   const metadata = {
     ...permissionMetadataFixture("gmail", "Gmail", [
       "trash_message",
       "create_filter",
     ]),
-    toolRevision,
+    permissionType: "tool" as const,
   };
   const applied = mockConnectorPermissionRules(context, metadata, [
     { permission: "create_filter", action: "allow", expiresAt: null },
@@ -254,7 +253,7 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
   expect(applied).toStrictEqual([
     {
       target: { kind: "builtin", connectorSlug: "gmail" },
-      toolRevision,
+      permissionType: "tool",
       mode: "replace",
       grants: [{ permission: "trash_message", action: "allow" }],
     },

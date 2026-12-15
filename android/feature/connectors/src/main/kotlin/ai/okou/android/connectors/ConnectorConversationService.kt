@@ -38,8 +38,8 @@ class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionCatalog,
     val grants: Map<String, ConnectorPermissionGrant>,
 ) {
-    val toolRevision: String?
-        get() = catalog.toolRevision
+    val usesTools: Boolean
+        get() = catalog.usesTools
 
     val label: String
         get() = catalog.label
@@ -147,16 +147,11 @@ internal constructor(
         }
     }
 
-    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
-        firewall.grants(slug).rules
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = firewall.grants(slug)
 
     suspend fun permissionReview(slug: String): ConnectorPermissionReview? =
         try {
-            val catalog = firewall.catalog(slug)
-            val snapshot = firewall.grants(slug)
-            if (catalog.toolRevision != snapshot.toolRevision)
-                throw ApiFailure.IncompatibleResponse()
-            ConnectorPermissionReview(catalog, snapshot.rules)
+            ConnectorPermissionReview(firewall.catalog(slug), grants(slug))
         } catch (error: ApiFailure.Http) {
             // An empty grant list can still use catalog defaults. A missing target cannot.
             if (error.status != 404) throw error
@@ -168,20 +163,18 @@ internal constructor(
         permissions: List<String>,
         allow: Boolean,
         duration: PermissionDuration,
-        toolRevision: String? = null,
+        usesTools: Boolean = false,
     ): Map<String, ConnectorPermissionGrant> {
         val choice =
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
             else ConnectorFirewallChoice.Deny
-        return firewall
-            .save(
-                slug,
-                ConnectorFirewallSavePlan(
-                    replace = false,
-                    grants = permissions.associateWith { choice },
-                    toolRevision = toolRevision,
-                ),
-            )
-            .rules
+        return firewall.save(
+            slug,
+            ConnectorFirewallSavePlan(
+                replace = false,
+                grants = permissions.associateWith { choice },
+                usesTools = usesTools,
+            ),
+        )
     }
 }

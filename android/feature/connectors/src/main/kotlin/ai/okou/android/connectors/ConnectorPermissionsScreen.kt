@@ -85,7 +85,7 @@ internal fun ConnectorPermissionsScreen(
     onDismissPendingExit: () -> Unit = {},
 ) {
     val catalog = state.permissions.data
-    val grants = state.permissionGrants.data?.rules
+    val grants = state.permissionGrants.data
     val access = state.permissionAccess
     val readOnly = access != ConnectorPermissionAccess.Editable
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
@@ -281,7 +281,7 @@ private fun ConnectorPermissionList(
                 }
         }
     val showOther =
-        catalog.toolRevision == null &&
+        !catalog.usesTools &&
             (query.isEmpty() ||
                 otherLabel.contains(query, ignoreCase = true) ||
                 otherEndpoints.description?.contains(query, ignoreCase = true) == true)

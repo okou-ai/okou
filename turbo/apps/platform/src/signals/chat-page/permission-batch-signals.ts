@@ -115,7 +115,7 @@ function missingPermissionGroups(
       ? [
           {
             connectorSlug: entry.connectorSlug,
-            toolRevision: entry.toolRevision,
+            permissionType: entry.permissionType,
             grants: missing.map((item) => {
               return {
                 permission: item.permission,
@@ -213,7 +213,7 @@ function createBatchSaveCommand(
             {
               owner: descriptor.owner,
               connectorSlug: group.connectorSlug,
-              toolRevision: group.toolRevision,
+              permissionType: group.permissionType,
               grants: group.grants,
             },
             signal,

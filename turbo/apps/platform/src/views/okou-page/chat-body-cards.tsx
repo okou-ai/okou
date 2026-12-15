@@ -958,13 +958,13 @@ function usePermissionActionState(signals: PermissionSignals) {
 
 function PermissionActionEditor({
   signals,
-  toolRevision,
+  permissionType,
   refreshing,
   saving,
   applyGrant,
 }: {
   signals: PermissionSignals;
-  toolRevision?: string;
+  permissionType?: "http" | "tool";
   refreshing: boolean;
   saving: boolean;
   applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
@@ -991,7 +991,7 @@ function PermissionActionEditor({
         {
           owner: signals.owner,
           connectorSlug: signals.connectorSlug,
-          toolRevision,
+          permissionType,
           permission: signals.permission,
           action: signals.action,
           ...(expirationAvailable ? { expiresIn } : {}),
@@ -1132,7 +1132,7 @@ function PermissionActionCardContent({
             ) : (
               <PermissionActionEditor
                 signals={signals}
-                toolRevision={metadata?.toolRevision}
+                permissionType={metadata?.permissionType}
                 refreshing={refreshing}
                 saving={status.kind === "saving"}
                 applyGrant={applyGrant}

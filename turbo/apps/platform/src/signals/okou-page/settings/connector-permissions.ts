@@ -113,9 +113,6 @@ export function createConnectorPermissionsSignals(
         requests.read(get(apiClient$)),
         get(metadata$),
       ]);
-      if (metadata && metadata.toolRevision !== result.body.toolRevision) {
-        throw new Error("Connector permissions changed while opening settings");
-      }
       return metadata
         ? result.body.grants.map((grant) => {
             return {
@@ -168,8 +165,8 @@ export function createConnectorPermissionsSignals(
         get(apiClient$),
         {
           target: entry.target,
-          ...(args.metadata.toolRevision
-            ? { toolRevision: args.metadata.toolRevision }
+          ...(args.metadata.permissionType
+            ? { permissionType: args.metadata.permissionType }
             : {}),
           mode: changes.mode,
           grants: [...changes.grants],

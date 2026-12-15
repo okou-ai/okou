@@ -64,9 +64,10 @@ function connectorPermissionInfo(args: {
     hasPolicyEntry: connectorPolicy !== undefined,
     permissions: args.metadata.permissions,
     policies,
-    unknownPolicy: args.metadata.toolRevision
-      ? null
-      : (connectorPolicy?.unknownPolicy ?? "allow"),
+    unknownPolicy:
+      args.metadata.permissionType === "tool"
+        ? null
+        : (connectorPolicy?.unknownPolicy ?? "allow"),
   };
 }
 

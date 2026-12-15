@@ -1,5 +1,4 @@
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import { randomUUID } from "node:crypto";
 import { settleIncludingAbort } from "../utils";
 import type { Client } from "@modelcontextprotocol/client";
 import { command } from "ccstate";
@@ -9,9 +8,7 @@ import type {
   ToolRequest,
   ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
-import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
 import { db$ } from "../external/db";
-import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import {
   badRequestMessage,
@@ -27,7 +24,6 @@ import {
   type StoredToolRule,
 } from "./connector-tool-policy";
 import type { ToolView } from "./connector-tool-route";
-import { applyConnectorPermissions$ } from "./connector-permissions.service";
 import { connectorToolCredential$ } from "./connector-tool-credential.service";
 import {
   type ToolContinuation,
@@ -38,7 +34,7 @@ import {
   saveToolForm$,
 } from "./connector-tool-form.service";
 import {
-  canDispatchTool$,
+  currentToolDecision$,
   runningToolAccount$,
   type ToolRun,
 } from "./connector-tool-access.service";
@@ -73,13 +69,18 @@ function describeTools(
   rules: readonly StoredToolRule[],
 ) {
   const at = nowDate();
+  const byName = new Map(
+    rules.map((rule) => {
+      return [rule.permission, rule];
+    }),
+  );
   return ok({
     kind: "list",
     tools: [...tools.values()].flatMap(({ tool, server }) => {
       const rule = effectiveToolRule(
         view,
         { name: tool.name, server },
-        rules,
+        byName.get(tool.name),
         at,
       );
       if (rule === "unavailable" || !productAllowsTool(slug, tool.name)) {
@@ -109,106 +110,21 @@ interface ToolContext {
   credential: { stateRevision: string; token: string; email: string | null };
 }
 
-const grantTool$ = command(
-  async (
-    { set },
-    owner: ToolRun,
-    invocation: Invocation,
-    { duration, answeredAt }: { duration: unknown; answeredAt: Date },
-    signal: AbortSignal,
-  ) => {
-    const { orgId, userId, slug } = owner;
-    const { toolName } = invocation;
-    const expiresIn = userPermissionGrantExpiresInSchema.parse(duration);
-    const target = { kind: "builtin" as const, connectorSlug: slug };
-    const nextRevision = randomUUID();
-    const applied = await set(
-      applyConnectorPermissions$,
-      {
-        orgId,
-        userId,
-        target,
-        verifiedTool: {
-          orgId,
-          userId,
-          slug,
-          name: toolName,
-          nextRevision,
-          catalogHash: invocation.catalogHash,
-          binding: invocation.binding,
-          answeredAt,
-        },
-      },
-      {
-        target,
-        toolRevision: invocation.revision,
-        mode: "patch",
-        grants: [{ permission: toolName, action: "allow", expiresIn }],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (applied !== "updated") {
-      return null;
-    }
-    await publishConnectorPermissionUpdatedSafely(userId);
-
-    signal.throwIfAborted();
-    return nextRevision;
-  },
-);
-
 const dispatch$ = command(
   async (
-    { get, set },
-    context: ToolContext & { rules: readonly StoredToolRule[] },
+    { set },
+    context: ToolContext,
     selected: DiscoveredTool,
     invocation: Invocation,
     signal: AbortSignal,
   ) => {
-    const {
-      owner,
-      previous,
-      view,
-      threadId,
-      chat,
-      credential: { stateRevision },
-    } = context;
-    const { toolName, server, arguments: input } = invocation;
+    const { owner, previous, chat } = context;
+    const { toolName, arguments: input } = invocation;
     const prompt = previous?.state.prompt;
-    // Only a newly approved grant changes the rules during this request.
-    const latest =
-      invocation.revision === view.revision
-        ? context.rules
-        : await get(db$).select().from(grants).where(toolRulesWhere(owner));
-    signal.throwIfAborted();
-    const at = nowDate();
-    if (
-      effectiveToolRule(view, { name: toolName, server }, latest, at) !==
-      "allow"
-    ) {
-      return stale;
-    }
-    const grant = latest.find((row) => {
-      return row.permission === toolName;
-    });
-    const expiresAt =
-      grant?.expiresAt && grant.expiresAt > at ? grant.expiresAt : null;
     const replay =
       prompt?.kind === "provider" && previous
         ? { key: prompt.key, state: prompt.state, answer: previous.answer }
         : undefined;
-    const allowed = await set(canDispatchTool$, {
-      owner,
-      view: { ...view, revision: invocation.revision },
-      threadId,
-      expiresAt,
-      stateRevision,
-    });
-    signal.throwIfAborted();
-    if (!allowed) {
-      return stale;
-    }
     const outcome = await invokeConnectorTool(
       owner.slug,
       selected,
@@ -286,12 +202,12 @@ const executeTool$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const rules = await get(db$)
-      .select()
-      .from(grants)
-      .where(toolRulesWhere(owner));
-    signal.throwIfAborted();
     if (request.action === "list") {
+      const rules = await get(db$)
+        .select()
+        .from(grants)
+        .where(toolRulesWhere(owner));
+      signal.throwIfAborted();
       return describeTools(slug, discovered, view, rules);
     }
     const { toolName } = request;
@@ -308,12 +224,18 @@ const executeTool$ = command(
     if (!permitsToolArguments(slug, input)) {
       return unavailable;
     }
-    const decision = effectiveToolRule(
+    const decision = await set(currentToolDecision$, {
+      owner,
       view,
-      { name: toolName, server },
-      rules,
-      nowDate(),
-    );
+      threadId: context.threadId,
+      name: toolName,
+      server,
+      stateRevision: credential.stateRevision,
+    });
+    signal.throwIfAborted();
+    if (!decision) {
+      return stale;
+    }
     if (decision === "unavailable") {
       return unavailable;
     }
@@ -326,10 +248,11 @@ const executeTool$ = command(
       arguments: input,
       binding: view.binding,
       catalogHash: view.catalogHash,
-      revision: view.revision,
     };
-    const prompt = previous?.state.prompt;
-    if (decision === "deny" && !previous) {
+    if (decision === "deny") {
+      if (previous) {
+        return stale;
+      }
       if (!chat) {
         return noForm;
       }
@@ -351,26 +274,7 @@ const executeTool$ = command(
       );
     }
 
-    if (prompt?.kind === "okou" && previous?.answer.action === "accept") {
-      const revision = await set(
-        grantTool$,
-        owner,
-        invocation,
-        {
-          duration: previous.answer.content.duration,
-          answeredAt: previous.answeredAt,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!revision) {
-        return stale;
-      }
-      invocation.revision = revision;
-    } else if (decision !== "allow") {
-      return stale;
-    }
-    return set(dispatch$, { ...context, rules }, selected, invocation, signal);
+    return set(dispatch$, context, selected, invocation, signal);
   },
 );
 
@@ -420,7 +324,6 @@ export const runConnectorTool$ = command(
       const { state, answer } = previous;
       if (
         state.binding !== view.binding ||
-        state.revision !== view.revision ||
         state.catalogHash !== view.catalogHash
       ) {
         return stale;

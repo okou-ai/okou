@@ -36,7 +36,7 @@ export type StoredToolRule = Pick<
 export function effectiveToolRule(
   view: ToolView,
   { name, server }: { name: string; server: string },
-  rules: readonly StoredToolRule[],
+  rule: StoredToolRule | null | undefined,
   at: Date,
 ) {
   const preset = presetServer(view.policy, name);
@@ -46,9 +46,6 @@ export function effectiveToolRule(
   ) {
     return "unavailable";
   }
-  const rule = rules.find((r) => {
-    return r.permission === name;
-  });
   if (rule && (!rule.expiresAt || rule.expiresAt > at)) {
     return rule.action;
   }
@@ -153,7 +150,7 @@ export function withToolPermissions(
   }
   return {
     ...detail,
-    toolRevision: view.revision,
+    permissionType: "tool",
     permissionCount: permissions.length,
     permissions,
     categories: categories.size

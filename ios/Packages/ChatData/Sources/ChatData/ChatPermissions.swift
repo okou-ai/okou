@@ -17,7 +17,6 @@ struct MemberConnectorPermissions: Decodable, Sendable {
   }
   let target: ChatConnectorTarget
   let grants: [Grant]
-  let toolRevision: String?
 
   func rules(slug: String) throws -> [ChatPermissionRule] {
     guard target == .builtin(slug) else { throw APIClientError.invalidResponse }
@@ -26,6 +25,10 @@ struct MemberConnectorPermissions: Decodable, Sendable {
         connectorSlug: slug, permission: $0.permission, action: $0.action, expiresAt: $0.expiresAt)
     }
   }
+}
+
+public enum ChatConnectorPermissionType: String, Codable, Sendable {
+  case http, tool
 }
 
 public struct ChatPermissionMetadata: Decodable, Sendable {
@@ -46,12 +49,12 @@ public struct ChatPermissionMetadata: Decodable, Sendable {
   public let connectorSlug: String
   public let label: String
   public let permissions: [Permission]
-  public let toolRevision: String?
+  public let permissionType: ChatConnectorPermissionType?
   public let defaultPolicy: Defaults
   public let categories: Categories?
 
   public func contains(_ permission: String) -> Bool {
-    (permission == "__unknown__" && toolRevision == nil)
+    (permission == "__unknown__" && permissionType != .tool)
       || permissions.contains { $0.name == permission }
   }
 
@@ -104,7 +107,7 @@ public struct ChatPermissions: Sendable {
       return current
     }
     let result = try await applyConnectorPermissions(
-      slug: action.connectorSlug, toolRevision: metadata.toolRevision,
+      slug: action.connectorSlug, permissionType: metadata.permissionType,
       edits: [
         ChatPermissionEdit(
           permission: action.permission, action: action.action.rawValue,
@@ -122,17 +125,13 @@ public struct ChatPermissions: Sendable {
   func connectorPermissions(slug: String) async throws -> ChatPermissionSnapshot {
     async let rules = connectorGrants(slug: slug)
     async let metadata = self.metadata(slug: slug)
-    let (detail, response) = try await (metadata, rules)
-    guard detail?.toolRevision == response.toolRevision else {
-      throw APIClientError.invalidResponse
-    }
-    return try ChatPermissionSnapshot(metadata: detail, grants: response.rules(slug: slug))
+    return try await ChatPermissionSnapshot(metadata: metadata, grants: rules)
   }
 
-  func connectorGrants(slug: String) async throws -> MemberConnectorPermissions {
+  func connectorGrants(slug: String) async throws -> [ChatPermissionRule] {
     let result: MemberConnectorPermissions = try await client.request(
       "/api/connector-permissions", query: ChatConnectorTarget.builtin(slug).query)
-    return result
+    return try result.rules(slug: slug)
   }
 
   func metadata(slug: String) async throws -> ChatPermissionMetadata? {
@@ -147,13 +146,14 @@ public struct ChatPermissions: Sendable {
   }
 
   func applyConnectorPermissions(
-    slug: String, toolRevision: String?, edits: [ChatPermissionEdit], reset: Bool = false
+    slug: String, permissionType: ChatConnectorPermissionType?, edits: [ChatPermissionEdit],
+    reset: Bool = false
   ) async throws -> [ChatPermissionRule] {
     struct Body: Encodable {
       let target: ChatConnectorTarget
       let mode: String
       let grants: [ChatPermissionEdit]
-      let toolRevision: String?
+      let permissionType: ChatConnectorPermissionType?
     }
     if reset || edits.contains(where: { $0.action == "allow" }) { try await client.reverify() }
     let result: MemberConnectorPermissions = try await client.request(
@@ -161,7 +161,7 @@ public struct ChatPermissions: Sendable {
       body: JSONEncoder().encode(
         Body(
           target: .builtin(slug), mode: reset ? "replace" : "patch", grants: edits,
-          toolRevision: toolRevision)))
+          permissionType: permissionType)))
     return try result.rules(slug: slug)
   }
 

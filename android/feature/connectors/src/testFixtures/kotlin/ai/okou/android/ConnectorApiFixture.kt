@@ -5,7 +5,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.connectors.ConnectorService
 import java.io.Closeable
 import java.net.ConnectException
-import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -85,7 +84,7 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
-    @Volatile var firewallToolRevision: String? = null
+    @Volatile var firewallUsesTools = false
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
     @Volatile var firewallWriteRetryAfterSeconds: Long? = null
@@ -511,10 +510,6 @@ class ConnectorApiFixture(
                 } == true
             }
             if (payload != null) {
-                firewallToolRevision?.let {
-                    if (payload["toolRevision"] != JsonPrimitive(it)) return rejected(400)
-                    firewallToolRevision = UUID.randomUUID().toString()
-                }
                 if (payload["mode"] == JsonPrimitive("replace")) grants.clear()
                 for (item in payload.getValue("grants").jsonArray) {
                     val rule = item.jsonObject
@@ -541,7 +536,6 @@ class ConnectorApiFixture(
             json(
                 buildJsonObject {
                     put("target", target(targetSlug))
-                    firewallToolRevision?.let { put("toolRevision", it) }
                     put("grants", JsonArray(grants.values.toList()))
                 },
             )
@@ -649,9 +643,9 @@ class ConnectorApiFixture(
                         }
                     val count = customNames?.size ?: 2
                     val categories = firewallPermissionCategories ?: JsonNull
-                    val revision = firewallToolRevision?.let { """"toolRevision":"$it",""" } ?: ""
+                    val type = if (firewallUsesTools) """"permissionType":"tool",""" else ""
                     jsonResponse(
-                        """{"permissions":{${revision}"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
+                        """{"permissions":{${type}"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
                     )
                 } else if (denyCatalogDetail) rejected(403)
                 else {

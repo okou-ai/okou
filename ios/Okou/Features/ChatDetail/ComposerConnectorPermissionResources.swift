@@ -14,7 +14,7 @@ final class ComposerConnectorPermissionResources {
   struct Draft: Equatable, Sendable {
     var edits: [String: ChatPermissionEdit] = [:]
     var resetsDefaults = false
-    var toolRevision: String?
+    var permissionType: ChatConnectorPermissionType?
     var hasChanges: Bool { resetsDefaults || !edits.isEmpty }
   }
 
@@ -232,7 +232,7 @@ final class ComposerConnectorPermissionResources {
       guard reset || !edits.isEmpty else { return }
       guard edits.allSatisfy({ value.state.metadata.contains($0.permission) }) else { return }
       var next = reset ? Draft(edits: [:], resetsDefaults: true) : try store.get(draft)
-      if reset || !next.hasChanges { next.toolRevision = value.state.metadata.toolRevision }
+      if reset || !next.hasChanges { next.permissionType = value.state.metadata.permissionType }
       for edit in edits { next.edits[edit.permission] = edit }
       try store.set(stage, next)
     } catch { if !closed, !Task.isCancelled { didFail(error) } }
@@ -250,7 +250,7 @@ final class ComposerConnectorPermissionResources {
       guard
         await composer.applyPermissions(
           owner: self, edits: edits, reset: pending.resetsDefaults,
-          toolRevision: pending.toolRevision),
+          permissionType: pending.permissionType),
         !closed
       else { return false }
       _ = try await store.get(read).value

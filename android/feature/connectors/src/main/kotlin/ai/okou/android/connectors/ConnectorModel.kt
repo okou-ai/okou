@@ -138,7 +138,7 @@ data class ConnectorUiState(
     val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
     val cachedAccounts: ConnectorRead<List<ConnectorSavedAccount>>? = null,
     val permissions: ConnectorRead<ConnectorPermissionCatalog> = ConnectorRead(),
-    val permissionGrants: ConnectorRead<ConnectorGrantSnapshot> = ConnectorRead(),
+    val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>> = ConnectorRead(),
     val permissionDraft: ConnectorFirewallDraft = ConnectorFirewallDraft(),
     val permissionSave: ConnectorPermissionSave = ConnectorPermissionSave.Idle,
     val permissionsOpen: Boolean = false,
@@ -172,7 +172,7 @@ data class ConnectorUiState(
         get() = permissionAccess == ConnectorPermissionAccess.Editable
 
     val confirmedPermissionGrants: Map<String, ConnectorPermissionGrant>?
-        get() = permissionGrants.data?.rules?.takeIf { permissionGrants.confirmedAt != null }
+        get() = permissionGrants.data?.takeIf { permissionGrants.confirmedAt != null }
 
     fun permissionSavePlan(now: Instant): ConnectorFirewallSavePlan? {
         if (
@@ -183,7 +183,6 @@ data class ConnectorUiState(
             return null
         }
         val catalog = permissions.data ?: return null
-        if (catalog.toolRevision != permissionGrants.data.toolRevision) return null
         return permissionDraft.savePlan(catalog, confirmedPermissionGrants, now)
     }
 
@@ -216,7 +215,7 @@ private data class ServiceReadSnapshot(
     val detail: ConnectorRead<ConnectorServiceDetail>,
     val accounts: ConnectorRead<List<ConnectorSavedAccount>>,
     val permissions: ConnectorRead<ConnectorPermissionCatalog>,
-    val permissionGrants: ConnectorRead<ConnectorGrantSnapshot>,
+    val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>>,
 )
 
 sealed interface ConnectorPermissionInvalidation {
@@ -878,18 +877,16 @@ class ConnectorModel(
                                     permissionDraft =
                                         latest.permissionDraft.prune(
                                             catalog,
-                                            confirmed.rules,
+                                            confirmed,
                                             Clock.System.now(),
                                         ),
                                 )
                             } else latest
                         }
-                        val snapshot = read.data
                         val catalog = mutableState.value.permissions.data
                         if (
-                            snapshot != null &&
-                                catalog != null &&
-                                snapshot.toolRevision != catalog.toolRevision
+                            catalog?.usesTools == true &&
+                                read.data?.keys?.any { !catalog.supports(it) } == true
                         ) {
                             refreshPermissionCatalog(slug, force = true)
                         }
@@ -1061,7 +1058,7 @@ class ConnectorModel(
                                 if (current.canEditPermissions && catalog != null) {
                                     current.permissionDraft.prune(
                                         catalog,
-                                        grants.rules,
+                                        grants,
                                         Clock.System.now(),
                                     )
                                 } else current.permissionDraft
@@ -1074,8 +1071,6 @@ class ConnectorModel(
                         putRecentService(slug, it.copy(permissionGrants = ConnectorRead()))
                     }
                 }
-                // A tool write rotates the version even when no tool names change.
-                refreshCatalog = grants.toolRevision != null
                 onPermissionsSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1092,7 +1087,6 @@ class ConnectorModel(
                             )
                         }
                         refreshCatalog = true
-                        if (plan.toolRevision != null) permissionGrantsInvalidated = true
                     }
                     404 -> clearMissingPermissionAccounts(slug)
                     403 -> forgetPermissionGrants(slug)

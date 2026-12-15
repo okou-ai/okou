@@ -132,7 +132,7 @@ private struct ComposerConnectorPermissionsContent: View {
         } header: {
           Text("Permissions").okouSectionHeader()
         }
-        if value.state.metadata.toolRevision == nil {
+        if value.state.metadata.permissionType != .tool {
           Section {
             ComposerPermissionRow(
               name: "__unknown__", description: nil, page: value, resources: resources, busy: busy)

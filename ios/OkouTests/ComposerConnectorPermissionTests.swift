@@ -37,9 +37,8 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertFalse(try reopened.store.get(reopened.controls).hasChanges)
   }
 
-  func testToolResetUsesReviewedRevisionAndOnlySavesNewExceptions() async throws {
-    let revision = UUID().uuidString
-    let server = PermissionEditorFixture(toolRevision: revision)
+  func testToolResetOnlySavesNewExceptions() async throws {
+    let server = PermissionEditorFixture(usesTools: true)
     let composer = makeComposer(server.http)
     defer { composer.close() }
     let resources = try open(composer)
@@ -52,7 +51,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     let request = try XCTUnwrap(server.writes.first)
     let body = try JSONDecoder().decode(
       PermissionEditorFixture.Write.self, from: chatRequestBody(request))
-    XCTAssertEqual(body.toolRevision, revision)
+    XCTAssertEqual(body.permissionType, "tool")
     XCTAssertEqual(body.mode, "replace")
     XCTAssertEqual(body.grants.map(\.permission), ["trash_message"])
     XCTAssertEqual(body.grants.map(\.expiresIn), ["1h"])
@@ -205,10 +204,9 @@ final class PermissionEditorFixture: Sendable {
     let target: Target
     let mode: String
     let grants: [Edit]
-    let toolRevision: String?
+    let permissionType: String?
   }
   struct State: Sendable {
-    var toolRevision: String?
     var writeStatus = 200
     var loseWriteResponse = false
     var grants: [String: Edit] = [:]
@@ -229,17 +227,16 @@ final class PermissionEditorFixture: Sendable {
   }
 
   init(
-    toolRevision: String? = nil,
+    usesTools: Bool = false,
     before: @escaping @Sendable (URLRequest) async -> Void = { _ in }
   ) {
     let state = ServerState()
     self.state = state
     let detail: String
-    if let toolRevision {
+    if usesTools {
       detail =
-        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","toolRevision":"\#(toolRevision)","permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","permissionType":"tool","permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
       state.withLock {
-        $0.toolRevision = toolRevision
         $0.grants["create_filter"] = Edit(
           permission: "create_filter", action: "allow", expiresIn: "always")
       }
@@ -335,10 +332,9 @@ final class PermissionEditorFixture: Sendable {
         "expiresAt": state.expirations[edit.permission].map { $0 as Any } ?? NSNull()
       ]
     }
-    var body: [String: Any] = [
+    let body: [String: Any] = [
       "target": ["kind": "builtin", "connectorSlug": "gmail"], "grants": grants
     ]
-    body["toolRevision"] = state.toolRevision
     return try JSONSerialization.string(withJSONObject: body)
   }
 

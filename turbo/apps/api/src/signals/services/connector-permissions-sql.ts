@@ -1,8 +1,6 @@
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import {
   currentBinding,
-  permissionAccount,
-  storedToolRevision,
   rawAccessAllowed,
   type ToolView,
 } from "./connector-tool-route";
@@ -11,6 +9,8 @@ import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validat
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
+import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import { and, count, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
 
 import {
@@ -54,15 +54,50 @@ export function connectorPermissionGrantOwner(owner: ConnectorAccessOwner) {
   );
 }
 
+type ToolWrite =
+  | Pick<ToolView, "catalogHash" | "policy">
+  | {
+      catalogHash: string;
+      approval: {
+        connectionId: string;
+        binding: string;
+        answerable: ReturnType<typeof and>;
+        encryptedAnswer: string;
+      };
+    };
+
+function permissionWriteGuard(owner: ConnectorAccessOwner, tools?: ToolWrite) {
+  const account = sql`SELECT ${connectors.id} FROM ${connectors}
+    WHERE ${connectorAccessAccountOwner(owner)}`;
+  if (owner.target.kind === "custom") {
+    return sql`${account} LIMIT 1`;
+  }
+  const slug = owner.target.connectorSlug;
+  if (!tools) {
+    return sql`${account} AND ${rawAccessAllowed(slug)} LIMIT 1`;
+  }
+  const active = sql`${account} AND EXISTS (
+    SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND hash=${tools.catalogHash})`;
+  if (!("approval" in tools)) {
+    return sql`${active} LIMIT 1`;
+  }
+  const { approval } = tools;
+  // Only the first answer can grant access. Commit both changes in one statement
+  // so a lost response or a later resume can never reapply a revoked permission.
+  return sql`UPDATE ${mcpElicitations} SET encrypted_answer=${approval.encryptedAnswer}
+    WHERE ${approval.answerable} AND EXISTS (${active}
+      AND ${connectors.id}=${approval.connectionId}
+      AND NOT ${connectors.needsReconnect} AND ${memberConnectorAccountAllowedSql()}
+      AND ${currentBinding({ ...owner, slug })}=${approval.binding})
+    RETURNING id`;
+}
+
 /** Patch or replace the member's explicit overlay in one owning statement. */
 export function connectorPermissionMutationSql(
   owner: ConnectorAccessOwner,
   apply: ApplyConnectorPermissions,
   timestamp: Date,
-  tools?: {
-    view: ToolView;
-    nextRevision?: string;
-  },
+  tools?: ToolWrite,
 ) {
   const slug =
     owner.target.kind === "builtin" ? owner.target.connectorSlug : null;
@@ -118,25 +153,13 @@ export function connectorPermissionMutationSql(
     AND ${eq(connectorPermissionGrants.action, "allow")}
     AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
     THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
-  const ownerKey = {
-    orgId: owner.orgId,
-    userId: owner.userId,
-    slug: slug ?? "",
-  };
-  const guard = tools
-    ? sql`UPDATE ${connectors} SET tool_permission_revision=coalesce(${tools.nextRevision ?? null}::uuid,gen_random_uuid())
-     WHERE ${connectors.id}=${permissionAccount(ownerKey, sql`${connectors.id}`)}
-     AND ${storedToolRevision}=${tools.view.revision}::uuid AND ${currentBinding(ownerKey)}=${tools.view.binding}
-     AND EXISTS (SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND hash=${tools.view.catalogHash})
-     RETURNING tool_permission_revision AS id`
-    : sql`SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)}
-       AND ${slug ? rawAccessAllowed(slug) : sql`true`} LIMIT 1`;
+  const guard = permissionWriteGuard(owner, tools);
   const permissionType = tools ? "tool" : "http";
   // Reset returns current presets to their defaults. All other tool names
   // stay in the member's list as denied, even after catalog changes.
   const preset =
-    tools && apply.mode === "replace"
-      ? sql`${connectorPermissionGrants.permission} = ANY(${sql.param(Object.keys(tools.view.policy.tools))}::text[])`
+    tools && "policy" in tools && apply.mode === "replace"
+      ? sql`${connectorPermissionGrants.permission} = ANY(${sql.param(Object.keys(tools.policy.tools))}::text[])`
       : sql`false`;
   const saved =
     values.length === 0

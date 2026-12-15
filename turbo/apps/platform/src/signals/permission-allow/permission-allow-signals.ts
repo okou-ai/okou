@@ -111,7 +111,7 @@ export function findPermissionInMetadata(
   name: string,
 ): Permission | null {
   if (name === UNKNOWN_PERMISSION_GRANT) {
-    if (metadata.toolRevision) {
+    if (metadata.permissionType === "tool") {
       return null;
     }
     return {
@@ -134,7 +134,7 @@ export function findPermissionInMetadata(
 
 const internalUserPermissionGrantsReload$ = state(0);
 
-/** Tool names and the revision required to approve them change with grants. */
+/** Newly approved tools can add names to the member’s catalog. */
 export function permissionMetadataForApproval(connectorSlug: string) {
   return computed((get) => {
     get(internalUserPermissionGrantsReload$);
@@ -224,7 +224,7 @@ export const applyUserPermissionGrants$ = command(
     params: {
       owner?: PermissionActionOwner;
       connectorSlug: string;
-      toolRevision?: string;
+      permissionType?: PlatformConnectorPermissionMetadata["permissionType"];
       grants: readonly ApplyUserPermissionGrant[];
     },
     signal: AbortSignal,
@@ -248,7 +248,9 @@ export const applyUserPermissionGrants$ = command(
       get(apiClient$)(connectorPermissionsContract, options).apply({
         body: {
           target: { kind: "builtin", connectorSlug: params.connectorSlug },
-          ...(params.toolRevision ? { toolRevision: params.toolRevision } : {}),
+          ...(params.permissionType
+            ? { permissionType: params.permissionType }
+            : {}),
           mode: "patch",
           grants: [...params.grants],
         },
@@ -271,7 +273,7 @@ export const applyUserPermissionGrants$ = command(
 );
 
 interface ApplyUserPermissionGrantParams {
-  toolRevision?: string;
+  permissionType?: PlatformConnectorPermissionMetadata["permissionType"];
   owner?: PermissionActionOwner;
   connectorSlug: string;
   permission: string;
@@ -290,7 +292,7 @@ export const applyUserPermissionGrant$ = command(
       {
         owner: params.owner,
         connectorSlug: params.connectorSlug,
-        toolRevision: params.toolRevision,
+        permissionType: params.permissionType,
         grants: [
           params.action === "allow"
             ? {
