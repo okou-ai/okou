@@ -347,7 +347,7 @@ const applyServiceChange$ = command(
       !close ||
       (await set(
         revokeRemotePipes$,
-        servicePipes(owner.orgId, deviceId, owner.userId, changed.service),
+        servicePipes(owner.orgId, deviceId, owner.userId, changed.services),
         signal,
       ));
     await set(

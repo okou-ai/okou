@@ -1,5 +1,9 @@
+import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import { computersEnabled$ } from "../../signals/computers.ts";
-import { serviceLabel } from "./remote-service-permissions.tsx";
+import {
+  serviceGroupLabel,
+  serviceLabel,
+} from "./remote-service-permissions.tsx";
 import {
   Button,
   Dialog,
@@ -189,20 +193,7 @@ function RemoteDeviceApprovalLayout({
   readonly actions: ReactNode;
 }) {
   const { t } = useTranslation();
-  const reason =
-    scope === "batch"
-      ? t(($) => {
-          return $.remoteDevices.macAccessScope;
-        }) +
-        "\n" +
-        purpose
-      : scope === "exec"
-        ? t(($) => {
-            return $.remoteDevices.fileAccessWarning;
-          }) +
-          "\n" +
-          purpose
-        : purpose;
+  const reason = scope ? scope + "\n" + purpose : purpose;
   const detail = (
     <>
       <DialogHeader className="pr-8 text-left">
@@ -259,6 +250,38 @@ function RemoteDeviceApprovalLayout({
   );
 }
 
+function useApprovalCopy(
+  deviceName: string | undefined,
+  scope: ReturnType<typeof remoteApprovalScope>,
+) {
+  const { t } = useTranslation();
+  const title = deviceName
+    ? t(
+        ($) => {
+          return $.remoteDevices.approvalTitle;
+        },
+        { device: deviceName },
+      )
+    : t(($) => {
+        return $.remoteDevices.approval;
+      });
+  const group =
+    scope && scope.target !== "mac"
+      ? serviceGroupLabel(scope.target)
+      : undefined;
+  const description =
+    scope?.target === "mac"
+      ? t(($) => {
+          return $.remoteDevices.macAccessScope;
+        })
+      : scope?.services
+          .map(({ service }) => {
+            return serviceLabel(service);
+          })
+          .join(" · ");
+  return { title: group ? group + " · " + title : title, description };
+}
+
 export function RemoteDeviceApprovalCard({
   signals,
   onCancel,
@@ -268,7 +291,6 @@ export function RemoteDeviceApprovalCard({
   readonly onCancel?: () => void;
   readonly presentation?: "inline" | "dialog";
 }) {
-  const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
@@ -283,19 +305,13 @@ export function RemoteDeviceApprovalCard({
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const pending = operation.state === "loading";
   const canContinue = allowed && needsContinuation;
+  const { title, description } = useApprovalCopy(
+    device?.displayName,
+    statusData?.scope,
+  );
   if (cancelled) {
     return null;
   }
-  const title = device
-    ? t(
-        ($) => {
-          return $.remoteDevices.approvalTitle;
-        },
-        { device: device.displayName },
-      )
-    : t(($) => {
-        return $.remoteDevices.approval;
-      });
   const canApprove = !allowed && device !== undefined;
   const loading = load.state === "loading";
   const status = (
@@ -324,13 +340,9 @@ export function RemoteDeviceApprovalCard({
       {sidebar && <span hidden ref={monitor} />}
       <RemoteDeviceApprovalLayout
         presentation={presentation}
-        title={
-          signals.action.service
-            ? serviceLabel(signals.action.service) + " · " + title
-            : title
-        }
+        title={title}
         reason={signals.action.reason}
-        scope={statusData?.scope}
+        scope={description}
         refreshing={loading}
         showSkeleton={loading && !device}
         busy={loading || pending}

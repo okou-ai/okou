@@ -5123,6 +5123,7 @@
     "revoke": "접근 권한 취소",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
+    "serviceControl": "제어",
     "serviceCount": "{{allowed}}/{{total}} 허용됨",
     "serviceHelp": "기본 허용 시간은 1시간입니다. 명령 실행을 허용하면 rsync 파일 전송 및 컴퓨터 네트워크 접근도 가능합니다.",
     "serviceLabels": {

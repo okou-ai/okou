@@ -1,3 +1,5 @@
+import { remoteServiceGroup } from "@okouai/api-contracts/validators/remote-device-approval";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDeviceDirectoryItem,
@@ -18,7 +20,7 @@ import {
   DialogDescription,
   DialogBody,
 } from "@okouai/ui";
-import { SlidersHorizontal } from "lucide-react";
+import { ChevronRight, SlidersHorizontal } from "lucide-react";
 import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -32,7 +34,10 @@ import {
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { PermissionPolicyToggle } from "./components/settings/permission-policy-toggle.tsx";
+import {
+  PermissionPolicyMixedBadge,
+  PermissionPolicyToggle,
+} from "./components/settings/permission-policy-toggle.tsx";
 import {
   PermissionAllowDurationDropdown,
   permissionDurationLabel,
@@ -67,6 +72,29 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
     }
   }
 }
+
+export function serviceGroupLabel(service: "control" | "forward") {
+  return i18n.t(($) => {
+    return service === "forward"
+      ? $.remoteDevices.usage.network
+      : $.remoteDevices.serviceControl;
+  });
+}
+
+export function serviceGroups(services: RemoteServicePolicy[]) {
+  return (["control", "forward"] as const).flatMap((service) => {
+    const policies = services.filter((policy) => {
+      return remoteServiceGroup(policy.service) === service;
+    });
+    const first = policies[0];
+    if (!first) {
+      return [];
+    }
+    const label = serviceGroupLabel(service);
+    return [{ service, first, policies, label }];
+  });
+}
+
 export function consistent(services: RemoteServicePolicy[], time: number) {
   const first = services[0];
   return (
@@ -87,6 +115,16 @@ export function serviceSummary(
   unified?: boolean,
 ) {
   const policy = services[0];
+  const groups = serviceGroups(services);
+  if (
+    groups.some(({ policies }) => {
+      return !consistent(policies, time);
+    })
+  ) {
+    return i18n.t(($) => {
+      return $.connectors.permissions.actions.mixed;
+    });
+  }
   if (unified && policy && consistent(services, time)) {
     const action = currentServiceAction(policy, time);
     if (action === "allow") {
@@ -101,38 +139,34 @@ export function serviceSummary(
         : $.remoteDevices.ask;
     });
   }
-  const allowed = services.filter((policy) => {
-    return currentServiceAction(policy, time) === "allow";
+  const allowed = groups.filter(({ first }) => {
+    return currentServiceAction(first, time) === "allow";
   }).length;
   return i18n.t(
     ($) => {
       return $.remoteDevices.serviceCount;
     },
-    { allowed, total: services.length },
+    { allowed, total: groups.length },
   );
 }
 
 function ServiceRow({
   policy,
-  batch,
+  group,
   mixed,
   pending,
   change,
 }: {
   readonly policy: RemoteServicePolicy;
-  readonly batch?: "mac" | "all";
+  readonly group?: { service: "mac" | "control" | "forward"; label: string };
   readonly mixed?: boolean;
   readonly pending: boolean;
   readonly change: (body: RemoteServiceChange) => void;
 }) {
   const { t } = useTranslation();
   const { expiresAt } = policy;
-  const service = batch ?? policy.service;
-  const label = batch
-    ? t(($) => {
-        return $.remoteDevices.agentAccess;
-      })
-    : serviceLabel(policy.service);
+  const service = group?.service ?? policy.service;
+  const label = group?.label ?? serviceLabel(policy.service);
   const action = mixed ? "mixed" : currentServiceAction(policy, now());
   return (
     <div
@@ -140,8 +174,20 @@ function ServiceRow({
       aria-label={label}
       className="flex flex-wrap items-center justify-between gap-2 py-3"
     >
-      <span className="text-sm font-medium">{label}</span>
+      {group && group.service !== "mac" ? (
+        <Collapsible.Trigger className="group flex items-center gap-1.5 text-sm font-medium">
+          <ChevronRight
+            aria-hidden
+            size={14}
+            className="transition-transform group-aria-expanded:rotate-90"
+          />
+          {label}
+        </Collapsible.Trigger>
+      ) : (
+        <span className="text-sm font-medium">{label}</span>
+      )}
       <div className="flex flex-wrap items-center gap-2">
+        {mixed && <PermissionPolicyMixedBadge />}
         {action === "allow" && (
           <PermissionAllowDurationDropdown
             permission={label}
@@ -196,11 +242,6 @@ export function ServiceDialogContent({
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
   const first = device.services?.[0];
-  const batch = device.batchAccess
-    ? "all"
-    : device.unifiedAccess
-      ? "mac"
-      : undefined;
   function change(body: RemoteServiceChange) {
     detach(save(device.id, body, signal), Reason.DomCallback);
   }
@@ -210,7 +251,7 @@ export function ServiceDialogContent({
         <DialogTitle>{device.displayName}</DialogTitle>
         <DialogDescription>
           {t(($) => {
-            return batch
+            return device.unifiedAccess
               ? $.remoteDevices.macAccessScope
               : $.remoteDevices.accessScope;
           })}
@@ -218,26 +259,51 @@ export function ServiceDialogContent({
       </DialogHeader>
       <DialogBody>
         <div className="divide-y divide-divider">
-          {batch && first && (
+          {device.unifiedAccess && first ? (
             <ServiceRow
               policy={first}
-              batch={batch}
-              mixed={device.services && !consistent(device.services, now())}
+              group={{
+                service: "mac",
+                label: t(($) => {
+                  return $.remoteDevices.agentAccess;
+                }),
+              }}
               pending={pending}
               change={change}
             />
-          )}
-          {!device.unifiedAccess &&
-            device.services?.map((policy) => {
+          ) : (
+            serviceGroups(device.services ?? []).map((group) => {
               return (
-                <ServiceRow
-                  key={policy.service}
-                  policy={policy}
-                  pending={pending}
-                  change={change}
-                />
+                <Collapsible.Root key={group.service}>
+                  <ServiceRow
+                    policy={group.first}
+                    group={group}
+                    mixed={!consistent(group.policies, now())}
+                    pending={pending}
+                    change={change}
+                  />
+                  <Collapsible.Panel className="pl-5">
+                    {group.service === "forward" ? (
+                      <p className="pb-3 text-xs text-muted-foreground">
+                        {serviceLabel(group.service)}
+                      </p>
+                    ) : (
+                      group.policies.map((item) => {
+                        return (
+                          <ServiceRow
+                            key={item.service}
+                            policy={item}
+                            pending={pending}
+                            change={change}
+                          />
+                        );
+                      })
+                    )}
+                  </Collapsible.Panel>
+                </Collapsible.Root>
               );
-            })}
+            })
+          )}
         </div>
         {!device.unifiedAccess && (
           <p className="text-xs text-muted-foreground">

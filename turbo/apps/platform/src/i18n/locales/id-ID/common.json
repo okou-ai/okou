@@ -5123,6 +5123,7 @@
     "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
+    "serviceControl": "Kontrol",
     "serviceCount": "{{allowed}}/{{total}} diizinkan",
     "serviceHelp": "Izin awal berlaku 1 jam. Menjalankan perintah juga memungkinkan transfer file melalui rsync dan akses jaringan komputer.",
     "serviceLabels": {

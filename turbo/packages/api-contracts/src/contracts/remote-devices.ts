@@ -24,7 +24,7 @@ const servicePolicy = object({
   action: zEnum(["ask", "allow", "deny"]),
   expiresAt: iso.datetime().nullable(),
 });
-const accessTarget = remoteServiceSchema.or(zEnum(["all", "mac"]));
+const accessTarget = remoteServiceSchema.or(zEnum(["all", "mac", "control"]));
 const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,

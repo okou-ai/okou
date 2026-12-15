@@ -942,7 +942,7 @@ test("a computer row opens permissions directly and edits one grant without enab
   const permissions = await screen.findByLabelText(
     "Manage Build Mac permissions",
   );
-  expect(permissions).toHaveAccessibleDescription("1/4 allowed");
+  expect(permissions).toHaveAccessibleDescription("Mixed");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
@@ -951,11 +951,11 @@ test("a computer row opens permissions directly and edits one grant without enab
   expect(screen.queryByText("Desktop")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(permissions);
+  await user.click(await findFastControl("button", "Control"));
   const group = await screen.findByRole("group", { name: "Run commands" });
   await user.click(await findFastControl("button", "Allow", group));
-  await waitFor(() => {
-    expect(permissions).toHaveAccessibleDescription("2/4 allowed");
-  });
+  await within(group).findByText("1 hour");
+  expect(permissions).toHaveAccessibleDescription("Mixed");
   await user.click(
     await findFastControl("button", "Run commands allow options", group),
   );
@@ -1013,19 +1013,22 @@ test.each([true, false])(
     permissions.focus();
     await user.keyboard("{Enter}");
     const group = await screen.findByRole("group", {
-      name: "Agent permissions",
+      name: batchAccess ? "Control" : "Agent permissions",
     });
-    await screen.findByText(/Across all your chats/);
+    if (!batchAccess) {
+      await screen.findByText(/Across all your chats/);
+    }
     await user.click(await findFastControl("button", "Deny", group));
     if (batchAccess) {
       await screen.findByText(/Commands can still read and write files/);
+      await user.click(await findFastControl("button", "Control", group));
       const files = await screen.findByRole("group", { name: "Access files" });
       await user.click(await findFastControl("button", "Deny", files));
     }
     expect(changes).toStrictEqual(
       batchAccess
         ? [
-            { service: "all", action: "deny" },
+            { service: "control", action: "deny" },
             { service: "fs", action: "deny" },
           ]
         : [{ service: "mac", action: "deny" }],
@@ -1037,93 +1040,117 @@ test.each([true, false])(
   },
 );
 
-test.each(["legacy", "batch", "single", "node"])(
-  "a chat requests the displayed scope for %s",
-  async (mode) => {
-    const unifiedAccess = mode === "legacy";
-    const batchAccess = mode === "batch" || mode === "single";
-    const all = unifiedAccess || mode === "batch";
-    const link = new URL(
-      authorizationLink("a0000000-0000-4000-8000-000000000004"),
-    );
-    if (!all) {
-      link.searchParams.set("remoteService", "exec");
-    }
-    const changes: unknown[] = [];
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Build Mac",
-            unifiedAccess,
-            batchAccess,
-            accessAllowed: !unifiedAccess || changes.length > 0,
-            accessExpiresAt: null,
-            connections: [],
-            services: [
-              {
-                service: "fs",
-                action: !unifiedAccess || changes.length ? "allow" : "ask",
-                expiresAt: null,
-              },
-              {
-                service: "exec",
-                action: changes.length ? "allow" : "ask",
-                expiresAt: null,
-              },
-            ],
-          },
-        ],
-      });
-    });
-    context.mocks.api(
-      remoteDevicesContract.setServiceAccess,
-      ({ body, params, respond }) => {
-        changes.push({ deviceId: params.deviceId, body });
-        return respond(204);
-      },
-    );
-    installMessageExperienceChat({
-      threadId: context.resourceId,
-      chatEvents: [
+test.each([
+  "legacy",
+  "batch",
+  "exec",
+  "fs",
+  "desktop",
+  "resources",
+  "forward",
+] as const)("a chat requests the displayed scope for %s", async (mode) => {
+  const unifiedAccess = mode === "legacy";
+  const batchAccess = mode === "batch" || mode === "exec";
+  const network = mode === "forward";
+  const link = new URL(
+    authorizationLink("a0000000-0000-4000-8000-000000000004"),
+  );
+  if (mode !== "legacy" && mode !== "batch") {
+    link.searchParams.set("remoteService", mode);
+  }
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
         {
-          id: "scoped-approval",
-          role: "assistant",
-          content: link.href,
-          runId,
-          seqId: 1,
-          createdAt: "2026-11-26T06:00:00Z",
+          id: deviceId,
+          displayName: "Build Mac",
+          unifiedAccess,
+          batchAccess,
+          accessAllowed: !unifiedAccess || changes.length > 0,
+          accessExpiresAt: null,
+          connections: [],
+          services: [
+            {
+              service: "exec",
+              action: !network && changes.length ? "allow" : "ask",
+              expiresAt: null,
+            },
+            {
+              service: "fs",
+              action: !unifiedAccess || changes.length ? "allow" : "ask",
+              expiresAt: null,
+            },
+            {
+              service: "desktop",
+              action: !network && changes.length ? "allow" : "ask",
+              expiresAt: null,
+            },
+            {
+              service: "forward",
+              action:
+                (network || unifiedAccess) && changes.length ? "allow" : "ask",
+              expiresAt: null,
+            },
+          ],
+          resourcePolicy: {
+            action: !network && changes.length ? "allow" : "ask",
+            expiresAt: null,
+          },
         },
       ],
     });
-    await setupPage({ context, path: `/chats/${context.resourceId}` });
-    const card = await screen.findByTestId("remote-device-approval-card");
-    if (all) {
-      await within(card).findByText("Allow access to Build Mac?");
-      await within(card).findByText(/Across all your chats/);
-    } else {
-      await within(card).findByText(
-        "Run commands · Allow access to Build Mac?",
-      );
-    }
-    if (mode === "single") {
-      await within(card).findByText(/Commands can still read and write files/);
-    }
-    click(await findFastControl("button", "Allow for 1 hour", card));
-    await within(card).findByText("Device access granted");
-    expect(changes).toStrictEqual([
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      changes.push({ deviceId: params.deviceId, body });
+      return respond(204);
+    },
+  );
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
       {
-        deviceId,
-        body: {
-          service: unifiedAccess ? "mac" : all ? "all" : "exec",
-          action: "approve",
-          threadId: context.resourceId,
-        },
+        id: "scoped-approval",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
       },
-    ]);
-  },
-);
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  if (unifiedAccess) {
+    await within(card).findByText("Allow access to Build Mac?");
+    await within(card).findByText(/Across all your chats/);
+  } else {
+    await within(card).findByText(
+      network
+        ? "Network · Allow access to Build Mac?"
+        : "Control · Allow access to Build Mac?",
+    );
+    await within(card).findByText(
+      network
+        ? /Forward any reachable TCP port/
+        : /Run commands · Access files · Remote desktop · Resources/,
+    );
+  }
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Device access granted");
+  expect(changes).toStrictEqual([
+    {
+      deviceId,
+      body: {
+        service: unifiedAccess ? "mac" : network ? "forward" : "control",
+        action: "approve",
+        threadId: context.resourceId,
+      },
+    },
+  ]);
+});
 
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();
@@ -1239,6 +1266,7 @@ test("a recipient can edit permissions without an empty options menu", async () 
   await user.hover(button);
   await screen.findByText("Manage permissions");
   await user.click(button);
+  await user.click(await findFastControl("button", "Control"));
   await screen.findByRole("group", { name: "Run commands" });
 });
 
@@ -1748,7 +1776,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   });
 });
 
-test("a rejected service grant can be retried from the expanded request without granting other services", async () => {
+test("a failed Control approval can be retried in the expanded dialog without granting Network", async () => {
   const link = new URL(authorizationLink(crypto.randomUUID()));
   link.searchParams.set("remoteService", "exec");
   const requests: unknown[] = [];
@@ -1768,7 +1796,7 @@ test("a rejected service grant can be retried from the expanded request without 
               action: requests.length === 2 ? "allow" : "ask",
               expiresAt: null,
             },
-            { service: "fs", action: "deny", expiresAt: null },
+            { service: "forward", action: "deny", expiresAt: null },
           ],
         },
       ],
@@ -1802,14 +1830,14 @@ test("a rejected service grant can be retried from the expanded request without 
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
   click(await findFastControl("button", "Remote device access", card));
-  const dialog = await screen.findByRole("dialog", { name: /Run commands/ });
-  await within(dialog).findByText(/Commands can still read and write files/);
+  const dialog = await screen.findByRole("dialog", { name: /Control/ });
+  await within(dialog).findByText(/Run commands/);
   click(await findFastControl("button", "Allow for 1 hour", dialog));
   await within(dialog).findByText("Could not save the device change.");
   click(await findFastControl("button", "Allow for 1 hour", dialog));
   await within(card).findByText("Device access granted");
   const approval = {
-    service: "exec",
+    service: "control",
     action: "approve",
     threadId: context.resourceId,
   };
@@ -2074,7 +2102,9 @@ test("sending from Computers opens the new thread without clearing the workspace
   expect(screen.queryByText("Remove reference")).toBeNull();
 });
 
-test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+async function openSavedComputerReference(
+  access: Pick<RemoteDeviceWireItem, "services" | "resourcePolicy"> = {},
+) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -2083,6 +2113,7 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
           displayName: "Build Mac",
           accessAllowed: false,
           accessExpiresAt: null,
+          ...access,
           connections: [
             {
               id: deviceId,
@@ -2115,6 +2146,49 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findFastControl("button", "Build Mac", editor));
+  return editor;
+}
+
+test("a composer reference keeps focus in the access menu while granting control independently of the network", async () => {
+  const changes: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  const editor = await openSavedComputerReference({
+    services: [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "ask", expiresAt: null },
+      { service: "desktop", action: "ask", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+    ],
+    resourcePolicy: { action: "ask", expiresAt: null },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Agent access"));
+  const popup = await screen.findByRole("dialog");
+  expect(popup).toHaveFocus();
+  const menu = within(popup);
+  await menu.findByText("Network");
+  await user.click(await menu.findByText("Control"));
+  await user.click(await menu.findByText("Allow 2h"));
+  await user.click(await menu.findByText("0/2 allowed"));
+  await user.click(await menu.findByText("Network"));
+  await menu.findByText("Forward any reachable TCP port");
+  await user.click(await menu.findByText("Allow 1h"));
+  await menu.findByText("0/2 allowed");
+  expect(changes).toStrictEqual([
+    { service: "control", action: "allow", expiresIn: "2h" },
+    { service: "forward", action: "allow", expiresIn: "1h" },
+  ]);
+  expect(editor).toHaveTextContent("compare with @Build Mac");
+});
+
+test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+  const editor = await openSavedComputerReference();
   click(await screen.findByText("Remove reference"));
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);

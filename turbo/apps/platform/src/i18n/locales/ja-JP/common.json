@@ -5123,6 +5123,7 @@
     "revoke": "アクセスを取り消す",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
+    "serviceControl": "操作",
     "serviceCount": "{{allowed}}/{{total}} 許可済み",
     "serviceHelp": "許可の初期設定は 1 時間です。コマンドの実行を許可すると、rsync によるファイル転送とコンピューターのネットワークへのアクセスも可能になります。",
     "serviceLabels": {

@@ -578,6 +578,69 @@ describe("node tunnel routes", () => {
     expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
   });
 
+  it("changes control together without changing the port forwarding grant", async () => {
+    const owner = member();
+    const { hostId: deviceId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.screen.v2",
+        "node.resources.v1",
+      ],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId };
+    const policies = async () => {
+      const result = await accept(remoteDevicesApi.list({ headers }), [200]);
+      return result.body.devices.find((d) => {
+        return d.id === deviceId;
+      });
+    };
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "allow", expiresIn: "2h" },
+      }),
+      [204],
+    );
+    const device = await policies();
+    const expiresAt = device?.resourcePolicy?.expiresAt;
+    expect(expiresAt).toStrictEqual(expect.any(String));
+    expect(device?.services).toStrictEqual([
+      { service: "exec", action: "allow", expiresAt },
+      { service: "fs", action: "allow", expiresAt },
+      { service: "forward", action: "ask", expiresAt: null },
+      { service: "desktop", action: "allow", expiresAt },
+    ]);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "forward", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "ask" },
+      }),
+      [204],
+    );
+    await expect(policies()).resolves.toMatchObject({
+      resourcePolicy: { action: "ask" },
+      services: [
+        { action: "ask" },
+        { action: "ask" },
+        { service: "forward", action: "allow", expiresAt: null },
+        { action: "ask" },
+      ],
+    });
+  });
+
   it("keeps independent Mac deadlines after a batch grant", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
