@@ -19,15 +19,15 @@ class ConnectorConversationIdTest {
         }
 
         assertEquals(
-            "4515469b-2966-3020-ac29-46c7d1e221a2",
+            "b55ed52e-15cf-3949-b883-dc14c793a6c6",
             id("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
         )
         assertEquals(
-            "a5d7f059-82c6-380d-8634-9dc8ae588e1a",
+            "9c9f3d0d-d017-3a59-b1b1-09c2cff8185a",
             id("/connectors/_my-conn/connect?threadId=$threadId"),
         )
         assertEquals(
-            "b3a351ff-5227-3331-bf03-0e9e133a810c",
+            "245855f0-622f-3aa3-8637-40c88bf352e6",
             id("/connectors/custom:$connectorId/reconnect/$connectionId?threadId=$threadId"),
         )
         assertEquals(
@@ -37,13 +37,13 @@ class ConnectorConversationIdTest {
             ),
         )
         assertEquals(
-            "61aa2124-4371-32a9-a86f-a90730518bbe",
+            "50544bfd-b483-3557-97cc-55759d0e2654",
             id(
                 "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review",
             ),
         )
         assertEquals(
-            "0a544de6-f7f1-3e9a-b930-3abcb18dae93",
+            "00a20389-7e1d-3100-ae91-07b6c7629195",
             id(
                 "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
             ),
