@@ -66,6 +66,22 @@ export type AgentPhoneThreadContext = ReturnType<
 export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<AgentPhoneThreadContext> => {
     const db = get(db$);
+    const ownedUserLinkExists = (
+      table: typeof agentphoneUserLinks | typeof whatsappUserLinks,
+    ) => {
+      return exists(
+        db
+          .select({ id: table.id })
+          .from(table)
+          .where(
+            and(
+              eq(table.id, chatAgentphoneContext.userLinkId),
+              eq(table.userId, args.userId),
+              eq(table.orgId, args.orgId),
+            ),
+          ),
+      );
+    };
     const [row] = await db
       .select({
         messageText: chatAgentphoneContext.messageText,
@@ -97,39 +113,11 @@ export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
           or(
             and(
               ne(chatAgentphoneContext.channel, "whatsapp"),
-              exists(
-                db
-                  .select({ id: agentphoneUserLinks.id })
-                  .from(agentphoneUserLinks)
-                  .where(
-                    and(
-                      eq(
-                        agentphoneUserLinks.id,
-                        chatAgentphoneContext.userLinkId,
-                      ),
-                      eq(agentphoneUserLinks.userId, args.userId),
-                      eq(agentphoneUserLinks.orgId, args.orgId),
-                    ),
-                  ),
-              ),
+              ownedUserLinkExists(agentphoneUserLinks),
             ),
             and(
               eq(chatAgentphoneContext.channel, "whatsapp"),
-              exists(
-                db
-                  .select({ id: whatsappUserLinks.id })
-                  .from(whatsappUserLinks)
-                  .where(
-                    and(
-                      eq(
-                        whatsappUserLinks.id,
-                        chatAgentphoneContext.userLinkId,
-                      ),
-                      eq(whatsappUserLinks.userId, args.userId),
-                      eq(whatsappUserLinks.orgId, args.orgId),
-                    ),
-                  ),
-              ),
+              ownedUserLinkExists(whatsappUserLinks),
             ),
           ),
         ),

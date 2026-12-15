@@ -56,8 +56,7 @@ interface Destination {
 
 const currentDestinationAccess$ = command(
   async ({ get, set }, destination: Destination, signal: AbortSignal) => {
-    const db = get(db$);
-    const [connection] = await db
+    const baseQuery = get(db$)
       .select({
         discordUserId: discordOrgConnections.discordUserId,
       })
@@ -65,7 +64,32 @@ const currentDestinationAccess$ = command(
       .innerJoin(
         discordOauthStates,
         eq(discordOauthStates.id, discordOrgConnections.oauthGrantId),
-      )
+      );
+    const [connection] = await (
+      destination.routeId !== null
+        ? baseQuery.innerJoin(
+            discordChatThreadRoutes,
+            and(
+              eq(discordChatThreadRoutes.id, destination.routeId),
+              eq(
+                discordChatThreadRoutes.connectionId,
+                discordOrgConnections.id,
+              ),
+              eq(discordChatThreadRoutes.userId, destination.userId),
+              or(
+                eq(
+                  discordChatThreadRoutes.destinationChannelId,
+                  destination.channelId,
+                ),
+                and(
+                  isNull(discordChatThreadRoutes.destinationChannelId),
+                  eq(discordChatThreadRoutes.sessionKey, destination.channelId),
+                ),
+              ),
+            ),
+          )
+        : baseQuery
+    )
       .where(
         and(
           eq(discordOrgConnections.id, destination.connectionId),
@@ -77,33 +101,6 @@ const currentDestinationAccess$ = command(
     signal.throwIfAborted();
     if (!connection) {
       return null;
-    }
-    if (destination.routeId !== null) {
-      const [route] = await db
-        .select({ id: discordChatThreadRoutes.id })
-        .from(discordChatThreadRoutes)
-        .where(
-          and(
-            eq(discordChatThreadRoutes.id, destination.routeId),
-            eq(discordChatThreadRoutes.connectionId, destination.connectionId),
-            eq(discordChatThreadRoutes.userId, destination.userId),
-            or(
-              eq(
-                discordChatThreadRoutes.destinationChannelId,
-                destination.channelId,
-              ),
-              and(
-                isNull(discordChatThreadRoutes.destinationChannelId),
-                eq(discordChatThreadRoutes.sessionKey, destination.channelId),
-              ),
-            ),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!route) {
-        return null;
-      }
     }
     const access = await set(
       requireDiscordOutputAccess$,

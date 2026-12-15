@@ -3,11 +3,7 @@ import {
   MODEL_RECOVERY_ACTION,
   integrationModelRecoveryForDelivery$,
 } from "./integration-model-recovery.service";
-import {
-  featureSwitchContextFromRows,
-  userFeatureSwitchRowCondition,
-} from "./feature-switch-scope";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
@@ -85,7 +81,7 @@ const loadSlackBinding$ = command(
 
 const prepareSlackPostTarget$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -129,27 +125,17 @@ const prepareSlackPostTarget$ = command(
         ),
       );
     signal.throwIfAborted();
-    const featureSwitchRows = await db
-      .select({
-        userId: userFeatureSwitches.userId,
-        switches: userFeatureSwitches.switches,
-      })
-      .from(userFeatureSwitches)
-      .where(
-        userFeatureSwitchRowCondition(
-          args.binding.installationOrgId ?? args.orgId,
+    const featureContext = args.binding.installationOrgId
+      ? await set(
+          loadUserFeatureSwitchContext$,
+          args.binding.installationOrgId,
           args.userId,
-        ),
-      );
-    signal.throwIfAborted();
-    const featureContext = featureSwitchContextFromRows(
-      args.binding.installationOrgId ?? args.orgId,
-      args.userId,
-      featureSwitchRows,
-    );
+          signal,
+        )
+      : {};
     const botToken = await decryptPersistentSecretValue(
       args.binding.encryptedBotToken,
-      args.binding.installationOrgId ? featureContext : {},
+      featureContext,
     );
     signal.throwIfAborted();
     const mentionerCount = mentionerRow?.count ?? 0;

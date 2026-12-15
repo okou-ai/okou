@@ -27,6 +27,56 @@ import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import { email } from "zod";
 
+export function replyEmailSubject(subject: string): string {
+  return /^re:/iu.test(subject) ? subject : `Re: ${subject}`;
+}
+
+export function ownsVerifiedEmail(user: ClerkUser, address: string): boolean {
+  return (
+    !user.banned &&
+    user.emailAddresses.some((entry) => {
+      return (
+        entry.emailAddress.toLowerCase() === address &&
+        entry.verification?.status === "verified"
+      );
+    })
+  );
+}
+
+export function connectedOAuthMailConnectorCondition() {
+  return and(
+    inArray(connectors.connectorSlug, ["gmail", "outlook-mail"]),
+    or(
+      eq(connectors.authMethod, "oauth"),
+      eq(connectors.automaticAuthType, "oauth"),
+    ),
+    eq(connectors.needsReconnect, false),
+    isNotNull(connectors.externalId),
+  );
+}
+
+export const loadActiveEmailOrgMember$ = command(
+  async (
+    { get, set },
+    owner: { readonly orgId: string; readonly userId: string },
+    signal: AbortSignal,
+  ) => {
+    const user = await findClerkUser(get(clerk$), owner.userId, signal);
+    signal.throwIfAborted();
+    if (!user || user.banned) {
+      return null;
+    }
+    const role = await set(
+      getMemberRoleAndUpdateCache$,
+      owner.orgId,
+      owner.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    return role.kind === "member" ? { user, role: role.role } : null;
+  },
+);
+
 export const connectSignInEmail$ = command(
   async (
     { set },
@@ -136,19 +186,16 @@ export const linkEmailIdentity$ = command(
       .where(eq(emailUserLinks.emailAddress, args.email))
       .limit(1);
     signal.throwIfAborted();
-    if (
+    const active =
       link?.userId === args.userId &&
       link.orgId === args.orgId &&
-      !link.disconnectedAt
-    ) {
+      !link.disconnectedAt;
+    if (active) {
       await publishUserSignal([args.userId], "email:changed");
       signal.throwIfAborted();
+      return link;
     }
-    return link?.userId === args.userId &&
-      link.orgId === args.orgId &&
-      !link.disconnectedAt
-      ? link
-      : null;
+    return null;
   },
 );
 
@@ -289,7 +336,7 @@ const claimEmailConnectionCode$ = command(
 
 export const consumeEmailConnectionCode$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly code: string;
       readonly sender: string;
@@ -308,19 +355,13 @@ export const consumeEmailConnectionCode$ = command(
     if (!code) {
       return { kind: "unknown" } as const;
     }
-    const user = await findClerkUser(get(clerk$), code.userId, signal);
-    signal.throwIfAborted();
-    if (!user || user.banned) {
-      return { kind: "ignored" } as const;
-    }
-    const role = await set(
-      getMemberRoleAndUpdateCache$,
-      code.orgId,
-      code.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (role.kind !== "member") {
+    if (
+      !(await set(
+        loadActiveEmailOrgMember$,
+        { orgId: code.orgId, userId: code.userId },
+        signal,
+      ))
+    ) {
       return { kind: "ignored" } as const;
     }
     if (code.consumedAt) {
@@ -364,13 +405,7 @@ export const connectedMailAccounts$ = command(
         and(
           eq(connectors.userId, owner.userId),
           eq(connectors.orgId, owner.orgId),
-          inArray(connectors.connectorSlug, ["gmail", "outlook-mail"]),
-          or(
-            eq(connectors.authMethod, "oauth"),
-            eq(connectors.automaticAuthType, "oauth"),
-          ),
-          eq(connectors.needsReconnect, false),
-          isNotNull(connectors.externalId),
+          connectedOAuthMailConnectorCondition(),
           isNotNull(connectors.externalEmail),
         ),
       );
@@ -461,26 +496,21 @@ const replayEmailConnectionCode$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
-    const [code] = await db
-      .select()
+    const [row] = await set(writeDb$)
+      .select({ code: emailConnectionCodes, link: emailUserLinks })
       .from(emailConnectionCodes)
+      .leftJoin(emailUserLinks, eq(emailUserLinks.emailAddress, args.sender))
       .where(eq(emailConnectionCodes.codeHash, args.codeHash))
       .limit(1);
     signal.throwIfAborted();
+    const code = row?.code;
+    const link = row?.link;
     if (
       code?.consumedEmail !== args.sender ||
-      code.consumedProviderEmailId !== args.providerEmailId
+      code.consumedProviderEmailId !== args.providerEmailId ||
+      !link ||
+      link.disconnectedAt
     ) {
-      return { kind: "invalid" } as const;
-    }
-    const [link] = await db
-      .select()
-      .from(emailUserLinks)
-      .where(eq(emailUserLinks.emailAddress, args.sender))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!link || link.disconnectedAt) {
       return { kind: "invalid" } as const;
     }
     if (link.userId !== code.userId || link.orgId !== code.orgId) {

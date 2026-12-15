@@ -58,9 +58,22 @@ interface SlackActor {
 
 const slackActor$ = command(
   async ({ get }, actor: SlackActor, signal: AbortSignal) => {
-    const [connection] = await get(db$)
-      .select()
+    const [row] = await get(db$)
+      .select({
+        userId: slackOrgConnections.userId,
+        orgId: slackOrgInstallations.orgId,
+        botScopes: slackOrgInstallations.botScopes,
+        encryptedBotToken: slackOrgInstallations.encryptedBotToken,
+        installedByUserId: slackOrgInstallations.installedByUserId,
+      })
       .from(slackOrgConnections)
+      .innerJoin(
+        slackOrgInstallations,
+        eq(
+          slackOrgInstallations.slackWorkspaceId,
+          slackOrgConnections.slackWorkspaceId,
+        ),
+      )
       .where(
         and(
           eq(slackOrgConnections.slackWorkspaceId, actor.workspaceId),
@@ -69,23 +82,14 @@ const slackActor$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!connection) {
+    if (!row?.orgId || !row.botScopes) {
       return null;
     }
-    const user = await findClerkUser(get(clerk$), connection.userId, signal);
+    const user = await findClerkUser(get(clerk$), row.userId, signal);
     if (!user || user.banned) {
       return null;
     }
-    const [installation] = await get(db$)
-      .select()
-      .from(slackOrgInstallations)
-      .where(eq(slackOrgInstallations.slackWorkspaceId, actor.workspaceId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation?.orgId || !installation.botScopes) {
-      return null;
-    }
-    const scopes = array(string()).parse(JSON.parse(installation.botScopes));
+    const scopes = array(string()).parse(JSON.parse(row.botScopes));
     if (
       ![
         "chat:write",
@@ -99,16 +103,13 @@ const slackActor$ = command(
     ) {
       return null;
     }
-    const token = await decryptPersistentSecretValue(
-      installation.encryptedBotToken,
-      {
-        orgId: installation.orgId,
-        userId: installation.installedByUserId ?? undefined,
-      },
-    );
+    const token = await decryptPersistentSecretValue(row.encryptedBotToken, {
+      orgId: row.orgId,
+      userId: row.installedByUserId ?? undefined,
+    });
     signal.throwIfAborted();
     return {
-      userId: connection.userId,
+      userId: row.userId,
       botToken: token,
       canUnfurl:
         scopes.includes("links:read") && scopes.includes("links:write"),

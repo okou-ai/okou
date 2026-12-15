@@ -6,7 +6,6 @@ import {
 import { command } from "ccstate";
 import { delay } from "signal-timers";
 
-import type { DiscordCommandName } from "../../lib/discord-command-definition";
 import { discordConnectMessage } from "../../lib/discord-connect-message";
 import {
   discordAccountMessage,
@@ -68,14 +67,6 @@ function discordHelp(): string {
 
 type AccountInteraction =
   DiscordCommandInteraction | DiscordComponentInteraction;
-
-const currentDiscordBinding$ = command(
-  async ({ set }, actor: DiscordInteractionActor, signal: AbortSignal) => {
-    const binding = await set(readDiscordDmBinding$, actor.discordUserId);
-    signal.throwIfAborted();
-    return binding;
-  },
-);
 
 const discordChannelFailure$ = command(
   async (
@@ -202,38 +193,44 @@ const discordOrgPicker$ = command(
   },
 );
 
-const discordBoundAccountAction$ = command(
-  async (
-    { set },
-    args: {
-      readonly action:
-        DiscordCommandName | DiscordPickerState["action"] | undefined;
-      readonly binding: DiscordVerifiedBinding;
-      readonly actor: DiscordInteractionActor;
-    },
-    signal: AbortSignal,
-  ): Promise<DiscordAccountMessage> => {
-    if (args.action === "connect") {
-      return discordConnectionStatus(args.binding);
-    }
-    if (args.action === "disconnect") {
-      const disconnected = await set(
-        disconnectDiscordBinding$,
-        {
-          connectionId: args.binding.connectionId,
-          discordUserId: args.actor.discordUserId,
-        },
-        signal,
-      );
-      return discordAccountMessage(
-        disconnected
-          ? "✅ You have been disconnected from this workspace and your agent access has been revoked. Other workspace connections are unchanged."
-          : STALE_CONTROL,
-      );
-    }
-    return discordAccountMessage(STALE_CONTROL);
-  },
-);
+function parseDiscordAccountControl(
+  interaction: AccountInteraction,
+  actor: DiscordInteractionActor,
+  botToken: string,
+):
+  | { readonly stale: true }
+  | {
+      readonly stale: false;
+      readonly action: string | undefined;
+      readonly control: DiscordPickerState | null;
+      readonly selection: string | undefined;
+    } {
+  if (interaction.type === 2) {
+    return {
+      stale: false,
+      action: interaction.data.name,
+      control: null,
+      selection: undefined,
+    };
+  }
+  const control = parseDiscordPickerCustomId({
+    customId: interaction.data.custom_id,
+    actor,
+    botToken,
+  });
+  if (!control) {
+    return { stale: true };
+  }
+  return {
+    stale: false,
+    action: control.action,
+    control,
+    selection:
+      interaction.data.component_type === 3
+        ? interaction.data.values[0]
+        : undefined,
+  };
+}
 
 const discordAccountAction$ = command(
   async (
@@ -243,30 +240,17 @@ const discordAccountAction$ = command(
     botToken: string,
     signal: AbortSignal,
   ): Promise<DiscordAccountMessage> => {
-    let control: DiscordPickerState | null = null;
     if (
       interaction.type === 3 &&
       /^(?:mr|ms):/u.test(interaction.data.custom_id)
     ) {
       return set(handleDiscordModelRecovery$, interaction, actor, signal);
     }
-    let selection: string | undefined;
-    if (interaction.type === 3) {
-      control = parseDiscordPickerCustomId({
-        customId: interaction.data.custom_id,
-        actor,
-        botToken,
-      });
-      if (!control) {
-        return discordAccountMessage(STALE_CONTROL);
-      }
-      if (interaction.data.component_type === 3) {
-        selection = interaction.data.values[0];
-      }
+    const parsed = parseDiscordAccountControl(interaction, actor, botToken);
+    if (parsed.stale) {
+      return discordAccountMessage(STALE_CONTROL);
     }
-    const commandName =
-      interaction.type === 2 ? interaction.data.name : undefined;
-    const action = commandName ?? control?.action;
+    const { action, control, selection } = parsed;
     if (action === "help") {
       return discordAccountMessage(discordHelp());
     }
@@ -277,12 +261,12 @@ const discordAccountAction$ = command(
         signal,
       );
     }
-    const current = await set(currentDiscordBinding$, actor, signal);
+    const current = await set(readDiscordDmBinding$, actor.discordUserId);
+    signal.throwIfAborted();
     if (current.kind === "selection-required") {
-      if (control) {
-        return discordAccountMessage(STALE_CONTROL);
-      }
-      return set(discordOrgPicker$, { actor, botToken }, signal);
+      return control
+        ? discordAccountMessage(STALE_CONTROL)
+        : set(discordOrgPicker$, { actor, botToken }, signal);
     }
     if (current.kind !== "connected") {
       return discordConnectMessage(actor.guildId);
@@ -299,14 +283,21 @@ const discordAccountAction$ = command(
     if (channelFailure) {
       return channelFailure;
     }
-    return set(
-      discordBoundAccountAction$,
+    if (action !== "disconnect") {
+      return discordAccountMessage(STALE_CONTROL);
+    }
+    const disconnected = await set(
+      disconnectDiscordBinding$,
       {
-        action,
-        binding: current.binding,
-        actor,
+        connectionId: current.binding.connectionId,
+        discordUserId: actor.discordUserId,
       },
       signal,
+    );
+    return discordAccountMessage(
+      disconnected
+        ? "✅ You have been disconnected from this workspace and your agent access has been revoked. Other workspace connections are unchanged."
+        : STALE_CONTROL,
     );
   },
 );
@@ -346,12 +337,8 @@ const finishDiscordInteraction$ = command(
 );
 
 function discordAcknowledgementOutcome(
-  /** Null when the callback request was aborted by its local deadline. */
-  result: DiscordApiResult<undefined> | null,
+  result: DiscordApiResult<undefined>,
 ): "acknowledged" | "duplicate" | "uncertain" | "rejected" {
-  if (!result) {
-    return "uncertain";
-  }
   if (result.kind === "ok") {
     return "acknowledged";
   }
@@ -388,9 +375,7 @@ async function acknowledgeDiscordInteraction(
   if (!acknowledgement.ok) {
     throw acknowledgement.error;
   }
-  return discordAcknowledgementOutcome(
-    acknowledgement.ok ? acknowledgement.value : null,
-  );
+  return discordAcknowledgementOutcome(acknowledgement.value);
 }
 
 /**
@@ -422,6 +407,10 @@ const settleUncertainDiscordInteraction$ = command(
   },
 );
 
+function interactionError(error: string, status: number): Response {
+  return Response.json({ error }, { status });
+}
+
 export const handleDiscordInteractions$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<Response> => {
     const receivedAt = monotonicNow();
@@ -429,26 +418,17 @@ export const handleDiscordInteractions$ = command(
     const publicKey = env("DISCORD_PUBLIC_KEY");
     const applicationId = env("DISCORD_APPLICATION_ID");
     if (!publicKey || !applicationId) {
-      return Response.json(
-        { error: "Discord interactions are not configured" },
-        { status: 503 },
-      );
+      return interactionError("Discord interactions are not configured", 503);
     }
     const signature = request.headers.get("x-signature-ed25519");
     const timestamp = request.headers.get("x-signature-timestamp");
     if (!signature || !timestamp) {
-      return Response.json(
-        { error: "Missing Discord signature" },
-        { status: 401 },
-      );
+      return interactionError("Missing Discord signature", 401);
     }
     const body = new Uint8Array(await request.arrayBuffer());
     signal.throwIfAborted();
     if (body.byteLength > 65_536) {
-      return Response.json(
-        { error: "Interaction payload is too large" },
-        { status: 400 },
-      );
+      return interactionError("Interaction payload is too large", 400);
     }
     if (
       !verifyDiscordInteractionSignature({
@@ -458,59 +438,42 @@ export const handleDiscordInteractions$ = command(
         body,
       })
     ) {
-      return Response.json(
-        { error: "Invalid or expired Discord signature" },
-        { status: 401 },
-      );
+      return interactionError("Invalid or expired Discord signature", 401);
     }
     const decoded = safeSync(() => {
       return new TextDecoder("utf-8", { fatal: true }).decode(body);
     });
-    if ("error" in decoded) {
-      return Response.json(
-        { error: "Invalid Discord interaction" },
-        { status: 400 },
-      );
-    }
-    const parsed = discordInteractionSchema.safeParse(
-      safeJsonParse(decoded.ok),
-    );
-    if (!parsed.success) {
-      return Response.json(
-        { error: "Invalid Discord interaction" },
-        { status: 400 },
-      );
+    const parsed =
+      "ok" in decoded
+        ? discordInteractionSchema.safeParse(safeJsonParse(decoded.ok))
+        : null;
+    if (!parsed?.success) {
+      return interactionError("Invalid Discord interaction", 400);
     }
     const interaction = parsed.data;
     if (interaction.application_id !== applicationId) {
-      return Response.json(
-        { error: "Incorrect Discord application" },
-        { status: 401 },
-      );
+      return interactionError("Incorrect Discord application", 401);
     }
     if (interaction.type === 1) {
       return Response.json({ type: 1 });
     }
     const actor = resolveDiscordInteractionActor(interaction);
     if (!actor) {
-      return Response.json(
-        { error: "Invalid Discord sender" },
-        { status: 400 },
-      );
+      return interactionError("Invalid Discord sender", 400);
     }
     const config = getDiscordAppConfig();
     if (!config) {
-      return Response.json(
-        { error: "Discord interactions are not configured" },
-        { status: 503 },
-      );
+      return interactionError("Discord interactions are not configured", 503);
     }
     const { botToken } = config;
     // Discord accepts one callback per interaction ID. Consume it before work,
     // so concurrent delivery or a captured signed replay cannot apply changes.
     const outcome = await acknowledgeDiscordInteraction(interaction, signal);
-    if (outcome === "duplicate") {
-      return new Response(null, { status: 202 });
+    if (outcome === "rejected") {
+      return interactionError(
+        "Discord could not acknowledge the interaction",
+        503,
+      );
     }
     if (outcome === "uncertain") {
       // Discord may still have accepted the callback. Apply no change, and
@@ -523,17 +486,11 @@ export const handleDiscordInteractions$ = command(
           signal,
         ),
       );
-      return new Response(null, { status: 202 });
-    }
-    if (outcome === "rejected") {
-      return Response.json(
-        { error: "Discord could not acknowledge the interaction" },
-        { status: 503 },
+    } else if (outcome !== "duplicate") {
+      waitUntil(
+        set(finishDiscordInteraction$, interaction, actor, botToken, signal),
       );
     }
-    waitUntil(
-      set(finishDiscordInteraction$, interaction, actor, botToken, signal),
-    );
     return new Response(null, { status: 202 });
   },
 );

@@ -53,13 +53,34 @@ const loadTelegramDeliveryBinding$ = command(
     signal: AbortSignal,
   ): Promise<TelegramOwnerBinding | undefined> => {
     // Only the official shared bot can deliver run callbacks.
-    if (!isOfficialTelegramBotId(args.target.installationId)) {
+    const botToken = isOfficialTelegramBotId(args.target.installationId)
+      ? getOfficialTelegramBotConfig().botToken
+      : undefined;
+    if (!botToken) {
       return undefined;
     }
-    const db = get(db$);
-    const [link] = await db
+    const baseQuery = get(db$)
       .select({ id: telegramOfficialUserLinks.id })
-      .from(telegramOfficialUserLinks)
+      .from(telegramOfficialUserLinks);
+    const [link] = await (
+      args.target.rootMessageId !== null
+        ? baseQuery.innerJoin(
+            telegramChatThreadRoutes,
+            and(
+              eq(
+                telegramChatThreadRoutes.telegramOfficialUserLinkId,
+                telegramOfficialUserLinks.id,
+              ),
+              eq(telegramChatThreadRoutes.chatId, args.target.chatId),
+              eq(
+                telegramChatThreadRoutes.rootMessageId,
+                args.target.rootMessageId,
+              ),
+              eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
+            ),
+          )
+        : baseQuery
+    )
       .where(
         and(
           eq(telegramOfficialUserLinks.id, args.target.userLinkId),
@@ -69,36 +90,9 @@ const loadTelegramDeliveryBinding$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    const botToken = getOfficialTelegramBotConfig().botToken;
-    if (!link || !botToken) {
-      return undefined;
-    }
-    const ownerLink: TelegramOwnerLink = { kind: "official", id: link.id };
-    if (args.target.rootMessageId !== null) {
-      const [route] = await db
-        .select({ id: telegramChatThreadRoutes.id })
-        .from(telegramChatThreadRoutes)
-        .where(
-          and(
-            eq(
-              telegramChatThreadRoutes.telegramOfficialUserLinkId,
-              ownerLink.id,
-            ),
-            eq(telegramChatThreadRoutes.chatId, args.target.chatId),
-            eq(
-              telegramChatThreadRoutes.rootMessageId,
-              args.target.rootMessageId,
-            ),
-            eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!route) {
-        return undefined;
-      }
-    }
-    return { botToken, ownerLink };
+    return link
+      ? { botToken, ownerLink: { kind: "official", id: link.id } }
+      : undefined;
   },
 );
 

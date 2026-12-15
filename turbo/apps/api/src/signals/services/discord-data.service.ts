@@ -249,7 +249,11 @@ export const readDiscordIngressSenderBindings$ = command(
 );
 
 export type DiscordDmBindingResult =
-  | { readonly kind: "connected"; readonly binding: DiscordVerifiedBinding }
+  | {
+      readonly kind: "connected";
+      readonly binding: DiscordVerifiedBinding;
+      readonly savedConnectionId: string | null;
+    }
   | { readonly kind: "not-connected" }
   | {
       readonly kind: "selection-required";
@@ -264,10 +268,18 @@ function discordDmBindingFromChoice(
     return binding.connectionId === choice?.connectionId;
   });
   if (selected) {
-    return { kind: "connected", binding: selected };
+    return {
+      kind: "connected",
+      binding: selected,
+      savedConnectionId: selected.connectionId,
+    };
   }
   if (bindings.length === 1) {
-    return { kind: "connected", binding: bindings[0]! };
+    return {
+      kind: "connected",
+      binding: bindings[0]!,
+      savedConnectionId: null,
+    };
   }
   return { kind: "selection-required", bindings };
 }
@@ -569,21 +581,9 @@ export function discordOrgStatus(
       return binding.userId === args.userId;
     });
     const resolution = await get(dmBinding$);
-    const [savedChoice] =
-      resolution.kind === "connected"
-        ? await get(db$)
-            .select({ connectionId: discordUserDmPreferences.connectionId })
-            .from(discordUserDmPreferences)
-            .where(
-              eq(
-                discordUserDmPreferences.discordUserId,
-                connection.discordUserId,
-              ),
-            )
-        : [];
     const choice =
       resolution.kind === "connected" &&
-      savedChoice?.connectionId === resolution.binding.connectionId
+      resolution.savedConnectionId === resolution.binding.connectionId
         ? resolution.binding
         : null;
     return {

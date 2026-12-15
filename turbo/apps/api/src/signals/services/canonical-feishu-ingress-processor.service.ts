@@ -4,7 +4,6 @@ import type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-plat
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { command } from "ccstate";
 import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
 import { array, object, string, enum as zEnum } from "zod";
@@ -25,7 +24,6 @@ import {
   loadFeishuInstallationContext$,
   readFeishuIngressHistory,
 } from "../external/feishu-client";
-import { publishUserSignal } from "../external/realtime";
 import { settle } from "../utils";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
@@ -48,10 +46,7 @@ import {
   type FeishuDispatchInstallation,
   type FeishuInboundMessage,
 } from "./feishu-dispatch.service";
-import {
-  feishuOrgChangedAdminReadPlan,
-  feishuOrgChangedUserIds,
-} from "./feishu-realtime.service";
+import { publishFeishuOrgChanged$ } from "./feishu-realtime.service";
 import {
   CANONICAL_INGRESS_STALE_AFTER_MS,
   CANONICAL_INGRESS_SWEEP_LIMIT,
@@ -479,40 +474,35 @@ const finishUnconnectedFeishuIngress$ = command(
 const loadFeishuIngressDispatchContext$ = command(
   async ({ set }, ingressId: string, signal: AbortSignal) => {
     const db = set(writeDb$);
-    const claimedIngressDb = db;
-    const claimedIngressId = ingressId;
-    const ingress = await (async () => {
-      const [row] = await claimedIngressDb
-        .select({
-          ingressId: feishuChatIngress.id,
-          installationId: feishuChatIngress.installationId,
-          payload: feishuChatIngress.payload,
-          reactionId: feishuChatIngress.reactionId,
-          createdAt: feishuChatIngress.createdAt,
-          orgId: feishuOrgInstallations.orgId,
-          ownerUserId: feishuOrgInstallations.ownerUserId,
-          appId: feishuOrgInstallations.appId,
-          platform: feishuOrgInstallations.platform,
-          installationType: feishuOrgInstallations.installationType,
-          setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-          removedAt: feishuOrgInstallations.removedAt,
-          botName: feishuOrgInstallations.botName,
-          messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
-        })
-        .from(feishuChatIngress)
-        .innerJoin(
-          feishuOrgInstallations,
-          eq(feishuOrgInstallations.id, feishuChatIngress.installationId),
-        )
-        .where(
-          and(
-            eq(feishuChatIngress.id, claimedIngressId),
-            eq(feishuChatIngress.status, "processing"),
-          ),
-        )
-        .limit(1);
-      return row;
-    })();
+    const [ingress] = await db
+      .select({
+        ingressId: feishuChatIngress.id,
+        installationId: feishuChatIngress.installationId,
+        payload: feishuChatIngress.payload,
+        reactionId: feishuChatIngress.reactionId,
+        createdAt: feishuChatIngress.createdAt,
+        orgId: feishuOrgInstallations.orgId,
+        ownerUserId: feishuOrgInstallations.ownerUserId,
+        appId: feishuOrgInstallations.appId,
+        platform: feishuOrgInstallations.platform,
+        installationType: feishuOrgInstallations.installationType,
+        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
+        botName: feishuOrgInstallations.botName,
+        messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
+      })
+      .from(feishuChatIngress)
+      .innerJoin(
+        feishuOrgInstallations,
+        eq(feishuOrgInstallations.id, feishuChatIngress.installationId),
+      )
+      .where(
+        and(
+          eq(feishuChatIngress.id, ingressId),
+          eq(feishuChatIngress.status, "processing"),
+        ),
+      )
+      .limit(1);
     signal.throwIfAborted();
     if (!ingress) {
       throw new Error("Canonical Feishu ingress is unavailable");
@@ -532,39 +522,25 @@ const loadFeishuIngressDispatchContext$ = command(
       botName: ingress.botName,
       messageReceivedAt: ingress.messageReceivedAt,
     };
-    const receiptArgs = { installation, message };
-    await (async () => {
-      if (receiptArgs.installation.messageReceivedAt) {
-        return;
-      }
+    if (!installation.messageReceivedAt) {
       const [markedAsReceived] = await db
         .update(feishuOrgInstallations)
-        .set(feishuMessageReceivedValues(receiptArgs.message.tenantKey))
-        .where(
-          feishuMessageReceivedCondition(receiptArgs.message.installationId),
-        )
+        .set(feishuMessageReceivedValues(message.tenantKey))
+        .where(feishuMessageReceivedCondition(message.installationId))
         .returning({ id: feishuOrgInstallations.id });
       signal.throwIfAborted();
       if (markedAsReceived) {
-        await (async () => {
-          const plan = feishuOrgChangedAdminReadPlan(
-            receiptArgs.installation.orgId,
-          );
-          const admins = await db
-            .select(plan.columns)
-            .from(orgMembersCache)
-            .where(plan.condition);
-          const userIds = feishuOrgChangedUserIds(
-            admins,
-            receiptArgs.installation.ownerUserId,
-          );
-          if (userIds.length === 0) {
-            return;
-          }
-          await publishUserSignal(userIds, "feishu:changed");
-        })();
+        await set(
+          publishFeishuOrgChanged$,
+          {
+            orgId: installation.orgId,
+            ownerUserId: installation.ownerUserId,
+            useWriteDb: true,
+          },
+          signal,
+        );
       }
-    })();
+    }
     signal.throwIfAborted();
     const connection = await set(loadConnection$, message);
     signal.throwIfAborted();
@@ -732,13 +708,16 @@ const processClaimedIngress$ = command(
         .set({ reactionId, updatedAt: nowDate() })
         .where(eq(feishuChatIngress.id, ingress.ingressId));
     }
-    const history = await (async () => {
-      const read = set(loadFeishuConversationHistory$, { message }, signal);
-      const result = await settle(read, signal);
-      return resolveOptionalChatEnrichment("feishu", result, () => {
+    const history = resolveOptionalChatEnrichment(
+      "feishu",
+      await settle(
+        set(loadFeishuConversationHistory$, { message }, signal),
+        signal,
+      ),
+      () => {
         return { text: "Conversation history could not be loaded.", files: [] };
-      });
-    })();
+      },
+    );
     signal.throwIfAborted();
     const persistInput = {
       ingress,

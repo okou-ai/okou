@@ -19,6 +19,7 @@ import {
   object,
   string,
   type infer as zInfer,
+  type ZodType,
 } from "zod";
 
 import { eq } from "drizzle-orm";
@@ -230,6 +231,54 @@ async function readJson(
 
 export { readJson as readFeishuResponseJson };
 
+function feishuPlatform(platform?: FeishuPlatform) {
+  return FEISHU_PLATFORMS[platform ?? "feishu"];
+}
+
+function parseFeishuApiResponse<
+  T extends { readonly code: number; readonly msg?: string },
+>(
+  schema: ZodType<T>,
+  value: unknown,
+  fallbackError: string,
+  createError: (message: string) => FeishuApiError = (message) => {
+    return new FeishuApiError(message, 400);
+  },
+): T {
+  const parsed = schema.parse(value);
+  if (parsed.code !== 0) {
+    throw createError(parsed.msg ?? fallbackError);
+  }
+  return parsed;
+}
+
+function postFeishuOAuthToken(
+  args: {
+    readonly appId: string;
+    readonly platform?: FeishuPlatform;
+    readonly appSecret: string;
+  },
+  grantPayload: Readonly<Record<string, string>>,
+  operation: "exchange" | "token refresh",
+  signal: AbortSignal,
+): Promise<FeishuOAuthToken> {
+  const platform = feishuPlatform(args.platform);
+  const response = fetch(
+    `${platform.apiOrigin}/open-apis/authen/v2/oauth/token`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({
+        client_id: args.appId,
+        client_secret: args.appSecret,
+        ...grantPayload,
+      }),
+      signal,
+    },
+  );
+  return readFeishuOAuthToken(response, platform.name, operation);
+}
+
 export async function fetchFeishuTenantAccessToken(
   args: {
     readonly appId: string;
@@ -238,9 +287,9 @@ export async function fetchFeishuTenantAccessToken(
   },
   signal: AbortSignal,
 ): Promise<FeishuTenantAccessToken> {
-  const providerName = FEISHU_PLATFORMS[args.platform ?? "feishu"].name;
+  const platform = feishuPlatform(args.platform);
   const response = fetch(
-    `${FEISHU_PLATFORMS[args.platform ?? "feishu"].apiOrigin}/open-apis/auth/v3/tenant_access_token/internal`,
+    `${platform.apiOrigin}/open-apis/auth/v3/tenant_access_token/internal`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -251,17 +300,17 @@ export async function fetchFeishuTenantAccessToken(
       signal,
     },
   );
-  const parsed = tenantAccessTokenResponseSchema.parse(
-    await readJson(response, providerName),
+  const parsed = parseFeishuApiResponse(
+    tenantAccessTokenResponseSchema,
+    await readJson(response, platform.name),
+    `${platform.name} rejected the app credentials`,
+    (message) => {
+      return new InvalidFeishuCredentialsError(message);
+    },
   );
-  if (parsed.code !== 0) {
-    throw new InvalidFeishuCredentialsError(
-      parsed.msg ?? `${providerName} rejected the app credentials`,
-    );
-  }
   if (!parsed.tenant_access_token || !parsed.expire) {
     throw new FeishuApiError(
-      `${providerName} tenant access token response is incomplete`,
+      `${platform.name} tenant access token response is incomplete`,
       502,
     );
   }
@@ -278,30 +327,23 @@ export async function fetchFeishuBotInfo(
   },
   signal: AbortSignal,
 ): Promise<FeishuBotInfo> {
-  const providerName = FEISHU_PLATFORMS[args.platform ?? "feishu"].name;
-  const response = fetch(
-    `${FEISHU_PLATFORMS[args.platform ?? "feishu"].apiOrigin}/open-apis/bot/v3/info`,
-    {
-      headers: {
-        authorization: `Bearer ${args.tenantAccessToken}`,
-        "content-type": "application/json; charset=utf-8",
-      },
-      signal,
+  const platform = feishuPlatform(args.platform);
+  const response = fetch(`${platform.apiOrigin}/open-apis/bot/v3/info`, {
+    headers: {
+      authorization: `Bearer ${args.tenantAccessToken}`,
+      "content-type": "application/json; charset=utf-8",
     },
+    signal,
+  });
+  const parsed = parseFeishuApiResponse(
+    feishuBotInfoResponseSchema,
+    await readJson(response, platform.name),
+    `${platform.name} bot info request failed`,
   );
-  const parsed = feishuBotInfoResponseSchema.parse(
-    await readJson(response, providerName),
-  );
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} bot info request failed`,
-      400,
-    );
-  }
   const bot = parsed.bot ?? parsed.data?.bot;
   if (!bot?.open_id || !bot.app_name) {
     throw new FeishuApiError(
-      `${providerName} bot info response is incomplete`,
+      `${platform.name} bot info response is incomplete`,
       502,
     );
   }
@@ -312,7 +354,7 @@ export async function fetchFeishuBotInfo(
   };
 }
 
-export async function exchangeFeishuOAuthCode(
+export function exchangeFeishuOAuthCode(
   args: {
     readonly appId: string;
     readonly platform?: FeishuPlatform;
@@ -322,26 +364,19 @@ export async function exchangeFeishuOAuthCode(
   },
   signal: AbortSignal,
 ): Promise<FeishuOAuthToken> {
-  const providerName = FEISHU_PLATFORMS[args.platform ?? "feishu"].name;
-  const response = fetch(
-    `${FEISHU_PLATFORMS[args.platform ?? "feishu"].apiOrigin}/open-apis/authen/v2/oauth/token`,
+  return postFeishuOAuthToken(
+    args,
     {
-      method: "POST",
-      headers: { "content-type": "application/json; charset=utf-8" },
-      body: JSON.stringify({
-        grant_type: "authorization_code",
-        client_id: args.appId,
-        client_secret: args.appSecret,
-        code: args.code,
-        redirect_uri: args.redirectUri,
-      }),
-      signal,
+      grant_type: "authorization_code",
+      code: args.code,
+      redirect_uri: args.redirectUri,
     },
+    "exchange",
+    signal,
   );
-  return await readFeishuOAuthToken(response, providerName, "exchange");
 }
 
-export async function refreshFeishuOAuthToken(
+export function refreshFeishuOAuthToken(
   args: {
     readonly appId: string;
     readonly platform?: FeishuPlatform;
@@ -350,22 +385,15 @@ export async function refreshFeishuOAuthToken(
   },
   signal: AbortSignal,
 ): Promise<FeishuOAuthToken> {
-  const providerName = FEISHU_PLATFORMS[args.platform ?? "feishu"].name;
-  const response = fetch(
-    `${FEISHU_PLATFORMS[args.platform ?? "feishu"].apiOrigin}/open-apis/authen/v2/oauth/token`,
+  return postFeishuOAuthToken(
+    args,
     {
-      method: "POST",
-      headers: { "content-type": "application/json; charset=utf-8" },
-      body: JSON.stringify({
-        grant_type: "refresh_token",
-        client_id: args.appId,
-        client_secret: args.appSecret,
-        refresh_token: args.refreshToken,
-      }),
-      signal,
+      grant_type: "refresh_token",
+      refresh_token: args.refreshToken,
     },
+    "token refresh",
+    signal,
   );
-  return await readFeishuOAuthToken(response, providerName, "token refresh");
 }
 
 export async function fetchFeishuUserInfo(
@@ -375,9 +403,9 @@ export async function fetchFeishuUserInfo(
   },
   signal: AbortSignal,
 ): Promise<FeishuUserInfo> {
-  const providerName = FEISHU_PLATFORMS[args.platform ?? "feishu"].name;
+  const platform = feishuPlatform(args.platform);
   const response = fetch(
-    `${FEISHU_PLATFORMS[args.platform ?? "feishu"].apiOrigin}/open-apis/authen/v1/user_info`,
+    `${platform.apiOrigin}/open-apis/authen/v1/user_info`,
     {
       headers: {
         authorization: `Bearer ${args.userAccessToken}`,
@@ -386,18 +414,14 @@ export async function fetchFeishuUserInfo(
       signal,
     },
   );
-  const parsed = feishuUserInfoResponseSchema.parse(
-    await readJson(response, providerName),
+  const parsed = parseFeishuApiResponse(
+    feishuUserInfoResponseSchema,
+    await readJson(response, platform.name),
+    `${platform.name} user info request failed`,
   );
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} user info request failed`,
-      400,
-    );
-  }
   if (!parsed.data?.open_id) {
     throw new FeishuApiError(
-      `${providerName} user info response is incomplete`,
+      `${platform.name} user info response is incomplete`,
       502,
     );
   }
@@ -651,13 +675,11 @@ export function parseFeishuFileUploadResponse(
   value: unknown,
   providerName: string,
 ): string {
-  const parsed = feishuFileResponseSchema.parse(value);
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} file upload failed`,
-      400,
-    );
-  }
+  const parsed = parseFeishuApiResponse(
+    feishuFileResponseSchema,
+    value,
+    `${providerName} file upload failed`,
+  );
   if (!parsed.data?.file_key) {
     throw new FeishuApiError(
       `${providerName} file upload response is incomplete`,
@@ -667,25 +689,16 @@ export function parseFeishuFileUploadResponse(
   return parsed.data.file_key;
 }
 
-function messagePayload(message: FeishuOutboundMessage): {
-  readonly msg_type: FeishuOutboundMessage["msgType"];
-  readonly content: string;
-} {
-  return {
-    msg_type: message.msgType,
-    content: JSON.stringify(message.content),
-  };
-}
-
 function parseSentMessage(
   body: unknown,
   fallbackError: string,
   providerName: string,
 ): FeishuSentMessage {
-  const parsed = feishuMessageResponseSchema.parse(body);
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(parsed.msg ?? fallbackError, 400);
-  }
+  const parsed = parseFeishuApiResponse(
+    feishuMessageResponseSchema,
+    body,
+    fallbackError,
+  );
   if (!parsed.data?.message_id) {
     throw new FeishuApiError(
       `${providerName} message response is incomplete`,
@@ -727,45 +740,31 @@ export const deliverFeishuMessage$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (args.kind === "reply") {
-      const response = fetch(
-        `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/reply`,
-        {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json; charset=utf-8",
-          },
-          body: JSON.stringify({
-            ...messagePayload(args.message),
-            ...(args.replyInThread ? { reply_in_thread: true } : {}),
-            ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
-          }),
-        },
-      );
-      return parseSentMessage(
-        await readJson(response, providerName),
-        `${providerName} message reply failed`,
-        providerName,
-      );
-    }
-    const url = new URL(`${apiOrigin}/open-apis/im/v1/messages`);
-    url.searchParams.set("receive_id_type", args.receiveIdType);
+    const isReply = args.kind === "reply";
+    const url = isReply
+      ? `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/reply`
+      : `${apiOrigin}/open-apis/im/v1/messages?receive_id_type=${encodeURIComponent(args.receiveIdType)}`;
+    const payload = {
+      msg_type: args.message.msgType,
+      content: JSON.stringify(args.message.content),
+      ...(isReply
+        ? args.replyInThread
+          ? { reply_in_thread: true }
+          : {}
+        : { receive_id: args.receiveId }),
+      ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
+    };
     const response = fetch(url, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json; charset=utf-8",
       },
-      body: JSON.stringify({
-        receive_id: args.receiveId,
-        ...messagePayload(args.message),
-        ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
-      }),
+      body: JSON.stringify(payload),
     });
     return parseSentMessage(
       await readJson(response, providerName),
-      `${providerName} message send failed`,
+      `${providerName} message ${args.kind} failed`,
       providerName,
     );
   },
@@ -782,13 +781,11 @@ export function parseFeishuReactionCreationResponse(
   value: unknown,
   providerName: string,
 ): string {
-  const parsed = feishuReactionResponseSchema.parse(value);
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} message reaction failed`,
-      400,
-    );
-  }
+  const parsed = parseFeishuApiResponse(
+    feishuReactionResponseSchema,
+    value,
+    `${providerName} message reaction failed`,
+  );
   if (!parsed.data?.reaction_id) {
     throw new FeishuApiError(
       `${providerName} message reaction response is incomplete`,
@@ -810,13 +807,11 @@ export function parseFeishuReactionRemovalResponse(
   value: unknown,
   providerName: string,
 ): void {
-  const parsed = feishuResponseSchema.parse(value);
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} message reaction removal failed`,
-      400,
-    );
-  }
+  parseFeishuApiResponse(
+    feishuResponseSchema,
+    value,
+    `${providerName} message reaction removal failed`,
+  );
 }
 
 export function feishuMessageHistoryUrl(
@@ -843,13 +838,11 @@ export function parseFeishuMessageHistoryResponse(
   value: unknown,
   providerName: string,
 ): readonly FeishuHistoryMessage[] {
-  const parsed = feishuMessageHistoryResponseSchema.parse(value);
-  if (parsed.code !== 0) {
-    throw new FeishuApiError(
-      parsed.msg ?? `${providerName} message history request failed`,
-      400,
-    );
-  }
+  const parsed = parseFeishuApiResponse(
+    feishuMessageHistoryResponseSchema,
+    value,
+    `${providerName} message history request failed`,
+  );
   return parsed.data?.items ?? [];
 }
 

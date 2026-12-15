@@ -4,6 +4,7 @@ import {
   createAgentPhoneLaunchContext,
   type AgentPhoneThreadContext,
 } from "./agentphone-queued-launch-context.service";
+import type { IntegrationLaunchSource } from "./channel-chat-delivery.service";
 import {
   createFeishuLaunchContext,
   type FeishuThreadContext,
@@ -26,41 +27,15 @@ type PickedThreadInputEventNode = Computed<
   Promise<PickedThreadInputEvent | null>
 >;
 
-export function createSlackThreadContext(
+function createChannelLaunchSource(
   pickedEvent$: PickedThreadInputEventNode,
   orgId: string,
-): Computed<Promise<SlackThreadContext>> {
+  contextType: "slack" | "feishu" | "teams" | "telegram" | "agentphone",
+): Computed<Promise<IntegrationLaunchSource | null>> {
   return computed(async (get) => {
     const pickedEvent = await get(pickedEvent$);
     if (
-      !pickedEvent ||
-      pickedEvent.contextType !== "slack" ||
-      pickedEvent.contextId === null
-    ) {
-      return null;
-    }
-    return await get(
-      createSlackLaunchContext({
-        eventId: pickedEvent.id,
-        chatThreadId: pickedEvent.chatThreadId,
-        contextId: pickedEvent.contextId,
-        orgId,
-        userId: pickedEvent.userId,
-      }),
-    );
-  });
-}
-
-export function createFeishuThreadContext(
-  pickedEvent$: PickedThreadInputEventNode,
-  orgId: string,
-  featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
-): Computed<Promise<FeishuThreadContext>> {
-  const source$ = computed(async (get) => {
-    const pickedEvent = await get(pickedEvent$);
-    if (
-      !pickedEvent ||
-      pickedEvent.contextType !== "feishu" ||
+      pickedEvent?.contextType !== contextType ||
       pickedEvent.contextId === null
     ) {
       return null;
@@ -73,79 +48,78 @@ export function createFeishuThreadContext(
       userId: pickedEvent.userId,
     };
   });
-  return createFeishuLaunchContext(source$, featureSwitches$);
+}
+
+function createChannelThreadContext<T>(
+  pickedEvent$: PickedThreadInputEventNode,
+  orgId: string,
+  contextType: "slack" | "teams" | "telegram" | "agentphone",
+  createContext: (
+    source: IntegrationLaunchSource,
+  ) => Computed<Promise<T | null>>,
+): Computed<Promise<T | null>> {
+  const source$ = createChannelLaunchSource(pickedEvent$, orgId, contextType);
+  return computed(async (get) => {
+    const source = await get(source$);
+    return source ? await get(createContext(source)) : null;
+  });
+}
+
+export function createSlackThreadContext(
+  pickedEvent$: PickedThreadInputEventNode,
+  orgId: string,
+): Computed<Promise<SlackThreadContext>> {
+  return createChannelThreadContext(
+    pickedEvent$,
+    orgId,
+    "slack",
+    createSlackLaunchContext,
+  );
+}
+
+export function createFeishuThreadContext(
+  pickedEvent$: PickedThreadInputEventNode,
+  orgId: string,
+  featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
+): Computed<Promise<FeishuThreadContext>> {
+  return createFeishuLaunchContext(
+    createChannelLaunchSource(pickedEvent$, orgId, "feishu"),
+    featureSwitches$,
+  );
 }
 
 export function createTeamsThreadContext(
   pickedEvent$: PickedThreadInputEventNode,
   orgId: string,
 ): Computed<Promise<TeamsThreadContext>> {
-  return computed(async (get) => {
-    const pickedEvent = await get(pickedEvent$);
-    if (
-      pickedEvent?.contextType !== "teams" ||
-      pickedEvent.contextId === null
-    ) {
-      return null;
-    }
-    return await get(
-      createTeamsLaunchContext({
-        eventId: pickedEvent.id,
-        chatThreadId: pickedEvent.chatThreadId,
-        contextId: pickedEvent.contextId,
-        userId: pickedEvent.userId,
-        orgId,
-      }),
-    );
-  });
+  return createChannelThreadContext(
+    pickedEvent$,
+    orgId,
+    "teams",
+    createTeamsLaunchContext,
+  );
 }
 
 export function createTelegramThreadContext(
   pickedEvent$: PickedThreadInputEventNode,
   orgId: string,
 ): Computed<Promise<TelegramThreadContext>> {
-  return computed(async (get) => {
-    const pickedEvent = await get(pickedEvent$);
-    if (
-      !pickedEvent ||
-      pickedEvent.contextType !== "telegram" ||
-      pickedEvent.contextId === null
-    ) {
-      return null;
-    }
-    return await get(
-      createTelegramLaunchContext({
-        eventId: pickedEvent.id,
-        chatThreadId: pickedEvent.chatThreadId,
-        contextId: pickedEvent.contextId,
-        orgId,
-        userId: pickedEvent.userId,
-      }),
-    );
-  });
+  return createChannelThreadContext(
+    pickedEvent$,
+    orgId,
+    "telegram",
+    createTelegramLaunchContext,
+  );
 }
 
 export function createAgentPhoneThreadContext(
   pickedEvent$: PickedThreadInputEventNode,
   orgId: string,
 ): Computed<Promise<AgentPhoneThreadContext>> {
-  return computed(async (get) => {
-    const pickedEvent = await get(pickedEvent$);
-    if (
-      !pickedEvent ||
-      pickedEvent.contextType !== "agentphone" ||
-      pickedEvent.contextId === null
-    ) {
-      return null;
-    }
-    return await get(
-      createAgentPhoneLaunchContext({
-        eventId: pickedEvent.id,
-        chatThreadId: pickedEvent.chatThreadId,
-        contextId: pickedEvent.contextId,
-        orgId,
-        userId: pickedEvent.userId,
-      }),
-    );
-  });
+  return createChannelThreadContext(
+    pickedEvent$,
+    orgId,
+    "agentphone",
+    createAgentPhoneLaunchContext,
+  );
 }

@@ -1,9 +1,10 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { command } from "ccstate";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
 import { publicArtifactsBaseUrl } from "../../lib/file-url";
+import { timingSafeBufferEqual } from "../../lib/signed-token";
 import {
   SLACK_PREVIEW_IMAGE_HEIGHT,
   SLACK_PREVIEW_IMAGE_WIDTH,
@@ -102,11 +103,11 @@ export const slackPreviewImage$ = command(
     signal: AbortSignal,
   ): string | null => {
     signal.throwIfAborted();
-    const actual = Buffer.from(query.signature, "hex");
-    const expected = signature(query.url);
     if (
-      actual.length !== expected.length ||
-      !timingSafeEqual(actual, expected)
+      !timingSafeBufferEqual(
+        signature(query.url),
+        Buffer.from(query.signature, "hex"),
+      )
     ) {
       return null;
     }

@@ -8,7 +8,10 @@ import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { writeDb$ } from "../external/db";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
-import type { DefaultModelFirstPin } from "./model-selection.service";
+import {
+  resolveDefaultModelFirstPin$,
+  type DefaultModelFirstPin,
+} from "./model-selection.service";
 import {
   chatThreadEventInsertSql,
   chatThreadServiceTierFromCodex,
@@ -141,7 +144,9 @@ export function integrationRouteAndThreadCreationSql(args: {
  * statement only when the route insert wins.
  */
 export function createEnsureIntegrationChatThreadRoute<
-  TArgs extends IntegrationChatThreadCreation,
+  TArgs extends Omit<IntegrationChatThreadCreation, "initialModel"> & {
+    readonly initialModel?: DefaultModelFirstPin;
+  },
   TRow,
 >(config: {
   readonly routeCteName: string;
@@ -154,15 +159,32 @@ export function createEnsureIntegrationChatThreadRoute<
   readonly syncRoute$?: Command<Promise<TRow>, [TRow, TArgs, AbortSignal]>;
 }): Command<Promise<TRow>, [TArgs, AbortSignal]> {
   return command(async ({ set }, args: TArgs, signal: AbortSignal) => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
     let route = await set(config.readRoute$, args, signal);
     signal.throwIfAborted();
     if (!route) {
-      const thread = integrationChatThreadValues(args, randomUUID(), defaults);
+      const initialModel =
+        args.initialModel ??
+        (await set(
+          resolveDefaultModelFirstPin$,
+          {
+            orgId: args.orgId,
+            userId: args.userId,
+            orgPlanCapabilities: undefined,
+          },
+          signal,
+        ));
+      signal.throwIfAborted();
+      const defaults = await set(
+        loadNewChatThreadDefaults$,
+        { orgId: args.orgId, userId: args.userId },
+        signal,
+      );
+      signal.throwIfAborted();
+      const thread = integrationChatThreadValues(
+        { ...args, initialModel },
+        randomUUID(),
+        defaults,
+      );
       const [inserted] = parseRawRows(
         config.schema,
         await set(writeDb$).execute(

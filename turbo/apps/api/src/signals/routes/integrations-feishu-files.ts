@@ -240,33 +240,23 @@ function feishuApiError(error: unknown, platform: FeishuPlatform) {
   );
 }
 
-const authorizeFileDelivery$ = command(
+const authorizeFeishuFileAccess$ = command(
   async (
     { get, set },
     args: {
-      orgId: string;
-      userId: string;
-      runId?: string;
-      installationId: string;
-      body: FeishuUploadCompleteBody;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly installationId: string;
+      readonly user?: string;
+      readonly chat?: string;
+      readonly messageId?: string;
+      readonly write: boolean;
     },
     signal: AbortSignal,
   ) => {
     const access = await settle(
-      set(
-        requireFeishuConversationAccess$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          runId: args.runId,
-          installationId: args.installationId,
-          user: args.body.user,
-          chat: args.body.chat,
-          messageId: args.body.replyToMessageId,
-          write: true,
-        },
-        signal,
-      ),
+      set(requireFeishuConversationAccess$, args, signal),
       signal,
     );
     return access.ok
@@ -351,23 +341,20 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const access = await settle(
-    set(
-      requireFeishuConversationAccess$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        runId: "runId" in auth ? auth.runId : undefined,
-        installationId: installation.id,
-        messageId: target.messageId,
-        write: false,
-      },
-      signal,
-    ),
+  const access = await set(
+    authorizeFeishuFileAccess$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: "runId" in auth ? auth.runId : undefined,
+      installationId: installation.id,
+      messageId: target.messageId,
+      write: false,
+    },
     signal,
   );
-  if (!access.ok) {
-    return feishuApiError(access.error, get(feishuRequestPlatform$));
+  if (access.kind !== "allowed") {
+    return access.response;
   }
   const downloaded = await settle(
     set(
@@ -459,7 +446,7 @@ const initUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const uploadFeishuFile$ = command(
-  (
+  async (
     { set },
     args: {
       readonly installationId: string;
@@ -469,24 +456,22 @@ const uploadFeishuFile$ = command(
     },
     signal: AbortSignal,
   ): Promise<string> => {
-    return (async () => {
-      const { token, apiOrigin, providerName } = await set(
-        loadFeishuInstallationContext$,
-        { installationId: args.installationId, useWriteDb: true },
-        signal,
-      );
-      const form = feishuFileUploadForm(args);
-      const response = fetch(`${apiOrigin}/open-apis/im/v1/files`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: form,
-        signal,
-      });
-      return parseFeishuFileUploadResponse(
-        await readFeishuResponseJson(response, providerName),
-        providerName,
-      );
-    })();
+    const { token, apiOrigin, providerName } = await set(
+      loadFeishuInstallationContext$,
+      { installationId: args.installationId, useWriteDb: true },
+      signal,
+    );
+    const form = feishuFileUploadForm(args);
+    const response = fetch(`${apiOrigin}/open-apis/im/v1/files`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+      signal,
+    });
+    return parseFeishuFileUploadResponse(
+      await readFeishuResponseJson(response, providerName),
+      providerName,
+    );
   },
 );
 
@@ -528,9 +513,12 @@ const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     runId,
     installationId: installation.id,
-    body,
+    user: body.user,
+    chat: body.chat,
+    messageId: body.replyToMessageId,
+    write: true,
   };
-  const access = await set(authorizeFileDelivery$, accessArgs, signal);
+  const access = await set(authorizeFeishuFileAccess$, accessArgs, signal);
   if (access.kind === "denied") {
     return access.response;
   }
@@ -566,7 +554,11 @@ const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   // Uploading may outlive a membership or binding change.
-  const deliveryAccess = await set(authorizeFileDelivery$, accessArgs, signal);
+  const deliveryAccess = await set(
+    authorizeFeishuFileAccess$,
+    accessArgs,
+    signal,
+  );
   if (deliveryAccess.kind === "denied") {
     return deliveryAccess.response;
   }

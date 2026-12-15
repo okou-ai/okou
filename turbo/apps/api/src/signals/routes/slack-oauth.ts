@@ -1,10 +1,11 @@
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { command } from "ccstate";
 import { slackOauthContract } from "@okouai/api-contracts/contracts/slack-oauth";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { eq } from "drizzle-orm";
+import { literal, null as zNull, number, object, string } from "zod";
 
 import { request$ } from "../context/hono";
 import {
@@ -14,11 +15,16 @@ import {
 } from "../services/integration-oauth-callback";
 import { queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
+import {
+  isTimestampWithinSeconds,
+  signJsonToken,
+  verifyJsonToken,
+} from "../../lib/signed-token";
 import { now } from "../../lib/time";
 import { exchangeSlackOAuthCode } from "../external/slack-oauth-client";
 import { logger } from "../../lib/log";
 import { env, optionalEnv } from "../../lib/env";
-import { safeJsonParse, tapError } from "../utils";
+import { tapError } from "../utils";
 import { encryptPersistentSecretValue } from "../services/crypto.utils";
 import { persistSlackInstallation$ } from "../services/slack-installation-write.service";
 import { SLACK_BOT_SCOPES } from "../services/slack-data.service";
@@ -34,11 +40,17 @@ const L = logger("SlackOAuth");
 const SLACK_OAUTH_URL = "https://slack.com/oauth/v2/authorize";
 const SLACK_OAUTH_CALLBACK_PATH = "/api/integrations/slack/oauth/callback";
 const SLACK_OAUTH_STATE_MAX_AGE_SECONDS = 15 * 60;
+const SLACK_OAUTH_STATE_DOMAIN = "slack-oauth-state-v2:";
 
-interface AnonymousOAuthState {
-  readonly issuedAt: number;
-  readonly redirectUri: string;
-}
+// Only anonymous bot installs use this state format. A previously issued
+// named authorization must restart through the authenticated connector flow.
+const anonymousOAuthStateSchema = object({
+  flow: literal("install"),
+  orgId: zNull(),
+  userId: zNull(),
+  issuedAt: number().int(),
+  redirectUri: string().refine(isSlackOAuthRedirectUri),
+});
 
 function appUrl(path: string): string {
   return `${env("APP_URL")}${path}`;
@@ -52,12 +64,6 @@ function failedRedirect(message: string): Response {
   );
 }
 
-function signOAuthState(encodedPayload: string): string {
-  return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-    .update(`slack-oauth-state-v2:${encodedPayload}`)
-    .digest("base64url");
-}
-
 function isSlackOAuthRedirectUri(value: string): boolean {
   if (!URL.canParse(value)) {
     return false;
@@ -66,74 +72,40 @@ function isSlackOAuthRedirectUri(value: string): boolean {
   const isLocalHttp =
     url.protocol === "http:" &&
     (url.hostname === "localhost" || url.hostname === "127.0.0.1");
-  if (
-    (url.protocol !== "https:" && !isLocalHttp) ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.pathname !== SLACK_OAUTH_CALLBACK_PATH ||
-    url.search !== "" ||
-    url.hash !== ""
-  ) {
-    return false;
-  }
-  return true;
+  return (
+    (url.protocol === "https:" || isLocalHttp) &&
+    url.username === "" &&
+    url.password === "" &&
+    url.pathname === SLACK_OAUTH_CALLBACK_PATH &&
+    url.search === "" &&
+    url.hash === ""
+  );
 }
 
 function createAnonymousOAuthState(redirectUri: string): string {
-  const encodedPayload = Buffer.from(
-    JSON.stringify({
+  return signJsonToken(
+    {
       flow: "install",
       orgId: null,
       userId: null,
       issuedAt: Math.floor(now() / 1000),
       redirectUri,
       nonce: randomBytes(32).toString("hex"),
-    }),
-  ).toString("base64url");
-  return `${encodedPayload}.${signOAuthState(encodedPayload)}`;
+    },
+    { domainPrefix: SLACK_OAUTH_STATE_DOMAIN },
+  );
 }
 
-function parseAnonymousOAuthState(state: string): AnonymousOAuthState | null {
-  const [encodedPayload, signature, extra] = state.split(".");
-  if (!encodedPayload || !signature || extra) {
-    return null;
-  }
-  const expected = Buffer.from(signOAuthState(encodedPayload), "utf8");
-  const actual = Buffer.from(signature, "utf8");
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return null;
-  }
-
-  const parsed = safeJsonParse(
-    Buffer.from(encodedPayload, "base64url").toString(),
-  );
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
-  const record = parsed as Record<string, unknown>;
-  const redirectUri = record.redirectUri;
-  const issuedAt = record.issuedAt;
-  // Only anonymous bot installs use this state format. A previously issued
-  // named authorization must restart through the authenticated connector flow.
-  if (
-    record.flow !== "install" ||
-    record.orgId !== null ||
-    record.userId !== null ||
-    typeof redirectUri !== "string" ||
-    !isSlackOAuthRedirectUri(redirectUri) ||
-    typeof issuedAt !== "number" ||
-    !Number.isInteger(issuedAt)
-  ) {
-    return null;
-  }
-  const currentTimestamp = Math.floor(now() / 1000);
-  if (
-    issuedAt > currentTimestamp + 60 ||
-    currentTimestamp - issuedAt > SLACK_OAUTH_STATE_MAX_AGE_SECONDS
-  ) {
-    return null;
-  }
-  return { issuedAt, redirectUri };
+function parseAnonymousOAuthState(
+  state: string,
+): { readonly issuedAt: number; readonly redirectUri: string } | null {
+  const parsed = verifyJsonToken(state, anonymousOAuthStateSchema, {
+    domainPrefix: SLACK_OAUTH_STATE_DOMAIN,
+  });
+  return parsed &&
+    isTimestampWithinSeconds(parsed.issuedAt, SLACK_OAUTH_STATE_MAX_AGE_SECONDS)
+    ? { issuedAt: parsed.issuedAt, redirectUri: parsed.redirectUri }
+    : null;
 }
 
 function callbackRedirectUri(origin: string): string {

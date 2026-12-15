@@ -83,6 +83,24 @@ function setOptionalParam(
   }
 }
 
+const TEAMS_BROWSER_CONNECT_PARAM_KEYS = [
+  "teamsUserId",
+  "teamsAadObjectId",
+  "tenantName",
+  "teamsUserDisplayName",
+  "teamsUserPrincipalName",
+  "teamId",
+  "teamName",
+  "serviceUrl",
+  "conversationId",
+  "conversationType",
+  "activityId",
+  "channelId",
+  "threadId",
+  "orgId",
+  "botName",
+] as const;
+
 function buildTeamsBrowserConnectUrl(args: {
   readonly tenantId: string;
   readonly tenantName?: string | null;
@@ -104,25 +122,9 @@ function buildTeamsBrowserConnectUrl(args: {
   const params = new URLSearchParams({
     tenantId: args.tenantId,
   });
-  setOptionalParam(params, "teamsUserId", args.teamsUserId);
-  setOptionalParam(params, "teamsAadObjectId", args.teamsAadObjectId);
-  setOptionalParam(params, "tenantName", args.tenantName);
-  setOptionalParam(params, "teamsUserDisplayName", args.teamsUserDisplayName);
-  setOptionalParam(
-    params,
-    "teamsUserPrincipalName",
-    args.teamsUserPrincipalName,
-  );
-  setOptionalParam(params, "teamId", args.teamId);
-  setOptionalParam(params, "teamName", args.teamName);
-  setOptionalParam(params, "serviceUrl", args.serviceUrl);
-  setOptionalParam(params, "conversationId", args.conversationId);
-  setOptionalParam(params, "conversationType", args.conversationType);
-  setOptionalParam(params, "activityId", args.activityId);
-  setOptionalParam(params, "channelId", args.channelId);
-  setOptionalParam(params, "threadId", args.threadId);
-  setOptionalParam(params, "orgId", args.orgId);
-  setOptionalParam(params, "botName", args.botName);
+  for (const key of TEAMS_BROWSER_CONNECT_PARAM_KEYS) {
+    setOptionalParam(params, key, args[key]);
+  }
   return `${env("APP_URL")}${INTEGRATION_SETTINGS_PATHS.teams}?${params.toString()}`;
 }
 

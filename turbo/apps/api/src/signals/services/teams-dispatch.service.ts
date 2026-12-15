@@ -12,7 +12,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { convert } from "html-to-text";
 import { createHash, randomBytes } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
@@ -398,20 +398,6 @@ function teamsGraphPromptFiles(
   });
 }
 
-function aadConnectionWhere(tenantId: string, teamsAadObjectId: string) {
-  return and(
-    eq(teamsOrgConnections.teamsTenantId, tenantId),
-    eq(teamsOrgConnections.teamsAadObjectId, teamsAadObjectId),
-  );
-}
-
-function userConnectionWhere(tenantId: string, teamsUserId: string) {
-  return and(
-    eq(teamsOrgConnections.teamsTenantId, tenantId),
-    eq(teamsOrgConnections.teamsUserId, teamsUserId),
-  );
-}
-
 function emptyPromptNotice(
   installation: TeamsInstallation | null | undefined,
 ): TeamsMessageDispatchResult {
@@ -666,27 +652,45 @@ function teamsSessionThreadId(args: {
   return activity.threadId;
 }
 
-function currentTeamsActivityIds(
+function teamsExcludedActivityIds(
   activity: TeamsMessageActivity,
+  includeThreadId: boolean,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   if (activity.activityId) {
     ids.add(activity.activityId);
+  }
+  if (includeThreadId && activity.threadId) {
+    ids.add(activity.threadId);
   }
   return ids;
 }
 
-function recentChannelContextExcludedIds(
-  activity: TeamsMessageActivity,
-): ReadonlySet<string> {
-  const ids = new Set<string>();
-  if (activity.activityId) {
-    ids.add(activity.activityId);
-  }
-  if (activity.threadId) {
-    ids.add(activity.threadId);
-  }
-  return ids;
+const EMPTY_TEAMS_PROMPT_CONTEXT: TeamsPromptContext = Object.freeze({
+  text: "",
+  files: [],
+});
+
+async function buildTeamsGraphContext(
+  args: {
+    readonly tenantId: string;
+    readonly messages: readonly TeamsGraphMessage[];
+    readonly excludedIds: ReadonlySet<string>;
+    readonly format: (messages: readonly TeamsContextMessage[]) => string;
+  },
+  signal: AbortSignal,
+): Promise<TeamsPromptContext> {
+  const userInfoMap = await fetchTeamsGraphUserInfoMap(
+    { tenantId: args.tenantId, messages: args.messages },
+    signal,
+  );
+  const contextMessages = teamsContextMessages(
+    args.tenantId,
+    args.messages,
+    args.excludedIds,
+    userInfoMap,
+  );
+  return formattedTeamsContext(args.format(contextMessages), contextMessages);
 }
 
 async function fetchTeamsThreadRootMessage(
@@ -738,7 +742,7 @@ async function fetchTeamsThreadContext(
 ): Promise<TeamsPromptContext> {
   const { activity } = args;
   if (!args.rootMessage || !activity.teamAadGroupId || !activity.channelId) {
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
   const repliesResult = await fetchTeamsChannelMessageReplies(
@@ -761,27 +765,17 @@ async function fetchTeamsThreadContext(
       status: repliesResult.status,
       error: repliesResult.error,
     });
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
-  const messages = [args.rootMessage, ...repliesResult.messages];
-  const userInfoMap = await fetchTeamsGraphUserInfoMap(
+  return buildTeamsGraphContext(
     {
       tenantId: activity.tenantId,
-      messages,
+      messages: [args.rootMessage, ...repliesResult.messages],
+      excludedIds: teamsExcludedActivityIds(activity, false),
+      format: formatTeamsThreadContext,
     },
     signal,
-  );
-
-  const contextMessages = teamsContextMessages(
-    activity.tenantId,
-    messages,
-    currentTeamsActivityIds(activity),
-    userInfoMap,
-  );
-  return formattedTeamsContext(
-    formatTeamsThreadContext(contextMessages),
-    contextMessages,
   );
 }
 
@@ -810,7 +804,7 @@ async function fetchRecentTeamsChannelContext(
   const teamAadGroupId = activity.teamAadGroupId;
   const channelId = activity.channelId;
   if (!teamAadGroupId || !channelId) {
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
   const result = await fetchTeamsChannelMessages(
@@ -831,30 +825,20 @@ async function fetchRecentTeamsChannelContext(
       status: result.status,
       error: result.error,
     });
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
-  const messages = teamsMessagesBeforeReference(
-    result.messages,
-    args.beforeMessage,
-  );
-  const userInfoMap = await fetchTeamsGraphUserInfoMap(
+  return buildTeamsGraphContext(
     {
       tenantId: activity.tenantId,
-      messages,
+      messages: teamsMessagesBeforeReference(
+        result.messages,
+        args.beforeMessage,
+      ),
+      excludedIds: teamsExcludedActivityIds(activity, true),
+      format: formatRecentTeamsChannelContext,
     },
     signal,
-  );
-
-  const contextMessages = teamsContextMessages(
-    activity.tenantId,
-    messages,
-    recentChannelContextExcludedIds(activity),
-    userInfoMap,
-  );
-  return formattedTeamsContext(
-    formatRecentTeamsChannelContext(contextMessages),
-    contextMessages,
   );
 }
 
@@ -872,7 +856,7 @@ async function fetchTeamsDirectMessageThreadContext(
   const userId = activity.sender.aadObjectId;
   const teamsAppId = activity.teamsAppId ?? env("MICROSOFT_TEAMS_BOT_APP_ID");
   if (!userId || !teamsAppId) {
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
   const result = await fetchTeamsPersonalChatMessages(
@@ -892,26 +876,17 @@ async function fetchTeamsDirectMessageThreadContext(
       status: result.status,
       error: result.error,
     });
-    return { text: "", files: [] };
+    return EMPTY_TEAMS_PROMPT_CONTEXT;
   }
 
-  const messages = result.messages;
-  const userInfoMap = await fetchTeamsGraphUserInfoMap(
+  return buildTeamsGraphContext(
     {
       tenantId: activity.tenantId,
-      messages,
+      messages: result.messages,
+      excludedIds: teamsExcludedActivityIds(activity, false),
+      format: formatTeamsThreadContext,
     },
     signal,
-  );
-  const contextMessages = teamsContextMessages(
-    activity.tenantId,
-    messages,
-    currentTeamsActivityIds(activity),
-    userInfoMap,
-  );
-  return formattedTeamsContext(
-    formatTeamsThreadContext(contextMessages),
-    contextMessages,
   );
 }
 
@@ -1324,29 +1299,15 @@ function connectNotice(
   };
 }
 
-function unboundInstallationNotice(
+function missingTeamsBindingNotice(
   message: TeamsDispatchMessage,
   installation: TeamsInstallation | null,
 ): TeamsMessageDispatchResult {
   if (message.command === "help") {
-    return commandHelpNotice({
-      installation: installation,
-    });
+    return commandHelpNotice({ installation });
   }
   if (message.command === "connect" && !installation) {
     return notInstalledNotice(installation);
-  }
-  return connectNotice(message.activity, installation);
-}
-
-function missingConnectionNotice(
-  message: TeamsDispatchMessage,
-  installation: TeamsInstallation,
-): TeamsMessageDispatchResult {
-  if (message.command === "help") {
-    return commandHelpNotice({
-      installation: installation,
-    });
   }
   return connectNotice(message.activity, installation);
 }
@@ -1441,13 +1402,16 @@ const runResolvedTeamsAgentForActivity$ = command(
     );
     signal.throwIfAborted();
 
-    const promptContext = await (async () => {
-      const read = fetchTeamsPromptContext({ activity: args.activity }, signal);
-      const result = await settle(read, signal);
-      return resolveOptionalChatEnrichment("teams", result, () => {
-        return { text: "", files: [] };
-      });
-    })();
+    const promptContext = resolveOptionalChatEnrichment(
+      "teams",
+      await settle(
+        fetchTeamsPromptContext({ activity: args.activity }, signal),
+        signal,
+      ),
+      () => {
+        return EMPTY_TEAMS_PROMPT_CONTEXT;
+      },
+    );
     signal.throwIfAborted();
 
     return await set(
@@ -1532,37 +1496,48 @@ const teamsConnectionForActivity$ = command(
     const tenantId = activity.tenantId;
     const teamsUserId = activity.sender.id;
     const teamsAadObjectId = activity.sender.aadObjectId;
-    if (teamsAadObjectId) {
-      const [connection] = await connectionDb
-        .select()
-        .from(teamsOrgConnections)
-        .where(aadConnectionWhere(tenantId, teamsAadObjectId))
-        .limit(1);
-      signal.throwIfAborted();
-
-      if (connection) {
-        if (teamsUserId && connection.teamsUserId !== teamsUserId) {
-          await connectionDb
-            .update(teamsOrgConnections)
-            .set({ teamsUserId, updatedAt: nowDate() })
-            .where(eq(teamsOrgConnections.id, connection.id));
-          signal.throwIfAborted();
-        }
-        return { ...connection, ...(teamsUserId ? { teamsUserId } : {}) };
-      }
-    }
-
-    if (!teamsUserId) {
+    if (!teamsAadObjectId && !teamsUserId) {
       return undefined;
     }
-
-    const [connection] = await connectionDb
+    const candidates = await connectionDb
       .select()
       .from(teamsOrgConnections)
-      .where(userConnectionWhere(tenantId, teamsUserId))
-      .limit(1);
+      .where(
+        and(
+          eq(teamsOrgConnections.teamsTenantId, tenantId),
+          or(
+            teamsAadObjectId
+              ? eq(teamsOrgConnections.teamsAadObjectId, teamsAadObjectId)
+              : undefined,
+            teamsUserId
+              ? eq(teamsOrgConnections.teamsUserId, teamsUserId)
+              : undefined,
+          ),
+        ),
+      )
+      .limit(2);
     signal.throwIfAborted();
-    return connection;
+
+    const aadMatch = teamsAadObjectId
+      ? candidates.find((row) => {
+          return row.teamsAadObjectId === teamsAadObjectId;
+        })
+      : undefined;
+    if (aadMatch) {
+      if (teamsUserId && aadMatch.teamsUserId !== teamsUserId) {
+        await connectionDb
+          .update(teamsOrgConnections)
+          .set({ teamsUserId, updatedAt: nowDate() })
+          .where(eq(teamsOrgConnections.id, aadMatch.id));
+        signal.throwIfAborted();
+      }
+      return { ...aadMatch, ...(teamsUserId ? { teamsUserId } : {}) };
+    }
+    return teamsUserId
+      ? candidates.find((row) => {
+          return row.teamsUserId === teamsUserId;
+        })
+      : undefined;
   },
 );
 
@@ -1641,12 +1616,12 @@ export const dispatchTeamsMessageToAgent$ = command(
     signal.throwIfAborted();
 
     if (!installation) {
-      return unboundInstallationNotice(message, installation);
+      return missingTeamsBindingNotice(message, installation);
     }
 
     const connection = await set(teamsConnectionForActivity$, activity, signal);
     if (!connection) {
-      return missingConnectionNotice(message, installation);
+      return missingTeamsBindingNotice(message, installation);
     }
 
     const boundInstallation = await set(
@@ -1657,7 +1632,7 @@ export const dispatchTeamsMessageToAgent$ = command(
       signal,
     );
     if (!boundInstallation) {
-      return missingConnectionNotice(message, installation);
+      return missingTeamsBindingNotice(message, installation);
     }
 
     const commandResult = await set(
