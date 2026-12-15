@@ -1,6 +1,7 @@
 import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
 import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
+import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import {
   computerDirectoryPath$,
@@ -66,6 +67,7 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   type LucideIcon,
+  MessageCircle,
   CheckCircle2,
   History,
   Info,
@@ -1469,6 +1471,36 @@ export function OfflineNode({
     </Dialog>
   );
 }
+function DeviceChatButton({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openDeviceChat$);
+  const signal = useGet(pageSignal$);
+  const enabled = useLastResolved(computersEnabled$);
+  const label = t(($) => {
+    return $.chat.newChat;
+  });
+  return enabled &&
+    device.connections.some((c) => {
+      return c.kind === "desktop";
+    }) ? (
+    <Button
+      variant="quiet"
+      size="icon-xs"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        detach(open(device, signal), Reason.DomCallback);
+      }}
+    >
+      <MessageCircle size={16} aria-hidden />
+    </Button>
+  ) : null;
+}
+
 function DeviceCardContent({
   device,
   row,
@@ -1522,6 +1554,7 @@ function DeviceCardContent({
           !sidebar && "min-h-11 border-t border-border/50 py-1.5 pr-2 pl-5",
         )}
       >
+        <DeviceChatButton device={device} />
         {sidebar &&
           paired?.kind === "desktop" &&
           host?.status !== "offline" && (

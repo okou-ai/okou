@@ -1620,6 +1620,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         }
     }
 
+    private fun awaitIndicatorRetryProgress() {
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        compose.waitUntil(10_000) {
+            mainLooper.idleFor(3, TimeUnit.SECONDS)
+            currentList()?.indicatorsRetryProgressVisible == true
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun initialUnreadKeepsItsSkeletonThroughTemporaryFailuresAndRecoversAutomatically() {
@@ -1646,7 +1654,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             val toolbarBounds = filter.getUnclippedBoundsInRoot()
 
             firstRead.countDown()
-            compose.waitUntil(10_000) { currentList()?.indicatorsRetryProgressVisible == true }
+            awaitIndicatorRetryProgress()
             assertEquals(3, attempts.get())
             assertEquals(loadingBounds, skeleton.getUnclippedBoundsInRoot())
             compose
@@ -1656,6 +1664,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("No unread chats").assertDoesNotExist()
             assertEquals(toolbarBounds, filter.getUnclippedBoundsInRoot())
 
+            shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
             awaitListAndNames()
             assertEquals(4, attempts.get())
             skeleton.assertDoesNotExist()
@@ -1674,11 +1683,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
         app.fixture.indicators = { MockResponse().setResponseCode(503) }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(indicators = true))
-        val mainLooper = shadowOf(Looper.getMainLooper())
-        compose.waitUntil(10_000) {
-            mainLooper.idleFor(3, TimeUnit.SECONDS)
-            currentList()?.indicatorsRetryProgressVisible == true
-        }
+        awaitIndicatorRetryProgress()
 
         val refreshFailure =
             compose.onNodeWithText(compose.activity.getString(R.string.chat_refresh_failed))
@@ -1697,7 +1702,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         syncBar.assertDoesNotExist()
 
         app.fixture.indicators = { MockResponse().setResponseCode(400) }
-        mainLooper.idleFor(6, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
         val message = compose.activity.getString(R.string.chat_refresh_failed)
         compose.waitUntilExactlyOneExists(hasText(message), 10_000)
         assertEquals(before, empty.getUnclippedBoundsInRoot())

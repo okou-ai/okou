@@ -6,9 +6,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LivePageHost
-import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -209,18 +208,19 @@ internal fun ChatArtifactResources(
                 )
             else -> ResourcesPage.List
         }
+    val backStack =
+        if (destination is ResourcesPage.Preview) listOf(ResourcesPage.List, destination)
+        else listOf(destination)
     val showingPreview = destination is ResourcesPage.Preview
     LiveDestinationBackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
-    LivePageHost<ResourcesPage>(
-        destination,
-        viewport,
-        Modifier.fillMaxSize(),
+    OkouNavDisplay<ResourcesPage>(
+        backStack = backStack,
+        modifier = Modifier.fillMaxSize(),
+        viewport = viewport,
         // Opening-kind metadata chooses motion without changing the preview's state identity.
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
+        onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        predictiveBack =
-            if (showingPreview) LivePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
-            else null,
         transition = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->

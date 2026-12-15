@@ -14,8 +14,12 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(accountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "isActive":true,
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
             "fiveHour":{
               "usedPercent":20,
@@ -34,11 +38,15 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(secondAccountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "isActive":false,
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80},
-            "weekly":{"usedPercent":70,"remainingPercent":30},
+            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
+            "weekly":{"usedPercent":70,"remainingPercent":30,"resetAt":null,"windowSeconds":null},
             "modelWindows":[]
           }
         }
@@ -69,10 +77,14 @@ final class PersonalSubscriptionsTests: XCTestCase {
       {
         "id":"\(accountID)",
         "type":"claude-code-oauth-token",
+        "framework":"claude-code",
+        "createdAt":"2026-10-01T00:00:00Z",
+        "updatedAt":"2026-10-20T00:00:00Z",
         "isActive":true,
         "accountEmail":"claude@example.invalid",
         "planType":"max",
         "needsReconnect":false,
+        "lastRefreshErrorCode":null,
         "subscriptionUsage":{
           "fiveHour":{
             "usedPercent":20,
@@ -143,13 +155,18 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(accountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null},
+            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
             "weekly":{
               "usedPercent":100,
               "remainingPercent":0,
-              "resetAt":"2030-10-25T00:00:00Z"
+              "resetAt":"2030-10-25T00:00:00Z",
+              "windowSeconds":null
             },
             "modelWindows":[
               {
@@ -166,12 +183,18 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(secondAccountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
+            "fiveHour":null,
             "weekly":{
               "usedPercent":100,
               "remainingPercent":null,
-              "resetAt":"2030-10-25T00:00:00Z"
+              "resetAt":"2030-10-25T00:00:00Z",
+              "windowSeconds":null
             },
             "modelWindows":[
               {
@@ -179,7 +202,8 @@ final class PersonalSubscriptionsTests: XCTestCase {
                 "label":"Fable",
                 "usedPercent":50,
                 "remainingPercent":50,
-                "resetAt":"2030-10-27T00:00:00Z"
+                "resetAt":"2030-10-27T00:00:00Z",
+                "windowSeconds":null
               }
             ]
           }
@@ -214,17 +238,22 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(accountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80},
-            "weekly":{"usedPercent":45,"remainingPercent":55},
+            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
+            "weekly":{"usedPercent":45,"remainingPercent":55,"resetAt":null,"windowSeconds":null},
             "modelWindows":[
               {
                 "key":"fable",
                 "label":"Fable",
                 "usedPercent":100,
                 "remainingPercent":0,
-                "resetAt":"2030-10-26T00:00:00Z"
+                "resetAt":"2030-10-26T00:00:00Z",
+                "windowSeconds":null
               }
             ]
           }
@@ -247,7 +276,11 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(accountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
             "fiveHour":null,
             "weekly":null,
@@ -257,7 +290,8 @@ final class PersonalSubscriptionsTests: XCTestCase {
                 "label":"Fable",
                 "usedPercent":36,
                 "remainingPercent":64,
-                "resetAt":"2030-10-26T00:00:00Z"
+                "resetAt":"2030-10-26T00:00:00Z",
+                "windowSeconds":null
               }
             ]
           }
@@ -281,28 +315,34 @@ final class PersonalSubscriptionsTests: XCTestCase {
         {
           "id":"\(accountID)",
           "type":"claude-code-oauth-token",
+          "framework":"claude-code",
+          "createdAt":"2026-10-01T00:00:00Z",
+          "updatedAt":"2026-10-20T00:00:00Z",
           "needsReconnect":false,
+          "lastRefreshErrorCode":null,
           "subscriptionUsage":{
             "fiveHour":null,
             "weekly":null,
             "modelWindows":[
-              {"key":"   ","label":"Blank Key","remainingPercent":50},
-              {"key":"blank-label","label":" \\n ","remainingPercent":50},
+              {"key":"   ","label":"Blank Key","usedPercent":null,"remainingPercent":50,"resetAt":null,"windowSeconds":null},
+              {"key":"blank-label","label":" \\n ","usedPercent":null,"remainingPercent":50,"resetAt":null,"windowSeconds":null},
               {
                 "key":"empty",
                 "label":"Empty",
                 "usedPercent":null,
                 "remainingPercent":null,
-                "resetAt":null
+                "resetAt":null,
+                "windowSeconds":null
               },
-              {"key":"  fable ","label":" Fable ","remainingPercent":72},
-              {"key":"fable","label":"Fable Duplicate","remainingPercent":10},
+              {"key":"  fable ","label":" Fable ","usedPercent":null,"remainingPercent":72,"resetAt":null,"windowSeconds":null},
+              {"key":"fable","label":"Fable Duplicate","usedPercent":null,"remainingPercent":10,"resetAt":null,"windowSeconds":null},
               {
                 "key":"reset-only",
                 "label":"Reset Only",
                 "usedPercent":null,
                 "remainingPercent":null,
-                "resetAt":"2030-10-28T00:00:00Z"
+                "resetAt":"2030-10-28T00:00:00Z",
+                "windowSeconds":null
               }
             ]
           }

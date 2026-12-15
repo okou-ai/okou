@@ -163,7 +163,7 @@ describe("node tunnel routes", () => {
     const capabilities = [
       "node.tunnel.v2",
       "node.resources.v1",
-      "node.screen.v1",
+      "node.screen.v2",
     ];
     const { hostId: connectionId } = await desktops.startComputerUseHost(
       owner,
@@ -310,6 +310,37 @@ describe("node tunnel routes", () => {
     });
   });
 
+  it("requires the paired video capability for desktop discovery and admission", async () => {
+    const owner = member();
+    const host = await createComputerUseBddApi(context).startComputerUseHost(
+      owner,
+      {
+        hostName: "Tunnel host",
+        supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
+      },
+    );
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const connections = directory.body.devices.flatMap((device) => {
+      return device.connections;
+    });
+    expect(connections).toContainEqual(
+      expect.objectContaining({
+        id: host.hostId,
+        supportsRemoteDesktop: false,
+      }),
+    );
+    const desktop = await accept(
+      nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
+        headers,
+        body: { connectionId: host.hostId },
+      }),
+      [409],
+    );
+    expect(desktop.body.error.code).toBe("HOST_UNSUPPORTED");
+  });
+
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
@@ -318,7 +349,7 @@ describe("node tunnel routes", () => {
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.webrtc.v1",
-        "node.screen.v1",
+        "node.screen.v2",
       ],
       localPort: 43_127,
     });
@@ -571,7 +602,7 @@ describe("node tunnel routes", () => {
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
+      supportedCapabilities: ["node.tunnel.v2", "node.screen.v2"],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };

@@ -1,3 +1,4 @@
+import { Collapsible } from "@base-ui/react/collapsible";
 import {
   useGet,
   useSet,
@@ -33,7 +34,7 @@ function ActivityBar({ data }: { readonly data: QueueResponse }) {
   const { active, limit, available } = data.concurrency;
   const occupied = Math.min(data.myComputers?.length ?? 0, active);
   if (!limit) {
-    return null;
+    return <div aria-hidden className="h-1.5" />;
   }
   return (
     <div
@@ -70,17 +71,19 @@ function ActivityBar({ data }: { readonly data: QueueResponse }) {
   );
 }
 
-function Capacity({ data }: { readonly data: QueueResponse }) {
+// Reserve the same rows while loading, including space for wrapped translations.
+const usageHeight = "min-h-19 @xs:min-h-13 @lg:min-h-6";
+const legendHeight = "min-h-14 @lg:min-h-7";
+
+function Capacity({ data }: { readonly data: QueueResponse | undefined }) {
   const { t } = useTranslation();
   const admin = useLastResolved(isOrgAdmin$);
   const open = useSet(openQueueDrawer$);
-  const { active, limit, available, memberUsage } = data.concurrency;
-  const mine = data.myComputers?.length;
-
+  const canIncrease = data && data.concurrency.limit > 0;
   return (
-    <Card className="flex flex-col gap-3 p-5">
+    <Card aria-busy={!data} className="@container flex flex-col gap-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1 basis-64">
           <h2 className="text-base font-semibold">
             {t(($) => {
               return $.computers.okou;
@@ -92,11 +95,15 @@ function Capacity({ data }: { readonly data: QueueResponse }) {
             })}
           </p>
         </div>
-        {admin && limit > 0 && (
+        {admin && (
           <Button
+            disabled={!canIncrease}
             variant="outline"
             size="sm"
-            className="border-transparent bg-foreground text-background hover:bg-foreground/85"
+            className={cn(
+              "border-transparent bg-foreground text-background hover:bg-foreground/85",
+              !canIncrease && "invisible",
+            )}
             onClick={() => {
               open();
             }}
@@ -108,7 +115,32 @@ function Capacity({ data }: { readonly data: QueueResponse }) {
           </Button>
         )}
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      {data ? (
+        <CapacityUsage data={data} />
+      ) : (
+        <>
+          <Skeleton className={usageHeight} />
+          <Skeleton className="h-1.5" />
+          <Skeleton className={legendHeight} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CapacityUsage({ data }: { readonly data: QueueResponse }) {
+  const { t } = useTranslation();
+  const { active, limit, available, memberUsage } = data.concurrency;
+  const mine = data.myComputers?.length;
+
+  return (
+    <>
+      <div
+        className={cn(
+          usageHeight,
+          "flex flex-col items-baseline justify-center gap-2 @lg:flex-row @lg:justify-between",
+        )}
+      >
         <span className="text-base font-medium tabular-nums">
           {t(
             ($) => {
@@ -127,10 +159,15 @@ function Capacity({ data }: { readonly data: QueueResponse }) {
         )}
       </div>
       <ActivityBar data={data} />
-      <details className="group text-sm">
-        <summary className="flex flex-wrap items-center gap-3 rounded-lg py-1 hover:bg-state-hover">
+      <Collapsible.Root className="text-sm">
+        <div
+          className={cn(
+            legendHeight,
+            "flex flex-wrap items-center gap-x-3 gap-y-2",
+          )}
+        >
           {mine !== undefined && (
-            <>
+            <div className="flex w-full flex-wrap gap-3 @lg:w-auto">
               <span className="inline-flex items-center gap-2">
                 <span className="size-2 rounded-full bg-primary" />
                 {t(($) => {
@@ -145,27 +182,35 @@ function Capacity({ data }: { readonly data: QueueResponse }) {
                 })}{" "}
                 · {Math.max(0, active - mine)}
               </span>
-            </>
+            </div>
           )}
-          <span className="ml-auto inline-flex items-center gap-1">
+          <Collapsible.Trigger
+            render={<Button variant="quiet" size="xs" />}
+            className="group -mr-2.5 ml-auto gap-1"
+          >
             {t(($) => {
               return $.computers.members;
             })}
-            <ChevronDown size={14} className="group-open:rotate-180" />
-          </span>
-        </summary>
-        <ul className="mt-2 grid gap-2 border-t border-divider pt-3">
-          {memberUsage.map((member) => {
-            return (
-              <li key={member.userId} className="flex justify-between gap-2">
-                <span className="truncate">{member.displayName}</span>
-                {member.active}
-              </li>
-            );
-          })}
-        </ul>
-      </details>
-    </Card>
+            <ChevronDown
+              aria-hidden
+              className="motion-safe:transition-transform group-aria-expanded:rotate-180"
+            />
+          </Collapsible.Trigger>
+        </div>
+        <Collapsible.Panel>
+          <ul className="mt-2 grid gap-2 border-t border-divider pt-3">
+            {memberUsage.map((member) => {
+              return (
+                <li key={member.userId} className="flex justify-between gap-2">
+                  <span className="truncate">{member.displayName}</span>
+                  {member.active}
+                </li>
+              );
+            })}
+          </ul>
+        </Collapsible.Panel>
+      </Collapsible.Root>
+    </>
   );
 }
 
@@ -257,14 +302,7 @@ export function ComputersDirectory() {
           </h1>
           <ResourceControls />
         </div>
-        {load.state === "hasData" ? (
-          <>
-            <Capacity data={load.data} />
-            <ActiveComputers data={load.data} />
-          </>
-        ) : load.state === "loading" ? (
-          <Skeleton className="h-44" />
-        ) : (
+        {load.state === "hasError" ? (
           <div role="alert">
             {t(($) => {
               return $.chat.relations.loadFailed;
@@ -281,7 +319,10 @@ export function ComputersDirectory() {
               })}
             </Button>
           </div>
+        ) : (
+          <Capacity data={load.state === "hasData" ? load.data : undefined} />
         )}
+        {load.state === "hasData" && <ActiveComputers data={load.data} />}
         <RemoteAccessDirectory />
       </div>
     </PageScrollArea>

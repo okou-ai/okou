@@ -74,6 +74,38 @@ interface BuiltInGenerationJobRow {
   readonly completedAt: Date | null;
 }
 
+function builtInGenerationJobColumns() {
+  return {
+    id: builtInGenerationJobs.id,
+    type: builtInGenerationJobs.type,
+    status: builtInGenerationJobs.status,
+    userId: builtInGenerationJobs.userId,
+    result: builtInGenerationJobs.result,
+    request: builtInGenerationJobs.request,
+    error: builtInGenerationJobs.error,
+    createdAt: builtInGenerationJobs.createdAt,
+    startedAt: builtInGenerationJobs.startedAt,
+    completedAt: builtInGenerationJobs.completedAt,
+  };
+}
+
+export interface BuiltInGenerationErrorResponse {
+  readonly status: number;
+  readonly body: {
+    readonly error: BuiltInGenerationError;
+  };
+}
+
+export function isBuiltInGenerationErrorResponse(
+  value: unknown,
+): value is BuiltInGenerationErrorResponse {
+  if (!isRecord(value) || !isRecord(value.body)) {
+    return false;
+  }
+  const error = value.body.error;
+  return isRecord(error) && "message" in error && "code" in error;
+}
+
 const BUILT_IN_GENERATION_INTERNAL_REQUEST_KEY = "__builtInGeneration";
 
 function iso(value: Date | null): string | null {
@@ -336,17 +368,8 @@ export const getBuiltInGenerationJob$ = command(
     const writeDb = set(writeDb$);
     const [job] = await writeDb
       .select({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
+        ...builtInGenerationJobColumns(),
         updatedAt: builtInGenerationJobs.updatedAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
       })
       .from(builtInGenerationJobs)
       .where(
@@ -388,18 +411,7 @@ export const getBuiltInGenerationJob$ = command(
           lte(builtInGenerationJobs.updatedAt, cutoff),
         ),
       )
-      .returning({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      });
+      .returning(builtInGenerationJobColumns());
     signal.throwIfAborted();
     if (expiredJob) {
       await publishJobSafely(expiredJob);
@@ -408,18 +420,7 @@ export const getBuiltInGenerationJob$ = command(
     }
 
     const [latestJob] = await writeDb
-      .select({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      })
+      .select(builtInGenerationJobColumns())
       .from(builtInGenerationJobs)
       .where(
         and(
@@ -558,18 +559,7 @@ export const completeBuiltInGenerationJob$ = command(
             ]),
           ),
         )
-        .returning({
-          id: builtInGenerationJobs.id,
-          type: builtInGenerationJobs.type,
-          status: builtInGenerationJobs.status,
-          userId: builtInGenerationJobs.userId,
-          result: builtInGenerationJobs.result,
-          request: builtInGenerationJobs.request,
-          error: builtInGenerationJobs.error,
-          createdAt: builtInGenerationJobs.createdAt,
-          startedAt: builtInGenerationJobs.startedAt,
-          completedAt: builtInGenerationJobs.completedAt,
-        }),
+        .returning(builtInGenerationJobColumns()),
     );
     // Counted in the completing statement, so a failure leaves the job active
     // for the provider retry and a replay that completes nothing counts nothing.
@@ -625,18 +615,7 @@ export const failBuiltInGenerationJob$ = command(
           ]),
         ),
       )
-      .returning({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      });
+      .returning(builtInGenerationJobColumns());
     signal.throwIfAborted();
     if (!job) {
       return false;
@@ -644,5 +623,23 @@ export const failBuiltInGenerationJob$ = command(
     await publishJobSafely(job);
     signal.throwIfAborted();
     return true;
+  },
+);
+
+export const failBuiltInGenerationJobWithErrorResponse$ = command(
+  async (
+    { set },
+    args: {
+      readonly generationId: string;
+      readonly errorResponse: BuiltInGenerationErrorResponse;
+    },
+    signal: AbortSignal,
+  ): Promise<BuiltInGenerationErrorResponse> => {
+    await set(
+      failBuiltInGenerationJob$,
+      { generationId: args.generationId, error: args.errorResponse.body.error },
+      signal,
+    );
+    return args.errorResponse;
   },
 );

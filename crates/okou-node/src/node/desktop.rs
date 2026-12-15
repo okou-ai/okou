@@ -174,7 +174,7 @@ pub(super) async fn serve(
 ) -> io::Result<()> {
     let (rx, tx) = timeout(
         Duration::from_secs(10),
-        handshake(&mut stream, secret, b"okou-screen-v1"),
+        handshake(&mut stream, secret, b"okou-screen-v2"),
     )
     .await??;
     let (client, host) = tokio::io::duplex(64 * 1024);

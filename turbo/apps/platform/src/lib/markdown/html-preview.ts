@@ -181,6 +181,7 @@ export function createHtmlPreviewTemplate(
   block: HtmlPreviewBlock,
   baseUrl: string,
   replacements: ReadonlyMap<string, string> = new Map(),
+  chatTheme?: "light" | "dark",
 ): HtmlPreviewTemplate {
   const source = block.streaming ? streamingPrefix(block.html) : block.html;
   const clean = DOMPurify.sanitize(source, {
@@ -263,6 +264,11 @@ export function createHtmlPreviewTemplate(
     return css.replaceAll("<", String.raw`\3c `);
   }).join("\n");
   const body = document.body.innerHTML;
+  // A mismatched iframe scheme makes browsers paint an opaque canvas.
+  const scheme = chatTheme ? `html{color-scheme:${chatTheme}}` : "";
+  const colors = chatTheme
+    ? "color:CanvasText;background:transparent"
+    : "color:#202124;background:white";
   const csp =
     "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
   return {
@@ -270,7 +276,7 @@ export function createHtmlPreviewTemplate(
     images: [...images],
     // The first layer's !important rules outrank authored stylesheets, keeping
     // the measured root content-sized so percentages never reach the viewport.
-    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>@layer{html,body,body>main{position:static!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important}}html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:white}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
+    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>@layer{html,body,body>main{position:static!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important}}${scheme}html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;${colors}}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
   };
 }
 

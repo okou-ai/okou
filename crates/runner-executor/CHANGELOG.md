@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.13...runner-executor-v0.32.14) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
 ## [0.32.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.12...runner-executor-v0.32.13) (2026-12-15)
 
 ## [0.32.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.11...runner-executor-v0.32.12) (2026-12-15)

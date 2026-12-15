@@ -35,9 +35,11 @@ import {
 import {
   builtInGenerationRequestWithInternal,
   createImageGenerationJob$,
-  failBuiltInGenerationJob$,
+  failBuiltInGenerationJobWithErrorResponse$,
+  isBuiltInGenerationErrorResponse,
   markBuiltInGenerationRunning$,
   mergeBuiltInGenerationJobInternal$,
+  type BuiltInGenerationErrorResponse,
 } from "../services/built-in-generation.service";
 import { falBuiltInGenerationWebhookUrl } from "../services/built-in-generation-provider-webhooks.service";
 import {
@@ -53,45 +55,11 @@ import { resolveProviderReferenceUrls$ } from "../services/provider-reference-ur
 const L = logger("ImageGeneration");
 const imageBody$ = bodyResultOf(imageIoGenerateContract.post);
 
-interface GenerationError {
-  readonly message: string;
-  readonly code: string;
-}
-
-interface GenerationErrorResponse {
-  readonly status: number;
-  readonly body: {
-    readonly error: GenerationError;
-  };
-}
-
 interface ImageJobArgs {
   readonly generationId: string;
   readonly orgId: string;
   readonly userId: string;
   readonly options: ImageOptions;
-}
-
-function isGenerationError(value: unknown): value is GenerationError {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "message" in value &&
-    "code" in value
-  );
-}
-
-function isErrorResponse(value: unknown): value is GenerationErrorResponse {
-  if (typeof value !== "object" || value === null || !("body" in value)) {
-    return false;
-  }
-  const body = value.body;
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    "error" in body &&
-    isGenerationError(body.error)
-  );
 }
 
 function imageRequestRecord(options: ImageOptions): Record<string, unknown> {
@@ -169,30 +137,30 @@ const submitImageProviderWebhookJob$ = command(
     { set },
     args: ImageJobArgs,
     signal: AbortSignal,
-  ): Promise<GenerationErrorResponse | null> => {
+  ): Promise<BuiltInGenerationErrorResponse | null> => {
     await set(markBuiltInGenerationRunning$, args.generationId, signal);
 
     const falKey = env("FAL_KEY");
     if (!falKey) {
-      const errorResponse = serviceUnavailable(
-        "Fal image generation is not configured",
-        "NOT_CONFIGURED",
-      );
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.generationId, error: errorResponse.body.error },
+      return await set(
+        failBuiltInGenerationJobWithErrorResponse$,
+        {
+          generationId: args.generationId,
+          errorResponse: serviceUnavailable(
+            "Fal image generation is not configured",
+            "NOT_CONFIGURED",
+          ),
+        },
         signal,
       );
-      return errorResponse;
     }
     const references = await set(resolveImageProviderReferences$, args, signal);
     if ("status" in references) {
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.generationId, error: references.body.error },
+      return await set(
+        failBuiltInGenerationJobWithErrorResponse$,
+        { generationId: args.generationId, errorResponse: references },
         signal,
       );
-      return references;
     }
     const handle = await submitFalImageQueueGeneration(
       args.options,
@@ -202,13 +170,12 @@ const submitImageProviderWebhookJob$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (isErrorResponse(handle)) {
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.generationId, error: handle.body.error },
+    if (isBuiltInGenerationErrorResponse(handle)) {
+      return await set(
+        failBuiltInGenerationJobWithErrorResponse$,
+        { generationId: args.generationId, errorResponse: handle },
         signal,
       );
-      return handle;
     }
     await set(
       mergeBuiltInGenerationJobInternal$,
@@ -233,38 +200,11 @@ const startImageProviderJob$ = command(
     { set },
     args: ImageJobArgs,
     signal: AbortSignal,
-  ): Promise<GenerationErrorResponse | null> => {
+  ): Promise<BuiltInGenerationErrorResponse | null> => {
     if (args.options.provider === "openai") {
       return await set(submitOpenAiImageJob$, args.generationId, signal);
     }
     return await set(submitImageProviderWebhookJob$, args, signal);
-  },
-);
-
-const checkImageModelPlan$ = command(
-  async (
-    { set },
-    { orgId }: { readonly orgId: string },
-    model: ImageOptions["model"],
-    signal: AbortSignal,
-  ) => {
-    if (!isExpandedImageModel(model)) {
-      return;
-    }
-    if (isImageModelRestrictedForPlan(model, null)) {
-      const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
-      if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
-        return {
-          status: 403 as const,
-          body: {
-            error: {
-              code: "FORBIDDEN",
-              message: "This image model requires a paid plan.",
-            },
-          },
-        };
-      }
-    }
   },
 );
 
@@ -313,24 +253,46 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       ? await get(userModelPreference({ orgId, userId }))
       : null;
   signal.throwIfAborted();
+  let cachedPlanKey: string | null | undefined;
+  const resolvePlanKey = async () => {
+    if (cachedPlanKey === undefined) {
+      const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
+      cachedPlanKey = plan?.planKey ?? null;
+    }
+    return cachedPlanKey;
+  };
   let model =
     runImageModel ??
     preference?.selectedExpandedImageModel ??
     preference?.selectedImageModel ??
     DEFAULT_IMAGE_MODEL;
-  if (isImageModelRestrictedForPlan(model, null)) {
-    const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
-    if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
-      model = DEFAULT_IMAGE_MODEL;
-    }
+  if (
+    isImageModelRestrictedForPlan(model, null) &&
+    isImageModelRestrictedForPlan(model, await resolvePlanKey())
+  ) {
+    model = DEFAULT_IMAGE_MODEL;
   }
   const options = parseImageOptions(bodyResult.data, { model });
   if ("status" in options) {
     return options;
   }
 
-  const denied = await set(checkImageModelPlan$, auth, options.model, signal);
-  return denied ?? { auth, runId, options };
+  if (
+    isExpandedImageModel(options.model) &&
+    isImageModelRestrictedForPlan(options.model, null) &&
+    isImageModelRestrictedForPlan(options.model, await resolvePlanKey())
+  ) {
+    return {
+      status: 403 as const,
+      body: {
+        error: {
+          code: "FORBIDDEN",
+          message: "This image model requires a paid plan.",
+        },
+      },
+    };
+  }
+  return { auth, runId, options };
 });
 
 const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -453,22 +415,18 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const imageWriteAuth = {
+  requireOrganization: true,
+  requiredCapability: "file:write",
+} as const;
+
 export const imageIoGenerateRoutes: readonly RouteEntry[] = [
   {
     route: imageIoGenerateContract.postPrivate,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "file:write" },
-      postImageInner$,
-    ),
+    handler: authRoute(imageWriteAuth, postImageInner$),
   },
   {
     route: imageIoGenerateContract.post,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "file:write",
-      },
-      postImageInner$,
-    ),
+    handler: authRoute(imageWriteAuth, postImageInner$),
   },
 ];

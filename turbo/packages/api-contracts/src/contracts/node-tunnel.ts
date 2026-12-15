@@ -17,7 +17,7 @@ import { apiErrorSchema } from "./errors";
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
-export const NODE_SCREEN_CAPABILITY = "node.screen.v1";
+export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
 export const NODE_TRICKLE_CAPABILITY = "node.webrtc.trickle.v1";

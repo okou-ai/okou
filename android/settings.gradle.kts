@@ -22,6 +22,8 @@ rootProject.name = "OkouAndroid"
 
 include(":app")
 
+include(":checks")
+
 include(":core:database")
 
 include(":core:api")

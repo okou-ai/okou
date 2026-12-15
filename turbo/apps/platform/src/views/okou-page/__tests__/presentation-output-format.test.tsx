@@ -1,3 +1,4 @@
+import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -314,7 +315,10 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
   });
   let draftUserMessage: ComposerDraftRequest["draftUserMessage"] = null;
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, { draftUserMessage, draftAttachments: null });
+    return respond(200, {
+      draftUserMessage: readStoredDraftMessage(draftUserMessage),
+      draftAttachments: null,
+    });
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     draftUserMessage = body.draftUserMessage;

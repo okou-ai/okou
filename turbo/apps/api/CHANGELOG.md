@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.48.0](https://github.com/okou-ai/okou/compare/api-v3.47.0...api-v3.48.0) (2026-12-15)
+
+
+### Features
+
+* limit audit history to three recent events outside team plans ([#56569](https://github.com/okou-ai/okou/issues/56569)) ([cd24ee1](https://github.com/okou-ai/okou/commit/cd24ee123087bb67d26b098b1077eff1007a269b))
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Refactoring
+
+* **api:** consolidate chat event and run lifecycle pipelines ([#56564](https://github.com/okou-ai/okou/issues/56564)) ([8378eba](https://github.com/okou-ai/okou/commit/8378eba09d3cde9ab2210b12654a40c5bbdcadfe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/db bumped to 3.22.7
+    * @okouai/pi-agent-runtime bumped to 1.55.31
+
 ## [3.47.0](https://github.com/okou-ai/okou/compare/api-v3.46.0...api-v3.47.0) (2026-12-15)
 
 
