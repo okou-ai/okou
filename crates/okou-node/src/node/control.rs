@@ -71,6 +71,10 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
+    #[cfg(target_os = "macos")]
+    let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
+        .map(tokio_util::task::AbortOnDropHandle::new)
+        .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
     let ready = serde_json::json!({
         "type": "ready",
         "trickle": true,

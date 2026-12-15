@@ -168,6 +168,58 @@ For configuration management, `install --no-start` writes the definition
 without contacting a service manager to start the node. When using a custom
 config path, configure the service environment explicitly.
 
+### Check and repair a node
+
+Run `okou-node doctor` for read-only diagnostics. It checks the credential
+file, enrollment, running identity and connection before asking the running
+host about its desktop session over a same-user Unix socket. A terminal's
+privacy permissions can differ from those of a user service. A stopped or
+older service cannot provide a live permission report.
+
+`okou-node doctor --fix` can restrict a private config file to mode 0600
+and start a failed, enabled user unit. It never logs in, replaces a running
+instance, grants access, installs system packages or changes the sharing
+policy. Repeat the command to check the result. Exit status 0 means all
+applicable checks passed, 1 means action is needed, and 2 means the check
+could not finish. A headless Linux node can pass without a desktop. With a
+display, checks cover the service's X11 or Wayland environment, video
+dependencies and optional agent-desktop integration. The Wayland portal
+can still require approval at connection time.
+
+Both `okou-node run` and the installed macOS service use the signed
+**Okou Node.app** in release builds. This includes older launch agents
+that invoke plain `run`. The app provides screen and agent-desktop helpers.
+The CLI updater stays outside the signed application. Updated helpers
+take effect at the next service start. Full Desktop installations continue
+using **Okou.app**. When both hosts are active, doctor reports each independently.
+
+Install outside temporary folders. On macOS the standalone host registers
+its bundle with Launch Services. Before offering the permission guide,
+doctor checks that macOS resolves the bundle ID to the running copy.
+If the path differs, check for duplicate installs. Run `doctor --fix` to
+refresh registration. Ad hoc test builds have separate privacy identities
+and require their own grants.
+
+During interactive installation, review the macOS permission guide on
+the logged-in desktop. Accessibility enables GUI control. Screen Recording
+enables screenshots and capture. Remote Desktop requires both. Current
+sharing recipients can access the desktop subject to the existing access
+policy. After SSH or unattended setup, run `okou-node doctor --fix` locally
+as the same user. Select the application identified by the running host
+in **System Settings → Privacy & Security**. If the recording pane has
+two sections, enable the app in the upper **Screen & System Audio Recording**
+section. **System Audio Recording Only** cannot capture the screen.
+Return to the terminal to
+recheck. Allow up to 15 seconds for capability changes to propagate.
+
+A locked session limits GUI automation. Locking alone does not revoke
+screen capture. Unlock locally before resuming automation. The diagnostic
+probe never captures a frame or sends input. To check reconnect behavior,
+connect in Web Desktop while logged in, lock locally, disconnect and open a
+new session. Verify fresh frames, then unlock locally and check pointer,
+keyboard and automation in a disposable window. Startup disk unlock and
+the first login after boot are outside this workflow.
+
 ### Troubleshooting
 
 If startup or connection verification fails, inspect the service logs and

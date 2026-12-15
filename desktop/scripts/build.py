@@ -19,14 +19,10 @@ from debug_symbols import verify_symbols
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
 AGENT_DESKTOP_VERSION = "1.4.0"
-AGENT_DESKTOP_ARCHIVE = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-aarch64-apple-darwin.tar.gz"
-AGENT_DESKTOP_URL = (
-    "https://github.com/vercel-labs/agent-desktop/releases/download/"
-    f"v{AGENT_DESKTOP_VERSION}/{AGENT_DESKTOP_ARCHIVE}"
-)
-AGENT_DESKTOP_SHA256 = (
-    "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
-)
+AGENT_DESKTOP_SHA256 = {
+    "aarch64": "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2",
+    "x86_64": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
+}
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
 RIPGREP_VERSION = "14.1.1"
 RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
@@ -53,22 +49,28 @@ def verify_sha256(path, expected):
         )
 
 
-def resolve_agent_desktop_archive():
+def resolve_agent_desktop_archive(arch):
+    digest = AGENT_DESKTOP_SHA256[arch]
+    filename = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-{arch}-apple-darwin.tar.gz"
+    url = (
+        "https://github.com/vercel-labs/agent-desktop/releases/download/"
+        f"v{AGENT_DESKTOP_VERSION}/{filename}"
+    )
     override = os.environ.get("OKOU_AGENT_DESKTOP_ARCHIVE")
     if override:
         archive = Path(override)
-        verify_sha256(archive, AGENT_DESKTOP_SHA256)
+        verify_sha256(archive, digest)
         return archive
     cache_dir = ROOT / ".cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / AGENT_DESKTOP_ARCHIVE
+    archive = cache_dir / filename
     if archive.is_file():
         try:
-            verify_sha256(archive, AGENT_DESKTOP_SHA256)
+            verify_sha256(archive, digest)
             return archive
         except ValueError:
             archive.unlink()
-    temp = cache_dir / f"{AGENT_DESKTOP_ARCHIVE}.tmp.{os.getpid()}"
+    temp = cache_dir / f"{filename}.tmp.{os.getpid()}"
     try:
         run(
             "curl",
@@ -81,17 +83,17 @@ def resolve_agent_desktop_archive():
             "okou-desktop-build",
             "-o",
             temp,
-            AGENT_DESKTOP_URL,
+            url,
         )
-        verify_sha256(temp, AGENT_DESKTOP_SHA256)
+        verify_sha256(temp, digest)
         temp.replace(archive)
     finally:
         temp.unlink(missing_ok=True)
     return archive
 
 
-def stage_agent_desktop(app):
-    archive_path = resolve_agent_desktop_archive()
+def stage_agent_desktop(app, arch="aarch64"):
+    archive_path = resolve_agent_desktop_archive(arch)
     helpers_dir = app / "Contents/Helpers"
     helpers_dir.mkdir(parents=True, exist_ok=True)
     run("chmod", "755", helpers_dir)
@@ -220,6 +222,15 @@ def stage_okou_node(app):
     run("chmod", "755", destination)
 
 
+def build_screen(app, arch):
+    run(
+        "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
+        "-target", f"{arch}-apple-macos14.0",
+        *sorted((ROOT / "ScreenHelper").glob("*.swift")),
+        "-o", app / "Contents/Helpers/okou-screen",
+    )
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -270,12 +281,7 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
-    run(
-        "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
-        "-target", "arm64-apple-macos14.0",
-        *sorted((ROOT / "ScreenHelper").glob("*.swift")),
-        "-o", app / "Contents/Helpers/okou-screen",
-    )
+    build_screen(app, "arm64")
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)

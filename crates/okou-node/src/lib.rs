@@ -3,6 +3,7 @@ pub use activity_log::configure as configure_activity_log;
 pub mod api;
 pub mod config;
 pub mod directories;
+pub mod doctor;
 #[cfg(target_os = "macos")]
 pub mod exception_ports;
 pub mod instance;

@@ -1259,7 +1259,8 @@ jobs:
     needs: [release-please]
     if: ${{ needs.release-please.outputs.releases_created == 'true' && needs.release-please.outputs.okou_node_release_created == 'true' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    environment: ${{ matrix.environment }}
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
@@ -1273,9 +1274,11 @@ jobs:
             target: aarch64-unknown-linux-musl
             smoke_test: true
           - os: macos-15
+            environment: production
             target: aarch64-apple-darwin
             smoke_test: true
           - os: macos-15
+            environment: production
             target: x86_64-apple-darwin
             smoke_test: false
     steps:
@@ -1304,6 +1307,26 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
+
+      - name: Sign and notarize the standalone Node application
+        if: runner.os == 'macOS'
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          OKOU_DESKTOP_NOTARIZE_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          OKOU_DESKTOP_NOTARIZE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: bash .github/scripts/release/sign-node-app.sh
+
+      - name: Embed the verified service bundle in the macOS CLI
+        if: runner.os == 'macOS'
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          OKOU_NODE_APP_ZIP: ${{ runner.temp }}/node.zip
+        run: cargo build --release --locked --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
 
       - name: Smoke test native binary
         if: ${{ matrix.smoke_test }}

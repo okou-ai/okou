@@ -99,7 +99,14 @@ impl Worker {
         let (socket, child_socket) = Socket::pair()?;
         socket.set_nonblocking(true)?;
         let mut io = UnixStream::from_std(socket)?;
-        let mut child = Command::new(path)
+        let mut command = Command::new(path);
+        // A hot-swapped worker runs outside the signed application. Keep
+        // its exec PATH on the resident host's helpers until restart.
+        #[cfg(target_os = "macos")]
+        if let Ok(dir) = crate::doctor::mac::helpers() {
+            command.env("OKOU_NODE_WORKER_HELPERS", dir);
+        }
+        let mut child = command
             .arg("worker")
             .stdin(Stdio::from(OwnedFd::from(child_socket)))
             .stdout(Stdio::null())
