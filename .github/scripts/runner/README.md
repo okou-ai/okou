@@ -132,6 +132,23 @@ and covers every change already published under that lock. A failed reload or
 interrupted publisher leaves work pending. Before startup, the Stripe worker
 checks that the manager loaded the expected fragment and reports it current.
 
+## Image readiness after reopening a PR
+
+Crates and Turbo use `wait-runner-image.sh` to resolve a manifest for the
+target triple, event merge SHA and PR namespace. GitHub can retain the
+artifact after closed-PR cleanup retires its host files. The PR ownership
+check reads the latest reopening from the timeline. When one exists, the
+waiter accepts only Runner Image runs created since that reopening for the
+same PR head repository, branch and SHA. An explicit PR association must
+include the requested PR. A rerun keeps its original creation time.
+
+The target can start as soon as its producer publishes the validated
+manifest, even while another architecture is building. A new reopening
+during download or failure handling restarts selection within the original
+deadline. Consumer retries can reuse a publication from the same open
+interval. Pushes, merge groups and PRs without reopenings retain the
+artifact-first lookup.
+
 ## Image operation recovery
 
 `python3 runner-image-operation.py claim|cancel HOST`,
