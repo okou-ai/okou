@@ -56,7 +56,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
-import androidx.navigation3.scene.LocalEntriesToExcludeFromCurrentScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneDecoratorStrategy
 import androidx.navigation3.scene.SceneDecoratorStrategyScope
@@ -630,25 +629,6 @@ internal fun <T : Any> OkouNavDisplay(
         )
 
     val overlayScenes = sceneState.overlayScenes
-    val overlayEntryKeys =
-        if (overlayScenes.isEmpty()) {
-            emptySet()
-        } else {
-            overlayScenes.flatMapTo(mutableSetOf()) { scene ->
-                scene.entries.map { it.contentKey }
-            }
-        }
-    val activeEntryKeys =
-        if (renderKeys.size <= 1) {
-            emptySet()
-        } else {
-            buildSet {
-                addAll(overlayEntryKeys)
-                for (entry in currentScene.entries) {
-                    add(entry.contentKey)
-                }
-            }
-        }
 
     CompositionLocalProvider(LocalOkouNavRenderState provides renderState) {
         Box(
@@ -682,17 +662,13 @@ internal fun <T : Any> OkouNavDisplay(
                     ) {
                         val scene = scenes[sceneKey]
                         if (!isHeldGhost && scene != null) {
-                            val excludedKeys = if (isActive) overlayEntryKeys else activeEntryKeys
                             sceneTransition.AnimatedVisibility(
                                 visible = { it == sceneKey },
                                 modifier = Modifier.fillMaxSize(),
                                 enter = transitionSegment.transform.targetContentEnter,
                                 exit = transitionSegment.transform.initialContentExit,
                             ) {
-                                CompositionLocalProvider(
-                                    LocalEntriesToExcludeFromCurrentScene provides excludedKeys,
-                                    content = scene.content,
-                                )
+                                scene.content()
                             }
                         }
                         if (!isActive && (exitOnTop || isHeldGhost)) {
