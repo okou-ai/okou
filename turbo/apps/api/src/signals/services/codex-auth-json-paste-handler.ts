@@ -53,7 +53,7 @@ function codexSecretValues(parsed: ParsedCodexAuthJson) {
   };
 }
 
-const importCodexEphemeral$ = command(
+const importCodexAccount$ = command(
   async (
     { set },
     args: {
@@ -64,99 +64,37 @@ const importCodexEphemeral$ = command(
     signal: AbortSignal,
   ) => {
     const { input, parsed, invalidateExpiry } = args;
-    const upserted = await set(
-      upsertPersonalModelProviderAccount$,
-      {
-        orgId: input.orgId,
-        userId: input.userId,
-        type: "codex-oauth-token",
-        mode: input.mode,
-        authSession: input.authSession,
-        featureSwitchContext: input.featureSwitchContext,
-        authMethod: "auth_json",
-        secretValues: codexSecretValues(parsed),
-        metadata: {
-          externalAccountId: parsed.accountId,
-          accountEmail: extractCodexAccountEmailFromIdToken(parsed.idToken),
-          tokenExpiresAt: parsed.tokenExpiresAt,
-          workspaceName: parsed.workspaceName,
-          planType: parsed.planType,
-        },
-      },
-      signal,
-    ).finally(invalidateExpiry);
-    signal.throwIfAborted();
-    if ("status" in upserted) {
-      if (!input.authSession) {
-        throw new Error(upserted.body.error.message);
-      }
-      return upserted;
-    }
-    const refreshed = await settle(
-      set(
-        refreshPersonalModelProviderSubscriptionUsage$,
-        {
-          orgId: input.orgId,
-          userId: input.userId,
-          accountId: upserted.provider.id,
-          forceRefresh: false,
-          featureSwitchContext: input.featureSwitchContext,
-        },
+    const useEphemeral = isFeatureEnabled(
+      FeatureSwitchKey.EphemeralSubscriptionUsage,
+      input.featureSwitchContext,
+    );
+    let usageMetadata: Awaited<
+      ReturnType<typeof fetchCodexUsageMetadata>
+    > | null = null;
+    let usageAuthRejected = false;
+    if (!useEphemeral) {
+      const usageResult = await settle(
+        fetchCodexUsageMetadata(
+          {
+            accessToken: parsed.accessToken,
+            accountId: parsed.accountId,
+            idToken: parsed.idToken,
+            readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
+              { orgId: input.orgId, userId: input.userId },
+              "connect",
+            ),
+          },
+          signal,
+        ),
         signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!refreshed.ok) {
-      L.warn("failed to refresh codex subscription usage after bind", {
-        error: refreshed.error,
-        orgId: input.orgId,
-        userId: input.userId,
-        modelProviderAccountId: upserted.provider.id,
-      });
+      );
+      signal.throwIfAborted();
+      usageMetadata = usageResult.ok ? usageResult.value : null;
+      usageAuthRejected =
+        !usageResult.ok &&
+        isCodexUsageRequestError(usageResult.error) &&
+        usageResult.error.status === 401;
     }
-    const refreshedProvider = refreshed.ok
-      ? refreshed.value.modelProviders[0]
-      : undefined;
-    return refreshedProvider
-      ? { ...upserted, provider: refreshedProvider }
-      : upserted;
-  },
-);
-
-const importCodexDirect$ = command(
-  async (
-    { set },
-    args: {
-      readonly input: CodexImport;
-      readonly parsed: ParsedCodexAuthJson;
-      readonly invalidateExpiry: () => void;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { input, parsed, invalidateExpiry } = args;
-    const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-      { orgId: input.orgId, userId: input.userId },
-      "connect",
-    );
-    const usageResult = await settle(
-      fetchCodexUsageMetadata(
-        {
-          accessToken: parsed.accessToken,
-          accountId: parsed.accountId,
-          idToken: parsed.idToken,
-          readResetCreditExpiry,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    const usageMetadata = usageResult.ok ? usageResult.value : null;
-    const usageAuthRejected =
-      !usageResult.ok &&
-      isCodexUsageRequestError(usageResult.error) &&
-      usageResult.error.status === 401;
 
     const upserted = await set(
       upsertPersonalModelProviderAccount$,
@@ -194,10 +132,44 @@ const importCodexDirect$ = command(
       signal,
     ).finally(invalidateExpiry);
     signal.throwIfAborted();
-    if ("status" in upserted && !input.authSession) {
-      throw new Error(upserted.body.error.message);
+    if ("status" in upserted) {
+      if (!input.authSession) {
+        throw new Error(upserted.body.error.message);
+      }
+      return upserted;
     }
-    return upserted;
+    if (!useEphemeral) {
+      return upserted;
+    }
+    const refreshed = await settle(
+      set(
+        refreshPersonalModelProviderSubscriptionUsage$,
+        {
+          orgId: input.orgId,
+          userId: input.userId,
+          accountId: upserted.provider.id,
+          forceRefresh: false,
+          featureSwitchContext: input.featureSwitchContext,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!refreshed.ok) {
+      L.warn("failed to refresh codex subscription usage after bind", {
+        error: refreshed.error,
+        orgId: input.orgId,
+        userId: input.userId,
+        modelProviderAccountId: upserted.provider.id,
+      });
+    }
+    const refreshedProvider = refreshed.ok
+      ? refreshed.value.modelProviders[0]
+      : undefined;
+    return refreshedProvider
+      ? { ...upserted, provider: refreshedProvider }
+      : upserted;
   },
 );
 
@@ -215,14 +187,8 @@ export const importCodexAuthJson$ = command(
           });
         };
         invalidateExpiry();
-        const commandToRun = isFeatureEnabled(
-          FeatureSwitchKey.EphemeralSubscriptionUsage,
-          args.featureSwitchContext,
-        )
-          ? importCodexEphemeral$
-          : importCodexDirect$;
         return await set(
-          commandToRun,
+          importCodexAccount$,
           { input: args, parsed, invalidateExpiry },
           signal,
         );

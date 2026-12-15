@@ -13,11 +13,10 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import { prepareAutomationDisabledFeedEvent$ } from "./automation-disabled-feed-event.service";
 import {
-  automationDisabledFeedEventInsertSql,
-  automationDisableTransitionColumns,
-} from "./automation-disabled-feed-event-sql";
+  commitAutomationDisableTransition$,
+  prepareAutomationDisabledFeedEvent$,
+} from "./automation-disabled-feed-event.service";
 import { settleMorningBriefSchedulePreRunFailure$ } from "./legacy-morning-brief-settlement.service";
 import { calculateNextRun } from "./time-automation";
 import { scheduleFailurePauseValues } from "./workflow-schedule-failure-policy";
@@ -137,41 +136,26 @@ const recordSelectedMorningBriefPreRunFailure$ = command(
               signal,
             )
           : null;
-        const transition = db.$with("automation_disable_transition").as(
-          db
-            .update(workflowAutomations)
-            .set({
+        const updated = await set(
+          commitAutomationDisableTransition$,
+          {
+            values: {
               consecutiveFailures: sql`${workflowAutomations.consecutiveFailures} + ${failure.isCreditError ? 0 : 1}`,
               ...(shouldDisable ? { enabled: false } : {}),
               nextRunAt,
               updatedAt: failureTime,
-            })
-            .where(
-              and(
-                eq(workflowAutomations.id, current.id),
-                sql`${workflowAutomations}.xmin::text = ${current.rowVersion}`,
-              ),
-            )
-            .returning(automationDisableTransitionColumns()),
-        );
-        const notice = db
-          .$with("automation_disable_feed_event", {})
-          .as(
-            automationDisabledFeedEventInsertSql(
-              feedEvent,
-              sql.identifier("automation_disable_transition"),
+            },
+            where: and(
+              eq(workflowAutomations.id, current.id),
+              sql`${workflowAutomations}.xmin::text = ${current.rowVersion}`,
             ),
-          );
-        const [updated] = await db
-          .with(transition, notice)
-          .select({
-            consecutiveFailures: transition.consecutiveFailures,
-          })
-          .from(transition);
+            feedEvent,
+          },
+          signal,
+        );
         if (!updated) {
           throw new StalePreRunFailure();
         }
-        signal.throwIfAborted();
         if (feedEvent && shouldDisable) {
           await publishAgentSuggestionsChangedSafely(feedEvent);
         }
@@ -215,7 +199,6 @@ export const recordPreRunFailure$ = command(
     if (await set(recordSelectedMorningBriefPreRunFailure$, args, signal)) {
       return;
     }
-    const db = set(writeDb$);
     const failureTime = nowDate();
     const increment = failure.isCreditError ? 0 : 1;
     const threshold = sql`${workflowAutomations.consecutiveFailures} + ${increment} >= ${MAX_CONSECUTIVE_FAILURES}`;
@@ -228,53 +211,37 @@ export const recordPreRunFailure$ = command(
           failureTime,
           signal,
         );
-    const transition = db.$with("automation_disable_transition").as(
-      db
-        .update(workflowAutomations)
-        .set({
+    const updated = await set(
+      commitAutomationDisableTransition$,
+      {
+        values: {
           consecutiveFailures: sql`${workflowAutomations.consecutiveFailures} + ${increment}`,
           ...(failure.isCreditError
             ? { nextRunAt }
             : scheduleFailurePauseValues(threshold, nextRunAt)),
           lastRunAt: recurringScheduleClaim?.claimedAt,
           updatedAt: failureTime,
-        })
-        .where(
-          and(
-            eq(workflowAutomations.id, automation.id),
-            eq(workflowAutomations.orgId, automation.orgId),
-            eq(workflowAutomations.ownerUserId, automation.ownerUserId),
-            eq(workflowAutomations.workflowId, automation.workflowId),
-            sql`${workflowAutomations.scheduleType} IS NOT DISTINCT FROM ${automation.scheduleType}`,
-            automation.scheduleType === "once"
-              ? undefined
-              : eq(workflowAutomations.enabled, true),
-            stillDueAt
-              ? eq(workflowAutomations.nextRunAt, stillDueAt)
-              : undefined,
-            workflowAutomationSnapshotCondition(
-              recurringScheduleClaim?.automationSnapshot,
-            ),
+        },
+        where: and(
+          eq(workflowAutomations.id, automation.id),
+          eq(workflowAutomations.orgId, automation.orgId),
+          eq(workflowAutomations.ownerUserId, automation.ownerUserId),
+          eq(workflowAutomations.workflowId, automation.workflowId),
+          sql`${workflowAutomations.scheduleType} IS NOT DISTINCT FROM ${automation.scheduleType}`,
+          automation.scheduleType === "once"
+            ? undefined
+            : eq(workflowAutomations.enabled, true),
+          stillDueAt
+            ? eq(workflowAutomations.nextRunAt, stillDueAt)
+            : undefined,
+          workflowAutomationSnapshotCondition(
+            recurringScheduleClaim?.automationSnapshot,
           ),
-        )
-        .returning(automationDisableTransitionColumns()),
-    );
-    const notice = db
-      .$with("automation_disable_feed_event", {})
-      .as(
-        automationDisabledFeedEventInsertSql(
-          feedEvent,
-          sql.identifier("automation_disable_transition"),
         ),
-      );
-    const [updated] = await db
-      .with(transition, notice)
-      .select({
-        consecutiveFailures: transition.consecutiveFailures,
-        enabled: transition.enabled,
-      })
-      .from(transition);
-    signal.throwIfAborted();
+        feedEvent,
+      },
+      signal,
+    );
     if (
       !failure.isCreditError &&
       updated &&
@@ -335,10 +302,20 @@ export const settleRejectedAutomationInput$ = command(
     if (args.contextId === null) {
       return;
     }
-    const db = set(writeDb$);
-    const [context] = await db
-      .select({ automationId: chatAutomationContext.automationId })
+    const [target] = await set(writeDb$)
+      .select({
+        automation: workflowAutomationColumns(),
+        claimId: morningBriefScheduleClaims.id,
+      })
       .from(chatAutomationContext)
+      .innerJoin(
+        workflowAutomations,
+        eq(workflowAutomations.id, chatAutomationContext.automationId),
+      )
+      .leftJoin(
+        morningBriefScheduleClaims,
+        eq(morningBriefScheduleClaims.queueEventId, args.queueEventId),
+      )
       .where(
         and(
           eq(chatAutomationContext.id, args.contextId),
@@ -347,36 +324,25 @@ export const settleRejectedAutomationInput$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!context) {
-      return;
-    }
-    const [automation] = await db
-      .select(workflowAutomationColumns())
-      .from(workflowAutomations)
-      .where(eq(workflowAutomations.id, context.automationId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!automation) {
+    if (!target) {
       return;
     }
     const failure = {
       message: `${args.error.code}: ${args.error.message}`,
       isCreditError: args.error.code === "INSUFFICIENT_CREDITS",
     };
-    const [claim] = await db
-      .select({ id: morningBriefScheduleClaims.id })
-      .from(morningBriefScheduleClaims)
-      .where(eq(morningBriefScheduleClaims.queueEventId, args.queueEventId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (claim) {
+    if (target.claimId) {
       await set(
         settleJournaledSchedulePreRunFailure$,
-        { automation, claimId: claim.id, failure },
+        { automation: target.automation, claimId: target.claimId, failure },
         signal,
       );
     } else {
-      await set(recordPreRunFailure$, { automation, failure }, signal);
+      await set(
+        recordPreRunFailure$,
+        { automation: target.automation, failure },
+        signal,
+      );
     }
   },
 );

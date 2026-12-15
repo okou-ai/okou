@@ -59,7 +59,10 @@ import {
 import { clerk$, createClerkReadContext } from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
 import { db$, type ReadonlyDb } from "../external/db";
-import { rawChatEventRowFromDbRow } from "./chat-event-row-read.service";
+import {
+  chatEventRowSelection,
+  rawChatEventRowFromDbRow,
+} from "./chat-event-row-read.service";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import {
   discordExportKindSchema,
@@ -337,36 +340,9 @@ const collectThread$ = command(
     // these source facts coherent; durable snapshot pinning happens later.
     const [result] = await db
       .select({
-        thread: {
-          id: threadRoot.id,
-          userId: threadRoot.userId,
-          title: threadRoot.title,
-          orgId: threadRoot.orgId,
-          sourceScheduleRunId: threadRoot.sourceScheduleRunId,
-          createdAt: threadRoot.createdAt,
-          updatedAt: threadRoot.updatedAt,
-          lastMessageAt: threadRoot.lastMessageAt,
-          lastReadAt: threadRoot.lastReadAt,
-          pinnedAt: threadRoot.pinnedAt,
-          pinOrder: threadRoot.pinOrder,
-          archived: threadRoot.archived,
-          renamedAt: threadRoot.renamedAt,
-          selectedModel: threadRoot.selectedModel,
-          modelSettings: threadRoot.modelSettings,
-          codexServiceTier: threadRoot.codexServiceTier,
-        },
-        draft: {
-          draftUserMessage: draft.draftUserMessage,
-          draftAttachments: draft.draftAttachments,
-        },
-        head: {
-          lastSeqId: head.lastSeqId,
-          lastEventId: head.lastEventId,
-          terminalSeqId: head.terminalSeqId,
-          terminalEventId: head.terminalEventId,
-          archiveSchemaVersion: head.archiveSchemaVersion,
-          objectKey: head.objectKey,
-        },
+        thread: { ...threadRoot._.selectedFields },
+        draft: { ...draft._.selectedFields },
+        head: { ...head._.selectedFields },
         lastEvent: { seqId: lastEvent.seqId },
       })
       .from(threadRoot)
@@ -498,21 +474,7 @@ const messageSnapshotFields = Object.freeze({
   archiveSchemaVersion: chatEventSnapshots.archiveSchemaVersion,
   objectKey: chatEventSnapshots.objectKey,
 });
-const messageEventFields = Object.freeze({
-  id: chatEvents.id,
-  chatThreadId: chatEvents.chatThreadId,
-  runId: chatEvents.runId,
-  revokesEventId: chatEvents.revokesEventId,
-  eventType: chatEvents.eventType,
-  payload: chatEvents.payload,
-  failureReason: chatEvents.failureReason,
-  contextType: chatEvents.contextType,
-  contextId: chatEvents.contextId,
-  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-  runEventId: chatEvents.runEventId,
-  seqId: chatEvents.seqId,
-  createdAt: chatEvents.createdAt,
-});
+const messageEventFields = chatEventRowSelection();
 
 function messageSqlWindow(
   current: NonNullable<SourceCheckpoint["thread"]>,
