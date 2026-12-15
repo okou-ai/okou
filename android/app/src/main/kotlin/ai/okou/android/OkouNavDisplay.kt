@@ -7,12 +7,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +92,15 @@ private fun <T : Any> Modifier.okouNavActiveLayer(
     }
 }
 
+// Local function references (such as `::back`) compare equal across recompositions even when
+// captured locals change, so rememberUpdatedState's structural equality would drop updates.
+@Composable
+private fun <T> rememberReferentiallyUpdatedState(newValue: T): State<T> {
+    val state = remember { mutableStateOf(newValue, referentialEqualityPolicy()) }
+    state.value = newValue
+    return state
+}
+
 @Composable
 internal fun <T : Any> OkouNavDisplay(
     backStack: List<T>,
@@ -108,9 +118,8 @@ internal fun <T : Any> OkouNavDisplay(
 ) {
     require(backStack.isNotEmpty()) { "OkouNavDisplay backStack cannot be empty" }
 
-    val latestContent by rememberUpdatedState(content)
-    val latestTransition by rememberUpdatedState(transition)
-    val latestOnBack by rememberUpdatedState(onBack)
+    val latestContent by rememberReferentiallyUpdatedState(content)
+    val latestOnBack by rememberReferentiallyUpdatedState(onBack)
 
     // rememberSceneState wraps entries with BackStackAwareLifecycleNavEntryDecorator, whose
     // rememberLifecycleOwner starts at INITIALIZED until a LaunchedEffect runs. Restore the
@@ -169,7 +178,7 @@ internal fun <T : Any> OkouNavDisplay(
                 fadeOnly =
                     currentRoute != null &&
                         previousRoute != null &&
-                        latestTransition(currentRoute, previousRoute)?.motion ==
+                        transition(currentRoute, previousRoute)?.motion ==
                             WorkspacePageMotion.FadeThrough,
             )
         } else {
@@ -193,7 +202,7 @@ internal fun <T : Any> OkouNavDisplay(
                 val fromRoute = from.route
                 val toRoute = to.route
                 if (fromRoute != null && toRoute != null) {
-                    latestTransition(fromRoute, toRoute)
+                    transition(fromRoute, toRoute)
                 } else {
                     null
                 }

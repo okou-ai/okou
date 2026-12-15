@@ -44,7 +44,7 @@ internal enum class WorkspacePane(val start: Boolean) {
     ImagePreview(false),
 }
 
-internal data class WorkspacePaneBack(val previous: WorkspacePane, val onBack: () -> Unit)
+internal class WorkspacePaneBack(val previous: WorkspacePane, val onBack: () -> Unit)
 
 internal sealed interface WorkspacePaneEntry {
     val pane: WorkspacePane

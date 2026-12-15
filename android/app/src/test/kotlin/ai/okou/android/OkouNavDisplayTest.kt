@@ -15,6 +15,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -508,6 +509,54 @@ internal class OkouNavDisplayTest {
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
         compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun consecutiveBackStepsInvokeUpdatedLocalFunctionReferenceClosure() {
+        var step by mutableIntStateOf(2)
+        val poppedFrom = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                val current = step
+                fun pop() {
+                    poppedFrom += current
+                    step = (current - 1).coerceAtLeast(0)
+                }
+                val stack =
+                    when (current) {
+                        2 -> listOf(1, 2)
+                        1 -> listOf(0, 1)
+                        else -> listOf(0)
+                    }
+                Box(Modifier.size(300.dp, 240.dp)) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        viewport = viewport,
+                        onBack = if (current > 0) ::pop else null,
+                        transition = { from, to ->
+                            WorkspacePageTransition(
+                                if (to > from) WorkspacePageDirection.Push
+                                else WorkspacePageDirection.Pop,
+                            )
+                        },
+                    ) { page ->
+                        Box(Modifier.fillMaxSize().testTag("local-ref-page-$page")) {
+                            Text("Local ref page $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("local-ref-page-2").assertIsDisplayed()
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.onNodeWithTag("local-ref-page-1").assertIsDisplayed()
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.onNodeWithTag("local-ref-page-0").assertIsDisplayed()
+        assertEquals(listOf(2, 1), poppedFrom)
     }
 
     private fun pageBounds(tag: String) =

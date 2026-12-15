@@ -8,15 +8,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 
-internal data class WorkspaceDetailBack(
-    val previous: WorkspaceDetailRoute,
-    val onBack: () -> Unit,
-)
+// Plain classes keep referential equality so updated local function references (such as `::back`)
+// cannot compare equal across recompositions and skip back-handler updates.
+internal class WorkspaceDetailBack(val previous: WorkspaceDetailRoute, val onBack: () -> Unit)
 
-internal data class WorkspaceScreenBack(
-    val previous: WorkspaceScreen,
-    val onBack: () -> Unit,
-)
+internal class WorkspaceScreenBack(val previous: WorkspaceScreen, val onBack: () -> Unit)
 
 internal fun workspaceDetailContent(
     route: WorkspaceDetailRoute,
