@@ -183,6 +183,13 @@ pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
         Request::Inspect
     };
     let mut report = timeout(Duration::from_secs(22), query(path, request)).await??;
+    #[cfg(all(target_os = "macos", bundled_node_app))]
+    if report.guide
+        && path != embedded_path(&home_dir()?)
+        && instance::status(path)?.is_some_and(|state| state.instance == Instance::Service)
+    {
+        mac::check_launch_agent(&mut report).await?;
+    }
     #[cfg(target_os = "linux")]
     if report.headless && linux::session().is_some() {
         report.issue(

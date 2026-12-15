@@ -187,11 +187,19 @@ dependencies and optional agent-desktop integration. The Wayland portal
 can still require approval at connection time.
 
 Both `okou-node run` and the installed macOS service use the signed
-**Okou Node.app** in release builds. This includes older launch agents
-that invoke plain `run`. The app provides screen and agent-desktop helpers.
-The CLI updater stays outside the signed application. Updated helpers
-take effect at the next service start. Full Desktop installations continue
+**Okou Node.app** in release builds. The installed LaunchAgent starts the
+app executable directly so macOS attributes Accessibility and Screen
+Recording to the same app shown in System Settings. On service startup,
+the app verifies the external CLI signature before asking the CLI to
+refresh the bundle and helpers after an update. Full Desktop installations continue
 using **Okou.app**. When both hosts are active, doctor reports each independently.
+
+If doctor reports a LaunchAgent that starts the CLI, rerun `okou-node install`
+with the original options. Reinstalling writes the new definition and leaves
+the live connection intact. Reload the agent locally when idle (for an Aqua
+agent, sign out and back in), then run `okou-node doctor --fix`. A grant
+for the CLI does not transfer to the app. Review both permissions on
+**Okou Node.app**.
 
 Install outside temporary folders. On macOS the standalone host registers
 its bundle with Launch Services. Before offering the permission guide,

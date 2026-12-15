@@ -34,6 +34,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[cfg(all(target_os = "macos", bundled_node_app))]
+    #[command(hide = true)]
+    PrepareApp,
     #[command(hide = true)]
     Worker,
     /// Install the latest verified release or manage background service updates
@@ -139,9 +142,9 @@ fn main() -> ExitCode {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
 
-    #[cfg(all(target_os = "macos", bundled_node_app))]
-    if matches!(cli.command, Command::Run { .. })
-        && let Err(err) = mac_bundle::enter()
+    #[cfg(target_os = "macos")]
+    if let Command::Run { service, .. } = &cli.command
+        && let Err(err) = mac_bundle::start(*service)
     {
         eprintln!("Cannot start signed Okou Node.app: {err}");
         return ExitCode::FAILURE;
@@ -210,6 +213,8 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         } => okou_node::update::command(check, enable, disable)
             .await
             .map_err(|e| e.to_string()),
+        #[cfg(all(target_os = "macos", bundled_node_app))]
+        Command::PrepareApp => mac_bundle::prepare().map(|_| ()).map_err(|e| e.to_string()),
         Command::Worker => okou_node::node::worker::run()
             .await
             .map_err(|e| e.to_string()),
@@ -517,6 +522,9 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
         }
         Some(identity)
     };
+    #[cfg(all(target_os = "macos", bundled_node_app))]
+    let executable = mac_bundle::install_host().map_err(|e| e.to_string())?;
+    #[cfg(not(all(target_os = "macos", bundled_node_app)))]
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
     let service = service_file(&home).map_err(|e| e.to_string())?;
