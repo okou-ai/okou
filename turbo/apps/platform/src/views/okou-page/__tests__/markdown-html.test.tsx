@@ -166,6 +166,9 @@ test("Chat visuals are isolated from navigation and surrounding code examples", 
   });
   expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   const embedded = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(embedded.querySelector("style")).toHaveTextContent(
+    "background:transparent",
+  );
   expect(embedded.body).toHaveTextContent("Report");
   expect(embedded.querySelector("a[href],form,input")).toBeNull();
   expect(frame.srcdoc).not.toContain("alert(42)");

@@ -263,6 +263,7 @@ export function createHtmlPreviewTemplate(
     return css.replaceAll("<", String.raw`\3c `);
   }).join("\n");
   const body = document.body.innerHTML;
+  const background = block.surface === "chat" ? "transparent" : "white";
   const csp =
     "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
   return {
@@ -270,7 +271,7 @@ export function createHtmlPreviewTemplate(
     images: [...images],
     // The first layer's !important rules outrank authored stylesheets, keeping
     // the measured root content-sized so percentages never reach the viewport.
-    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>@layer{html,body,body>main{position:static!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important}}html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:white}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
+    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>@layer{html,body,body>main{position:static!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important}}html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:${background}}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
   };
 }
 
