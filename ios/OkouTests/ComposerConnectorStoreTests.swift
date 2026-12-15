@@ -13,7 +13,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
       if request.url!.path == "/api/remotes/overview" {
         return ChatHTTPResponse(
           body: """
-            {"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}
+            {"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}
             """)
       }
       if matchesChatRequest(request, method: "GET", path: "/api/connector-account-access") {

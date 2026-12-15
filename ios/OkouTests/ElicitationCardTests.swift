@@ -368,7 +368,7 @@ final class ElicitationCardTests: XCTestCase {
         return $0.loseResponse
       }
       if lost { return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Busy"}}"#) }
-      return ChatHTTPResponse(body: #"{"threadId":"\#(thread)"}"#)
+      return ChatHTTPResponse(status: 201, body: #"{"threadId":"\#(thread)"}"#)
     }
     let graph = makeTestWorkspaceGraph()
     let client = fixture.client
