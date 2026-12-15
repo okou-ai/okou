@@ -37,7 +37,6 @@
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "沙箱往返延迟",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "title": "上下文使用率",
@@ -6738,7 +6737,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "通过这些渠道与{{displayName}}协作",
       "title": "{{displayName}}的工作渠道"
     },
     "slack": {

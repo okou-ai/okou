@@ -38,7 +38,6 @@
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latenza sandbox",
     "secondsAgo": "30 s fa",
     "speedHistory": "Velocità di output",
     "title": "Contesto utilizzato",
@@ -6841,7 +6840,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Connettiti con {{displayName}} attraverso questi canali",
       "title": "Dove lavora {{displayName}}"
     },
     "slack": {

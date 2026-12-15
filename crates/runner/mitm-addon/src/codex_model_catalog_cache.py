@@ -315,11 +315,7 @@ def _split_expected_url(original_url: str) -> urllib.parse.SplitResult | None:
     return parsed
 
 
-def _catalog_url(original_url: str) -> str | None:
-    parsed = _split_expected_url(original_url)
-    if parsed is None or parsed.path != _CATALOG_PATH:
-        return None
-    raw_query = parsed.query
+def _canonical_catalog_url(raw_query: str) -> str | None:
     # Bound the allocation used to reconstruct mitmproxy's surrogate-escaped path bytes.
     if (
         len(raw_query) > MAX_CATALOG_QUERY_BYTES
@@ -354,11 +350,6 @@ def _catalog_url(original_url: str) -> str | None:
         return None
     encoded_version = urllib.parse.quote(client_version, safe="")
     return f"https://{_CATALOG_HOST}{_CATALOG_PATH}?{_CLIENT_VERSION_QUERY_NAME}={encoded_version}"
-
-
-def _is_catalog_path(original_url: str) -> bool:
-    parsed = _split_expected_url(original_url)
-    return parsed is not None and parsed.path == _CATALOG_PATH
 
 
 def _is_responses_path(original_url: str) -> bool:
@@ -534,11 +525,11 @@ async def prepare_request(flow: http.HTTPFlow, *, request_end_stream: bool) -> b
     if flow_metadata.firewall_name(flow.metadata) != _FIREWALL_NAME:
         return False
 
-    original_url = flow_metadata.original_url(flow.metadata)
-    if not _is_catalog_path(original_url):
+    parsed = _split_expected_url(flow_metadata.original_url(flow.metadata))
+    if parsed is None or parsed.path != _CATALOG_PATH:
         return False
 
-    canonical_url = _catalog_url(original_url)
+    canonical_url = _canonical_catalog_url(parsed.query)
     if canonical_url is None:
         return _bypass_request(flow, "request_url")
 

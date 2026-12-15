@@ -37,7 +37,6 @@
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latensi sandbox",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
@@ -6738,7 +6737,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Hubungkan dengan {{displayName}} melalui saluran ini",
       "title": "Tempat {{displayName}} bekerja"
     },
     "slack": {

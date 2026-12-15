@@ -42,7 +42,6 @@ describe("isFeatureEnabled", () => {
     },
   );
   it.each([
-    FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
@@ -298,9 +297,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.ChannelAppDownloads].rolloutStage).toBe(
-      "beta",
-    );
+    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
   });
 });
 

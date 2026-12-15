@@ -37,7 +37,6 @@
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
@@ -6769,7 +6768,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Connect with {{displayName}} through these channels",
       "title": "Where {{displayName}} works"
     },
     "slack": {
