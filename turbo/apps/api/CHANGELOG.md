@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.52.0](https://github.com/okou-ai/okou/compare/api-v3.51.0...api-v3.52.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+
+### Bug Fixes
+
+* **api:** keep final replies below late-confirmed follow-ups in shared threads ([#56758](https://github.com/okou-ai/okou/issues/56758)) ([95eda76](https://github.com/okou-ai/okou/commit/95eda765feb705a1926230c223482d821d138341))
+
+
+### Refactoring
+
+* **api,platform:** eliminate dead connector timing, account selection, composer, callback, and hosted site logic ([#56749](https://github.com/okou-ai/okou/issues/56749)) ([862c1f3](https://github.com/okou-ai/okou/commit/862c1f3e6095cf0562199fd9d043173a21a76c5c))
+* eliminate redundant sql queries, banking polling fanout, and dead code ([#56788](https://github.com/okou-ai/okou/issues/56788)) ([44b8745](https://github.com/okou-ai/okou/commit/44b8745be0e7f417067a623c733daa4a1ccb5e19))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.49.0
+    * @okouai/connectors bumped to 3.32.6
+    * @okouai/core bumped to 8.973.0
+    * @okouai/db bumped to 3.24.1
+    * @okouai/pi-agent-runtime bumped to 1.56.0
+
 ## [3.51.0](https://github.com/okou-ai/okou/compare/api-v3.50.0...api-v3.51.0) (2026-12-15)
 
 

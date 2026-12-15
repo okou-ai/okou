@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.128.0...guest-agent-v0.129.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
 ## [0.128.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.127.0...guest-agent-v0.128.0) (2026-12-15)
 
 

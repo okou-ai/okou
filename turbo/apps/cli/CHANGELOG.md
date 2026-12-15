@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.28.0](https://github.com/okou-ai/okou/compare/cli-v11.27.0...cli-v11.28.0) (2026-12-15)
+
+
+### Features
+
+* **cli,pi:** stream live pi subagents over svc:agent ([#56774](https://github.com/okou-ai/okou/issues/56774)) ([690417f](https://github.com/okou-ai/okou/commit/690417fa6c8285a7427c9fb068b5497a380d33f4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.49.0
+    * @okouai/connectors bumped to 3.32.6
+    * @okouai/core bumped to 8.973.0
+    * @okouai/pi-agent-runtime bumped to 1.56.0
+
 ## [11.27.0](https://github.com/okou-ai/okou/compare/cli-v11.26.3...cli-v11.27.0) (2026-12-15)
 
 
