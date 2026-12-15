@@ -146,10 +146,13 @@ internal class BrowserAuthorizationModelTest {
     fun failedFollowupRemainsRetryableWithSameIdempotentId() = runTest {
         val request = ConversationWorkspaceRequest.Browser("token", thread, "Continue")
         val sent = mutableListOf<SendRequestVariant1>()
+        val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        var failRead = false
         var failSend = true
         val service =
             fakeService(
                 read = {
+                    if (failRead) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                     BrowserAuthorizationRequest(
                         id = browserId,
                         chatThreadId = thread,
@@ -167,7 +170,7 @@ internal class BrowserAuthorizationModelTest {
                     return AcceptedInput(thread)
                 }
             }
-        withModel(service = service, composer = composer) { model ->
+        withModel(service = service, composer = composer, invalidations = invalidations) { model ->
             model.activate(request)
             runCurrent()
             assertEquals(
@@ -182,6 +185,15 @@ internal class BrowserAuthorizationModelTest {
                 model.state.value[request],
             )
 
+            failRead = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Authorized, browserId, FollowupState.Failed),
+                model.state.value[request],
+            )
+
+            failRead = false
             failSend = false
             model.allow(request)
             advanceUntilIdle()

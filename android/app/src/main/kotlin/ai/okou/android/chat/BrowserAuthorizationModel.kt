@@ -174,8 +174,11 @@ internal constructor(
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
             } catch (error: ApiFailure) {
                 val fallback =
-                    if (previous?.approval == ApprovalState.ApplyFailed) ApprovalState.ApplyFailed
-                    else ApprovalState.ReadFailed
+                    when (previous?.approval) {
+                        ApprovalState.ApplyFailed -> ApprovalState.ApplyFailed
+                        ApprovalState.Authorized -> ApprovalState.Authorized
+                        else -> ApprovalState.ReadFailed
+                    }
                 fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
             } finally {
                 drainRefresh(request)

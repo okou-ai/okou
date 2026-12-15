@@ -37,77 +37,79 @@ internal fun ConversationCardOverlayHost(
     val overlayState by cards.overlayState.collectAsStateWithLifecycle()
     val target = overlayState.active as? Review ?: return
     key(target) {
-        val visible =
-            when (target) {
-                is Browser -> {
-                    val model = checkNotNull(cards.browserUserActions)
-                    val entry = model.activeEntry(target.request)
-                    val editor = entry?.editor
-                    if (editor != null) {
-                        BrowserUserActionSheet(entry, editor, model)
-                        true
-                    } else {
-                        false
-                    }
+        when (target) {
+            is Browser -> {
+                val model = checkNotNull(cards.browserUserActions)
+                val entry = model.activeEntry(target.request)
+                val editor = entry?.editor
+                if (editor != null) {
+                    BrowserUserActionSheet(entry, editor, model)
+                } else {
+                    CloseConversationOverlay(cards, target)
                 }
-                is Form -> {
-                    val model = checkNotNull(cards.elicitationActions)
-                    val state = model.activeCard(target.request)
-                    val editor = state.editor
-                    if (editor != null) {
-                        ElicitationActionSheet(state.entry, editor, model)
-                        true
-                    } else {
-                        false
-                    }
-                }
-                is Banking -> {
-                    val model = checkNotNull(cards.bankingActions)
-                    val card = model.activeCard(target.key, target.request)
-                    if (card.workspace.disabled) {
-                        false
-                    } else {
-                        val unavailable =
-                            onBrowserUnavailable?.let { report ->
-                                { report(target.request.threadId) }
-                            } ?: LocalConversationBrowserUnavailable.current
-                        CompositionLocalProvider(
-                            LocalConversationBrowserUnavailable provides unavailable,
-                        ) {
-                            BankingAccessSheet(
-                                model,
-                                target.key,
-                                target.request,
-                                card.workspace,
-                                card.followup,
-                            ) {
-                                cards.closeOverlay(target)
-                            }
-                        }
-                        true
-                    }
-                }
-                is Permissions -> PermissionReview(cards, target)
-                is Reset -> ResetConfirmation(cards, target)
             }
-        if (!visible) LaunchedEffect(target) { cards.closeOverlay(target) }
+            is Form -> {
+                val model = checkNotNull(cards.elicitationActions)
+                val state = model.activeCard(target.request)
+                val editor = state.editor
+                if (editor != null) {
+                    ElicitationActionSheet(state.entry, editor, model)
+                } else {
+                    CloseConversationOverlay(cards, target)
+                }
+            }
+            is Banking -> {
+                val model = checkNotNull(cards.bankingActions)
+                val card = model.activeCard(target.key, target.request)
+                if (card.workspace.disabled) {
+                    CloseConversationOverlay(cards, target)
+                } else {
+                    val unavailable =
+                        onBrowserUnavailable?.let { report ->
+                            { report(target.request.threadId) }
+                        } ?: LocalConversationBrowserUnavailable.current
+                    CompositionLocalProvider(
+                        LocalConversationBrowserUnavailable provides unavailable,
+                    ) {
+                        BankingAccessSheet(
+                            model,
+                            target.key,
+                            target.request,
+                            card.workspace,
+                            card.followup,
+                        ) {
+                            cards.closeOverlay(target)
+                        }
+                    }
+                }
+            }
+            is Permissions -> PermissionReview(cards, target)
+            is Reset -> ResetConfirmation(cards, target)
+        }
     }
 }
 
 @Composable
-private fun PermissionReview(cards: ConversationActionCards, target: Permissions): Boolean {
+private fun CloseConversationOverlay(cards: ConversationActionCards, target: Review) {
+    LaunchedEffect(cards, target) { cards.closeOverlay(target) }
+}
+
+@Composable
+private fun PermissionReview(cards: ConversationActionCards, target: Permissions) {
     val model = checkNotNull(cards.connectors).policy
-    val action = target.request.action as? ConnectorConversationAction.Permissions ?: return false
-    val entry = model.activeEntry(target.id, target.request)
+    val action = target.request.action as? ConnectorConversationAction.Permissions
+    val entry = action?.let { model.activeEntry(target.id, target.request) }
     if (
-        entry == null ||
+        action == null ||
+            entry == null ||
             entry.request != target.request ||
             entry.followup != FollowupState.Idle ||
             entry.phase == Phase.Applied ||
             entry.phase == Phase.ReadFailed ||
             entry.phase == Phase.Unavailable
     ) {
-        return false
+        CloseConversationOverlay(cards, target)
+        return
     }
     PermissionReviewSheet(
         action,
@@ -117,14 +119,16 @@ private fun PermissionReview(cards: ConversationActionCards, target: Permissions
             if (cards.activeOverlay === target) model.confirmPolicy(target.id, entry, duration)
         },
     )
-    return true
 }
 
 @Composable
-private fun ResetConfirmation(cards: ConversationActionCards, target: Reset): Boolean {
+private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     val model = checkNotNull(cards.codexResets)
     val entry = model.activeEntry(target.request)
-    if (entry.phase == CodexResetModel.Phase.Unavailable) return false
+    if (entry.phase == CodexResetModel.Phase.Unavailable) {
+        CloseConversationOverlay(cards, target)
+        return
+    }
     val account = entry.account
     val label = target.account.label()
     OkouConfirmationDialog(
@@ -141,7 +145,6 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset): Bo
     ) {
         Text(stringResource(R.string.recovery_reset_confirmation, label))
     }
-    return true
 }
 
 internal class CardOverlayFocus(val requester: FocusRequester, val open: (Review) -> Unit)
