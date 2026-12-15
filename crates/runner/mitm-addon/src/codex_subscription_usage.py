@@ -1,9 +1,10 @@
-"""Bounded MITM JSON passthrough for running-sandbox Codex subscription-usage reads.
+"""Bounded MITM JSON passthrough for running-sandbox subscription-usage reads.
 
-Observes ``GET https://chatgpt.com/backend-api/wham/usage`` authorized by
-``model-provider:codex-oauth-token`` with unambiguous account-bound credentials
-injected by this proxy, and posts a bounded best-effort webhook to
-``POST /api/webhooks/subscription-usage`` using the host-only ``firewallToken``.
+Observes exact provider quota/plan endpoints authorized by
+``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
+unambiguous account-bound credentials injected by this proxy, and posts a
+bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
+the host-only ``firewallToken``.
 
 MITM performs no provider-specific schema parsing: it decodes up to
 ``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
@@ -39,21 +40,80 @@ _WEBHOOK_PATH = "/api/webhooks/subscription-usage"
 _FORWARD_TIMEOUT_SECONDS = 5.0
 _MAX_IN_FLIGHT_RUN_FORWARDS = 4
 _FLOW_STATE = "_codex_subscription_usage_state"
-_CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token"
-_CODEX_PROVIDER_TYPE = "codex-oauth-token"
-_REQUIRED_SECRET_ALIASES = frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"})
-_EXPECTED_HOST = "chatgpt.com"
-_EXPECTED_PATH = "/backend-api/wham/usage"
 _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
+_HTTP_STATUS_FORBIDDEN = 403
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 
 _run_forward_tasks: set[asyncio.Task[None]] = set()
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetSpec:
+    firewall_name: str
+    provider_type: str
+    required_secrets: frozenset[str]
+    require_metadata_map_entries: bool
+    method: str
+    host: str
+    path: str
+    endpoint: str
+    body_statuses: frozenset[int]
+    optional_body_statuses: frozenset[int]
+    status_only_statuses: frozenset[int]
+
+
+_TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
+    "model-provider:codex-oauth-token": (
+        _TargetSpec(
+            firewall_name="model-provider:codex-oauth-token",
+            provider_type="codex-oauth-token",
+            required_secrets=frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"}),
+            require_metadata_map_entries=True,
+            method="GET",
+            host="chatgpt.com",
+            path="/backend-api/wham/usage",
+            endpoint="usage",
+            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED}),
+        ),
+    ),
+    "model-provider:antigravity": (
+        _TargetSpec(
+            firewall_name="model-provider:antigravity",
+            provider_type="antigravity",
+            required_secrets=frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
+            require_metadata_map_entries=False,
+            method="POST",
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:loadCodeAssist",
+            endpoint="load_code_assist",
+            body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
+            optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
+            status_only_statuses=frozenset(),
+        ),
+        _TargetSpec(
+            firewall_name="model-provider:antigravity",
+            provider_type="antigravity",
+            required_secrets=frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
+            require_metadata_map_entries=False,
+            method="POST",
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:retrieveUserQuotaSummary",
+            endpoint="quota_summary",
+            body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
+            optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
+            status_only_statuses=frozenset(),
+        ),
+    ),
+}
+
+
 @dataclass(slots=True)
 class _FlowState:
+    target: _TargetSpec
     run_id: str = ""
     account_id: str = ""
     firewall_token: str = field(default="", repr=False)
@@ -78,8 +138,8 @@ def _valid_identifier(value: object) -> str | None:
     return value if isinstance(value, str) and _IDENTIFIER_RE.fullmatch(value) else None
 
 
-def _extract_codex_binding(sandbox: dict) -> tuple[str, str, str] | None:
-    """Return ``(run_id, account_id, firewall_token)`` for opted-in Codex runs."""
+def _extract_provider_binding(sandbox: dict, target: _TargetSpec) -> tuple[str, str, str] | None:
+    """Return ``(run_id, account_id, firewall_token)`` for opted-in provider runs."""
     if sandbox.get("observeSubscriptionUsage") is not True:
         return None
     run_id = _valid_identifier(sandbox.get("runId"))
@@ -89,7 +149,7 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, str, str] | None:
     if not isinstance(firewall_token, str) or not firewall_token:
         return None
     identity = sandbox.get("subscriptionUsageIdentity")
-    if not isinstance(identity, dict) or identity.get("providerType") != _CODEX_PROVIDER_TYPE:
+    if not isinstance(identity, dict) or identity.get("providerType") != target.provider_type:
         return None
     user_id = _valid_identifier(identity.get("userId"))
     org_id = _valid_identifier(identity.get("orgId"))
@@ -98,33 +158,42 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, str, str] | None:
         return None
 
     metadata_map = sandbox.get("secretConnectorMetadataMap")
-    if not isinstance(metadata_map, dict):
+    if target.require_metadata_map_entries:
+        if not isinstance(metadata_map, dict):
+            return None
+    elif metadata_map is not None and not isinstance(metadata_map, dict):
         return None
 
-    codex_entries = {
-        alias: entry
-        for alias, entry in metadata_map.items()
-        if isinstance(alias, str)
-        and isinstance(entry, dict)
-        and entry.get("sourceType") == "model-provider"
-        and entry.get("metadataKey") == _CODEX_PROVIDER_TYPE
-    }
-    if not _REQUIRED_SECRET_ALIASES.issubset(codex_entries):
+    provider_entries = (
+        {
+            alias: entry
+            for alias, entry in metadata_map.items()
+            if isinstance(alias, str)
+            and isinstance(entry, dict)
+            and entry.get("sourceType") == "model-provider"
+            and entry.get("metadataKey") == target.provider_type
+        }
+        if isinstance(metadata_map, dict)
+        else {}
+    )
+    if target.require_metadata_map_entries and not target.required_secrets.issubset(
+        provider_entries
+    ):
         return None
     if any(
         entry.get("sourceId") != account_id or entry.get("sourceUserId") != user_id
-        for entry in codex_entries.values()
+        for entry in provider_entries.values()
     ):
         return None
 
     return run_id, account_id, firewall_token
 
 
-def _is_expected_request_host(raw_host: str) -> bool:
+def _is_expected_request_host(raw_host: str, expected_host: str) -> bool:
     normalized = raw_host.strip()
     if not normalized:
         return False
-    if normalized.rstrip(".").lower() == _EXPECTED_HOST:
+    if normalized.rstrip(".").lower() == expected_host:
         return True
     candidate = (
         normalized[1:-1] if normalized.startswith("[") and normalized.endswith("]") else normalized
@@ -138,21 +207,21 @@ def _is_expected_request_host(raw_host: str) -> bool:
     return True
 
 
-def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
+def _matches_exact_target_request(flow: http.HTTPFlow, target: _TargetSpec) -> bool:
     if (
-        flow.request.method.upper() != "GET"
+        flow.request.method.upper() != target.method
         or flow.request.scheme.lower() != "https"
         or flow.request.port != _HTTPS_PORT
-        or flow.request.path != _EXPECTED_PATH
+        or flow.request.path != target.path
         or bool(flow.request.query)
     ):
         return False
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
-    if not trusted_host or trusted_host.lower() != _EXPECTED_HOST:
+    if not trusted_host or trusted_host.lower() != target.host:
         return False
-    if not _is_expected_request_host(flow.request.host or ""):
+    if not _is_expected_request_host(flow.request.host or "", target.host):
         return False
-    if (flow.request.pretty_host or "").strip().rstrip(".").lower() != _EXPECTED_HOST:
+    if (flow.request.pretty_host or "").strip().rstrip(".").lower() != target.host:
         return False
     original_url = flow_metadata.original_url(flow.metadata)
     if not original_url:
@@ -164,14 +233,21 @@ def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
         return False
     return not (
         parsed.scheme.lower() != "https"
-        or (parsed.hostname or "").lower() != _EXPECTED_HOST
+        or (parsed.hostname or "").lower() != target.host
         or parsed_port not in (None, _HTTPS_PORT)
-        or parsed.path != _EXPECTED_PATH
+        or parsed.path != target.path
         or parsed.query != ""
         or parsed.fragment != ""
         or parsed.username is not None
         or parsed.password is not None
     )
+
+
+def _match_target(flow: http.HTTPFlow, firewall_name: str) -> _TargetSpec | None:
+    for candidate in _TARGETS_BY_FIREWALL.get(firewall_name, ()):
+        if _matches_exact_target_request(flow, candidate):
+            return candidate
+    return None
 
 
 def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
@@ -188,21 +264,22 @@ def _auth_invariants_hold(flow: http.HTTPFlow, state: _FlowState) -> bool:
         return False
     resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
     return (
-        _matches_exact_codex_usage_request(flow)
-        and flow.metadata.get(metadata_keys.FIREWALL_NAME) == _CODEX_FIREWALL_NAME
+        _matches_exact_target_request(flow, state.target)
+        and flow.metadata.get(metadata_keys.FIREWALL_NAME) == state.target.firewall_name
         and not _is_blocked_or_errored(flow)
         and flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is not True
         and isinstance(resolved, (list, tuple, set, frozenset))
-        and _REQUIRED_SECRET_ALIASES.issubset(resolved)
+        and state.target.required_secrets.issubset(resolved)
     )
 
 
 def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) -> None:
     """Attach observation tracking when the matched firewall and request are exact."""
     release_flow(flow)
-    if firewall_name != _CODEX_FIREWALL_NAME or not _matches_exact_codex_usage_request(flow):
+    target = _match_target(flow, firewall_name)
+    if target is None:
         return
-    binding = _extract_codex_binding(sandbox_info)
+    binding = _extract_provider_binding(sandbox_info, target)
     if binding is None:
         return
     run_id, account_id, firewall_token = binding
@@ -210,12 +287,15 @@ def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) ->
     if flow_run_id and flow_run_id != run_id:
         return
     flow.metadata[_FLOW_STATE] = _FlowState(
-        run_id=run_id, account_id=account_id, firewall_token=firewall_token
+        target=target,
+        run_id=run_id,
+        account_id=account_id,
+        firewall_token=firewall_token,
     )
 
 
 def confirm_auth_injected(flow: http.HTTPFlow) -> None:
-    """Confirm that the proxy actually injected both Codex credential aliases."""
+    """Confirm that the proxy actually injected the required provider credentials."""
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState):
         return
@@ -270,7 +350,7 @@ def _decode_buffered_zstd(raw_bytes: bytes, headers: http.Headers) -> bytes | No
 def _make_stream_observer(
     state: _FlowState, response: http.Response
 ) -> Callable[[bytes], None] | None:
-    if response.status_code != _HTTP_STATUS_OK:
+    if response.status_code not in state.target.body_statuses:
         return None
     encoding = content_encoding.read_folded(response.headers)
     if encoding == "zstd":
@@ -337,7 +417,7 @@ def _resolve_decoded_body(state: _FlowState, response: http.Response) -> bytes |
 
 
 def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
-    """Return a bounded stream observer for eligible HTTP 200 Codex usage responses."""
+    """Return a bounded stream observer for eligible subscription-usage responses."""
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState) or not state.auth_injected or flow.response is None:
         return None
@@ -412,7 +492,7 @@ def shutdown() -> None:
 
 
 def finalize_response(flow: http.HTTPFlow) -> None:
-    """Schedule one best-effort webhook forward for an observed Codex usage response."""
+    """Schedule one best-effort webhook forward for an observed usage response."""
     state = flow.metadata.pop(_FLOW_STATE, None)
     if not isinstance(state, _FlowState):
         return
@@ -427,19 +507,18 @@ def finalize_response(flow: http.HTTPFlow) -> None:
 
         status_code = flow.response.status_code
         response_body: str | None = None
-        if status_code == _HTTP_STATUS_OK:
+        if status_code in state.target.body_statuses:
             decoded_bytes = _resolve_decoded_body(state, flow.response)
-            if decoded_bytes is None:
+            if decoded_bytes is not None:
+                response_body = _compact_json_object(decoded_bytes)
+            if response_body is None and status_code not in state.target.optional_body_statuses:
                 return
-            response_body = _compact_json_object(decoded_bytes)
-            if response_body is None:
-                return
-        elif status_code != _HTTP_STATUS_UNAUTHORIZED:
+        elif status_code not in state.target.status_only_statuses:
             return
 
         payload: dict[str, object] = {
             "accountId": state.account_id,
-            "endpoint": "usage",
+            "endpoint": state.target.endpoint,
             "observedAtMs": time.time_ns() // 1_000_000,
             "httpStatus": status_code,
         }

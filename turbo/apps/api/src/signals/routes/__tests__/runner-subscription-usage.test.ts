@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   personalModelProviderAccountsByIdContract,
@@ -22,9 +23,11 @@ import {
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
+import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -43,6 +46,7 @@ import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createRouteMocks } from "./helpers/route-test";
+import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -61,8 +65,13 @@ const DIRECT_DETAILS_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const DIRECT_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
+const ANTIGRAVITY_LOAD_CODE_ASSIST_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
+const ANTIGRAVITY_QUOTA_SUMMARY_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 const routes = Object.freeze([
+  ...antigravityDeviceAuthRoutes,
   ...featureSwitchesRoutes,
   ...meModelProvidersListRoutes,
   ...meThirdPartySubscriptionsListRoutes,
@@ -478,7 +487,7 @@ describe("Unified MITM subscription usage webhook", () => {
   );
 
   it(
-    "emits _refreshSubscriptionUsage only when cache is due, populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL, and rolls back cleanly when disabled",
+    "emits _sandboxSubscriptionUsage only when cache is due, populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL, and rolls back cleanly when disabled",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
@@ -536,11 +545,10 @@ describe("Unified MITM subscription usage webhook", () => {
       ephemeralCalls = 0;
       directCalls = 0;
 
-      // Empty cache -> Run admission emits both _sandboxSubscriptionUsage and _refreshSubscriptionUsage.
+      // Empty cache -> Run admission emits _sandboxSubscriptionUsage.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
       expect(run1.execution.featureFlags).toStrictEqual({
         [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        _refreshSubscriptionUsage: true,
       });
 
       const published = await publishUsage(run1.execution.firewallToken, {
@@ -559,11 +567,9 @@ describe("Unified MITM subscription usage webhook", () => {
       });
       expect(published).toStrictEqual({ status: "published" });
 
-      // Fresh cache -> next Run admission enables host MITM observation without triggering a background probe.
+      // Fresh cache -> next Run admission omits _sandboxSubscriptionUsage.
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
-      expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(run2.execution.featureFlags).toBeUndefined();
 
       // List reads receive fresh snapshot with 0 EphemeralTask and 0 direct reads.
       const item = await listSubscription(actor, account.providerId);
@@ -589,7 +595,7 @@ describe("Unified MITM subscription usage webhook", () => {
         12,
       );
 
-      // Host-observed 401 arms 60m cooldown -> Run admission omits _refreshSubscriptionUsage
+      // Host-observed 401 arms 60m cooldown -> Run admission omits _sandboxSubscriptionUsage
       // even after the 5m cache TTL expires.
       mockNow(start + FIVE_MINUTES_MS + 2000);
       await expect(
@@ -603,9 +609,7 @@ describe("Unified MITM subscription usage webhook", () => {
       mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await refreshRunnerHeartbeat();
       const run3 = await launchCodexRun(actor, tokens, "Cooldown Codex run");
-      expect(run3.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      expect(run3.execution.featureFlags).toBeUndefined();
 
       // Disabling the flag ignores running-sandbox webhooks and rolls back
       // immediately to direct API reads.
@@ -1026,6 +1030,642 @@ describe("Unified MITM subscription usage webhook", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+    },
+  );
+});
+
+function makeAntigravityLoadCodeAssistJson(tier: {
+  readonly id: string;
+  readonly name: string;
+}): string {
+  return JSON.stringify({
+    cloudaicompanionProject: "agy-project-1",
+    currentTier: { id: "standard-tier", name: "Standard" },
+    paidTier: tier,
+  });
+}
+
+function makeAntigravityQuotaSummaryJson(options: {
+  readonly remainingFraction: number;
+  readonly resetTime: string;
+  readonly window?: "5h" | "7d";
+}): string {
+  return JSON.stringify({
+    groups: [
+      {
+        displayName: "Gemini",
+        buckets: [
+          {
+            bucketId: "gemini-primary",
+            window: options.window ?? "5h",
+            remainingFraction: options.remainingFraction,
+            resetTime: options.resetTime,
+          },
+        ],
+      },
+    ],
+  });
+}
+
+async function setupAntigravityRunEnvironment(options: {
+  readonly enableSandboxSubscriptionUsage: boolean;
+}) {
+  mockSecretKmsHttp();
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
+  mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+  const actor = bdd.user({
+    orgId: createUniqueStaffOrgIdFixture(),
+    orgRole: "org:admin",
+  });
+  chatCallbacks.acceptChatObjectStorage();
+  runsApi.acceptStorageDownloads();
+  runsApi.acceptTelemetryIngest();
+  chatCallbacks.disableVapid();
+  const runnerId = randomUUID();
+  const runnerHostname = `agy-sandbox-usage-${runnerId.slice(0, 8)}.runner.vm0.ai`;
+  let heartbeatSequence = 1;
+  const runnerGroup = await runsApi.configureRunnerGroup({
+    runnerIdentity: { runnerId, heartbeatGeneration: 1 },
+    hostname: runnerHostname,
+    heartbeat: { snapshotSequence: heartbeatSequence },
+  });
+  await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
+  await setFeatureSwitches(actor, {
+    [FeatureSwitchKey.GeminiAntigravity]: true,
+    [FeatureSwitchKey.SandboxSubscriptionUsage]:
+      options.enableSandboxSubscriptionUsage,
+  });
+  const tokens = new Map<string, string>();
+  registerRunCleanup(actor, tokens);
+  return {
+    actor,
+    tokens,
+    ephemeralUrl: `https://${runnerHostname}/runners/${runnerId}/control/ephemeral-tasks`,
+    refreshRunnerHeartbeat: async () => {
+      heartbeatSequence += 1;
+      await runsApi.registerDirectRunner(runnerGroup, {
+        runnerIdentity: { runnerId, heartbeatGeneration: 1 },
+        hostname: runnerHostname,
+        heartbeat: { snapshotSequence: heartbeatSequence },
+      });
+    },
+  };
+}
+
+async function connectAntigravityAccount(
+  actor: ApiTestUser,
+  options: {
+    readonly googleId: string;
+    readonly email: string;
+    readonly mode?: "add" | "reconnect";
+    readonly modelProviderId?: string;
+    readonly failInitialCloudCode?: boolean;
+  },
+): Promise<string> {
+  server.use(
+    http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      if (form.get("grant_type") === "refresh_token") {
+        return HttpResponse.json({
+          access_token: `agy-refresh-access-${options.googleId}`,
+          expires_in: 3599,
+          token_type: "Bearer",
+        });
+      }
+      return HttpResponse.json({
+        access_token: `agy-signin-access-${options.googleId}`,
+        refresh_token: `agy-refresh-${options.googleId}`,
+        expires_in: 3599,
+        scope:
+          "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
+      });
+    }),
+    http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
+      return HttpResponse.json({ id: options.googleId, email: options.email });
+    }),
+  );
+  if (options.failInitialCloudCode) {
+    server.use(
+      http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, () => {
+        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+      }),
+      http.post(ANTIGRAVITY_QUOTA_SUMMARY_URL, () => {
+        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+      }),
+    );
+  }
+  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+  const deviceApi = app()(antigravityDeviceAuthContract);
+  const started = await accept(
+    deviceApi.start({
+      headers: userHeaders,
+      body: {
+        ...(options.mode ? { mode: options.mode } : {}),
+        ...(options.modelProviderId
+          ? { modelProviderId: options.modelProviderId }
+          : {}),
+      },
+    }),
+    [200],
+  );
+  const state =
+    new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+  const redirect = new URL("http://localhost:51121/oauth-callback");
+  redirect.searchParams.set("state", state);
+  redirect.searchParams.set("code", `code-${options.googleId}`);
+  const completed = await accept(
+    deviceApi.complete({
+      headers: userHeaders,
+      body: {
+        sessionToken: started.body.sessionToken,
+        authorizationCode: redirect.toString(),
+      },
+    }),
+    [200],
+  );
+  return completed.body.provider.id;
+}
+
+async function launchAntigravityRun(
+  actor: ApiTestUser,
+  tokens: Map<string, string>,
+  prompt: string,
+) {
+  const launched = await chat.sendAndLaunch(actor, {
+    prompt,
+    model: "gemini-4-neon",
+  });
+  const execution = await runsApi.executionInput(launched.runId);
+  tokens.set(launched.runId, execution.sandboxToken);
+  return { runId: launched.runId, execution };
+}
+
+describe("Antigravity running-sandbox subscription usage webhooks", () => {
+  afterEach(() => {
+    clearMockNow();
+  });
+
+  it(
+    "handles both arrival orders, concurrent startup webhooks, due-only admission, 403 cooldown preservation, and rollback",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 7, 1, 10, 0, 0);
+      mockNow(start);
+      const { actor, tokens, ephemeralUrl, refreshRunnerHeartbeat } =
+        await setupAntigravityRunEnvironment({
+          enableSandboxSubscriptionUsage: true,
+        });
+
+      let ephemeralCalls = 0;
+      let directCalls = 0;
+      let directSucceeds = false;
+      const resetAt = new Date(start + 3 * 3_600_000).toISOString();
+      server.use(
+        http.post(ephemeralUrl, () => {
+          ephemeralCalls += 1;
+          return HttpResponse.json({}, { status: 500 });
+        }),
+        http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, () => {
+          directCalls += 1;
+          if (!directSucceeds) {
+            return HttpResponse.json({}, { status: 500 });
+          }
+          return HttpResponse.json({
+            cloudaicompanionProject: "agy-project-1",
+            paidTier: { id: "free-tier", name: "Free" },
+          });
+        }),
+        http.post(ANTIGRAVITY_QUOTA_SUMMARY_URL, () => {
+          directCalls += 1;
+          if (!directSucceeds) {
+            return HttpResponse.json({}, { status: 500 });
+          }
+          return HttpResponse.json({
+            groups: [
+              {
+                displayName: "Gemini",
+                buckets: [
+                  {
+                    bucketId: "gemini-5h-direct",
+                    window: "5h",
+                    remainingFraction: 0.25,
+                    resetTime: new Date(now() + 3_600_000).toISOString(),
+                  },
+                ],
+              },
+            ],
+          });
+        }),
+      );
+
+      const accountId = await connectAntigravityAccount(actor, {
+        googleId: "agy-order-1",
+        email: "order@gmail.com",
+      });
+      ephemeralCalls = 0;
+      directCalls = 0;
+
+      // Empty cache -> due-only admission grants antigravity:quota-summary and sets _sandboxSubscriptionUsage.
+      const run1 = await launchAntigravityRun(
+        actor,
+        tokens,
+        "Antigravity run 1",
+      );
+      expect(
+        run1.execution.networkPolicies?.["model-provider:antigravity"],
+      ).toMatchObject({
+        allow: expect.arrayContaining(["antigravity:quota-summary"]),
+      });
+      expect(run1.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+
+      // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
+      let t = start + 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-pro-tier",
+            name: "Google AI Pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      // A delayed load_code_assist 403 older than the published load_code_assist 200 is ignored
+      // even when quota_summary has not landed yet.
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t - 500,
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      mockNow(t + 200);
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t + 200,
+          httpStatus: 200,
+          responseBody: makeAntigravityQuotaSummaryJson({
+            remainingFraction: 0.65,
+            resetTime: resetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      const afterOrderA = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directCalls).toBe(0);
+      expect(afterOrderA).toMatchObject({
+        planType: "pro",
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 35, remainingPercent: 65, resetAt },
+        },
+        subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
+      });
+
+      // Fresh cache -> next Run admission keeps antigravity:quota-summary in deny and omits _sandboxSubscriptionUsage.
+      const run2 = await launchAntigravityRun(
+        actor,
+        tokens,
+        "Antigravity run 2",
+      );
+      expect(
+        run2.execution.networkPolicies?.["model-provider:antigravity"]?.deny,
+      ).toContain("antigravity:quota-summary");
+      expect(run2.execution.featureFlags).toBeUndefined();
+
+      // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
+      // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.
+      t += FIVE_MINUTES_MS + 5000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityQuotaSummaryJson({
+            remainingFraction: 0.5,
+            resetTime: resetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t - 1000,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-ultra-tier",
+            name: "Google AI Ultra",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      const afterOrderB = await listSubscription(actor, accountId);
+      expect(afterOrderB).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 50, remainingPercent: 50 },
+        },
+        subscriptionUsageCachedAt: new Date(t).toISOString(),
+      });
+
+      // Concurrent startup webhooks (load_code_assist + quota_summary) both succeed via bounded CAS retry.
+      t += 20_000;
+      mockNow(t);
+      const concurrentResults = await Promise.all([
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-pro-tier",
+            name: "Google AI Pro",
+          }),
+        }),
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityQuotaSummaryJson({
+            remainingFraction: 0.8,
+            resetTime: resetAt,
+          }),
+        }),
+      ]);
+      expect(concurrentResults).toStrictEqual([
+        { status: "published" },
+        { status: "published" },
+      ]);
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        planType: "pro",
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 20, remainingPercent: 80 },
+        },
+      });
+
+      // Unrecognized tier is ignored and preserves verified planType; 401 is ignored (never arms cooldown).
+      t += 5000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "mystery-tier",
+            name: "Mystery",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t,
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // 403 on quota_summary arms 60m cooldown without clearing cached quota; duplicate 403 is ignored.
+      t += 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t,
+          httpStatus: 403,
+          responseBody: JSON.stringify({
+            error: {
+              code: 403,
+              status: "PERMISSION_DENIED",
+              details: [
+                {
+                  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                  reason: "SUBSCRIPTION_REQUIRED",
+                },
+              ],
+            },
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
+      t += 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t,
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // 200 load_code_assist during 60m 403 cooldown updates planType WITHOUT clearing usageRetryAfterMs or cached quota.
+      t += 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-ultra-tier",
+            name: "Google AI Ultra",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      const freshDuringCooldown = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directCalls).toBe(0);
+      expect(freshDuringCooldown).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: { fiveHour: { usedPercent: 20 } },
+      });
+
+      // Even after 5m TTL, cooldown suppresses both Run admission quota-summary and list EphemeralTask calls.
+      t += FIVE_MINUTES_MS + 10_000;
+      mockNow(t);
+      await refreshRunnerHeartbeat();
+      const runCooldown = await launchAntigravityRun(
+        actor,
+        tokens,
+        "Cooldown Antigravity run",
+      );
+      expect(
+        runCooldown.execution.networkPolicies?.["model-provider:antigravity"]
+          ?.deny,
+      ).toContain("antigravity:quota-summary");
+      expect(runCooldown.execution.featureFlags).toBeUndefined();
+
+      const staleDuringCooldown = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directCalls).toBe(0);
+      expect(staleDuringCooldown).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: null,
+      });
+
+      // Disabling _sandboxSubscriptionUsage ignores webhooks and rolls back immediately to direct reads.
+      await setFeatureSwitches(actor, {
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
+      });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "quota_summary",
+          observedAtMs: t + 1000,
+          httpStatus: 200,
+          responseBody: makeAntigravityQuotaSummaryJson({
+            remainingFraction: 0.9,
+            resetTime: resetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      directSucceeds = true;
+      mockNow(t + 65 * 60_000);
+      const rolledBack = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directCalls).toBe(2);
+      expect(rolledBack).toMatchObject({
+        planType: "free",
+        subscriptionUsage: { fiveHour: { usedPercent: 75 } },
+      });
+    },
+  );
+
+  it(
+    "enforces cross-provider endpoint isolation, A->B switch isolation, and post-completion rejection for Antigravity",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 7, 2, 10, 0, 0);
+      mockNow(start);
+      const { actor, tokens, ephemeralUrl } =
+        await setupAntigravityRunEnvironment({
+          enableSandboxSubscriptionUsage: true,
+        });
+      server.use(
+        http.post(ephemeralUrl, () => {
+          return HttpResponse.json({}, { status: 500 });
+        }),
+      );
+
+      const codexAccount = await createCodexAccount(actor, "ws-cross-check");
+      const agyAccountA = await connectAntigravityAccount(actor, {
+        googleId: "agy-iso-a",
+        email: "a@gmail.com",
+        failInitialCloudCode: true,
+      });
+
+      const [codexRun, agyRun] = await Promise.all([
+        launchCodexRun(actor, tokens, "Cross-provider Codex run"),
+        launchAntigravityRun(actor, tokens, "Cross-provider Antigravity run"),
+      ]);
+
+      // Cross-provider endpoints are rejected cleanly.
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountA,
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({ baseMs: now() }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(codexRun.execution.firewallToken, {
+          accountId: codexAccount.providerId,
+          endpoint: "load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-pro-tier",
+            name: "Google AI Pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Connect Account B and activate it -> Run bound to A cannot publish to B.
+      const agyAccountB = await connectAntigravityAccount(actor, {
+        googleId: "agy-iso-b",
+        email: "b@gmail.com",
+        mode: "add",
+        failInitialCloudCode: true,
+      });
+      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+      await accept(
+        app()(personalModelProviderAccountsByIdContract).activate({
+          headers: userHeaders,
+          params: { id: agyAccountB },
+          body: {},
+        }),
+        [200],
+      );
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountB,
+          endpoint: "load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-ultra-tier",
+            name: "Google AI Ultra",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Bound run publishes strictly to Account A, then rejects post-completion deliveries.
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountA,
+          endpoint: "load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-pro-tier",
+            name: "Google AI Pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      await webhooks.requestAgentComplete(
+        { runId: agyRun.runId, exitCode: 0 },
+        { authorization: `Bearer ${agyRun.execution.sandboxToken}` },
+        [200],
+      );
+      tokens.delete(agyRun.runId);
+      await flushWaitUntilForTest();
+
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountA,
+          endpoint: "load_code_assist",
+          observedAtMs: now() + 1000,
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-ultra-tier",
+            name: "Google AI Ultra",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
     },
   );
 });

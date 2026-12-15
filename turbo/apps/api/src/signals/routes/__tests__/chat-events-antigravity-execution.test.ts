@@ -321,6 +321,7 @@ describe("Antigravity execution", () => {
         ).toStrictEqual({
           allow: ["antigravity:cloud-code", "antigravity:userinfo"],
           deny: [
+            "antigravity:quota-summary",
             "antigravity:cloud-code-extended",
             "antigravity:aicode-shadow",
           ],
@@ -2035,6 +2036,80 @@ describe("Antigravity execution", () => {
             );
           }),
         ).toHaveLength(2);
+      });
+    },
+  );
+
+  it(
+    "admits antigravity:quota-summary and _sandboxSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision } = prepareAntigravityMember();
+      // Leave quota cache empty at sign-in so the account starts due.
+      server.use(
+        http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
+          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+        }),
+      );
+      await owner.run(async () => {
+        await provision();
+
+        // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
+        const runOff = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Flag disabled run",
+        });
+        const off = await fixture.runExecution(runOff.runId);
+        owner.rememberExecution(runOff.runId, off.execution.sandboxToken);
+        expect(
+          off.execution.networkPolicies?.["model-provider:antigravity"],
+        ).toStrictEqual({
+          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
+          deny: [
+            "antigravity:quota-summary",
+            "antigravity:cloud-code-extended",
+            "antigravity:aicode-shadow",
+          ],
+          ask: [],
+          unknownPolicy: "deny",
+        });
+        expect(off.execution.featureFlags).toBeUndefined();
+        await fixture.webhooks.requestAgentComplete(
+          { runId: runOff.runId, exitCode: 0 },
+          off.sandboxHeaders,
+          [200],
+        );
+
+        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
+        );
+        const runDue = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Flag enabled due run",
+        });
+        const due = await fixture.runExecution(runDue.runId);
+        owner.rememberExecution(runDue.runId, due.execution.sandboxToken);
+        expect(
+          due.execution.networkPolicies?.["model-provider:antigravity"],
+        ).toStrictEqual({
+          allow: [
+            "antigravity:cloud-code",
+            "antigravity:quota-summary",
+            "antigravity:userinfo",
+          ],
+          deny: [
+            "antigravity:cloud-code-extended",
+            "antigravity:aicode-shadow",
+          ],
+          ask: [],
+          unknownPolicy: "deny",
+        });
+        expect(due.execution.featureFlags).toStrictEqual({
+          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        });
       });
     },
   );

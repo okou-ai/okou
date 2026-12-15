@@ -38,11 +38,6 @@ export type ImageEvent =
         | "image-painted"
         | "image-released";
       readonly owner: object;
-    }
-  | {
-      readonly type: "image-cancelled";
-      readonly owner: object;
-      readonly stopped: boolean;
     };
 
 export interface ImageDecision {
@@ -114,9 +109,10 @@ export function transitionImage(
         ? acceptedImage(null, false, true)
         : ignored;
     }
-    case "image-blocked":
-    case "image-cancelled": {
-      return settleImageIntent(image, event, ignored);
+    case "image-blocked": {
+      return retryingImage(image) || image.phase === "presented"
+        ? acceptedImage({ ...image, phase: "blocked", error: event.error })
+        : ignored;
     }
   }
 }
@@ -127,27 +123,4 @@ function acceptedImage(
   resumeDisplay = false,
 ): ImageDecision {
   return { state, accepted: true, imageReady, resumeDisplay };
-}
-
-function settleImageIntent(
-  image: ImageRecovery,
-  event: Extract<ImageEvent, { type: "image-blocked" | "image-cancelled" }>,
-  ignored: ImageDecision,
-): ImageDecision {
-  switch (event.type) {
-    case "image-blocked": {
-      return retryingImage(image) || image.phase === "presented"
-        ? acceptedImage({ ...image, phase: "blocked", error: event.error })
-        : ignored;
-    }
-    case "image-cancelled": {
-      // Settling still needs every original receipt, even if capture alone stopped.
-      return retryingImage(image) || image.phase === "presented"
-        ? acceptedImage({
-            ...image,
-            phase: event.stopped ? "ready" : "blocked",
-          })
-        : ignored;
-    }
-  }
 }

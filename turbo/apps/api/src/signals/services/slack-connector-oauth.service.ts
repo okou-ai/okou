@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 
 import { command } from "ccstate";
 import { checkOAuthCallbackActor$ } from "./oauth-callback-actor";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { persistSlackInstallation$ } from "./slack-installation-write.service";
 import {
   isStaticConfidentialConnectorAuthClient,
@@ -358,12 +358,22 @@ const validateSlackWorkspace$ = command(
     const { context } = args;
     const db = set(writeDb$);
     if (!context.accountConnection) {
-      const [installation] = await db
-        .select({ orgId: slackOrgInstallations.orgId })
+      const installations = await db
+        .select({
+          slackWorkspaceId: slackOrgInstallations.slackWorkspaceId,
+          orgId: slackOrgInstallations.orgId,
+        })
         .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.slackWorkspaceId, args.workspaceId))
-        .limit(1);
+        .where(
+          or(
+            eq(slackOrgInstallations.slackWorkspaceId, args.workspaceId),
+            eq(slackOrgInstallations.orgId, context.orgId),
+          ),
+        );
       signal.throwIfAborted();
+      const installation = installations.find((row) => {
+        return row.slackWorkspaceId === args.workspaceId;
+      });
       if (
         (installation?.orgId && installation.orgId !== context.orgId) ||
         (context.flow !== "install" &&
@@ -375,30 +385,40 @@ const validateSlackWorkspace$ = command(
           context,
         );
       }
-      const [otherInstallation] = await db
-        .select({ id: slackOrgInstallations.slackWorkspaceId })
-        .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.orgId, context.orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (otherInstallation && otherInstallation.id !== args.workspaceId) {
+      const otherInstallation = installations.find((row) => {
+        return (
+          row.orgId === context.orgId &&
+          row.slackWorkspaceId !== args.workspaceId
+        );
+      });
+      if (otherInstallation) {
         return failed(
           "Your organization is connected to a different Slack workspace.",
           context,
         );
       }
     }
-    const [connection] = await db
-      .select({ userId: slackOrgConnections.userId })
+    const connections = await db
+      .select({
+        userId: slackOrgConnections.userId,
+        slackUserId: slackOrgConnections.slackUserId,
+      })
       .from(slackOrgConnections)
       .where(
         and(
           eq(slackOrgConnections.slackWorkspaceId, args.workspaceId),
-          eq(slackOrgConnections.slackUserId, args.slackUserId),
+          context.accountConnection
+            ? eq(slackOrgConnections.slackUserId, args.slackUserId)
+            : or(
+                eq(slackOrgConnections.slackUserId, args.slackUserId),
+                eq(slackOrgConnections.userId, context.userId),
+              ),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
+    const connection = connections.find((row) => {
+      return row.slackUserId === args.slackUserId;
+    });
     if (connection && connection.userId !== context.userId) {
       return failed(
         "This Slack account is already connected to another user.",
@@ -408,17 +428,9 @@ const validateSlackWorkspace$ = command(
     if (context.accountConnection) {
       return null;
     }
-    const [currentConnection] = await db
-      .select({ slackUserId: slackOrgConnections.slackUserId })
-      .from(slackOrgConnections)
-      .where(
-        and(
-          eq(slackOrgConnections.slackWorkspaceId, args.workspaceId),
-          eq(slackOrgConnections.userId, context.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
+    const currentConnection = connections.find((row) => {
+      return row.userId === context.userId;
+    });
     if (
       currentConnection &&
       currentConnection.slackUserId !== args.slackUserId &&

@@ -302,24 +302,3 @@ export function findRegistryArchiveEntry(
     findWebsiteTemplateResource(id)
   );
 }
-
-/** Complete fixed archive allowlist, including presentation anchors and website variants. */
-export function listPrivateRegistryResourceArchives() {
-  return Object.entries({
-    ...PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS,
-    ...CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS,
-  }).map(([id, versionId]) => {
-    const entry = findRegistryArchiveEntry(id);
-    if (!entry?.source.archive) {
-      throw new Error(`Private registry archive has no descriptor: ${id}`);
-    }
-    return {
-      id,
-      storageName: `registry-resource@${id}`,
-      versionId,
-      sha256: entry.source.archive.sha256,
-      sourcePath: entry.source.path,
-      latest: findPresentationRunbookResource(id) !== undefined,
-    };
-  });
-}

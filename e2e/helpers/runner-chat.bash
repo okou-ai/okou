@@ -410,6 +410,7 @@ _runner_axiom_dataset_name() {
 
 _runner_axiom_query() {
     local apl="$1"
+    local max_time="${2:-30}"
     if [[ -z "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
         echo "AXIOM_TOKEN_TELEMETRY is required for Axiom telemetry queries" >&2
         return 1
@@ -424,14 +425,22 @@ _runner_axiom_query() {
         '{apl: $apl, startTime: $startTime, endTime: $endTime}')"
     response="$(curl --fail-with-body --silent --show-error \
         --connect-timeout 10 \
-        --max-time 30 \
+        --max-time "$((max_time < 30 ? max_time : 30))" \
         -X POST \
         -H "Authorization: Bearer ${AXIOM_TOKEN_TELEMETRY}" \
         -H "Content-Type: application/json" \
         -H "Accept: application/json" \
         -d "$body" \
         "https://api.axiom.co/v1/datasets/_apl?format=legacy&nocache=true")" || return
-    jq -c '[.matches[]? | (.data + {timestamp: ._time})]' <<< "$response"
+    # Legacy filter queries can omit matches for zero rows. An unreadable
+    # or partial response must not count as evidence that an event is absent.
+    jq -cse '
+        select(length == 1) | .[0]
+        | select(.status.isPartial != true)
+        | if .matches == null and .status.rowsMatched == 0 then [] else .matches end
+        | select(type == "array" and all(.[]; (.data | type) == "object"))
+        | map(.data + {timestamp: ._time})
+    ' <<< "$response"
 }
 
 runner_e2e_run_completion_summary() {
@@ -463,15 +472,6 @@ runner_e2e_run_completion_summary() {
 
     echo "Timed out waiting for Axiom run-completion summary for run ${run_id}" >&2
     return 1
-}
-
-runner_e2e_run_context() {
-    local run_id="$1"
-    local dataset start_time apl
-    dataset="$(_runner_axiom_dataset_name "run-context")"
-    start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
-    apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time desc | limit 5"
-    _runner_axiom_query "$apl"
 }
 
 runner_e2e_run_is_running() {

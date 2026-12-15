@@ -72,6 +72,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.PresentationDeliveryActions, "released"],
     [FeatureSwitchKey.NodeTrickleIce, "released"],
     [FeatureSwitchKey.DesktopClipboard, "released"],
+    [FeatureSwitchKey.SandboxPeerPipes, "released"],
     [FeatureSwitchKey.WebTerminal, "released"],
   ] as const)("%s defaults on and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);

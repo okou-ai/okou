@@ -140,11 +140,6 @@ const cliTokenPayloadSchema = jwtBaseSchema.extend({
   tokenId: string().min(1),
 });
 
-const composeJobTokenPayloadSchema = jwtBaseSchema.extend({
-  scope: literal("compose-job"),
-  jobId: string().min(1),
-});
-
 const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("skill-import"),
   orgId: string().min(1),
@@ -157,7 +152,6 @@ type JwtPayloadInput =
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
   | input<typeof cliTokenPayloadSchema>
-  | input<typeof composeJobTokenPayloadSchema>
   | input<typeof skillImportTokenPayloadSchema>;
 
 function base64UrlEncode(data: Buffer | string): string {

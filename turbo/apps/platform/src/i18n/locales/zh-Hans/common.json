@@ -5079,8 +5079,6 @@
     "ask": "询问",
     "authorizedCount": "{{value}} 台已授权",
     "cancel": "取消",
-    "connectionAddedAccessNudge": "已保存 {{connection}}。需要让 Okou 使用此设备时，在上方更改访问权限即可。",
-    "connectionAddedBadge": "已添加",
     "connections": "连接",
     "continuationFailed": "已授权访问设备。任务未能继续。",
     "continueTask": "继续任务",

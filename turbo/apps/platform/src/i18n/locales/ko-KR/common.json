@@ -5079,8 +5079,6 @@
     "ask": "묻기",
     "authorizedCount": "{{value}}대 허용됨",
     "cancel": "취소",
-    "connectionAddedAccessNudge": "{{connection}}이(가) 저장되었습니다. Okou가 이 기기를 사용하도록 하려면 위에서 액세스 권한을 변경하세요.",
-    "connectionAddedBadge": "추가됨",
     "connections": "연결",
     "continuationFailed": "기기 액세스가 허용되었습니다. 작업을 계속할 수 없습니다.",
     "continueTask": "작업 계속",

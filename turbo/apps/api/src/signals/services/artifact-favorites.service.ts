@@ -19,8 +19,11 @@ import { pgTextDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
-import { artifactProjectThreadFilter } from "./artifact-catalog.service";
-import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
+import {
+  artifactProjectThreadFilter,
+  ownedChatThreadJoin,
+} from "./artifact-catalog.service";
+import { readFavoriteArtifactRow$ } from "./artifact-favorite-access.service";
 import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
 interface CollectionOwner {
@@ -218,8 +221,18 @@ export const listArtifactFavorites$ = command(
           sql`to_char(${artifactFavorites.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.mapWith(
             pgTextDecoder,
           ),
+        artifact: artifacts,
+        sourceChatThreadId: chatThreads.id,
       })
       .from(artifactFavorites)
+      .leftJoin(
+        artifacts,
+        and(
+          eq(artifacts.id, artifactFavorites.artifactId),
+          isNull(artifacts.deletedAt),
+        ),
+      )
+      .leftJoin(chatThreads, ownedChatThreadJoin(args))
       .where(
         and(
           eq(artifactFavorites.orgId, args.orgId),
@@ -242,11 +255,19 @@ export const listArtifactFavorites$ = command(
     const page = rows.slice(0, limit);
     const hydrated = await Promise.all(
       page.map(async (row) => {
-        const current = await set(
-          readFavoriteArtifact$,
-          { ...args, artifactId: row.artifactId },
-          signal,
-        );
+        const current = row.artifact
+          ? await set(
+              readFavoriteArtifactRow$,
+              {
+                ...args,
+                target: {
+                  artifact: row.artifact,
+                  sourceChatThreadId: row.sourceChatThreadId,
+                },
+              },
+              signal,
+            )
+          : null;
         return { row, current };
       }),
     );

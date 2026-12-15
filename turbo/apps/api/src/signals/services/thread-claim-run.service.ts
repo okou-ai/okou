@@ -1626,8 +1626,18 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
+    const admitAntigravityQuotaSummary =
+      route.modelProvider.type === "antigravity" &&
+      route.modelProvider.credentialOwner === "member" &&
+      route.modelProvider.subscriptionUsageDue === true &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars);
+      return modelProviderPermissionManifest(route.modelProvider, vars, {
+        admitAntigravityQuotaSummary,
+      });
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {

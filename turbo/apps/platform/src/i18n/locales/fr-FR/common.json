@@ -5170,8 +5170,6 @@
     "ask": "Demander",
     "authorizedCount": "{{value}} avec accès",
     "cancel": "Annuler",
-    "connectionAddedAccessNudge": "{{connection}} enregistré. Modifiez l’accès ci-dessus lorsque vous souhaitez qu’Okou utilise cet appareil.",
-    "connectionAddedBadge": "Ajouté",
     "connections": "Connexions",
     "continuationFailed": "L’accès à l’appareil a été accordé. La tâche n’a pas pu reprendre.",
     "continueTask": "Reprendre la tâche",

@@ -344,7 +344,7 @@ function isSharedCatalogRow(
   );
 }
 
-function ownedChatThreadJoin(viewer: {
+export function ownedChatThreadJoin(viewer: {
   readonly orgId: string;
   readonly userId: string;
 }) {
@@ -729,7 +729,7 @@ interface ListArtifactCatalogResult {
   readonly nextCursor: string | null;
 }
 
-function toArtifactSummary(row: {
+export function toArtifactSummary(row: {
   readonly id: string;
   readonly entityId: string;
   readonly kind: ArtifactKind;
@@ -1249,6 +1249,40 @@ export const getOwnedArtifactCatalogFromReference$ = command(
   },
 );
 
+function formatFileDetail(
+  row: {
+    readonly storageKey: string | null;
+    readonly filename: string | null;
+    readonly contentType: string | null;
+    readonly sizeBytes: number | null;
+  } | null,
+  args: {
+    readonly fileId: string;
+    readonly sourceUrl: string | null;
+    readonly thumbnail: ArtifactThumbnail | null;
+  },
+) {
+  if (!row?.storageKey || !row.filename) {
+    return null;
+  }
+  const url =
+    args.sourceUrl ??
+    (row.storageKey.startsWith("private-artifacts/")
+      ? new URL(
+          artifactReferencePath(args.fileId, row.filename),
+          env("APP_URL"),
+        ).href
+      : buildFileUrlFromKey(row.storageKey, "current"));
+  return {
+    id: args.fileId,
+    filename: row.filename,
+    contentType: row.contentType || inferMimetype(row.filename),
+    size: row.sizeBytes ?? 0,
+    url,
+    previewImageUrl: args.thumbnail?.url ?? null,
+  };
+}
+
 const fileDetail$ = command(
   async (
     { get },
@@ -1259,18 +1293,9 @@ const fileDetail$ = command(
       readonly thumbnail: ArtifactThumbnail | null;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly filename: string;
-    readonly contentType: string;
-    readonly size: number;
-    readonly url: string;
-    readonly previewImageUrl: string | null;
-  } | null> => {
-    const db = get(db$);
-    const [row] = await db
+  ) => {
+    const [row] = await get(db$)
       .select({
-        id: files.id,
         storageKey: files.storageKey,
         filename: files.filename,
         contentType: files.contentType,
@@ -1280,25 +1305,7 @@ const fileDetail$ = command(
       .where(eq(files.id, args.currentFileId ?? args.fileId))
       .limit(1);
     signal.throwIfAborted();
-    if (!row?.storageKey || !row.filename) {
-      return null;
-    }
-    const url =
-      args.sourceUrl ??
-      (row.storageKey.startsWith("private-artifacts/")
-        ? new URL(
-            artifactReferencePath(args.fileId, row.filename),
-            env("APP_URL"),
-          ).href
-        : buildFileUrlFromKey(row.storageKey, "current"));
-    return {
-      id: args.fileId,
-      filename: row.filename,
-      contentType: row.contentType || inferMimetype(row.filename),
-      size: row.sizeBytes ?? 0,
-      url,
-      previewImageUrl: args.thumbnail?.url ?? null,
-    };
+    return formatFileDetail(row ?? null, args);
   },
 );
 
@@ -1499,12 +1506,28 @@ export const getArtifactCatalogEntry$ = command(
           fileId: imageArtifacts.fileId,
           model: imageArtifacts.model,
           provider: imageArtifacts.provider,
+          storageKey: files.storageKey,
+          filename: files.filename,
+          contentType: files.contentType,
+          sizeBytes: files.sizeBytes,
         })
         .from(imageArtifacts)
+        .innerJoin(
+          files,
+          row.currentFileId
+            ? eq(files.id, row.currentFileId)
+            : eq(files.id, imageArtifacts.fileId),
+        )
         .where(eq(imageArtifacts.id, row.entityId))
         .limit(1);
       signal.throwIfAborted();
-      const file = entity ? await loadFileDetail(entity.fileId) : null;
+      const file = entity
+        ? formatFileDetail(entity, {
+            fileId: entity.fileId,
+            sourceUrl: row.sourceUrl,
+            thumbnail: row.thumbnail,
+          })
+        : null;
       return entity && file
         ? {
             ...summary,

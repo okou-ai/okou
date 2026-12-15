@@ -11,9 +11,18 @@ import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hoste
 import {
   checkHostedSiteAccess$,
   readHostedSitePolicy$,
+  resolveSitePolicyRow,
+  sitePolicyColumns,
   prepareHostedSiteVisibility$,
 } from "./hosted-site-access.service";
-import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
+import {
+  hostedSiteDirectArtifact,
+  hostedSiteDirectArtifactJoin,
+  hostedSitePresentationArtifact,
+  hostedSitePresentationArtifactJoin,
+  siteArtifactIdentityPredicate,
+} from "./hosted-site-artifact.service";
+import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
 import { command } from "ccstate";
 import {
   hostedSiteAssetNameError,
@@ -92,7 +101,6 @@ import {
   storedObject,
 } from "./hosted-site-publication-migration.service";
 import { upsertHostedSiteArtifact$ } from "./artifact-catalog.service";
-import { artifacts } from "@okouai/db/schema/artifact";
 import { artifactContentEdits } from "@okouai/db/schema/artifact-share";
 import {
   completeHostedPreview$,
@@ -172,11 +180,13 @@ export const readHostedSiteDeliveryPolicy$ = command(
     const db = get(db$);
     const [owned] = await db
       .select({
+        site: hostedSites,
         prefix: hostedDeployments.r2Prefix,
         activeDeploymentId: hostedSites.activeDeploymentId,
         currentPublicSlug: hostedSites.publicSlug,
         orgId: hostedDeployments.orgId,
         siteOrgId: hostedSites.orgId,
+        ...sitePolicyColumns(),
         identity: sql`jsonb_build_object(
           'deploymentId', ${hostedDeployments.manifest}->'deploymentId',
           'siteId', ${hostedDeployments.manifest}->'siteId',
@@ -197,6 +207,18 @@ export const readHostedSiteDeliveryPolicy$ = command(
       })
       .from(hostedDeployments)
       .innerJoin(hostedSites, eq(hostedSites.id, hostedDeployments.siteId))
+      .leftJoin(
+        presentationArtifacts,
+        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
+      )
+      .leftJoin(
+        hostedSiteDirectArtifact,
+        hostedSiteDirectArtifactJoin({ activeOnly: true }),
+      )
+      .leftJoin(
+        hostedSitePresentationArtifact,
+        hostedSitePresentationArtifactJoin({ activeOnly: true }),
+      )
       .where(
         and(
           eq(hostedDeployments.id, args.deploymentId),
@@ -231,6 +253,16 @@ export const readHostedSiteDeliveryPolicy$ = command(
           owned.activeDeploymentId === args.deploymentId));
     if (!valid) {
       return null;
+    }
+    const resolved = resolveSitePolicyRow(owned);
+    if (resolved.artifactId || owned.site.activeDeploymentId !== null) {
+      return {
+        site: resolved.site,
+        artifactId: resolved.artifactId,
+        visibility: resolved.visibility,
+        revision: resolved.revision,
+        bannerTitle: resolved.bannerTitle,
+      };
     }
     return set(readHostedSitePolicy$, args.siteId, signal);
   },

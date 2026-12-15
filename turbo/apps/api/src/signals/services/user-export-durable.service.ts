@@ -1331,14 +1331,14 @@ const finishUserExportAttempt$ = command(
 export const executeDurableUserExportWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string; readonly maxSteps?: number },
+    args: { readonly jobId?: string },
     signal: AbortSignal,
   ): Promise<{ readonly processed: number }> => {
     const db = set(writeDb$);
     const started = performance.now();
     let processed = 0;
     while (
-      processed < (args.maxSteps ?? 200) &&
+      processed < 200 &&
       performance.now() - started < INVOCATION_BUDGET_MS
     ) {
       signal.throwIfAborted();
