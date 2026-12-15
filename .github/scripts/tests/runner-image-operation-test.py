@@ -180,6 +180,16 @@ class ImageOperationTest(unittest.TestCase):
             self.process_opened(pid, lock) for pid in reversed(self.records("claim-servers"))
         )
 
+    def assert_short_claim_timeout(self, process, message, *, timeout):
+        # Bound SSH startup separately from the host's remaining claim budget.
+        self.wait_for(
+            lambda: process.poll() is not None or self.records("short-claim-servers")
+        )
+        output, error = process.communicate(timeout=timeout)
+        self.assertNotEqual(process.returncode, 0, output + error)
+        self.assertIn(message, error)
+        self.assertEqual(len(self.records("short-claim-servers")), 1)
+
     def test_running_image_excludes_cleanup_until_completion(self):
         process = self.start_blocked()
         lock = self.root / "var/lock/vm0-runner-lifecycle-pr-123.lock"
@@ -461,9 +471,7 @@ class ImageOperationTest(unittest.TestCase):
         intent_path = next(owner_path.parent.glob("*/intent.json"))
         self.environment.update(GITHUB_RUN_ID="1235", IMAGE_FAULT="slow-claim-retirement")
         with self.image_call("claim") as claim:
-            output, error = claim.communicate(timeout=5)
-            self.assertNotEqual(claim.returncode, 0, output + error)
-            self.assertIn("timed out after", error)
+            self.assert_short_claim_timeout(claim, "timed out after", timeout=5)
         binary_root = self.root / "var/lib/vm0-runner/bin"
         self.assertTrue((binary_root / "pr-123-image-1234").is_dir())
         self.assertFalse((binary_root / "pr-123-image-1235").exists())
@@ -517,18 +525,16 @@ class ImageOperationTest(unittest.TestCase):
                 self.wait_for(lambda: (self.root / "claim-resource-created").exists())
                 gate = next(self.root.glob("vm0-runner-image-*/pr-123/gate"))
                 short = dict(self.environment, IMAGE_FAULT="short-claim-budget")
-                with self.image_call("claim", environment=short) as expired:
-                    # The host budget starts after the SSH fixture launches the
-                    # second claim server. Bound startup separately from exit.
-                    self.wait_for(
-                        lambda: expired.poll() is not None
-                        or len(self.records("claim-servers")) >= 2
+                # Both contenders need the original gate held. Overlap SSH
+                # startup so the fixture does not wait through two launches.
+                with (
+                    self.image_call("claim") as retry,
+                    self.image_call("claim", environment=short) as expired,
+                ):
+                    self.assert_short_claim_timeout(
+                        expired, "image ownership gate deadline exceeded", timeout=6
                     )
-                    output, error = expired.communicate(timeout=6)
-                    self.assertNotEqual(expired.returncode, 0, output + error)
-                    self.assertIn("image ownership gate deadline exceeded", error)
-                with self.image_call("claim") as retry:
-                    self.wait_for(lambda: len(self.records("claim-servers")) == 3)
+                    self.wait_for(lambda: len(self.records("claim-servers")) == 2)
                     retry_pid = self.records("claim-servers")[-1]
                     self.wait_for(
                         lambda: retry.poll() is not None or self.process_opened(retry_pid, gate)
