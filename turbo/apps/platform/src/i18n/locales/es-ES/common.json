@@ -5107,6 +5107,7 @@
     "latency": "Ida y vuelta",
     "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
+    "options": "Opciones del escritorio",
     "popout": "Abrir en otra pestaña",
     "received": "Recibido",
     "release": "Soltar control",

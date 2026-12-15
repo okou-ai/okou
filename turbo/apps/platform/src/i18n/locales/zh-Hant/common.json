@@ -5016,6 +5016,7 @@
     "latency": "往返延遲",
     "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
+    "options": "桌面選項",
     "popout": "在新分頁開啟",
     "received": "已接收",
     "release": "停止控制",

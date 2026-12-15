@@ -5107,6 +5107,7 @@
     "latency": "Aller-retour",
     "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
+    "options": "Options du bureau",
     "popout": "Ouvrir dans un nouvel onglet",
     "received": "Reçu",
     "release": "Rendre la main",

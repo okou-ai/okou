@@ -474,7 +474,8 @@ test("switching away from the desktop shortcut releases control without discardi
     "Anyone with access to this computer can see this desktop.",
   );
   expect(screen.getByText("In control")).toBeVisible();
-  click(input);
+  click(await findFastControl("button", "Desktop options"));
+  click(await findFastControl("menuitem", "Stop control"));
   expect(screen.getByText("View only")).toBeVisible();
   expect(notice).toBeVisible();
   click(input);

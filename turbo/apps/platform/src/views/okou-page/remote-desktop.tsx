@@ -1,5 +1,11 @@
 import { RemoteSessionBar } from "./remote-session-bar.tsx";
-import { Button, ToggleButton, cn } from "@okouai/ui";
+import {
+  Button,
+  ToggleButton,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  cn,
+} from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
@@ -18,7 +24,10 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
+import {
+  DesktopStatistics,
+  DesktopMenuStats,
+} from "./remote-desktop-statistics.tsx";
 
 function DesktopPrompt({ signals }: { readonly signals: DesktopSignals }) {
   const { t } = useTranslation();
@@ -104,6 +113,7 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
+  const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const connected = phase === "watching" || phase === "controlling";
@@ -138,6 +148,28 @@ export function RemoteDesktop({
           session="desktop"
           controlling={phase === "controlling"}
           statistics={<DesktopStatistics signals={signals} />}
+          menu={
+            <>
+              <DropdownMenuItem onClick={toggle}>
+                <MousePointer2 />
+                {phase === "controlling"
+                  ? t(($) => {
+                      return $.remoteDesktop.release;
+                    })
+                  : t(($) => {
+                      return $.remoteDesktop.control;
+                    })}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onClose}>
+                <X />
+                {t(($) => {
+                  return $.remoteDesktop.disconnect;
+                })}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DesktopMenuStats signals={signals} />
+            </>
+          }
         >
           <div className="flex items-center gap-2">
             <DesktopControl

@@ -5016,6 +5016,7 @@
     "latency": "왕복 지연 시간",
     "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
+    "options": "데스크톱 옵션",
     "popout": "새 탭에서 열기",
     "received": "수신량",
     "release": "제어 중지",

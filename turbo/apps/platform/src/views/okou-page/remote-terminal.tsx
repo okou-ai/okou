@@ -267,23 +267,61 @@ function Sessions({
         </Button>
       )}
       {current && (
-        <RemoteSessionBar session="terminal" controlling={control}>
-          {!control && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                send({ type: "take", id: current });
-              }}
-            >
-              {t(($) => {
-                return $.webTerminal.take;
-              })}
-            </Button>
-          )}
-        </RemoteSessionBar>
+        <TerminalSessionBar signals={signals} id={current} control={control} />
       )}
     </>
+  );
+}
+
+function TerminalSessionBar({
+  signals,
+  id,
+  control,
+}: {
+  readonly signals: TerminalSignals;
+  readonly id: string;
+  readonly control: boolean;
+}) {
+  const { t } = useTranslation();
+  const send = useSet(signals.terminalAction$);
+  const take = () => {
+    send({ type: "take", id });
+  };
+  const takeLabel = t(($) => {
+    return $.webTerminal.take;
+  });
+  const create = t(($) => {
+    return $.webTerminal.create;
+  });
+  return (
+    <RemoteSessionBar
+      session="terminal"
+      controlling={control}
+      menu={
+        <>
+          {!control && (
+            <DropdownMenuItem onClick={take}>
+              <SquareTerminal />
+              {takeLabel}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onClick={() => {
+              send({ type: "create" });
+            }}
+          >
+            <Plus />
+            {create}
+          </DropdownMenuItem>
+        </>
+      }
+    >
+      {!control && (
+        <Button size="sm" variant="outline" onClick={take}>
+          {takeLabel}
+        </Button>
+      )}
+    </RemoteSessionBar>
   );
 }
 

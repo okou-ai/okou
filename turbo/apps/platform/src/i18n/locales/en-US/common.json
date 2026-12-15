@@ -5045,6 +5045,7 @@
     "latency": "Round trip",
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
+    "options": "Desktop options",
     "popout": "Open in a new tab",
     "received": "Received",
     "release": "Stop control",

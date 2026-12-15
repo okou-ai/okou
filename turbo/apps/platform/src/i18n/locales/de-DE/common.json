@@ -5047,6 +5047,7 @@
     "latency": "Umlaufzeit",
     "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
+    "options": "Desktopoptionen",
     "popout": "In neuem Tab öffnen",
     "received": "Empfangen",
     "release": "Freigeben",
