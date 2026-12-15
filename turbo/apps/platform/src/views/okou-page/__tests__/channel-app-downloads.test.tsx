@@ -34,9 +34,9 @@ test("A user opens the iOS download QR code only when they need it", async () =>
   await openChannels(true);
   const apps = await screen.findByRole("region", { name: "Okou apps" });
   expect(
-    within(apps).getByText("Use apps, run commands, and handle local files"),
+    within(apps).getByText("Run commands and work with local files"),
   ).toBeInTheDocument();
-  const download = await findAction("link", "Download for macOS", apps);
+  const download = await findAction("link", "macOS", apps);
   expect(download).toHaveAttribute(
     "href",
     "http://localhost:3000/api/desktop/updates/stable/darwin/arm64/dmg",
@@ -83,6 +83,21 @@ test("An Intel Mac user sees the compatibility requirement instead of an incompa
     apps,
   );
   expect(requirement).toBeDisabled();
-  expect(queryAction("link", "Download for macOS", apps)).toBeNull();
+  expect(queryAction("link", "macOS", apps)).toBeNull();
   expect(getAction("button", "Get for iOS", apps)).toBeEnabled();
+});
+
+test("A user can open the Linux install command from the computer card", async () => {
+  await openChannels(true);
+  const apps = await screen.findByRole("region", { name: "Okou apps" });
+  expect(
+    within(apps).getByRole("heading", { name: "Okou for computer" }),
+  ).toBeInTheDocument();
+  expect(within(apps).queryByText(/Apple silicon/)).toBeNull();
+  const command = "curl -fsSL https://node.okou.ai | sh";
+  expect(screen.queryByText(command)).toBeNull();
+  click(getAction("button", "Linux", apps));
+  const dialog = await screen.findByRole("dialog", { name: "Linux" });
+  expect(within(dialog).getByText(command)).toBeInTheDocument();
+  expect(getAction("button", "Copy command", dialog)).toBeEnabled();
 });

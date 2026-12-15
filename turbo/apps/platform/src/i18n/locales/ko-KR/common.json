@@ -6608,9 +6608,9 @@
     "apps": {
       "description": "{{displayName}} 앱이나 즐겨 쓰는 채널로 연결하세요",
       "desktop": {
-        "description": "앱을 조작하고 명령을 실행하며 로컬 파일을 처리하세요",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "명령어 실행 및 로컬 파일 관리",
+        "macos": "macOS",
+        "title": "컴퓨터용 {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

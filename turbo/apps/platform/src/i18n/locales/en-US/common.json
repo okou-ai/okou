@@ -6639,9 +6639,9 @@
     "apps": {
       "description": "Use the {{displayName}} apps or connect through your favorite channels",
       "desktop": {
-        "description": "Use apps, run commands, and handle local files",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} for macOS"
+        "description": "Run commands and work with local files",
+        "macos": "macOS",
+        "title": "{{brandName}} for computer"
       },
       "ios": {
         "beta": "TestFlight",

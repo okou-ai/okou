@@ -6608,9 +6608,9 @@
     "apps": {
       "description": "使用 {{displayName}} 应用，或通过常用渠道连接",
       "desktop": {
-        "description": "操作应用、执行命令、处理本地文件",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "运行命令，处理本地文件",
+        "macos": "macOS",
+        "title": "{{brandName}} 电脑版"
       },
       "ios": {
         "beta": "TestFlight",

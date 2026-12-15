@@ -6608,9 +6608,9 @@
     "apps": {
       "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
       "desktop": {
-        "description": "アプリの操作、コマンドの実行、ローカルファイルの処理",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "コマンドを実行し、ローカルファイルを操作",
+        "macos": "macOS",
+        "title": "パソコン版 {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

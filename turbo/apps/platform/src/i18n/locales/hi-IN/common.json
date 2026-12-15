@@ -6641,9 +6641,9 @@
     "apps": {
       "description": "{{displayName}} ऐप्स का उपयोग करें या अपने पसंदीदा चैनलों से जुड़ें",
       "desktop": {
-        "description": "ऐप्स चलाएँ, कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
+        "macos": "macOS",
+        "title": "कंप्यूटर के लिए {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

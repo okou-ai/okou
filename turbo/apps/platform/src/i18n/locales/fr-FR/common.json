@@ -6711,9 +6711,9 @@
     "apps": {
       "description": "Utilisez les applications {{displayName}} ou vos canaux préférés",
       "desktop": {
-        "description": "Utilisez des applications, exécutez des commandes et gérez vos fichiers locaux",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Exécutez des commandes et gérez vos fichiers locaux",
+        "macos": "macOS",
+        "title": "{{brandName}} pour ordinateur"
       },
       "ios": {
         "beta": "TestFlight",
