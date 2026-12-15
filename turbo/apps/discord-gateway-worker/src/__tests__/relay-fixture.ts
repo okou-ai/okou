@@ -369,11 +369,10 @@ export abstract class RelayFixture {
   async waitForHealth(
     expected: object,
     options: { exact?: boolean } = {},
-  ): Promise<unknown> {
+  ): Promise<void> {
     let phase = "waiting for health headers";
     let lastStatus: number | null = null;
     let lastHealth: zInfer<typeof healthObservationSchema> | null = null;
-    let latestBody: unknown;
     let complete = false;
     this.context.onTestFailed(() => {
       if (complete) return;
@@ -397,15 +396,17 @@ export abstract class RelayFixture {
           requestSignal,
         );
         requestSignal.throwIfAborted();
-        phase = "reading health body";
         lastStatus = response.status;
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          expect(response.status).toBe(200);
+        }
+        phase = "reading health body";
         const health = await response.json();
         requestSignal.throwIfAborted();
         phase = "matching health state";
-        latestBody = health;
         const observation = healthObservationSchema.safeParse(health);
         lastHealth = observation.success ? observation.data : null;
-        expect(response.status).toBe(200);
         return health;
       },
       { timeout: this.context.task.timeout },
@@ -413,11 +414,12 @@ export abstract class RelayFixture {
     if (options.exact) await polled.toEqual(expected);
     else await polled.toMatchObject(expected);
     complete = true;
-    return latestBody;
   }
 
   async start(): Promise<GatewayConnection> {
-    expect((await this.request("/start")).status).toBe(200);
+    const response = await this.request("/start");
+    await response.body?.cancel();
+    expect(response.status).toBe(200);
     return this.connections.next();
   }
 }
@@ -448,6 +450,7 @@ class RelaySession extends RelayFixture {
           CONTROL_SECRET,
           AbortSignal.timeout(5_000),
         );
+        await response.body?.cancel();
         expect(response.status).toBe(200);
       }
     } finally {
