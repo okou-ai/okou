@@ -2856,7 +2856,7 @@
     "mine": "I miei computer",
     "noneShared": "Nessun computer condiviso con te",
     "okou": "Computer Okou",
-    "one": "Un computer attivo per attività",
+    "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
     "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",

@@ -1858,7 +1858,9 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   await expect(
     findFastControl("link", /Review launch notes/),
   ).resolves.toHaveAttribute("href", "/chats/" + deviceId);
-  await click(await screen.findByText("View usage"));
+  const usage = await findFastControl("button", "View usage");
+  await click(usage);
+  expect(usage).toHaveAttribute("aria-expanded", "true");
   await expect(screen.findByText("Jules")).resolves.toBeVisible();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });

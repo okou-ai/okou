@@ -2789,7 +2789,7 @@
     "mine": "Komputer saya",
     "noneShared": "Belum ada komputer yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
-    "one": "Satu komputer aktif per tugas",
+    "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",

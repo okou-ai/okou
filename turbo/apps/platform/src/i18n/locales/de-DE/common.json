@@ -2812,7 +2812,7 @@
     "mine": "Meine Computer",
     "noneShared": "Keine Computer für dich freigegeben",
     "okou": "Okou-Computer",
-    "one": "Ein aktiver Computer pro Aufgabe",
+    "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
     "others": "Andere Mitglieder",
     "plan": "Bis zu {{slots}} aktive Okou-Computer",
     "purchase": "Mehr Aufgaben gleichzeitig in diesem Arbeitsbereich ausführen. Monatliche Abrechnung.",

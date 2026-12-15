@@ -2812,7 +2812,7 @@
     "mine": "My Computers",
     "noneShared": "No computers shared with you",
     "okou": "Okou Computers",
-    "one": "One active computer per task",
+    "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
