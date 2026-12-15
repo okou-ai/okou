@@ -74,6 +74,6 @@ test("cancelled verification keeps third-party consent closed", async () => {
   mockedClerk.checkAuthorization.mockReturnValue(false);
   verifySession.mockRejectedValueOnce(new Error("Cancelled"));
   await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
-  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
 });
