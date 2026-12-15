@@ -1281,4 +1281,259 @@ describe("Direct Runner dispatch", () => {
       expect(queue.concurrency.active).toBe(0);
     },
   );
+
+  it(
+    "runners-direct-dispatch-024 sends gzipped first and follow-up dispatches with accurate isFirstRun and folded ownership",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupDispatchWorkspace();
+      const cancellationStates: {
+        readonly runId: string;
+        readonly state: string;
+        readonly mode?: string | null;
+      }[] = [];
+
+      const runner = await setup.registry.registerRunner({
+        heartbeatGeneration: 4,
+        reply: async (dispatch) => {
+          const check = await accept(
+            runnerCancellationApi.get({
+              headers: {
+                authorization: `Bearer ${dispatch.envelope.executionContext.sandboxToken}`,
+              },
+              params: { runId: dispatch.envelope.executionContext.runId },
+              query: {
+                runnerGroup: setup.group,
+                runnerId: dispatch.runnerId,
+                heartbeatGeneration: dispatch.heartbeatGeneration,
+              },
+            }),
+            [200],
+          );
+          cancellationStates.push({
+            ...check.body,
+            runId: dispatch.envelope.executionContext.runId,
+          });
+          return acceptedResponse(dispatch);
+        },
+      });
+
+      const firstPrompt = "First gzipped prompt payload. ".repeat(7000);
+      const firstSent = await setup.sendPrompt({ prompt: firstPrompt });
+      await flushWaitUntilForTest();
+
+      expect(runner.dispatches).toHaveLength(1);
+      const firstDispatch = runner.dispatches[0];
+      if (!firstDispatch) {
+        throw new Error("Expected first gzip direct dispatch");
+      }
+      const firstExecution = firstDispatch.envelope.executionContext;
+      const firstTracked = setup.tracker.track(
+        setup.actor,
+        firstExecution.runId,
+        firstExecution.sandboxToken,
+      );
+      expect(firstDispatch.encoding).toBe("gzip");
+      expect(firstExecution.isFirstRun).toBeTruthy();
+      expect(firstExecution.prompt).toContain(firstPrompt);
+      expect(cancellationStates[0]).toMatchObject({
+        runId: firstExecution.runId,
+        state: "present",
+        mode: null,
+      });
+
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: { authorization: `Bearer ${firstExecution.sandboxToken}` },
+          body: { runId: firstExecution.runId, exitCode: 0 },
+        }),
+        [200],
+      );
+      firstTracked.done = true;
+      await flushWaitUntilForTest();
+
+      const followUpPrompt = "Follow-up gzipped prompt payload. ".repeat(7000);
+      await setup.sendPrompt({
+        threadId: firstSent.threadId,
+        prompt: followUpPrompt,
+      });
+      await flushWaitUntilForTest();
+
+      expect(runner.dispatches).toHaveLength(2);
+      const secondDispatch = runner.dispatches[1];
+      if (!secondDispatch) {
+        throw new Error("Expected follow-up gzip direct dispatch");
+      }
+      const secondExecution = secondDispatch.envelope.executionContext;
+      setup.tracker.track(
+        setup.actor,
+        secondExecution.runId,
+        secondExecution.sandboxToken,
+      );
+      expect(secondDispatch.encoding).toBe("gzip");
+      expect(secondExecution.isFirstRun).toBeFalsy();
+      expect(secondExecution.prompt).toContain(followUpPrompt);
+      expect(cancellationStates[1]).toMatchObject({
+        runId: secondExecution.runId,
+        state: "present",
+        mode: null,
+      });
+
+      const secondRun = await setup.readRunOutcome(
+        firstSent.threadId,
+        secondExecution.runId,
+      );
+      expect(secondRun.status).toBe("running");
+    },
+  );
+
+  it(
+    "runners-direct-dispatch-025 delivers gzipped follow-up with isFirstRun false after a failed predecessor",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupDispatchWorkspace();
+      const runner = await setup.registry.registerRunner({
+        heartbeatGeneration: 5,
+      });
+
+      const firstSent = await setup.sendPrompt({
+        prompt: "Initial prompt that will fail",
+      });
+      await flushWaitUntilForTest();
+
+      const firstDispatch = setup.registry.latestAccepted(0);
+      const firstExecution = firstDispatch.envelope.executionContext;
+      const firstTracked = setup.tracker.track(
+        setup.actor,
+        firstExecution.runId,
+        firstExecution.sandboxToken,
+      );
+      expect(firstExecution.isFirstRun).toBeTruthy();
+
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: { authorization: `Bearer ${firstExecution.sandboxToken}` },
+          body: {
+            runId: firstExecution.runId,
+            exitCode: 1,
+            error: "Predecessor failed",
+          },
+        }),
+        [200],
+      );
+      firstTracked.done = true;
+      await flushWaitUntilForTest();
+
+      const retryPrompt = "Retry large gzipped prompt after failure. ".repeat(
+        6000,
+      );
+      await setup.sendPrompt({
+        threadId: firstSent.threadId,
+        prompt: retryPrompt,
+      });
+      await flushWaitUntilForTest();
+
+      expect(runner.dispatches).toHaveLength(2);
+      const retryDispatch = runner.dispatches[1];
+      if (!retryDispatch) {
+        throw new Error("Expected gzip retry dispatch");
+      }
+      const retryExecution = retryDispatch.envelope.executionContext;
+      setup.tracker.track(
+        setup.actor,
+        retryExecution.runId,
+        retryExecution.sandboxToken,
+      );
+      expect(retryDispatch.encoding).toBe("gzip");
+      expect(retryExecution.isFirstRun).toBeFalsy();
+      expect(retryExecution.prompt).toContain(retryPrompt);
+
+      const retryRun = await setup.readRunOutcome(
+        firstSent.threadId,
+        retryExecution.runId,
+      );
+      expect(retryRun.status).toBe("running");
+    },
+  );
+
+  it(
+    "runners-direct-dispatch-026 stops failover and releases slot when a folded-owner Run is cancelled before refusal",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupDispatchWorkspace();
+      const visitedRunners: string[] = [];
+      let cancelFirstAttempt = true;
+
+      const handleCandidate = async (
+        dispatch: CapturedDispatch,
+      ): Promise<Response> => {
+        visitedRunners.push(dispatch.runnerId);
+        if (cancelFirstAttempt) {
+          cancelFirstAttempt = false;
+          signIn(setup.actor);
+          await accept(
+            runsCancelApi.cancel({
+              headers: SESSION_HEADERS,
+              params: { id: dispatch.envelope.executionContext.runId },
+            }),
+            [200],
+          );
+          return rejectedResponse(dispatch);
+        }
+        return acceptedResponse(dispatch);
+      };
+
+      await Promise.all([
+        setup.registry.registerRunner({
+          heartbeatGeneration: 2,
+          reply: handleCandidate,
+        }),
+        setup.registry.registerRunner({
+          heartbeatGeneration: 3,
+          reply: handleCandidate,
+        }),
+      ]);
+
+      const firstSent = await setup.sendPrompt({
+        prompt: "Cancel before primary refusal",
+      });
+      await flushWaitUntilForTest();
+
+      expect(visitedRunners).toHaveLength(1);
+      const [cancelledRunId] = await setup.readThreadPromptRunIds(
+        firstSent.threadId,
+      );
+      if (!cancelledRunId) {
+        throw new Error("Expected cancelled Run ID");
+      }
+      const [cancelledRun, queueAfterCancel] = await Promise.all([
+        setup.readRunOutcome(firstSent.threadId, cancelledRunId),
+        setup.readQueue(),
+      ]);
+      expect(cancelledRun.status).toBe("cancelled");
+      expect(queueAfterCancel.concurrency.active).toBe(0);
+
+      await setup.sendPrompt({
+        threadId: firstSent.threadId,
+        prompt: "Follow-up after cancelled folded Run",
+      });
+      await flushWaitUntilForTest();
+
+      const followUpDispatch = setup.registry.latestAccepted(0);
+      const followUpExecution = followUpDispatch.envelope.executionContext;
+      setup.tracker.track(
+        setup.actor,
+        followUpExecution.runId,
+        followUpExecution.sandboxToken,
+      );
+      expect(followUpExecution.runId).not.toBe(cancelledRunId);
+      expect(followUpExecution.isFirstRun).toBeFalsy();
+
+      const followUpRun = await setup.readRunOutcome(
+        firstSent.threadId,
+        followUpExecution.runId,
+      );
+      expect(followUpRun.status).toBe("running");
+    },
+  );
 });
