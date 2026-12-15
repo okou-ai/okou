@@ -198,7 +198,7 @@ internal class ChatReadMutationOwner(
                 }
                 if (undoRequest != null) {
                     if (confirmation.confirmed) dismissRowUndo(undoRequest)
-                    else failRowUndo(undoRequest)
+                    else if (unconfirmed) failRowUndo(undoRequest)
                 } else if (unconfirmed) {
                     mutable.value =
                         mutable.value.withRowFailure(
