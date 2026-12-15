@@ -18,7 +18,6 @@ import {
   routeJoin,
   memberRoute,
   toolRouteSelection,
-  workspaceServices,
   type ToolOwner,
   type MemberRoute,
   type ToolView,
@@ -112,7 +111,7 @@ export function toolRulesWhere(owner: ToolOwner) {
 export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
   return computed(async (get) => {
     const owner = await get(scope$);
-    if (!owner || !workspaceServices.has(owner.slug)) {
+    if (!owner) {
       return { kind: "http" } as const;
     }
     const plan = toolRouteSelection(owner, [owner.slug]);
@@ -128,9 +127,6 @@ export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
 
 export const currentToolRoute$ = command(
   async ({ get }, owner: ToolOwner): Promise<MemberRoute> => {
-    if (!workspaceServices.has(owner.slug)) {
-      return { kind: "http" };
-    }
     const plan = toolRouteSelection(owner, [owner.slug]);
     const [row] = await get(db$)
       .select(plan.columns)
@@ -160,7 +156,10 @@ export function toolDetail(scope$: Computed<Promise<ToolOwner>>) {
 }
 
 export function withToolPermissions(
-  detail: PublicConnectorCatalogPermissionDetail,
+  detail: Pick<
+    PublicConnectorCatalogPermissionDetail,
+    "connectorSlug" | "label" | "icon"
+  >,
   view: ToolView,
   personal: readonly { name: string }[],
 ): PublicConnectorCatalogPermissionDetail {

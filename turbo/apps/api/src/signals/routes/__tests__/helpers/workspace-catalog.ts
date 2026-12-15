@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
-import { connectorCatalogArtifactConnectorSchema } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
 import {
   cronConnectorCatalogContract,
@@ -16,11 +15,7 @@ import { cronConnectorCatalogRoutes } from "../../cron-connector-catalog";
 const targets = Object.freeze(
   new Map([
     ["gmail", ["gmail"]],
-    ["google-docs", ["docs"]],
-    ["google-calendar", ["calendar"]],
-    ["google-sheets", ["sheets"]],
     ["google-drive", ["drive", "slides"]],
-    ["google-contacts", ["people"]],
   ]),
 );
 function digest(value: string | Buffer) {
@@ -41,25 +36,14 @@ function skill(slug: string, version: number) {
 }
 
 function catalogs() {
-  const gmail = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
-    return item.slug === "gmail";
+  // The same catalog can keep Calendar on HTTP while migrating Gmail and Drive.
+  const entries = API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
+    return (
+      targets.has(entry.slug) ||
+      entry.slug === "google-calendar" ||
+      entry.slug === "automatic-mcp-query"
+    );
   });
-  if (!gmail) {
-    throw new Error("Missing Gmail fixture");
-  }
-  const contacts = connectorCatalogArtifactConnectorSchema.parse(
-    JSON.parse(
-      JSON.stringify(gmail)
-        .replaceAll("GMAIL", "GOOGLE_CONTACTS")
-        .replaceAll("gmail", "google-contacts"),
-    ),
-  );
-  const entries = [
-    ...API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
-      return targets.has(entry.slug) || entry.slug === "automatic-mcp-query";
-    }),
-    { ...contacts, label: "Google Contacts" },
-  ];
   const baseline = {
     ...API_TEST_CONNECTOR_CATALOG,
     catalogVersion: "tools-previous",
@@ -69,58 +53,83 @@ function catalogs() {
         : entry;
     }),
   };
+  const notion = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
+    return item.slug === "notion";
+  });
+  if (!notion) {
+    throw new Error("Missing Notion fixture");
+  }
   const candidate = {
     ...baseline,
     catalogVersion: "tools-next",
     artifactSchemaVersion: 5,
-    connectors: baseline.connectors.map((entry) => {
-      const services = targets.get(entry.slug);
-      if (!services) {
-        return entry.mcp
-          ? {
-              ...entry,
-              mcp: { servers: { primary: entry.mcp } },
-              permissions: { kind: "none" },
-            }
-          : { ...entry, permissions: { kind: "http" } };
-      }
-      const servers = Object.fromEntries(
-        services.map((id) => {
-          return [
-            id,
-            {
-              transport: "streamable-http",
-              endpoint:
-                "https://" +
-                id +
-                (id === "people" ? "" : "mcp") +
-                ".googleapis.com/mcp/v1",
-            },
-          ];
-        }),
-      );
-      const tools =
-        entry.slug === "gmail"
-          ? {
-              search_threads: { defaultPolicy: "allow", category: "Mail" },
-              trash_message: { defaultPolicy: "deny" },
-              send_message: { defaultPolicy: "deny" },
-              reply: { defaultPolicy: "deny" },
-              forward: { defaultPolicy: "deny" },
-            }
-          : Object.fromEntries(
-              services.map((id) => {
-                return ["read_" + id, { defaultPolicy: "allow", server: id }];
-              }),
-            );
-      return {
-        ...entry,
-        mcp: { servers },
+    connectors: [
+      ...baseline.connectors.map((entry) => {
+        const services = targets.get(entry.slug);
+        if (!services) {
+          return entry.mcp
+            ? {
+                ...entry,
+                mcp: { servers: { primary: entry.mcp } },
+                permissions: { kind: "none" },
+              }
+            : { ...entry, permissions: { kind: "http" } };
+        }
+        const servers = Object.fromEntries(
+          services.map((id) => {
+            return [
+              id,
+              {
+                transport: "streamable-http",
+                endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
+              },
+            ];
+          }),
+        );
+        const tools =
+          entry.slug === "gmail"
+            ? {
+                search_threads: { defaultPolicy: "allow", category: "Mail" },
+                trash_message: { defaultPolicy: "deny" },
+                send_message: { defaultPolicy: "deny" },
+                reply: { defaultPolicy: "deny" },
+                forward: { defaultPolicy: "deny" },
+              }
+            : Object.fromEntries(
+                services.map((id) => {
+                  return ["read_" + id, { defaultPolicy: "allow", server: id }];
+                }),
+              );
+        return {
+          ...entry,
+          mcp: { servers },
+          firewall: { kind: "none" },
+          permissions: {
+            kind: "mcp-tools",
+            defaultUnknownPolicy: "deny",
+            tools,
+          },
+          skill: skill(entry.slug, 5),
+        };
+      }),
+      {
+        ...notion,
         firewall: { kind: "none" },
-        permissions: { kind: "mcp-tools", defaultUnknownPolicy: "deny", tools },
-        skill: skill(entry.slug, 5),
-      };
-    }),
+        mcp: {
+          servers: {
+            pages: {
+              transport: "streamable-http",
+              endpoint: "https://mcp.notion.com/mcp",
+            },
+          },
+        },
+        permissions: {
+          kind: "mcp-tools",
+          defaultUnknownPolicy: "deny",
+          tools: { read_page: { defaultPolicy: "deny" } },
+        },
+      },
+    ],
   };
   return { baseline, candidate };
 }
@@ -217,13 +226,11 @@ export function workspaceCatalog(context: TestContext) {
           baselineHash,
           catalogHash,
           group,
-          evidence: "isolation-test",
-          requestId: randomUUID(),
         },
       });
     },
-    group: async (actor: { userId: string; orgId: string }) => {
-      const body = { userId: actor.userId, orgId: actor.orgId, slug: "gmail" };
+    group: async (actor: { userId: string; orgId: string }, slug = "gmail") => {
+      const body = { userId: actor.userId, orgId: actor.orgId, slug };
       const result = await accept(cron.binding({ headers, body }), [200]);
       return { ...body, ...result.body };
     },

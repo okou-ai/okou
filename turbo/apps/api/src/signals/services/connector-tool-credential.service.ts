@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
+import { toolAccessEnvironmentName } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import { connectors } from "@okouai/db/runtime/connector";
 import { db$ } from "../external/db";
 import { nowDate } from "../../lib/time";
@@ -13,26 +14,28 @@ import {
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
 import type { ToolOwner } from "./connector-tool-route";
 
-function compatible(connection: BuiltinConnectorCredentialConnection) {
+function credentialBinding(connection: BuiltinConnectorCredentialConnection) {
   const { grant, access } = connection.runtimeMethod.method;
-  const scopes = connection.oauthScopes;
-  return (
-    !connection.needsReconnect &&
-    Boolean(connection.externalId) &&
-    grant.kind === "auth-code" &&
-    access.kind === "refresh-token" &&
-    Boolean(
-      scopes &&
-      grant.scopes?.every((scope) => {
-        return scope.endsWith("/userinfo.email") || scopes.includes(scope);
-      }),
-    )
-  );
+  if (
+    connection.needsReconnect ||
+    !connection.externalId ||
+    grant.kind !== "auth-code" ||
+    access.kind !== "refresh-token" ||
+    grant.scopes?.some((scope) => {
+      return (
+        scope !== "https://www.googleapis.com/auth/userinfo.email" &&
+        !connection.oauthScopes?.includes(scope)
+      );
+    })
+  ) {
+    return null;
+  }
+  return toolAccessEnvironmentName(access);
 }
 
 // Activation only inspects credentials. It never refreshes, replaces an account
 // or sets needsReconnect when the migration cannot prove compatibility.
-export const canActivateWorkspaceGroup$ = command(
+export const canActivateToolGroup$ = command(
   async ({ get, set }, owner: ToolOwner, signal: AbortSignal) => {
     const { slug, orgId, userId } = owner;
     const accounts = await get(db$)
@@ -60,7 +63,7 @@ export const canActivateWorkspaceGroup$ = command(
         connectorId: id,
       });
       signal.throwIfAborted();
-      if (loaded.kind !== "ok" || !compatible(loaded.connection)) {
+      if (loaded.kind !== "ok" || !credentialBinding(loaded.connection)) {
         return false;
       }
       const { connection } = loaded;
@@ -91,7 +94,7 @@ export const canActivateWorkspaceGroup$ = command(
   },
 );
 
-export const workspaceCredential$ = command(
+export const connectorToolCredential$ = command(
   async (
     { set },
     owner: ToolOwner & { connectionId: string },
@@ -112,26 +115,14 @@ export const workspaceCredential$ = command(
     };
     let loaded = await set(loadBuiltinConnectorCredentialConnection$, args);
     signal.throwIfAborted();
-    if (loaded.kind !== "ok" || !compatible(loaded.connection)) {
+    if (loaded.kind !== "ok") {
       return null;
     }
     const { connection } = loaded;
-    const { access, grant } = connection.runtimeMethod.method;
-    if (access.kind !== "refresh-token" || grant.kind !== "auth-code") {
+    const runtimeEnvironmentName = credentialBinding(connection);
+    if (!runtimeEnvironmentName) {
       return null;
     }
-    const binding = Object.entries(access.envBindings ?? {}).find(
-      ([, value]) => {
-        return (
-          (typeof value === "string" ? value : value.valueRef) ===
-          access.outputs.accessToken
-        );
-      },
-    );
-    if (!binding) {
-      return null;
-    }
-    const [runtimeEnvironmentName] = binding;
     if (
       !connection.tokenExpiresAt ||
       connection.tokenExpiresAt.getTime() <= nowDate().getTime() + 60_000
@@ -152,12 +143,12 @@ export const workspaceCredential$ = command(
       }
       loaded = await set(loadBuiltinConnectorCredentialConnection$, args);
       signal.throwIfAborted();
-      if (loaded.kind !== "ok" || loaded.connection.needsReconnect) {
+      if (loaded.kind !== "ok") {
         return null;
       }
     }
     const current = loaded.connection;
-    if (!compatible(current)) {
+    if (credentialBinding(current) !== runtimeEnvironmentName) {
       return null;
     }
     const ref = builtinConnectorCredentialRuntimeValueRef(

@@ -12,6 +12,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { connectorSlugSchema } from "./connector-identity";
 import { connectorCatalogSyncAttemptReportSchema } from "./connector-catalog-sync";
 import { apiErrorSchema } from "./errors";
 
@@ -588,7 +589,6 @@ export const cronSyncSkillsContract = c.router({
 
 const catalogDigest = string().regex(/^sha256:[a-f0-9]{64}$/u);
 const catalogTransition = object({
-  requestId: uuid(),
   action: zEnum([
     "stage",
     "promote",
@@ -600,11 +600,10 @@ const catalogTransition = object({
   ]),
   catalogHash: catalogDigest,
   baselineHash: catalogDigest,
-  evidence: string().regex(/^[A-Za-z0-9._/-]{1,160}$/u),
   group: object({
     orgId: string().min(1),
     userId: string().min(1),
-    slug: string().min(1),
+    slug: connectorSlugSchema,
     binding: string().regex(/^[a-f0-9]{64}$/u),
   })
     .strict()
@@ -636,7 +635,7 @@ export const cronConnectorCatalogContract = c.router({
     body: object({
       orgId: string().min(1),
       userId: string().min(1),
-      slug: string().min(1),
+      slug: connectorSlugSchema,
     }).strict(),
     responses: {
       200: object({ binding: string().regex(/^[a-f0-9]{64}$/u) }),
@@ -644,7 +643,7 @@ export const cronConnectorCatalogContract = c.router({
       401: apiErrorSchema,
       409: apiErrorSchema,
     },
-    summary: "Read the current Workspace group digest for an operator cutover",
+    summary: "Read the current connector group digest for an operator cutover",
   },
   transition: {
     method: "POST",
@@ -652,7 +651,7 @@ export const cronConnectorCatalogContract = c.router({
     headers: authHeadersSchema,
     body: catalogTransition,
     responses: {
-      200: object({ receipt: uuid() }),
+      200: object({ success: literal(true) }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       409: apiErrorSchema,

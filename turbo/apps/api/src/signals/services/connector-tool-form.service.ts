@@ -253,7 +253,7 @@ export const readToolForm$ = command(
 );
 
 // Only a member session can obtain the token and submit this answer. Agents
-// receive a reference, never a bearer capability or the Google requestState.
+// receive a reference, never a bearer capability or the provider requestState.
 export const answerToolForm$ = command(
   async ({ get, set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
     const pending = await set(pendingForm$, owner, body.requestId, signal);
@@ -354,7 +354,7 @@ export const consumeToolForm$ = command(
       signal,
     );
     // Keep the saved answer recoverable until a matching Run resumes it.
-    // Only the winner of this delete may grant access or contact Google.
+    // Only the winner of this delete may grant access or contact the provider.
     const [consumed] = await set(writeDb$)
       .delete(forms)
       .where(

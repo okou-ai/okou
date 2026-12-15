@@ -14,7 +14,11 @@ import { connectorPermissionsRoutes } from "../../connector-permissions";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi } from "./api-bdd";
 import { mockGmailConnectorOAuth } from "./api-bdd-connectors";
-import { createWorkflowsBddApi } from "./api-bdd-workflows";
+import {
+  createWorkflowsBddApi,
+  mockGoogleCalendarConnectorOAuth,
+  mockNotionConnectorOAuth,
+} from "./api-bdd-workflows";
 import {
   createChatEventsFixture,
   executionEnvironment,
@@ -115,6 +119,50 @@ export function googleProvider(
   return calls;
 }
 
+function notionProvider() {
+  server.use(
+    http.post("https://mcp.notion.com/mcp", async ({ request }) => {
+      if (
+        request.headers.get("Authorization") !== "Bearer notion-access-token"
+      ) {
+        return new HttpResponse(null, { status: 403 });
+      }
+      const message: unknown = await request.json();
+      if (!isJSONRPCRequest(message)) {
+        return new HttpResponse(null, { status: 204 });
+      }
+      const reply = (result: unknown) => {
+        return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
+      };
+      switch (message.method) {
+        case "server/discover": {
+          return reply({
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {} },
+          });
+        }
+        case "tools/list": {
+          return reply({
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            tools: [{ name: "read_page", inputSchema: { type: "object" } }],
+          });
+        }
+        case "tools/call": {
+          return reply({
+            resultType: "complete",
+            content: [{ type: "text", text: message.params?.name }],
+          });
+        }
+        default: {
+          return new HttpResponse(null, { status: 400 });
+        }
+      }
+    }),
+  );
+}
+
 export function createWorkspaceToolsFixture(context: TestContext) {
   const headers = { authorization: "Bearer clerk-session" } as const;
   const target = { kind: "builtin", connectorSlug: "gmail" } as const;
@@ -122,7 +170,12 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   async function startTools({
     tier = "free",
     legacyGrant = false,
-  }: { tier?: "free" | "team"; legacyGrant?: boolean } = {}) {
+    mixedConnectors = false,
+  }: {
+    mixedConnectors?: boolean;
+    tier?: "free" | "team";
+    legacyGrant?: boolean;
+  } = {}) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
     const owner = publicRunOwner(context, actor);
@@ -174,6 +227,26 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     await accept(setup.transition("stage"), [200]);
     await accept(setup.transition("promote"), [200]);
     await accept(setup.transition("activate", await setup.group(actor)), [200]);
+    if (mixedConnectors) {
+      mockGoogleCalendarConnectorOAuth();
+      await createWorkflowsBddApi(context).connectConnector(
+        actor,
+        "google-calendar",
+      );
+      await accept(
+        setup.transition(
+          "activate",
+          await setup.group(actor, "google-calendar"),
+        ),
+        [409],
+      );
+      mockNotionConnectorOAuth();
+      notionProvider();
+      await createWorkflowsBddApi(context).connectConnector(actor, "notion");
+      const group = await setup.group(actor, "notion");
+      await accept(setup.transition("enroll", group), [409]);
+      await accept(setup.transition("activate", group), [200]);
+    }
     const run = await owner.run(() => {
       return fixture.sendChatRun(actor, {
         prompt: "Use the Gmail tool",
@@ -182,6 +255,20 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     });
     const execution = await owner.executionInput(run.runId);
     expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
+    if (mixedConnectors) {
+      expect(executionEnvironment(execution)).not.toHaveProperty(
+        "NOTION_TOKEN",
+      );
+      expect(execution.connectorRuntimeTargets).not.toContainEqual(
+        expect.objectContaining({ kind: "builtin", connectorSlug: "notion" }),
+      );
+      expect(execution.connectorRuntimeTargets).toContainEqual(
+        expect.objectContaining({
+          kind: "builtin",
+          connectorSlug: "google-calendar",
+        }),
+      );
+    }
     const agent = {
       authorization: "Bearer " + okouTokenFromExecution(execution),
     };
@@ -236,6 +323,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     };
     return {
       api,
+      toolConnectors: list.body.toolConnectors,
       agent,
       invoke,
       answer,

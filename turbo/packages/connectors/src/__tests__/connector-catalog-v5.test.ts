@@ -135,6 +135,15 @@ describe("Catalog v5", () => {
     });
     expect(normalized.connector.authMethods).toStrictEqual(fixture.authMethods);
   });
+  it("rejects a tool account whose refreshable access token has no runtime binding", () => {
+    const entry = toolEntry();
+    const authMethods = entry.authMethods.map((method) => {
+      return { ...method, access: { ...method.access, envBindings: {} } };
+    });
+    expect(
+      connectorArtifactV5Schema.safeParse({ ...entry, authMethods }).success,
+    ).toBe(false);
+  });
   it("rejects unbound servers, ambiguous permissions, wildcard, query drift and invalid auth", () => {
     const fixture = toolEntry();
     const {

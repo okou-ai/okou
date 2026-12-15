@@ -422,15 +422,14 @@ const getConnectorCatalogPermissionsInner$ = command(
     if (view.kind === "unavailable") {
       return connectorCatalogUnavailable();
     }
-    return {
-      status: 200 as const,
-      body: {
-        permissions:
-          view.kind === "tools"
-            ? withToolPermissions(permissions.value, view, view.personal)
-            : permissions.value,
-      },
-    };
+    const detail =
+      view.kind === "tools"
+        ? withToolPermissions(permissions.value, view, view.personal)
+        : permissions.value;
+    if (!("permissions" in detail)) {
+      return connectorCatalogNotFound();
+    }
+    return { status: 200 as const, body: { permissions: detail } };
   },
 );
 

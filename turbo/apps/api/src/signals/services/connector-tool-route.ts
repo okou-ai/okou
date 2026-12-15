@@ -1,4 +1,3 @@
-import { alias } from "drizzle-orm/pg-core";
 import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import {
   connectorCatalog,
@@ -9,34 +8,6 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, sql, inArray, type SQL } from "drizzle-orm";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { servingCatalogCondition } from "./catalog-generation";
-
-// #56599 removes the temporary baseline and group selector. Endpoint trust and
-// member authorization must survive removal of the HTTP projection.
-export const workspaceServices: ReadonlyMap<string, readonly string[]> =
-  Object.freeze(
-    new Map([
-      ["gmail", ["gmail"]],
-      ["google-drive", ["drive", "slides"]],
-      ["google-docs", ["docs"]],
-      ["google-sheets", ["sheets"]],
-      ["google-calendar", ["calendar"]],
-      ["google-contacts", ["people"]],
-    ]),
-  );
-export function validServiceEndpoints(slug: string, policy: ToolPolicy) {
-  const allowed = workspaceServices.get(slug);
-  return (
-    allowed !== undefined &&
-    allowed.length === Object.keys(policy.servers).length &&
-    allowed.every((id) => {
-      const host = id === "people" ? id : id + "mcp";
-      return (
-        policy.servers[id]?.endpoint ===
-        "https://" + host + ".googleapis.com/mcp/v1"
-      );
-    })
-  );
-}
 
 export interface ToolOwner {
   readonly orgId: string;
@@ -56,17 +27,16 @@ export function accountBindingSql() {
     order by ${connectors.id})::text,'UTF8')),'hex')`;
 }
 
-export function currentBinding(owner: {
-  orgId: string;
-  userId: string;
+type RouteOwner = Pick<ToolOwner, "orgId" | "userId"> & {
   slug: string | typeof entries.slug;
-}) {
+};
+export function currentBinding(owner: RouteOwner) {
   return sql`(select ${accountBindingSql()} from ${connectors} where
     ${connectors.orgId}=${owner.orgId} and ${connectors.userId}=${owner.userId}
     and ${connectors.connectorSlug}=${owner.slug})`;
 }
 
-export function groupCondition(owner: ToolOwner) {
+export function groupCondition(owner: RouteOwner) {
   return and(
     eq(routes.orgId, owner.orgId),
     eq(routes.userId, owner.userId),
@@ -80,7 +50,6 @@ function toolRouteColumns() {
     schemaVersion: connectorCatalog.schemaVersion,
     definition: entries.permissionDefinition,
     catalogHash: connectorCatalog.hash,
-    baselineHash: connectorCatalog.baselineHash,
     rollout: connectorCatalog.rollout,
     epoch: connectorCatalog.revision,
     mode: routes.mode,
@@ -94,13 +63,7 @@ export function routeJoin(owner: { orgId: string; userId: string }) {
     eq(routes.orgId, owner.orgId),
     eq(routes.userId, owner.userId),
     eq(routes.slug, entries.slug),
-    eq(routes.catalogHash, connectorCatalog.hash),
-  );
-}
-export function routeEntryJoin(slugs: readonly string[]) {
-  return and(
-    eq(entries.hash, connectorCatalog.hash),
-    inArray(entries.slug, [...slugs]),
+    eq(routes.catalogHash, entries.hash),
   );
 }
 
@@ -111,12 +74,15 @@ export function toolRouteSelection(
   return {
     columns: {
       ...toolRouteColumns(),
-      actual:
-        sql`coalesce(${currentBinding({ ...owner, slug: entries.slug })},'')`.mapWith(
-          pgTextDecoder,
-        ),
+      actual: sql`case when ${entries.permissionDefinition}->>'kind'='mcp-tools'
+        then coalesce(${currentBinding({ ...owner, slug: entries.slug })},'') else '' end`.mapWith(
+        pgTextDecoder,
+      ),
     },
-    entry: routeEntryJoin(slugs),
+    entry: and(
+      eq(entries.hash, connectorCatalog.hash),
+      inArray(entries.slug, [...slugs]),
+    ),
     route: routeJoin(owner),
     where: servingCatalogCondition(),
   };
@@ -152,7 +118,11 @@ export function memberRoute(
   if (!row) {
     return { kind: "unavailable" };
   }
-  if (row.schemaVersion === 4) {
+  if (
+    row.schemaVersion === 4 ||
+    row.definition?.kind === "http" ||
+    row.definition?.kind === "none"
+  ) {
     return { kind: "http" };
   }
   if (
@@ -183,37 +153,9 @@ export function memberRoute(
 }
 
 /** The final credential boundary also sees previously issued Runner manifests. */
-export function rawAccessAllowed(owner: ToolOwner): SQL {
-  return sql`not exists (select 1 from ${connectorCatalog} c where c.schema_version=5 and c.rollout in ('serving','active','paused')
+export function rawAccessAllowed(owner: RouteOwner): SQL {
+  return sql`not exists (select 1 from ${connectorCatalog} c join ${entries} e on e.hash=c.hash and e.slug=${owner.slug}
+    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5 and c.rollout in ('serving','active','paused')
     and not exists (select 1 from ${routes} where ${groupCondition(owner)}
-      and exists (select 1 from ${entries} e where e.hash=c.hash and e.slug=${owner.slug} and e.permission_definition->>'kind'='mcp-tools')
       and ${routes.catalogHash}=c.hash and ${routes.mode}='http' and ${routes.binding}=${currentBinding(owner)}))`;
-}
-
-const previous = alias(entries, "previous_http_entry");
-
-export function runGroupQuery(
-  owner: { orgId: string; userId: string },
-  slugs: readonly string[],
-  hash: string,
-) {
-  return {
-    columns: {
-      ...toolRouteColumns(),
-      actual:
-        sql`coalesce(${currentBinding({ ...owner, slug: entries.slug })},'')`.mapWith(
-          pgTextDecoder,
-        ),
-      source: previous.skillContentBundleSourceVersionId,
-      bundle: previous.skillContentBundle,
-    },
-    entries: routeEntryJoin(slugs),
-    route: routeJoin(owner),
-    previous,
-    legacy: and(
-      eq(previous.hash, connectorCatalog.baselineHash),
-      eq(previous.slug, entries.slug),
-    ),
-    condition: and(servingCatalogCondition(), eq(connectorCatalog.hash, hash)),
-  };
 }

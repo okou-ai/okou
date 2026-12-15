@@ -75,6 +75,23 @@ interface Protocol {
   >[0]["authMethods"];
 }
 
+// Token refresh resolves a runtime environment name. Check the same mapping
+// during publication so an account cannot be switched to an unusable policy.
+export function toolAccessEnvironmentName(access: {
+  readonly envBindings: Readonly<
+    Record<string, string | { readonly valueRef: string }>
+  >;
+  readonly outputs: Readonly<Record<string, string>>;
+}) {
+  const binding = Object.entries(access.envBindings).find(([, value]) => {
+    return (
+      (typeof value === "string" ? value : value.valueRef) ===
+      access.outputs.accessToken
+    );
+  });
+  return binding?.[0];
+}
+
 function validProtocol({
   mcp: protocol,
   permissions,
@@ -117,7 +134,8 @@ function validProtocol({
         method.grant.outputs?.refreshToken ===
           method.access.inputs.refreshToken &&
         method.grant.outputs?.accessToken !== undefined &&
-        method.grant.outputs.refreshToken !== undefined
+        method.grant.outputs.refreshToken !== undefined &&
+        toolAccessEnvironmentName(method.access) !== undefined
       );
     })
   )

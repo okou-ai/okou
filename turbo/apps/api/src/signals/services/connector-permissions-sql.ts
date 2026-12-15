@@ -6,7 +6,6 @@ import {
   currentBinding,
   groupCondition,
   rawAccessAllowed,
-  workspaceServices,
   type ToolView,
 } from "./connector-tool-route";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
@@ -141,7 +140,7 @@ export function connectorPermissionMutationSql(
      AND EXISTS (SELECT 1 FROM ${connectorCatalog} where schema_version=5 and rollout='active' and revision=${tools.view.epoch})
      RETURNING revision AS id`
     : sql`SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)}
-       AND ${slug && workspaceServices.has(slug) ? rawAccessAllowed(ownerKey) : sql`true`} LIMIT 1`;
+       AND ${slug ? rawAccessAllowed(ownerKey) : sql`true`} LIMIT 1`;
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`

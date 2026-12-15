@@ -1316,7 +1316,7 @@ describe("connector catalog v4 preparation", () => {
 });
 
 // Each case promotes the global catalog, changing the serving generation for every workspace.
-describe("Workspace catalog rollout", () => {
+describe("Connector tool catalog rollout", () => {
   const context = testContext();
   const { headers, target, startTools } = createWorkspaceToolsFixture(context);
 
@@ -1357,7 +1357,9 @@ describe("Workspace catalog rollout", () => {
     await accept(setup.transition("stage"), [409]);
     expect((await read()).toolRevision).toBeUndefined();
     setup.stagedBytes(false);
-    await accept(setup.transition("stage"), [200]);
+    expect((await accept(setup.transition("stage"), [200])).body).toStrictEqual(
+      { success: true },
+    );
     expect((await read()).toolRevision).toBeUndefined();
     await accept(setup.transition("promote"), [200]);
     expect((await read()).toolRevision).toBeUndefined();
@@ -1448,7 +1450,7 @@ describe("Workspace catalog rollout", () => {
     expect((await read()).grants).toStrictEqual(saved.body.grants);
   });
 
-  it("consumes member and Google approvals once across concurrent callbacks and a lost write response", async () => {
+  it("isolates connector grants and consumes approvals once across concurrent callbacks and a lost write response", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1457,8 +1459,16 @@ describe("Workspace catalog rollout", () => {
       })
     )(connectorPermissionsContract);
     const calls = googleProvider();
-    const { api, agent, invoke, answer, saveAnswer, resume, threadId } =
-      await startTools();
+    const {
+      api,
+      agent,
+      invoke,
+      answer,
+      saveAnswer,
+      resume,
+      threadId,
+      toolConnectors,
+    } = await startTools({ mixedConnectors: true });
     const call = {
       ...invoke,
       action: "call" as const,
@@ -1484,6 +1494,67 @@ describe("Workspace catalog rollout", () => {
     if (local.body.kind !== "approval") {
       throw new Error("Expected member authorization");
     }
+    // Changing a v5-only connector must leave the pending Gmail form valid.
+    const notion = toolConnectors?.find((item) => {
+      return item.slug === "notion";
+    });
+    if (!notion) {
+      throw new Error("Expected a v5-only tool connector");
+    }
+    const account = { slug: notion.slug, connectionId: notion.connectionId };
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const {
+      body: { permissions },
+    } = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
+      [200],
+    );
+    expect(permissions.permissions).toMatchObject([{ name: "read_page" }]);
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...account, connectionId: invoke.connectionId, action: "list" },
+      }),
+      [404],
+    );
+    const inventory = await accept(
+      api.tools({ headers: agent, body: { ...account, action: "list" } }),
+      [200],
+    );
+    expect(inventory.body).toMatchObject({
+      tools: [{ name: "read_page", permission: "requestable" }],
+    });
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target: notion.target,
+          toolRevision: permissions.toolRevision,
+          mode: "patch",
+          grants: [{ permission: "read_page", action: "allow" }],
+        },
+      }),
+      [200],
+    );
+    const page = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "call",
+          toolName: "read_page",
+          arguments: {},
+        },
+      }),
+      [200],
+    );
+    expect(page.body).toMatchObject({
+      kind: "completed",
+      result: { content: [{ text: "read_page" }] },
+    });
+
     const query = { threadId, requestId: local.body.requestId };
     await accept(api.toolForm({ headers: agent, query }), [403]);
     await accept(

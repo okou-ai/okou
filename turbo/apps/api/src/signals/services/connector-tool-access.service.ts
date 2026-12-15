@@ -15,7 +15,6 @@ import { memberConnectorAccountAllowedSql } from "./member-connector-account-acc
 import {
   currentBinding,
   groupCondition,
-  workspaceServices,
   type ToolOwner,
   type ToolView,
 } from "./connector-tool-route";
@@ -52,9 +51,7 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
   return computed(async (get): Promise<ToolConnector[]> => {
     const scope = await get(scope$);
     const ids = scope.builtinConnectorSourceIds ?? {};
-    const accounts = Object.entries(ids).flatMap(([slug, id]) => {
-      return workspaceServices.has(slug) ? [id] : [];
-    });
+    const accounts = Object.values(ids);
     if (!accounts.length) {
       return [];
     }
@@ -79,6 +76,7 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
         and(
           eq(connectorCatalogEntries.hash, routes.catalogHash),
           eq(connectorCatalogEntries.slug, routes.slug),
+          sql`${connectorCatalogEntries.permissionDefinition}->>'kind'='mcp-tools'`,
         ),
       )
       .innerJoin(

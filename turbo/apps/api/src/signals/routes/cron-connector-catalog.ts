@@ -5,10 +5,7 @@ import { conflict } from "../../lib/error";
 import { sql } from "drizzle-orm";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
-import {
-  currentBinding,
-  workspaceServices,
-} from "../services/connector-tool-route";
+import { currentBinding } from "../services/connector-tool-route";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { servingCatalogCondition } from "../services/catalog-generation";
 import { command } from "ccstate";
@@ -27,9 +24,9 @@ const transition$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const receipt = await set(transitionConnectorCatalog$, body.data, signal);
-  return receipt
-    ? { status: 200 as const, body: { receipt } }
+  const changed = await set(transitionConnectorCatalog$, body.data, signal);
+  return changed
+    ? { status: 200 as const, body: { success: true as const } }
     : conflict("Catalog or account prerequisites changed");
 });
 const binding$ = command(async ({ get }, signal: AbortSignal) => {
@@ -40,9 +37,6 @@ const binding$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
-  }
-  if (!workspaceServices.has(body.data.slug)) {
-    return conflict("Unsupported group");
   }
   const [row] = await get(db$)
     .select({

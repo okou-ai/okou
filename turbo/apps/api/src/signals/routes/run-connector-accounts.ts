@@ -26,7 +26,6 @@ import {
   type MemberRoute,
   memberRoute,
   toolRouteSelection,
-  workspaceServices,
 } from "../services/connector-tool-route";
 import type { RouteEntry } from "../route-entry";
 
@@ -110,10 +109,10 @@ const inventory$ = computed(async (get) => {
     .from(connectorPermissionGrants)
     .where(activeMemberGrantCondition(owner, nowDate()));
   // whoami reports the same per-member view as the editor. Load routes in
-  // one batch only when this inventory contains Workspace overrides.
+  // one batch only when this inventory contains built-in overrides.
   const slugs = new Set<string>();
   for (const { connectorSlug } of rules) {
-    if (connectorSlug && workspaceServices.has(connectorSlug)) {
+    if (connectorSlug) {
       slugs.add(connectorSlug);
     }
   }
@@ -131,7 +130,7 @@ const inventory$ = computed(async (get) => {
     }
   }
   const permissionGrants = rules.flatMap((rule) => {
-    if (rule.connectorSlug && slugs.has(rule.connectorSlug)) {
+    if (rule.connectorSlug) {
       const expected = rule.toolOrigin === null ? "http" : "tools";
       if (routes.get(rule.connectorSlug) !== expected) {
         return [];

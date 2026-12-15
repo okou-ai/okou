@@ -89,7 +89,7 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import { rawAccessAllowed, workspaceServices } from "./connector-tool-route";
+import { rawAccessAllowed } from "./connector-tool-route";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
 import { variables as variablesTable } from "@okouai/db/schema/variable";
@@ -4507,8 +4507,6 @@ const prepareFirewallAuthRequest$ = command(
     const sources = firewallAuthReferencedConnectorSlugs({
       body,
       referencedSecretKeys: referenced.secrets,
-    }).filter((slug) => {
-      return workspaceServices.has(slug);
     });
     const admitted = and(
       ...sources.map((slug) => {

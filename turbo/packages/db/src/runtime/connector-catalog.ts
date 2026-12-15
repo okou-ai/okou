@@ -53,17 +53,6 @@ export const connectorToolRoutes = pgTable(
   },
 );
 
-// Receipts contain no credentials or tool arguments.
-export const connectorCatalogChanges = pgTable("connector_catalog_changes", {
-  id: uuid("id").primaryKey(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  action: text("action").notNull(),
-  catalogHash: text("catalog_hash").notNull(),
-  baselineHash: text("baseline_hash").notNull(),
-  evidence: text("evidence").notNull(),
-  groupId: text("group_id"),
-});
-
 export const connectorCatalogEntries = pgTable(
   "connector_catalog_entries",
   connectorCatalogColumns(),

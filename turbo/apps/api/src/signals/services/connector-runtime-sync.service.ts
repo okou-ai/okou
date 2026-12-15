@@ -2,7 +2,7 @@ import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-
 import { connectorAuthMethodRuntimeMetadata } from "@okouai/connectors/connector-auth-method";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { variables } from "@okouai/db/schema/variable";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 
 import {
@@ -24,7 +24,7 @@ import {
 } from "@okouai/api-contracts/contracts/runners";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { logger } from "../../lib/log";
-import { rawAccessAllowed, workspaceServices } from "./connector-tool-route";
+import { rawAccessAllowed } from "./connector-tool-route";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
@@ -635,16 +635,10 @@ const loadBuiltinRuntimeCatalog$ = command(
                   connectorCatalogEntries,
                   and(
                     connectorCatalogSlugJoin(builtinConnectorSlugs),
-                    ...builtinConnectorSlugs
-                      .filter((slug) => {
-                        return workspaceServices.has(slug);
-                      })
-                      .map((slug) => {
-                        return or(
-                          ne(connectorCatalogEntries.slug, slug),
-                          rawAccessAllowed({ ...scope, slug }),
-                        );
-                      }),
+                    rawAccessAllowed({
+                      ...scope,
+                      slug: connectorCatalogEntries.slug,
+                    }),
                   ),
                 )
                 .where(connectorCatalogCurrentWhere())

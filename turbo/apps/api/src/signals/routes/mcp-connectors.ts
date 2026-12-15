@@ -30,12 +30,12 @@ import {
   createMcpElicitation$,
 } from "../services/mcp-elicitation.service";
 
-import { runToolConnectors } from "../services/workspace-tool-access.service";
-import { runWorkspaceTool$ } from "../services/workspace-tools.service";
+import { runToolConnectors } from "../services/connector-tool-access.service";
+import { runConnectorTool$ } from "../services/connector-tools.service";
 import {
   answerToolForm$,
   readToolForm$,
-} from "../services/workspace-tool-form.service";
+} from "../services/connector-tool-form.service";
 
 const runMcpAuth$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -286,7 +286,7 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
     await get(mcpElicitationFeatureContext$),
   );
   return set(
-    runWorkspaceTool$,
+    runConnectorTool$,
     {
       orgId: scope.orgId,
       userId: scope.userId,

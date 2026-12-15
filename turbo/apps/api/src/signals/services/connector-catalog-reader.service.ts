@@ -1,5 +1,4 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -30,47 +29,45 @@ export function publicConnectorCatalogPermissionDetail(
     }>
   >,
 ) {
-  return computed(
-    async (get): Promise<PublicConnectorCatalogPermissionDetail | null> => {
-      const args = await get(scope$);
-      const rows = await get(db$)
-        .select({
-          current: {
-            schemaVersion: connectorCatalog.schemaVersion,
-            hash: connectorCatalog.hash,
-          },
-          entry: {
-            slug: connectorCatalogRuntimeColumns.slug,
-            authMethods: connectorCatalogRuntimeColumns.authMethods,
-            mcp: connectorCatalogRuntimeColumns.mcp,
-            label: connectorCatalogRuntimeColumns.label,
-            icon: connectorCatalogRuntimeColumns.icon,
-            firewall: connectorCatalogRuntimeColumns.firewall,
-          },
-        })
-        .from(connectorCatalog)
-        .leftJoin(
-          connectorCatalogEntries,
-          connectorCatalogSlugJoin([args.connectorSlug]),
-        )
-        .where(connectorCatalogCurrentWhere());
-      const catalog = connectorCatalogSlugSourceFromRows(
-        rows.map((row) => {
-          if (row.entry === null) {
-            return { current: row.current, entry: null };
-          }
-          const { mcp, ...fields } = row.entry;
-          return {
-            current: row.current,
-            entry: { ...fields, ...(mcp === null ? {} : { mcp }) },
-          };
-        }),
-        [args.connectorSlug],
-      );
-      return publicConnectorCatalogPermissionDetailFromSource({
-        ...args,
-        catalog,
-      });
-    },
-  );
+  return computed(async (get) => {
+    const args = await get(scope$);
+    const rows = await get(db$)
+      .select({
+        current: {
+          schemaVersion: connectorCatalog.schemaVersion,
+          hash: connectorCatalog.hash,
+        },
+        entry: {
+          slug: connectorCatalogRuntimeColumns.slug,
+          authMethods: connectorCatalogRuntimeColumns.authMethods,
+          mcp: connectorCatalogRuntimeColumns.mcp,
+          label: connectorCatalogRuntimeColumns.label,
+          icon: connectorCatalogRuntimeColumns.icon,
+          firewall: connectorCatalogRuntimeColumns.firewall,
+        },
+      })
+      .from(connectorCatalog)
+      .leftJoin(
+        connectorCatalogEntries,
+        connectorCatalogSlugJoin([args.connectorSlug]),
+      )
+      .where(connectorCatalogCurrentWhere());
+    const catalog = connectorCatalogSlugSourceFromRows(
+      rows.map((row) => {
+        if (row.entry === null) {
+          return { current: row.current, entry: null };
+        }
+        const { mcp, ...fields } = row.entry;
+        return {
+          current: row.current,
+          entry: { ...fields, ...(mcp === null ? {} : { mcp }) },
+        };
+      }),
+      [args.connectorSlug],
+    );
+    return publicConnectorCatalogPermissionDetailFromSource({
+      ...args,
+      catalog,
+    });
+  });
 }

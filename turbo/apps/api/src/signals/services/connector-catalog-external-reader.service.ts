@@ -900,26 +900,35 @@ function connectorCatalogStatusResponse(
 
 export function publicConnectorCatalogPermissionDetailFromSource(
   args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector>,
-): PublicConnectorCatalogPermissionDetail | null {
+):
+  | PublicConnectorCatalogPermissionDetail
+  | Pick<
+      PublicConnectorCatalogPermissionDetail,
+      "connectorSlug" | "label" | "icon"
+    >
+  | null {
   const effective = effectiveConnectors(args);
   const entry = effective.find((connector) => {
     return connector.connector.slug === args.connectorSlug;
   });
-  if (
-    !entry ||
-    entry.connector.mcp !== undefined ||
-    entry.connector.firewall.kind === "none"
-  ) {
+  if (!entry || entry.connector.mcp !== undefined) {
     return null;
   }
+  const identity = {
+    connectorSlug: entry.connector.slug,
+    label: entry.connector.label,
+    icon: iconForCatalog(entry.connector),
+  };
   const firewall = entry.connector.firewall;
+  // A tools-only connector has no HTTP policy. The member view supplies the permissions.
+  if (firewall.kind === "none") {
+    return identity;
+  }
   const permissions = deriveConnectorCatalogFirewallPermissions(
     firewall.config.apis,
   );
   return {
-    connectorSlug: entry.connector.slug,
-    label: entry.connector.label,
-    icon: iconForCatalog(entry.connector),
+    ...identity,
     permissionCount: permissions.length,
     permissions: permissions.map((permission) => {
       return { ...permission };

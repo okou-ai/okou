@@ -19,7 +19,7 @@ import {
   elicitationRequestKeySchema,
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
-import { validServiceEndpoints, type ToolView } from "./connector-tool-route";
+import type { ToolView } from "./connector-tool-route";
 
 function digest(value: unknown) {
   // JSON objects may arrive in a different key order on the next discovery.
@@ -72,16 +72,14 @@ export interface DiscoveredTool {
   readonly client: Client;
 }
 
-export async function discoverWorkspaceTools(
-  slug: string,
+export async function discoverConnectorTools(
   view: ToolView,
   token: string,
   clients: Client[],
   signal: AbortSignal,
 ) {
-  if (!validServiceEndpoints(slug, view.policy)) {
-    throw new Error("Untrusted MCP destination");
-  }
+  // The pinned catalog is the only source of canonical HTTPS endpoints.
+  // authenticatedFetch also denies redirects and SDK requests to any other URL.
   const discovered = new Map<string, DiscoveredTool>();
   for (const [server, { endpoint }] of Object.entries(view.policy.servers)) {
     const client = new Client(
@@ -177,7 +175,8 @@ interface Replay {
   state?: string;
   answer: McpElicitationResult;
 }
-export async function invokeWorkspaceTool(
+export async function invokeConnectorTool(
+  slug: string,
   { client, tool }: DiscoveredTool,
   input: JSONObject,
   signal: AbortSignal,
@@ -216,7 +215,7 @@ export async function invokeWorkspaceTool(
   }
   const payload = mcpElicitationPayloadSchema.parse({
     v: 1,
-    source: "Google Workspace",
+    source: slug,
     message: entry.params.message,
     requestedSchema: entry.params.requestedSchema,
   });

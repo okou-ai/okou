@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
-import { object, uuid } from "zod";
 import type { CatalogTransition } from "@okouai/api-contracts/contracts/cron";
 import {
   CATALOG_V5_ACTIVE_KEY,
@@ -17,26 +16,19 @@ import {
   connectorCatalog,
   connectorCatalogEntries as entries,
   connectorToolRoutes,
-  connectorCatalogChanges,
 } from "@okouai/db/runtime/connector-catalog";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectors } from "@okouai/db/runtime/connector";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { settle } from "../utils";
-import { canActivateWorkspaceGroup$ } from "./workspace-credential.service";
+import { canActivateToolGroup$ } from "./connector-tool-credential.service";
 import { db$, writeDb$ } from "../external/db";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { connectorCatalogSource } from "./connector-catalog-source";
 import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.service";
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
-import {
-  accountBindingSql,
-  currentBinding,
-  validServiceEndpoints,
-  workspaceServices,
-} from "./connector-tool-route";
+import { accountBindingSql, currentBinding } from "./connector-tool-route";
 
 // The producer cannot authorize account cutover by publishing active.json.
 const stageCatalog$ = command(
@@ -97,15 +89,11 @@ const stageCatalog$ = command(
       ) {
         return null;
       }
-      if (definition.kind === "mcp-tools") {
+      if (old && definition.kind === "mcp-tools") {
         if (
-          !old ||
           old.firewall.kind !== "generated" ||
-          old.skill.kind !== "bundled" ||
-          !old.bundle ||
-          old.source !== old.skill.versionId ||
-          connector.skill.kind !== "bundled" ||
-          !validServiceEndpoints(connector.slug, definition)
+          (old.skill.kind === "bundled" &&
+            (!old.bundle || old.source !== old.skill.versionId))
         ) {
           return null;
         }
@@ -123,12 +111,7 @@ const stageCatalog$ = command(
         normalized.push(connector);
       }
     }
-    if (
-      prior.size ||
-      [...workspaceServices.keys()].some((slug) => {
-        return definitions.get(slug)?.kind !== "mcp-tools";
-      })
-    ) {
+    if (prior.size) {
       return null;
     }
     const hash = request.catalogHash;
@@ -144,26 +127,17 @@ const stageCatalog$ = command(
   },
 );
 
-function recordChange(request: CatalogTransition) {
-  const group = request.group;
-  return sql`insert into ${connectorCatalogChanges} (id,action,catalog_hash,baseline_hash,evidence,group_id)
-    select ${request.requestId}::uuid,${request.action},${request.catalogHash},${request.baselineHash},${request.evidence},
-      ${group ? group.binding : null}::text from changed returning id`;
-}
-
 function transitionSql(request: CatalogTransition, version: string | null) {
   const { action, catalogHash, baselineHash, group } = request;
   const pin = sql`schema_version=5 and hash=${catalogHash} and baseline_hash=${baselineHash}`;
   const baseline = sql`exists(select 1 from ${connectorCatalog} where schema_version=4 and hash=${baselineHash} for update)
     and not exists(select 1 from ${entries} staged left join ${entries} old on old.hash=${baselineHash} and old.slug=staged.slug
-      where staged.hash=${catalogHash} and staged.permission_definition->>'kind'='mcp-tools' and old.firewall is distinct from staged.firewall)`;
-  const receipt = recordChange(request);
+      where staged.hash=${catalogHash} and staged.permission_definition->>'kind'='mcp-tools' and coalesce(old.firewall, '{"kind":"none"}'::jsonb) is distinct from staged.firewall)`;
   if (action === "stage") {
-    return sql`with changed as (insert into ${connectorCatalog}(schema_version,hash,catalog_version,baseline_hash,rollout,revision)
+    return sql`insert into ${connectorCatalog}(schema_version,hash,catalog_version,baseline_hash,rollout,revision)
       select 5,${catalogHash},${version},${baselineHash},'staged',gen_random_uuid() where ${baseline}
       on conflict(schema_version) do update set hash=excluded.hash,catalog_version=excluded.catalog_version,
-        baseline_hash=excluded.baseline_hash,revision=excluded.revision where ${connectorCatalog.rollout}='staged'
-      returning hash) ${receipt}`;
+        baseline_hash=excluded.baseline_hash,revision=excluded.revision where ${connectorCatalog.rollout}='staged'`;
   }
   if (action === "promote") {
     return sql`with changed as (update ${connectorCatalog} set rollout='serving',revision=gen_random_uuid()
@@ -171,18 +145,19 @@ function transitionSql(request: CatalogTransition, version: string | null) {
       enrolled as (insert into ${connectorToolRoutes}(org_id,user_id,slug,catalog_hash,binding,mode)
         select ${connectors.orgId},${connectors.userId},${connectors.connectorSlug},changed.hash,${accountBindingSql()},'http'
         from ${connectors} join ${entries} e on e.slug=${connectors.connectorSlug} join changed on e.hash=changed.hash
-        where e.permission_definition->>'kind'='mcp-tools'
+        where e.permission_definition->>'kind'='mcp-tools' and e.firewall->>'kind'='generated'
         group by ${connectors.orgId},${connectors.userId},${connectors.connectorSlug},changed.hash
         on conflict(org_id,user_id,slug) do update set catalog_hash=excluded.catalog_hash,binding=excluded.binding,
           revision=gen_random_uuid(),generation=gen_random_uuid() where ${connectorToolRoutes.mode}='http')
-      ${receipt}`;
+      select 1 from changed`;
   }
   if (group) {
     const target = action === "activate" ? "tools" : "http";
     return sql`with eligible as (
        select hash from ${connectorCatalog} where ${pin} and rollout in ('serving','active')
           and ${currentBinding(group)}=${group.binding}
-          and exists(select 1 from ${entries} e where e.hash=${catalogHash} and e.slug=${group.slug} and e.permission_definition->>'kind'='mcp-tools')
+          and exists(select 1 from ${entries} e where e.hash=${catalogHash} and e.slug=${group.slug} and e.permission_definition->>'kind'='mcp-tools'
+            and ${target === "http" ? sql`e.firewall->>'kind'='generated'` : sql`true`})
           and not exists(select 1 from ${activeAgentRuns} where org_id=${group.orgId} and user_id=${group.userId})
           and not exists(select 1 from ${connectorPermissionGrants} g join ${entries} e on e.slug=g.connector_slug
             where e.hash=${catalogHash} and g.connector_slug=${group.slug} and g.org_id=${group.orgId} and g.user_id=${group.userId}
@@ -196,7 +171,7 @@ function transitionSql(request: CatalogTransition, version: string | null) {
          (${connectorToolRoutes.mode}='http' or excluded.mode='tools')
        returning mode),
      locked as (update ${connectorCatalog} set rollout='active' where ${pin} and exists(select 1 from changed where mode='tools'))
-     ${receipt}`;
+     select 1 from changed`;
   }
   const [from, to] =
     action === "pause"
@@ -204,8 +179,8 @@ function transitionSql(request: CatalogTransition, version: string | null) {
       : action === "resume"
         ? ["paused", "active"]
         : ["serving", "staged"];
-  return sql`with changed as (update ${connectorCatalog} set rollout=${to},revision=gen_random_uuid() where ${pin}
-    and rollout=${from} and ${action === "rollback" ? baseline : sql`true`} returning hash) ${receipt}`;
+  return sql`update ${connectorCatalog} set rollout=${to},revision=gen_random_uuid() where ${pin}
+    and rollout=${from} and ${action === "rollback" ? baseline : sql`true`}`;
 }
 
 export const transitionConnectorCatalog$ = command(
@@ -219,11 +194,8 @@ export const transitionConnectorCatalog$ = command(
       version = staged.value;
     }
     if (request.action === "activate" && request.group) {
-      if (!workspaceServices.has(request.group.slug)) {
-        return null;
-      }
       const checked = await settle(
-        set(canActivateWorkspaceGroup$, request.group, signal),
+        set(canActivateToolGroup$, request.group, signal),
         signal,
       );
       if (!checked.ok || !checked.value) {
@@ -231,10 +203,10 @@ export const transitionConnectorCatalog$ = command(
       }
     }
     signal.throwIfAborted();
-    const [receipt] = parseRawRows(
-      object({ id: uuid() }),
-      await set(writeDb$).execute(transitionSql(request, version)),
+    const { rowCount } = await set(writeDb$).execute(
+      transitionSql(request, version),
     );
-    return receipt?.id ?? null;
+    signal.throwIfAborted();
+    return rowCount === 1;
   },
 );

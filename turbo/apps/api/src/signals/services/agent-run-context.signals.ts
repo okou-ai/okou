@@ -57,6 +57,8 @@ import {
   bootstrapConnectorCatalogIdentityColumn,
   bootstrapConnectorCatalogIdentityCte,
   bootstrapMemberCatalogSlugsCte,
+  bootstrapMemberToolRoutesColumn,
+  memberToolRoutesSchema,
   createRunConnectorCatalogCapture,
   currentRunCatalogBootstrapCapture,
   type RunCatalogBootstrapCapture,
@@ -792,6 +794,7 @@ export const bootstrapEnvironmentRowSchema = object({
   threadSources: threadConnectorSourcesSchema.nullable(),
   catalogIdentity: bootstrapCatalogIdentitySchema.nullable(),
   catalogEntries: bootstrapCatalogEntriesSchema,
+  memberToolRoutes: memberToolRoutesSchema,
 });
 
 export type BootstrapEnvironmentRow = zInfer<
@@ -916,6 +919,7 @@ export function agentEnvironmentScalarSubquerySql(args: {
         },
         'threadSources', ${threadConnectorSourcesColumn(member, newThread)},
         'catalogIdentity', ${bootstrapConnectorCatalogIdentityColumn(catalogIdentity)},
+        'memberToolRoutes', ${bootstrapMemberToolRoutesColumn(member, catalogIdentity, catalogSlugs)},
         'catalogEntries', ${bootstrapConnectorCatalogEntriesColumn({
           catalogIdentity,
           candidateSlugs: catalogSlugs,
@@ -974,6 +978,7 @@ export function materializeBootstrapEnvironmentSnapshot(args: {
     threadSources: first.threadSources,
     catalogIdentity: first.catalogIdentity,
     catalogEntries: first.catalogEntries,
+    memberToolRoutes: first.memberToolRoutes,
     catalogBootstrap: args.catalogBootstrap,
     observation: bootstrapEnvironmentObservation({
       query: args.query,
@@ -1033,6 +1038,11 @@ function createAgentEnvironment(
         threadSources: threadConnectorSourcesColumn(member, newThread),
         catalogIdentity:
           bootstrapConnectorCatalogIdentityColumn(catalogIdentity),
+        memberToolRoutes: bootstrapMemberToolRoutesColumn(
+          member,
+          catalogIdentity,
+          catalogSlugs,
+        ),
         catalogEntries: bootstrapConnectorCatalogEntriesColumn({
           catalogIdentity,
           candidateSlugs: catalogSlugs,
@@ -1219,7 +1229,7 @@ function createConnectorContext(
       return null;
     }
     return {
-      member,
+      memberToolRoutes: snapshot.memberToolRoutes,
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
       capturedCatalog: snapshot.catalogIdentity,

@@ -28,7 +28,7 @@ import {
 } from "./connector-tool-policy";
 import type { ToolView } from "./connector-tool-route";
 import { applyConnectorPermissions$ } from "./connector-permissions.service";
-import { workspaceCredential$ } from "./workspace-credential.service";
+import { connectorToolCredential$ } from "./connector-tool-credential.service";
 import {
   type ToolContinuation,
   type PendingToolCall,
@@ -36,19 +36,19 @@ import {
   permissionPrompt,
   refused,
   saveToolForm$,
-} from "./workspace-tool-form.service";
+} from "./connector-tool-form.service";
 import {
   canDispatchTool$,
   runningToolAccount$,
   type ToolRun,
-} from "./workspace-tool-access.service";
+} from "./connector-tool-access.service";
 import {
-  discoverWorkspaceTools,
-  invokeWorkspaceTool,
+  discoverConnectorTools,
+  invokeConnectorTool,
   validToolInput,
   permitsToolArguments,
   type DiscoveredTool,
-} from "./workspace-mcp";
+} from "./connector-tool-mcp";
 
 function ok(body: ToolResult) {
   return { status: 200 as const, body };
@@ -63,7 +63,7 @@ const noForm = resourceUnavailable(
   "This tool requires an authenticated Chat confirmation",
 );
 const failed = providerUnavailable(
-  "Google MCP outcome unknown. Do not retry a write. Check the account first.",
+  "MCP outcome unknown. Do not retry a write. Check the account first.",
 );
 
 function describeTools(
@@ -214,7 +214,13 @@ const dispatch$ = command(
     if (!allowed) {
       return stale;
     }
-    const outcome = await invokeWorkspaceTool(selected, input, signal, replay);
+    const outcome = await invokeConnectorTool(
+      owner.slug,
+      selected,
+      input,
+      signal,
+      replay,
+    );
     signal.throwIfAborted();
     if (outcome.kind === "completed") {
       return ok(outcome);
@@ -275,8 +281,7 @@ const executeTool$ = command(
   ) => {
     const { owner, view, request, previous, credential, chat } = context;
     const { slug, connectionId } = owner;
-    const discovered = await discoverWorkspaceTools(
-      slug,
+    const discovered = await discoverConnectorTools(
       view,
       credential.token,
       clients,
@@ -372,9 +377,7 @@ const executeTool$ = command(
 );
 
 // Propagate cancellation only after every API-owned client has closed.
-async function withWorkspaceClients<T>(
-  invoke: (clients: Client[]) => Promise<T>,
-) {
+async function withToolClients<T>(invoke: (clients: Client[]) => Promise<T>) {
   const clients: Client[] = [];
   const outcome = await settleIncludingAbort(() => {
     return invoke(clients);
@@ -387,7 +390,7 @@ async function withWorkspaceClients<T>(
   return outcome;
 }
 
-export const runWorkspaceTool$ = command(
+export const runConnectorTool$ = command(
   async (
     { set },
     owner: ToolRun,
@@ -434,7 +437,7 @@ export const runWorkspaceTool$ = command(
     ) {
       return unavailable;
     }
-    const credential = await set(workspaceCredential$, owner, signal);
+    const credential = await set(connectorToolCredential$, owner, signal);
     signal.throwIfAborted();
     if (!credential) {
       return resourceUnavailable(
@@ -442,7 +445,7 @@ export const runWorkspaceTool$ = command(
       );
     }
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-    const outcome = await withWorkspaceClients((clients) => {
+    const outcome = await withToolClients((clients) => {
       return set(
         executeTool$,
         {
@@ -459,7 +462,7 @@ export const runWorkspaceTool$ = command(
       );
     });
     signal.throwIfAborted();
-    // SDK errors may contain credentials or Google response data.
+    // SDK errors may contain credentials or provider response data.
     return outcome.ok ? outcome.value : failed;
   },
 );
