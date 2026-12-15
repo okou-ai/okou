@@ -1626,17 +1626,24 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
+    const sandboxSubscriptionUsageEnabled = isFeatureEnabled(
+      FeatureSwitchKey.SandboxSubscriptionUsage,
+      featureSwitchContext,
+    );
     const admitAntigravityQuotaSummary =
       route.modelProvider.type === "antigravity" &&
       route.modelProvider.credentialOwner === "member" &&
       route.modelProvider.subscriptionUsageDue === true &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      );
+      sandboxSubscriptionUsageEnabled;
+    const admitClaudeCodeOAuthUsage =
+      route.modelProvider.type === "claude-code-oauth-token" &&
+      route.modelProvider.credentialOwner === "member" &&
+      route.modelProvider.subscriptionUsageDue === true &&
+      sandboxSubscriptionUsageEnabled;
     const providerPermissions = safeSync(() => {
       return modelProviderPermissionManifest(route.modelProvider, vars, {
         admitAntigravityQuotaSummary,
+        admitClaudeCodeOAuthUsage,
       });
     });
     if ("error" in providerPermissions) {

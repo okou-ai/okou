@@ -328,6 +328,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
+    claude_oauth_mode: bool,
     sandbox_subscription_usage: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -425,6 +426,8 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
+            claude_oauth_mode: !user_env_value(&config.user_env, "CLAUDE_CODE_OAUTH_TOKEN")
+                .is_empty(),
             sandbox_subscription_usage: config
                 .feature_flags
                 .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
@@ -471,6 +474,14 @@ impl<'a> CliRuntimeConfig<'a> {
         self.codex_oauth_mode
             && self.sandbox_subscription_usage
             && (!self.use_mock_codex || crate::subscription_usage::has_test_codex_binary_override())
+    }
+
+    pub(super) fn should_trigger_claude_subscription_usage(&self) -> bool {
+        matches!(self.framework, env::Framework::ClaudeCode)
+            && self.claude_oauth_mode
+            && self.sandbox_subscription_usage
+            && (!self.use_mock_claude
+                || crate::subscription_usage::has_test_claude_binary_override())
     }
 
     fn codex_startup_config_overrides(&self) -> Vec<String> {
@@ -1334,6 +1345,13 @@ async fn execute_cli_inner(
         )?)
     };
 
+    let claude_subscription_usage_trigger =
+        runtime.should_trigger_claude_subscription_usage().then(|| {
+            crate::subscription_usage::BackgroundClaudeUsageTrigger::start(
+                workload_containment.cloned(),
+            )
+        });
+
     let mut heartbeat_failure = None;
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
@@ -1964,6 +1982,9 @@ async fn execute_cli_inner(
         }
     };
 
+    if let Some(trigger) = claude_subscription_usage_trigger {
+        trigger.cancel_and_cleanup().await;
+    }
     drop(pi_rpc_response_tx);
     drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();

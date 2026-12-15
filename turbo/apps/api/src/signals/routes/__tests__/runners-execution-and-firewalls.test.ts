@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
+import { getRunnerModelProviderFirewalls } from "../../../lib/model-provider-firewalls";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
@@ -42,9 +42,7 @@ function expectedRunnerFirewallCatalog() {
       const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),
-    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(
-      projectRunnerRuntimeFirewall,
-    ),
+    ...getRunnerModelProviderFirewalls().map(projectRunnerRuntimeFirewall),
   ]);
 }
 
@@ -158,6 +156,7 @@ describe("Runner execution and builtin firewalls", () => {
         expect.arrayContaining([
           "github",
           "model-provider:claude-code-oauth-token",
+          "model-provider:claude-code-oauth-usage",
         ]),
       );
       expect(resolved.body.firewalls.github?.name).toBe("github");
@@ -172,6 +171,23 @@ describe("Runner execution and builtin firewalls", () => {
           },
         },
         permissions: [],
+      });
+      expect(
+        resolved.body.firewalls["model-provider:claude-code-oauth-usage"]
+          ?.apis[0],
+      ).toStrictEqual({
+        base: "https://api.anthropic.com/api/oauth/usage",
+        auth: {
+          headers: {
+            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+          },
+        },
+        permissions: [
+          {
+            name: "claude-code:oauth-usage",
+            rules: ["GET /"],
+          },
+        ],
       });
     });
 

@@ -9,11 +9,13 @@ use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use api_contracts::generated::constants::model_provider_env::placeholders::ANTIGRAVITY_ACCESS_TOKEN;
+use api_contracts::generated::constants::model_provider_env::placeholders::{
+    ANTIGRAVITY_ACCESS_TOKEN, CLAUDE_CODE_OAUTH_TOKEN,
+};
 use base64::Engine as _;
 use guest_agent::subscription_usage::{
-    AntigravitySubscriptionUsageRequest, CodexSubscriptionUsageRequest, ProxyCaEnv,
-    collect_antigravity, collect_codex,
+    AntigravitySubscriptionUsageRequest, ClaudeSubscriptionUsageRequest,
+    CodexSubscriptionUsageRequest, ProxyCaEnv, collect_antigravity, collect_claude, collect_codex,
 };
 use guest_contracts::subscription_usage::{
     SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
@@ -39,6 +41,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const REAL_CODEX_BINARY: &str = "/usr/bin/codex";
 const REAL_ANTIGRAVITY_BINARY: &str = "/usr/local/bin/agy";
+const REAL_CLAUDE_BINARY: &str = "/usr/local/bin/claude";
 
 #[derive(Clone, Debug)]
 struct RecordedRequest {
@@ -1947,12 +1950,25 @@ struct ControlledConnectMitmProxy {
     addr: SocketAddr,
     ca_cert_path: PathBuf,
     requests: Arc<Mutex<Vec<RecordedProxyRequest>>>,
+    claude_usage_response: Arc<Mutex<MockHttpResponse>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     _cert_dir: tempfile::TempDir,
 }
 
 impl ControlledConnectMitmProxy {
     async fn start() -> TestResult<Self> {
+        Self::start_with_claude_response(MockHttpResponse::json(
+            200,
+            "OK",
+            &json!({
+                "five_hour": { "utilization": 10, "resets_at": "2099-01-01T05:00:00Z" },
+                "seven_day": { "utilization": 20, "resets_at": "2099-01-07T00:00:00Z" }
+            }),
+        ))
+        .await
+    }
+
+    async fn start_with_claude_response(claude_response: MockHttpResponse) -> TestResult<Self> {
         let cert_dir = tempfile::tempdir()?;
         let (ca_pem, server_cert_der, server_key_der) = generate_ca_and_cloud_code_cert()?;
         let ca_cert_path = cert_dir.path().join("proxy-ca.pem");
@@ -1969,9 +1985,11 @@ impl ControlledConnectMitmProxy {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let claude_usage_response = Arc::new(Mutex::new(claude_response));
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
 
         let reqs_clone = Arc::clone(&requests);
+        let claude_resp_clone = Arc::clone(&claude_usage_response);
         tokio::spawn(async move {
             loop {
                 let accepted = tokio::select! {
@@ -1983,8 +2001,9 @@ impl ControlledConnectMitmProxy {
                 };
                 let acceptor = acceptor.clone();
                 let reqs = Arc::clone(&reqs_clone);
+                let claude_resp = Arc::clone(&claude_resp_clone);
                 tokio::spawn(async move {
-                    handle_connect_mitm_connection(stream, acceptor, &reqs).await;
+                    handle_connect_mitm_connection(stream, acceptor, &reqs, &claude_resp).await;
                 });
             }
         });
@@ -1993,9 +2012,22 @@ impl ControlledConnectMitmProxy {
             addr,
             ca_cert_path,
             requests,
+            claude_usage_response,
             shutdown_tx: Some(shutdown_tx),
             _cert_dir: cert_dir,
         })
+    }
+
+    fn set_claude_usage_response(&self, response: MockHttpResponse) {
+        if let Ok(mut guard) = self.claude_usage_response.lock() {
+            *guard = response;
+        }
+    }
+
+    fn clear_recorded_requests(&self) {
+        if let Ok(mut guard) = self.requests.lock() {
+            guard.clear();
+        }
     }
 
     fn proxy_url(&self) -> String {
@@ -2028,6 +2060,7 @@ fn generate_ca_and_cloud_code_cert()
     let ca_pem = ca_cert.pem();
 
     let mut srv_params = CertificateParams::new(vec![
+        "api.anthropic.com".to_string(),
         "daily-cloudcode-pa.googleapis.com".to_string(),
         "www.googleapis.com".to_string(),
         "aicode.googleapis.com".to_string(),
@@ -2080,6 +2113,7 @@ async fn handle_connect_mitm_connection(
     mut tcp: tokio::net::TcpStream,
     acceptor: TlsAcceptor,
     requests: &Arc<Mutex<Vec<RecordedProxyRequest>>>,
+    claude_usage_response: &Arc<Mutex<MockHttpResponse>>,
 ) {
     let Some((connect_head, _)) = read_http_head(&mut tcp).await else {
         return;
@@ -2188,6 +2222,10 @@ async fn handle_connect_mitm_connection(
         ("daily-cloudcode-pa.googleapis.com", "POST", "/v1internal:fetchUserInfo") => {
             MockHttpResponse::json(200, "OK", &json!({ "email": "pilot@gmail.com" }))
         }
+        ("api.anthropic.com", "GET", "/api/oauth/usage") => claude_usage_response
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| MockHttpResponse::text(500, "Internal Server Error", "{}")),
         ("www.googleapis.com", "GET", "/oauth2/v2/userinfo") => MockHttpResponse::json(
             200,
             "OK",
@@ -2534,5 +2572,861 @@ async fn packaged_antigravity_rootfs_end_to_end_suite() -> TestResult {
         saw_quota,
         "expected real agy to POST /v1internal:retrieveUserQuotaSummary, got {requests:?}"
     );
+    Ok(())
+}
+
+async fn run_claude_helper_binary(
+    args: &[&str],
+    ca_cert_path: Option<&Path>,
+    https_proxy: Option<&str>,
+    claude_bin_override: Option<&Path>,
+    temp_parent: &Path,
+    extra_env: &[(&str, &str)],
+    cwd: Option<&Path>,
+) -> TestResult<Output> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command
+        .arg(SUBSCRIPTION_USAGE_COMMAND)
+        .args(args)
+        .env_clear()
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT", temp_parent)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(llvm_profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", llvm_profile_file);
+    }
+    if let Some(ca) = ca_cert_path {
+        command
+            .env("SSL_CERT_FILE", ca)
+            .env("NODE_EXTRA_CA_CERTS", ca)
+            .env("REQUESTS_CA_BUNDLE", ca);
+    }
+    if let Some(proxy) = https_proxy {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_HTTPS_PROXY", proxy);
+    }
+    if let Some(bin) = claude_bin_override {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_BIN", bin);
+    }
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    for (k, v) in extra_env {
+        command.env(k, v);
+    }
+    Ok(command.output().await?)
+}
+
+#[tokio::test]
+async fn claude_happy_path_env_isolation_and_credentials_contract() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+    let caller_home = tempfile::tempdir()?;
+    let caller_cwd = tempfile::tempdir()?;
+    let captured_creds = scripts.path().join("captured-credentials.json");
+    let captured_modes = scripts.path().join("captured-claude-modes.txt");
+
+    let fake_claude = write_executable_script(
+        scripts.path(),
+        "fake-claude",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+[ "$#" -eq 6 ]
+[ "$1" = "-p" ]
+[ "$2" = "/usage" ]
+[ "$3" = "--output-format" ]
+[ "$4" = "stream-json" ]
+[ "$5" = "--verbose" ]
+[ "$6" = "--no-session-persistence" ]
+[ "${{CLAUDE_CODE_OAUTH_TOKEN-unset}}" = unset ]
+[ "${{CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC-unset}}" = unset ]
+[ "${{OKOU_TOKEN-unset}}" = unset ]
+[ "${{OKOU_API_TOKEN-unset}}" = unset ]
+[ "${{OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_BIN-unset}}" = unset ]
+[ "$DISABLE_AUTOUPDATER" = "1" ]
+[ "$DISABLE_TELEMETRY" = "1" ]
+[ "$DISABLE_ERROR_REPORTING" = "1" ]
+[ "$DISABLE_INSTALLATION_CHECKS" = "1" ]
+[ "$CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" = "1" ]
+[ "$CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY" = "1" ]
+[ "$CLAUDE_CODE_DISABLE_TERMINAL_TITLE" = "1" ]
+[ "$SSL_CERT_FILE" = "/fixture/proxy-ca.pem" ]
+[ "$NODE_EXTRA_CA_CERTS" = "/fixture/proxy-ca.pem" ]
+[ "$REQUESTS_CA_BUNDLE" = "/fixture/proxy-ca.pem" ]
+[ "$HOME" != "$CLAUDE_CONFIG_DIR" ]
+[ "$CLAUDE_CONFIG_DIR" != "$TMPDIR" ]
+[ "$HOME" != "$TMPDIR" ]
+[ "$PWD" != "$HOME" ]
+[ "$HOME" != {} ]
+[ "$PWD" != {} ]
+cp "$CLAUDE_CONFIG_DIR/.credentials.json" {}
+stat -c '%a' "$CLAUDE_CONFIG_DIR" "$CLAUDE_CONFIG_DIR/.credentials.json" > {}
+head -c 131072 /dev/zero | tr '\0' 'S'
+printf 'CLAUDE_STDOUT_SECRET_MARKER\n'
+head -c 131072 /dev/zero | tr '\0' 'E' >&2
+printf 'CLAUDE_STDERR_SECRET_MARKER\n' >&2
+"#,
+            shell_quote::quote_shell_arg(&caller_home.path().to_string_lossy()),
+            shell_quote::quote_shell_arg(&caller_cwd.path().to_string_lossy()),
+            shell_quote::quote_shell_arg(&captured_creds.to_string_lossy()),
+            shell_quote::quote_shell_arg(&captured_modes.to_string_lossy()),
+        ),
+    )?;
+
+    let before_ms = chrono::Utc::now().timestamp_millis();
+    let caller_home_str = caller_home.path().to_string_lossy().into_owned();
+    let out = run_claude_helper_binary(
+        &["claude", "--timeout-ms", "10000"],
+        Some(Path::new("/fixture/proxy-ca.pem")),
+        None,
+        Some(&fake_claude),
+        temp_parent.path(),
+        &[
+            ("HOME", &caller_home_str),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "must-not-pass-to-probe"),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+            ("OKOU_TOKEN", "should-not-leak"),
+            ("OKOU_API_TOKEN", "should-not-leak"),
+        ],
+        Some(caller_cwd.path()),
+    )
+    .await?;
+
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    assert_empty_stdout(&out)?;
+    let raw_stderr = std::str::from_utf8(&out.stderr)?;
+    assert!(!raw_stderr.contains("CLAUDE_STDOUT_SECRET_MARKER"));
+    assert!(!raw_stderr.contains("CLAUDE_STDERR_SECRET_MARKER"));
+
+    let creds: Value = serde_json::from_str(&fs::read_to_string(&captured_creds)?)?;
+    let oauth = creds["claudeAiOauth"]
+        .as_object()
+        .ok_or("missing claudeAiOauth object")?;
+    assert_eq!(oauth["accessToken"], CLAUDE_CODE_OAUTH_TOKEN);
+    let expires_at = oauth["expiresAt"]
+        .as_i64()
+        .ok_or("missing integer expiresAt")?;
+    assert!(
+        expires_at > before_ms + 23 * 60 * 60 * 1000,
+        "expected expiresAt roughly +24h in future, got {expires_at} vs before={before_ms}"
+    );
+    assert_eq!(oauth["scopes"], json!(["user:inference", "user:profile"]));
+    assert!(!oauth.contains_key("subscriptionType"));
+    assert!(!oauth.contains_key("refreshToken"));
+
+    let modes: Vec<String> = fs::read_to_string(&captured_modes)?
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(modes, vec!["700", "600"]);
+
+    assert_dir_empty(caller_home.path())?;
+    assert_dir_empty(caller_cwd.path())?;
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn claude_failure_timeout_sigterm_cancel_and_invalid_args() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+
+    // 1. Non-zero exit from claude -> exit 1 with empty stdout and zero raw leak.
+    let failing_claude = write_executable_script(
+        scripts.path(),
+        "failing-claude",
+        r#"#!/bin/sh
+printf 'CLAUDE_FAIL_STDOUT_SECRET\n'
+printf 'CLAUDE_FAIL_STDERR_SECRET\n' >&2
+exit 1
+"#,
+    )?;
+    let fail_out = run_claude_helper_binary(
+        &["claude"],
+        None,
+        None,
+        Some(&failing_claude),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(fail_out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    assert_empty_stdout(&fail_out)?;
+    let fail_stderr = std::str::from_utf8(&fail_out.stderr)?;
+    assert!(!fail_stderr.contains("CLAUDE_FAIL_STDOUT_SECRET"));
+    assert!(!fail_stderr.contains("CLAUDE_FAIL_STDERR_SECRET"));
+    assert_dir_empty(temp_parent.path())?;
+
+    // 2. Timeout kills grandchild process group and removes chmod-000/500 workspace artifacts.
+    let timeout_pid_file = scripts.path().join("claude-timeout-grandchild.pid");
+    let timeout_ready_file = scripts.path().join("claude-timeout-ready");
+    let hanging_claude = write_executable_script(
+        scripts.path(),
+        "hanging-claude",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$CLAUDE_CONFIG_DIR/locked"
+printf 'x' > "$CLAUDE_CONFIG_DIR/locked/secret"
+chmod 000 "$CLAUDE_CONFIG_DIR/locked/secret"
+chmod 500 "$CLAUDE_CONFIG_DIR/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&timeout_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&timeout_ready_file.to_string_lossy()),
+        ),
+    )?;
+    let timeout_out = run_claude_helper_binary(
+        &["claude", "--timeout-ms", "1000"],
+        None,
+        None,
+        Some(&hanging_claude),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(
+        timeout_out.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_FAILED)
+    );
+    assert_empty_stdout(&timeout_out)?;
+    assert!(timeout_ready_file.exists());
+    let timeout_grandchild: i32 = fs::read_to_string(&timeout_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(timeout_grandchild, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 3. External SIGTERM cancels helper, kills grandchild, exits 1, cleans workspace.
+    let term_pid_file = scripts.path().join("claude-term-grandchild.pid");
+    let term_ready_file = scripts.path().join("claude-term-ready");
+    let term_claude = write_executable_script(
+        scripts.path(),
+        "term-claude",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$CLAUDE_CONFIG_DIR/locked"
+printf 'y' > "$CLAUDE_CONFIG_DIR/locked/data"
+chmod 000 "$CLAUDE_CONFIG_DIR/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&term_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&term_ready_file.to_string_lossy()),
+        ),
+    )?;
+    let mut term_command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    term_command
+        .args([
+            SUBSCRIPTION_USAGE_COMMAND,
+            "claude",
+            "--timeout-ms",
+            "30000",
+        ])
+        .env_clear()
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT",
+            temp_parent.path(),
+        )
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_BIN", &term_claude)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(llvm_profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+        term_command.env("LLVM_PROFILE_FILE", llvm_profile_file);
+    }
+    let helper = term_command.spawn()?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !term_ready_file.exists() {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let helper_pid = i32::try_from(helper.id().ok_or("missing helper pid")?)?;
+    // SAFETY: helper_pid is our own live child process, unreaped until wait_with_output below.
+    assert_eq!(unsafe { libc::kill(helper_pid, libc::SIGTERM) }, 0);
+    let term_out =
+        tokio::time::timeout(Duration::from_secs(5), helper.wait_with_output()).await??;
+    assert_eq!(term_out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    assert_empty_stdout(&term_out)?;
+    let term_grandchild: i32 = fs::read_to_string(&term_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(term_grandchild, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 4. In-process API honors CancellationToken and timeout validation.
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(
+        !collect_claude(
+            &ClaudeSubscriptionUsageRequest {
+                timeout: Duration::from_secs(5),
+                proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+            },
+            cancel,
+        )
+        .await
+    );
+    assert!(
+        !collect_claude(
+            &ClaudeSubscriptionUsageRequest {
+                timeout: Duration::from_millis(10),
+                proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+            },
+            CancellationToken::new(),
+        )
+        .await
+    );
+
+    // 5. Codex-only flags and invalid timeout return exit 2 without echoing input.
+    for bad_args in [
+        &["claude", "--account-id", "acct_SECRET_ARG"][..],
+        &["claude", "--exclude-reset-credit-details"][..],
+        &["claude", "--timeout-ms", "10"][..],
+        &["claude", "--unknown-SECRET_ARG"][..],
+    ] {
+        let out =
+            run_claude_helper_binary(bad_args, None, None, None, temp_parent.path(), &[], None)
+                .await?;
+        assert_eq!(
+            out.status.code(),
+            Some(SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
+        );
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("SECRET_ARG"));
+    }
+    Ok(())
+}
+
+fn write_fake_main_claude_cli(dir: &Path) -> TestResult<PathBuf> {
+    write_python3_executable_script(
+        dir,
+        "fake-main-claude",
+        "fake_main_claude.py",
+        r#"import json
+import os
+import sys
+import time
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+wait_for_file = os.environ.get("FAKE_MAIN_WAIT_FOR_FILE", "")
+wait_ms = int(os.environ.get("FAKE_MAIN_WAIT_MS", "0"))
+
+# Drain the initial stream-json user frame on stdin.
+sys.stdin.readline()
+
+emit({
+    "type": "system",
+    "subtype": "init",
+    "cwd": os.getcwd(),
+    "session_id": "claude-bg-session-1",
+    "tools": [],
+    "model": "claude-fable-5-1",
+})
+
+if wait_for_file:
+    deadline = time.monotonic() + 10.0
+    while not os.path.exists(wait_for_file) and time.monotonic() < deadline:
+        time.sleep(0.02)
+if wait_ms > 0:
+    time.sleep(wait_ms / 1000.0)
+
+emit({
+    "type": "result",
+    "subtype": "success",
+    "session_id": "claude-bg-session-1",
+    "is_error": False,
+    "duration_ms": 50,
+    "num_turns": 1,
+    "result": "Done.",
+    "total_cost_usd": 0,
+    "usage": {"input_tokens": 1, "output_tokens": 1},
+})
+"#,
+    )
+}
+
+fn write_claude_usage_http_peer(dir: &Path) -> TestResult<PathBuf> {
+    write_python3_executable_script(
+        dir,
+        "claude-usage-http-peer",
+        "claude_usage_http_peer.py",
+        r#"import json
+import os
+import ssl
+import sys
+import urllib.request
+
+for forbidden in ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "OKOU_TOKEN", "OKOU_API_TOKEN"):
+    if forbidden in os.environ:
+        raise RuntimeError(f"forbidden ambient env leaked to claude probe: {forbidden}")
+
+config_dir = os.environ["CLAUDE_CONFIG_DIR"]
+with open(os.path.join(config_dir, ".credentials.json"), "r", encoding="utf-8") as fh:
+    creds = json.load(fh)
+oauth = creds["claudeAiOauth"]
+if "subscriptionType" in oauth or "refreshToken" in oauth:
+    raise RuntimeError("credentials.json must omit subscriptionType and refreshToken")
+token = oauth["accessToken"]
+
+proxy_url = os.environ["HTTPS_PROXY"]
+cafile = os.environ.get("SSL_CERT_FILE")
+ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({"https": proxy_url}),
+    urllib.request.HTTPSHandler(context=ctx),
+)
+req = urllib.request.Request(
+    "https://api.anthropic.com/api/oauth/usage",
+    headers={
+        "Authorization": f"Bearer {token}",
+        "anthropic-beta": "oauth-2025-04-20",
+    },
+    method="GET",
+)
+with opener.open(req, timeout=10) as resp:
+    resp.read()
+"#,
+    )
+}
+
+struct RunningClaudeSandboxLaunch<'a> {
+    api_url: &'a str,
+    run_id: &'a str,
+    main_claude_bin: &'a Path,
+    probe_claude_bin: &'a Path,
+    https_proxy: Option<&'a str>,
+    ca_cert_path: Option<&'a Path>,
+    temp_parent: &'a Path,
+    oauth_mode: bool,
+    sandbox_subscription_usage_flag: bool,
+    extra_user_env: &'a [(&'a str, &'a str)],
+}
+
+fn spawn_running_claude_sandbox_turn(
+    root: &Path,
+    launch: &RunningClaudeSandboxLaunch<'_>,
+) -> TestResult<tokio::process::Child> {
+    let home = root.join("home");
+    let runtime_dir = root.join("runtime");
+    let payload_dir = runtime_dir.join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME);
+    fs::create_dir_all(&home)?;
+    fs::create_dir_all(&payload_dir)?;
+
+    let feature_flags = if launch.sandbox_subscription_usage_flag {
+        r#"{"_sandboxSubscriptionUsage":true}"#.to_string()
+    } else {
+        "{}".to_string()
+    };
+    let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    fs::write(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload {
+            prompt: "hello".to_string(),
+            feature_flags,
+            ..guest_contracts::env::RunPayload::default()
+        })?,
+    )?;
+
+    let mut user_env = BTreeMap::new();
+    if launch.oauth_mode {
+        user_env.insert("CLAUDE_CODE_OAUTH_TOKEN", CLAUDE_CODE_OAUTH_TOKEN);
+    }
+    for &(key, value) in launch.extra_user_env {
+        user_env.insert(key, value);
+    }
+    let user_env_dir = runtime_dir.join(guest_contracts::env::USER_ENV_PRIVATE_DIR_NAME);
+    fs::create_dir_all(&user_env_dir)?;
+    let user_env_path = user_env_dir.join(guest_contracts::env::USER_ENV_FILENAME);
+    fs::write(&user_env_path, serde_json::to_vec(&user_env)?)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command
+        .env_clear()
+        .env("PATH", guest_contracts::runtime_environment::SYSTEM_PATH)
+        .env("SHELL", "/bin/sh")
+        .env("HOME", &home)
+        .env(guest_contracts::env::RUN_ID_ENV, launch.run_id)
+        .env(guest_contracts::env::CANONICAL_API_URL_ENV, launch.api_url)
+        .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
+        .env(
+            guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
+            "00000000-0000-4000-8000-000000000def",
+        )
+        .env(guest_contracts::env::CLI_AGENT_TYPE_ENV, "claude-code")
+        .env("OKOU_TEST_CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env(guest_contracts::env::USE_MOCK_CLAUDE_ENV, "true")
+        .env(
+            guest_contracts::env::CANONICAL_MOCK_CLAUDE_PATH_ENV,
+            launch.main_claude_bin,
+        )
+        .env(
+            guest_contracts::env::CANONICAL_RUN_PAYLOAD_FILE_ENV,
+            &payload_path,
+        )
+        .env(
+            guest_contracts::env::CANONICAL_USER_ENV_FILE_ENV,
+            &user_env_path,
+        )
+        .env(
+            guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV,
+            &runtime_dir,
+        )
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_BIN",
+            launch.probe_claude_bin,
+        )
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT",
+            launch.temp_parent,
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(proxy_url) = launch.https_proxy {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CLAUDE_HTTPS_PROXY", proxy_url);
+    }
+    if let Some(ca_cert) = launch.ca_cert_path {
+        command.env("SSL_CERT_FILE", ca_cert);
+    }
+    Ok(command.spawn()?)
+}
+
+#[tokio::test]
+async fn running_sandbox_claude_background_trigger_gating_and_cleanup() -> TestResult {
+    let api_server = MockServer::start();
+    for path in [
+        "/api/webhooks/run/heartbeat",
+        "/api/webhooks/run/events",
+        "/api/webhooks/run/telemetry",
+        "/api/webhooks/run/complete",
+    ] {
+        api_server.mock(|when, then| {
+            when.method(POST).path(path);
+            then.status(200)
+                .header("Content-Type", "application/json")
+                .json_body(json!({"success": true}));
+        });
+    }
+
+    let scripts = tempfile::tempdir()?;
+    let main_claude = write_fake_main_claude_cli(scripts.path())?;
+    let probe_peer = write_claude_usage_http_peer(scripts.path())?;
+
+    // 1. OAuth mode + _sandboxSubscriptionUsage triggers one background GET /api/oauth/usage probe.
+    {
+        let proxy = ControlledConnectMitmProxy::start().await?;
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let release_file = case_root.path().join("release-claude-turn");
+        let release_str = release_file.to_string_lossy().into_owned();
+        let mut child = spawn_running_claude_sandbox_turn(
+            case_root.path(),
+            &RunningClaudeSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id: "claude-bg-trigger-happy",
+                main_claude_bin: &main_claude,
+                probe_claude_bin: &probe_peer,
+                https_proxy: Some(&proxy.proxy_url()),
+                ca_cert_path: Some(&proxy.ca_cert_path),
+                temp_parent: temp_parent.path(),
+                oauth_mode: true,
+                sandbox_subscription_usage_flag: true,
+                extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &release_str)],
+            },
+        )?;
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while proxy.recorded_requests().is_empty() {
+            if let Some(status) = child.try_wait()? {
+                let output = child.wait_with_output().await?;
+                panic!(
+                    "guest-agent exited early ({status}) before background probe hit /api/oauth/usage: stdout={} stderr={}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr),
+                );
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "background probe did not hit /api/oauth/usage"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        fs::write(&release_file, b"go")?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "guest-agent failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let requests = proxy.recorded_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].host, "api.anthropic.com");
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].path, "/api/oauth/usage");
+        assert_eq!(
+            requests[0].headers.get("authorization").map(String::as_str),
+            Some(format!("Bearer {CLAUDE_CODE_OAUTH_TOKEN}").as_str())
+        );
+        assert_dir_empty(temp_parent.path())?;
+    }
+
+    // 2. Without _sandboxSubscriptionUsage OR without OAuth mode, zero background probes spawn.
+    for (run_id, oauth_mode, sandbox_subscription_usage_flag) in [
+        ("claude-bg-trigger-flag-off", true, false),
+        ("claude-bg-trigger-non-oauth", false, true),
+    ] {
+        let proxy = ControlledConnectMitmProxy::start().await?;
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let child = spawn_running_claude_sandbox_turn(
+            case_root.path(),
+            &RunningClaudeSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id,
+                main_claude_bin: &main_claude,
+                probe_claude_bin: &probe_peer,
+                https_proxy: Some(&proxy.proxy_url()),
+                ca_cert_path: Some(&proxy.ca_cert_path),
+                temp_parent: temp_parent.path(),
+                oauth_mode,
+                sandbox_subscription_usage_flag,
+                extra_user_env: &[("FAKE_MAIN_WAIT_MS", "250")],
+            },
+        )?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "{run_id} failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            proxy.recorded_requests().is_empty(),
+            "{run_id} unexpectedly spawned a background probe"
+        );
+        assert_dir_empty(temp_parent.path())?;
+    }
+
+    // 3. Early turn exit cancels & kills a hanging background probe and cleans its temp workspace.
+    {
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let pid_file = case_root.path().join("claude-bg-grandchild.pid");
+        let ready_file = case_root.path().join("claude-bg-ready");
+        let ready_str = ready_file.to_string_lossy().into_owned();
+        let hanging_probe = write_executable_script(
+            scripts.path(),
+            "hanging-claude-bg-probe",
+            &format!(
+                r#"#!/bin/sh
+set -eu
+mkdir -p "$CLAUDE_CONFIG_DIR/locked"
+printf 'z' > "$CLAUDE_CONFIG_DIR/locked/secret"
+chmod 000 "$CLAUDE_CONFIG_DIR/locked/secret"
+chmod 500 "$CLAUDE_CONFIG_DIR/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+                shell_quote::quote_shell_arg(&pid_file.to_string_lossy()),
+                shell_quote::quote_shell_arg(&ready_str),
+            ),
+        )?;
+
+        let started = tokio::time::Instant::now();
+        let child = spawn_running_claude_sandbox_turn(
+            case_root.path(),
+            &RunningClaudeSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id: "claude-bg-trigger-early-exit",
+                main_claude_bin: &main_claude,
+                probe_claude_bin: &hanging_probe,
+                https_proxy: None,
+                ca_cert_path: None,
+                temp_parent: temp_parent.path(),
+                oauth_mode: true,
+                sandbox_subscription_usage_flag: true,
+                extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &ready_str)],
+            },
+        )?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(10), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "early-exit claude guest-agent failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "early turn exit should not wait for the 14s probe timeout"
+        );
+        assert!(
+            ready_file.exists(),
+            "hanging claude background probe never started"
+        );
+        let grandchild_pid: i32 = fs::read_to_string(&pid_file)?.trim().parse()?;
+        wait_for_pid_exit(grandchild_pid, Duration::from_secs(5))?;
+        assert_dir_empty(temp_parent.path())?;
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires packaged /usr/local/bin/claude in guest rootfs"]
+async fn packaged_claude_rootfs_end_to_end_suite() -> TestResult {
+    assert!(
+        Path::new(REAL_CLAUDE_BINARY).exists(),
+        "packaged claude binary must exist at {REAL_CLAUDE_BINARY}"
+    );
+    let proxy = ControlledConnectMitmProxy::start().await?;
+    let temp_parent = tempfile::tempdir()?;
+    let expected_auth = format!("Bearer {CLAUDE_CODE_OAUTH_TOKEN}");
+
+    let cases: [(&str, MockHttpResponse, Option<&str>, bool); 7] = [
+        (
+            "structured_limits_200",
+            MockHttpResponse::json(
+                200,
+                "OK",
+                &json!({
+                    "five_hour": { "utilization": 25, "resets_at": "2099-01-01T05:00:00Z" },
+                    "seven_day": { "utilization": 40, "resets_at": "2099-01-07T00:00:00Z" },
+                    "limits": [
+                        { "kind": "session", "percent": 25, "resets_at": "2099-01-01T05:00:00Z" },
+                        { "kind": "weekly_all", "percent": 40, "resets_at": "2099-01-07T00:00:00Z" },
+                        {
+                            "kind": "weekly_scoped",
+                            "is_active": false,
+                            "percent": 15,
+                            "resets_at": "2099-01-07T00:00:00Z",
+                            "scope": { "model": { "id": "claude-opus-5", "display_name": "Opus" } }
+                        }
+                    ]
+                }),
+            ),
+            None,
+            true,
+        ),
+        (
+            "legacy_only_zero_percent_200",
+            MockHttpResponse::json(
+                200,
+                "OK",
+                &json!({
+                    "five_hour": { "utilization": 0, "resets_at": "2099-01-01T05:00:00Z" },
+                    "seven_day": { "utilization": 0, "resets_at": "2099-01-07T00:00:00Z" }
+                }),
+            ),
+            None,
+            true,
+        ),
+        (
+            "auth_rejected_401",
+            MockHttpResponse::text(401, "Unauthorized", r#"{"error":"RAW_LEAK_401"}"#),
+            Some("RAW_LEAK_401"),
+            false,
+        ),
+        (
+            "auth_rejected_403",
+            MockHttpResponse::text(403, "Forbidden", r#"{"error":"RAW_LEAK_403"}"#),
+            Some("RAW_LEAK_403"),
+            false,
+        ),
+        (
+            "rate_limited_429",
+            MockHttpResponse::text(429, "Too Many Requests", r#"{"error":"RAW_LEAK_429"}"#),
+            Some("RAW_LEAK_429"),
+            false,
+        ),
+        (
+            "empty_json_200",
+            MockHttpResponse::text(200, "OK", "{}"),
+            None,
+            false,
+        ),
+        (
+            "malformed_json_200",
+            MockHttpResponse::text(200, "OK", "not-json-RAW_LEAK_MALFORMED"),
+            Some("RAW_LEAK_MALFORMED"),
+            false,
+        ),
+    ];
+
+    for (label, response, leak_marker, require_exit_zero) in cases {
+        proxy.clear_recorded_requests();
+        proxy.set_claude_usage_response(response);
+
+        let out = run_claude_helper_binary(
+            &["claude", "--timeout-ms", "20000"],
+            Some(&proxy.ca_cert_path),
+            Some(&proxy.proxy_url()),
+            None,
+            temp_parent.path(),
+            &[],
+            None,
+        )
+        .await?;
+
+        let requests = proxy.recorded_requests();
+        if require_exit_zero {
+            assert_eq!(
+                out.status.code(),
+                Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS),
+                "real claude probe failed on {label}; observed requests={requests:?} stderr={}",
+                String::from_utf8_lossy(&out.stderr),
+            );
+        } else {
+            assert!(
+                out.status.code().is_some(),
+                "real claude probe was killed or timed out on {label}; requests={requests:?}"
+            );
+        }
+        assert_empty_stdout(&out)?;
+        if let Some(marker) = leak_marker {
+            assert!(
+                !String::from_utf8_lossy(&out.stderr).contains(marker),
+                "stderr leaked raw upstream body marker {marker} on {label}"
+            );
+        }
+        assert_dir_empty(temp_parent.path())?;
+
+        let saw_usage = requests.iter().any(|req| {
+            req.host == "api.anthropic.com"
+                && req.method == "GET"
+                && req.path == "/api/oauth/usage"
+                && req.headers.get("authorization").map(String::as_str)
+                    == Some(expected_auth.as_str())
+                && req
+                    .headers
+                    .get("anthropic-beta")
+                    .is_some_and(|v| v.contains("oauth-2025-04-20"))
+        });
+        assert!(
+            saw_usage,
+            "expected real claude to GET https://api.anthropic.com/api/oauth/usage with Bearer placeholder + oauth-2025-04-20 on {label}, got {requests:?}"
+        );
+        // The test proxy denies every path except GET /api/oauth/usage with 403
+        // (matching the single-rule EphemeralTask egress policy); verify claude
+        // never attempts model inference under `/usage`.
+        assert!(
+            requests
+                .iter()
+                .all(|req| !req.path.starts_with("/v1/messages")),
+            "unexpected inference call on {label}: {requests:?}"
+        );
+    }
+
     Ok(())
 }
