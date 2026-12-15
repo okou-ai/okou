@@ -321,16 +321,21 @@ private struct SettingsAIDataSharingSection: View {
             granted = allowed
             if allowed { consent.grant() } else { consent.withdraw() }
           })
-      ) { OkouRowLabel("Share with AI services", okouSymbol: "share-2") }
+      ) {
+        OkouRowLabel(Text("Share with AI services", tableName: "AIDataSharing")) {
+          OkouIcon("share-2", size: OkouIconSize.standard)
+        }
+      }
       .tint(OkouColor.primary400)
       .disabled(granted == nil)
       .accessibilityIdentifier("ai-data-sharing")
       .task { granted = await consent.isGranted() }
     } header: {
-      Text("Privacy").okouSectionHeader()
+      Text("Privacy", tableName: "AIDataSharing").okouSectionHeader()
     } footer: {
       Text(
-        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. If you turn this off, Okou asks again before sending anything."
+        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. If you turn this off, Okou asks again before sending anything.",
+        tableName: "AIDataSharing"
       )
       .okouSectionNote()
     }

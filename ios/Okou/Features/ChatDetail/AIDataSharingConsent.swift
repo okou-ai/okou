@@ -96,12 +96,16 @@ struct AIDataSharingConsentAlert: ViewModifier {
 
   func body(content: Content) -> some View {
     content.alert(
-      "Share with AI services?",
+      Text("Share with AI services?", tableName: "AIDataSharing"),
       isPresented: Binding(
         get: { pendingAction != nil },
         set: { if !$0 { pendingAction = nil } })
     ) {
-      Button("Don't Allow", role: .cancel) { pendingAction = nil }
+      Button(role: .cancel) {
+        pendingAction = nil
+      } label: {
+        Text("Don't Allow", tableName: "AIDataSharing")
+      }
       Button("Allow") {
         let action = pendingAction
         pendingAction = nil
@@ -110,8 +114,8 @@ struct AIDataSharingConsentAlert: ViewModifier {
       }
     } message: {
       Text(
-        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. Nothing is sent unless you allow it."
-      )
+        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. Nothing is sent unless you allow it.",
+        tableName: "AIDataSharing")
     }
   }
 }
