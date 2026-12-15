@@ -28,6 +28,7 @@ internal class TestWaitVisitor(private val report: (KtCallExpression, String) ->
 
     private var bindings = mutableMapOf<String, Binding>()
     private val pausedIn = mutableMapOf<Binding, KtBlockExpression>()
+    private var idleWaits = mutableMapOf<Binding, MutableList<KtCallExpression>>()
 
     private fun KtExpression?.binding() = name()?.let { bindings.getOrPut(it) { Binding() } }
 
@@ -39,7 +40,11 @@ internal class TestWaitVisitor(private val report: (KtCallExpression, String) ->
     }
 
     override fun visitBlockExpression(expression: KtBlockExpression) = inScope {
+        // Only a mount in this block can establish that an earlier wait ran before content.
+        val outer = idleWaits
+        idleWaits = mutableMapOf()
         super.visitBlockExpression(expression)
+        idleWaits = outer
     }
 
     override fun visitLambdaExpression(lambdaExpression: KtLambdaExpression) = inScope {
@@ -88,6 +93,12 @@ internal class TestWaitVisitor(private val report: (KtCallExpression, String) ->
     }
 
     override fun visitCallExpression(expression: KtCallExpression) {
+        if (
+            expression.calleeExpression.name() == "takeRequest" &&
+                expression.valueArguments.isEmpty()
+        ) {
+            report(expression, "use takeRequest(timeout, unit) and check for a missing request")
+        }
         // The receiver has run, but runOnIdle must wait before its lambda runs.
         val access = expression.getQualifiedExpressionForSelector() as? KtDotQualifiedExpression
         if (access != null) checkCall(access, expression)
@@ -119,15 +130,42 @@ internal class TestWaitVisitor(private val report: (KtCallExpression, String) ->
                 val state = call.valueArguments.singleOrNull()?.getArgumentExpression().lastName()
                 if (state in setOf("STARTED", "CREATED", "DESTROYED")) pausedIn[rule] = block
             }
+            "setContent" -> {
+                if (expression.topParenthesizedParentOrMe().parent !is KtBlockExpression) return
+                val rule = receiver.binding() ?: return
+                idleWaits.remove(rule)?.forEach {
+                    report(it, "use runOnUiThread for synchronous setup before setContent")
+                }
+            }
             "runOnIdle",
             "waitForIdle",
             "awaitIdle" -> {
-                val block = pausedIn[receiver.binding()] ?: return
-                if (block == expression.getParentOfType<KtBlockExpression>(true)) {
+                val rule = receiver.binding() ?: return
+                val block = expression.getParentOfType<KtBlockExpression>(true) ?: return
+                val pause = pausedIn[rule]
+                if (pause != null && (block == pause || block.polls(rule, pause))) {
                     report(call, "use runOnUiThread for paused state or wait until RESUMED")
+                } else {
+                    idleWaits.getOrPut(rule) { mutableListOf() }.add(call)
                 }
             }
         }
+    }
+
+    // waitUntil evaluates its condition immediately. Other callbacks may run after resume.
+    private fun KtBlockExpression.polls(rule: Binding, pause: KtBlockExpression): Boolean {
+        val call = getParentOfType<KtCallExpression>(true) ?: return false
+        if (call.calleeExpression.name() != "waitUntil") return false
+        val condition =
+            call.valueArguments.any {
+                (it.getArgumentExpression().unwrapped() as? KtLambdaExpression)?.bodyExpression ==
+                    this
+            }
+        if (!condition) return false
+        val access =
+            call.getQualifiedExpressionForSelector() as? KtDotQualifiedExpression ?: return false
+        return access.receiverExpression.unwrapped().binding() == rule &&
+            access.getParentOfType<KtBlockExpression>(true) == pause
     }
 
     private fun KtExpression?.scenarioRule(): Binding? {

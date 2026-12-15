@@ -489,15 +489,19 @@ bash android/scripts/gradle.sh :checks:test
 The check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
-`TimeUnit.SECONDS.sleep` (including other units). It also flags Compose idle
-waits in the same block after moving the rule's Activity to `STARTED`,
-`CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
+`TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
+calls. It flags `runOnIdle`, `waitForIdle` and `awaitIdle` in the same block
+before a direct `setContent` on that rule or after moving its Activity to
+`STARTED`, `CREATED` or `DESTROYED`. During a known pause the check also covers
+the immediate condition of that rule's `waitUntil`.
+
+It recognizes `rule.activityRule.scenario` and local
 `val` aliases, using the last state in a chain of `moveToState` calls. A move
 to a dynamic state clears the known pause. Local functions and lambdas stored
 in local properties track lifecycle moves separately. A local declaration or
 explicit parameter can shadow a rule or scenario without changing the outer
 binding. The check visits calls in string templates and ignores literal text.
-It does not resolve types or follow control flow across blocks and helpers.
+It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
 ### Saved-state policy

@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.CanonicalMailDraftService
 import ai.okou.android.chat.MailDraftProvider
+import ai.okou.android.requireRequest
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
@@ -111,7 +112,7 @@ class ApiClientTest {
                 file.delete()
             }
             assertEquals(1, tokens.renewals)
-            val requests = List(9) { server.takeRequest() }
+            val requests = List(9) { server.requireRequest() }
             assertEquals(
                 listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
                 requests.map { it.method },
@@ -149,7 +150,7 @@ class ApiClientTest {
             assertEquals("Launch", batch.title)
             assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
             assertEquals(listOf("SENT", null), batch.drafts.map { it.status?.name })
-            val request = server.takeRequest()
+            val request = server.requireRequest()
             assertEquals("GET", request.method)
             assertEquals("/api/mail/batches/$batchId", request.path)
             assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
@@ -201,7 +202,7 @@ class ApiClientTest {
             server.enqueue(MockResponse().setResponseCode(204))
             api.moveThreadToProject(thread, null, move)
             api.deleteProject(project, delete)
-            val membership = server.takeRequest()
+            val membership = server.requireRequest()
             assertEquals("PUT", membership.method)
             assertEquals("/api/chat-threads/$thread/project", membership.path)
             assertEquals("Bearer workspace-token", membership.getHeader("Authorization"))
@@ -209,7 +210,7 @@ class ApiClientTest {
                 Json.parseToJsonElement("""{"eventId":"$move","projectId":null}"""),
                 Json.parseToJsonElement(membership.body.readUtf8()),
             )
-            val deletion = server.takeRequest()
+            val deletion = server.requireRequest()
             assertEquals("DELETE", deletion.method)
             assertEquals("/api/projects/$project", deletion.path)
             assertEquals("Bearer workspace-token", deletion.getHeader("Authorization"))
@@ -231,8 +232,8 @@ class ApiClientTest {
                 server.enqueue(MockResponse().setBody(organization))
                 assertEquals(OrganizationRole.ADMIN, api.organization().role)
                 api.organization()
-                val first = server.takeRequest()
-                val second = server.takeRequest()
+                val first = server.requireRequest()
+                val second = server.requireRequest()
                 assertEquals("GET", first.method)
                 assertEquals("/api/org", first.path)
                 assertEquals("Bearer token-1", first.getHeader("Authorization"))
@@ -263,7 +264,7 @@ class ApiClientTest {
                 )
             assertNull(value.timezone)
             assertTrue(value.memoryInitialized)
-            val request = server.takeRequest()
+            val request = server.requireRequest()
             assertEquals("POST", request.method)
             assertEquals("/api/user-preferences/initialize", request.path)
             assertEquals(
@@ -332,8 +333,8 @@ class ApiClientTest {
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setBody("""{"results":[]}"""))
             assertTrue(api.searchChatMessages("fixture").results.isEmpty())
-            val first = server.takeRequest()
-            val replay = server.takeRequest()
+            val first = server.requireRequest()
+            val replay = server.requireRequest()
             assertEquals("Bearer initial", first.getHeader("Authorization"))
             assertEquals("Bearer replacement", replay.getHeader("Authorization"))
             assertEquals("/api/chat/search", replay.requestUrl?.encodedPath)
@@ -580,7 +581,7 @@ class ApiClientTest {
                 )
             }
             assertEquals(1, server.requestCount)
-            assertEquals("POST", server.takeRequest().method)
+            assertEquals("POST", server.requireRequest().method)
         }
     }
 

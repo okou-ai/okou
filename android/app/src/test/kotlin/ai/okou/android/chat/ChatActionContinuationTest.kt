@@ -6,6 +6,7 @@ import ai.okou.android.ComposerApiFixture
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -195,7 +196,7 @@ class ChatActionContinuationTest {
                 )
                 val server = api.chats.server
                 assertEquals(5, server.requestCount)
-                val requests = List(5) { server.takeRequest() }
+                val requests = List(5) { server.requireRequest() }
                 assertEquals(
                     listOf("GET", "POST", "GET", "GET", "POST"),
                     requests.map { it.method },

@@ -52,6 +52,82 @@ class TestWaitsTest {
     }
 
     @Test
+    fun checksIdleBeforeTheSameRulesFirstExplicitMount() {
+        checkLines(
+            """
+            fun example() {
+                val model = ui.runOnIdle { newModel() }
+                (ui).waitForIdle()
+                ui.awaitIdle()
+                other.waitForIdle()
+                fun readLater() = ui.runOnIdle { model.value }
+                val callback = { ui.waitForIdle() }
+                afterMount { ui.awaitIdle() }
+                ui.setContent { Render(model) }
+                ui.waitForIdle()
+                ui.runOnIdle { assertReady() }
+            }
+            fun mountedByHelper() {
+                render()
+                ui.waitForIdle()
+            }
+            fun shadowed() {
+                ui.waitForIdle()
+                val ui = anotherRule()
+                ui.setContent { Render() }
+            }
+            """,
+            2,
+            3,
+            4,
+        )
+    }
+
+    @Test
+    fun checksOnlyThePausedRulesImmediatePollingCondition() {
+        checkLines(
+            """
+            fun example() {
+                val scenario = ui.activityRule.scenario
+                scenario.moveToState(State.CREATED)
+                ui.waitUntil(5_000) { ui.runOnIdle { ready } }
+                ui.waitUntil(condition = { ui.waitForIdle(); ready }, timeoutMillis = 5_000)
+                ui.waitUntil("refresh", 5_000) {
+                    other.waitForIdle()
+                    afterResume { ui.waitForIdle() }
+                    ui.runOnUiThread { ready }
+                }
+                afterResume { ui.waitUntil { ui.runOnIdle { ready } } }
+                scenario.moveToState(State.RESUMED)
+                ui.waitUntil { ui.runOnIdle { ready } }
+            }
+            """,
+            4,
+            5,
+        )
+    }
+
+    @Test
+    fun requiresBoundedRequestReads() {
+        checkLines(
+            """
+            fun example(server: MockWebServer) {
+                val requests = List(2) { server.takeRequest() }
+                fixture.server.takeRequest().path
+                server?.takeRequest()
+                with(server) { takeRequest() }
+                checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                val example = "server.takeRequest()"
+            }
+            """,
+            2,
+            3,
+            4,
+            5,
+        )
+    }
+
+    @Test
     fun followsTypedAliasesAndOnlyTheLastMoveInAChain() {
         checkLines(
             """
@@ -218,7 +294,13 @@ class TestWaitsTest {
     }
 
     private fun violations(path: String, source: String): List<String> {
-        if ("sleep" !in source && "moveToState" !in source) return emptyList()
+        if (
+            "sleep" !in source &&
+                "moveToState" !in source &&
+                "setContent" !in source &&
+                "takeRequest" !in source
+        )
+            return emptyList()
         val file = psi.createFile(source)
         val findings = mutableListOf<String>()
         file.accept(

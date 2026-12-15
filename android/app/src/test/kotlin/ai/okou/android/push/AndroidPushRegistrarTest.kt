@@ -20,6 +20,7 @@ import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.requireRequest
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.testAuthenticationState
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -446,19 +447,19 @@ class AndroidPushRegistrarTest {
             )
 
             assertEquals(1, renewed)
-            val first = server.takeRequest()
+            val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-push-registrations", first.path)
             assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
 
-            val second = server.takeRequest()
+            val second = server.requireRequest()
             assertEquals("POST", second.method)
             assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
             assertTrue(
                 second.body.readUtf8().contains(""""applicationId":"ai.okou.android.debug""""),
             )
 
-            val third = server.takeRequest()
+            val third = server.requireRequest()
             assertEquals("DELETE", third.method)
             assertEquals("/api/android-push-registrations", third.path)
             assertTrue(third.body.readUtf8().contains(""""revision":2"""))
@@ -486,7 +487,7 @@ class AndroidPushRegistrarTest {
                 ),
             )
             assertEquals(1, sessionTokenCalls)
-            val fourth = server.takeRequest()
+            val fourth = server.requireRequest()
             assertEquals("POST", fourth.method)
             assertEquals("Bearer session-jwt", fourth.getHeader("Authorization"))
 
@@ -908,11 +909,11 @@ class AndroidPushRegistrarTest {
                 )
             assertEquals(1, renewed)
             assertEquals(listOf("run-1:completed"), response.removeIdentifiers)
-            val first = server.takeRequest()
+            val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-notifications/reconcile", first.path)
             assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
-            val second = server.takeRequest()
+            val second = server.requireRequest()
             assertEquals("POST", second.method)
             assertEquals("/api/android-notifications/reconcile", second.path)
             assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
