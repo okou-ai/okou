@@ -72,12 +72,21 @@ export function createSubagentCommand(
       "Launch an independent Pi process without waiting for model readiness",
     )
     .option("-f, --file <prompt-file>", "Read the prompt from a UTF-8 file")
+    .option("-n, --name <name>", "Short display name for live progress")
+    .option("-t, --task <task>", "Short task summary for live progress")
     .action(
       withErrorHandler(
-        async (prompt: string | undefined, flags: { file?: string }) => {
+        async (
+          prompt: string | undefined,
+          flags: { file?: string; name?: string; task?: string },
+        ) => {
           const item = await startSubagent(
             await readPrompt(prompt, flags.file),
-            options,
+            {
+              ...options,
+              ...(flags.name !== undefined ? { name: flags.name } : {}),
+              ...(flags.task !== undefined ? { task: flags.task } : {}),
+            },
           );
           console.log(JSON.stringify(item, null, 2));
           console.log(`Inspect: okou subagent inspect ${item.id}`);
