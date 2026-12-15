@@ -62,7 +62,10 @@ fn request(
 ) -> AgentInstructionsRequest<'static> {
     AgentInstructionsRequest {
         operation,
-        metadata: br#"{"framework":"codex"}"#,
+        metadata: match operation {
+            InstructionOperation::Check => br#"{"framework":"codex","check_memory_root":false}"#,
+            InstructionOperation::Apply => br#"{"framework":"codex"}"#,
+        },
         run_id: "instruction-run",
         runtime_dir: "/run/instruction",
         timeout,
@@ -87,11 +90,9 @@ async fn instruction_actions_preserve_flags_env_stdin_errors_and_worker_reuse() 
         } else {
             "apply"
         };
-        assert_eq!(
-            result.stdout,
-            format!("{prefix}:instruction-run:/run/instruction:{{\"framework\":\"codex\"}}")
-                .as_bytes()
-        );
+        let mut expected = format!("{prefix}:instruction-run:/run/instruction:").into_bytes();
+        expected.extend_from_slice(input.metadata);
+        assert_eq!(result.stdout, expected);
         assert_eq!(
             result.termination,
             ExecTermination::Exited {
