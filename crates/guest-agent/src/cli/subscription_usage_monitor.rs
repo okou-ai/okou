@@ -152,10 +152,9 @@ async fn run_monitor_loop<R, C, F>(
                 }
             }
             // Local/ineligible sandboxes do not install the host handler
-            // (Unavailable) and older host runners during rolling upgrades do
-            // not recognize this method (UnknownMethod).
+            // (Unavailable), and malformed payloads are non-retryable.
             Response::Error {
-                code: ErrorCode::Unavailable | ErrorCode::InvalidRequest | ErrorCode::UnknownMethod,
+                code: ErrorCode::Unavailable | ErrorCode::InvalidRequest,
                 ..
             }
             | Response::Event { .. } => break,
@@ -288,7 +287,6 @@ mod tests {
         for response in [
             Response::error(ErrorCode::Unavailable, Delivery::NotDispatched),
             Response::error(ErrorCode::InvalidRequest, Delivery::NotDispatched),
-            Response::error(ErrorCode::UnknownMethod, Delivery::NotDispatched),
             json_result(json!({ "action": "stop" })),
         ] {
             let rpc = ScriptedRpc::new(vec![response]);
