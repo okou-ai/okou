@@ -221,7 +221,7 @@ def _invalidate_network_admission(flow: http.HTTPFlow) -> None:
         invalidate_cached_firewall_headers(retained.cache_key, retained.cache_entry_identity)
 
 
-def handle_response_auth_failure(flow: http.HTTPFlow, *, proxy_log_path: str) -> None:
+def handle_response_auth_failure(flow: http.HTTPFlow) -> None:
     """Apply response rejection policy to the credentials consumed by this flow."""
     # Invalidate firewall header cache on 401 so next request gets fresh headers.
     # Also request a force-refresh so the next /firewall/auth fetch refreshes
