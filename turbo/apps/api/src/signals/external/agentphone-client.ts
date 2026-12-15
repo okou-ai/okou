@@ -218,6 +218,49 @@ interface AgentPhoneSendOptions {
   };
 }
 
+async function requestAgentPhone(
+  args: {
+    readonly path: string;
+    readonly method?: "GET" | "POST";
+    readonly body?: unknown;
+    readonly acceptStatuses: readonly [number, ...number[]];
+    readonly onHttpError?: (response: Response) => Promise<never>;
+  },
+  signal?: AbortSignal,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${agentPhoneApiKey()}`,
+  };
+  if (args.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const responseResult = await settle(
+    accept(
+      fetch(`${agentPhoneApiBase()}${args.path}`, {
+        method: args.method,
+        headers,
+        body: args.body === undefined ? undefined : JSON.stringify(args.body),
+        signal,
+      }),
+      args.acceptStatuses,
+    ),
+  );
+  if (!responseResult.ok) {
+    const failure = responseResult.error;
+    if (!(failure instanceof HttpStatusError)) {
+      throw failure;
+    }
+    if (args.onHttpError) {
+      return await args.onHttpError(failure.response);
+    }
+    throw makeAgentPhoneApiError(
+      failure.response.status,
+      await failure.response.text(),
+    );
+  }
+  return responseResult.value;
+}
+
 async function postAgentPhoneMessage(
   opts: AgentPhoneSendOptions,
   context: RequestLogContext | undefined,
@@ -230,45 +273,35 @@ async function postAgentPhoneMessage(
   if (opts.channel === "whatsapp" && !fromNumber) {
     throw new Error("AGENTPHONE_PHONE_NUMBER is not configured");
   }
-  const responseResult = await settle(
-    accept(
-      fetch(`${agentPhoneApiBase()}/v1/messages`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${agentPhoneApiKey()}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          agent_id: opts.agentphoneAgentId,
-          ...(opts.channel
-            ? { channel: opts.channel, from_number: fromNumber }
-            : {}),
-          to_number: opts.toNumber,
-          ...(opts.replyToMessageId
-            ? { reply_to_message_id: opts.replyToMessageId }
-            : {}),
-          body: opts.body,
-          ...(opts.template ? { template: opts.template } : {}),
-          ...(opts.mediaUrl ? { media_url: opts.mediaUrl } : {}),
-          ...(opts.mediaUrls?.length ? { media_urls: opts.mediaUrls } : {}),
-        }),
-        signal,
-      }),
-      [200, 201],
-    ),
+  const response = await requestAgentPhone(
+    {
+      path: "/v1/messages",
+      method: "POST",
+      body: {
+        agent_id: opts.agentphoneAgentId,
+        ...(opts.channel
+          ? { channel: opts.channel, from_number: fromNumber }
+          : {}),
+        to_number: opts.toNumber,
+        ...(opts.replyToMessageId
+          ? { reply_to_message_id: opts.replyToMessageId }
+          : {}),
+        body: opts.body,
+        ...(opts.template ? { template: opts.template } : {}),
+        ...(opts.mediaUrl ? { media_url: opts.mediaUrl } : {}),
+        ...(opts.mediaUrls?.length ? { media_urls: opts.mediaUrls } : {}),
+      },
+      acceptStatuses: [200, 201],
+      onHttpError: (failedResponse) => {
+        return rejectAgentPhoneMessage(
+          failedResponse,
+          opts.channel ?? "phone",
+          context,
+        );
+      },
+    },
+    signal,
   );
-  if (!responseResult.ok) {
-    const failure = responseResult.error;
-    if (!(failure instanceof HttpStatusError)) {
-      throw failure;
-    }
-    return await rejectAgentPhoneMessage(
-      failure.response,
-      opts.channel ?? "phone",
-      context,
-    );
-  }
-  const response = responseResult.value;
 
   const result = valueObject(await response.json());
   const id = typeof result.id === "string" ? result.id : undefined;
@@ -316,31 +349,16 @@ export async function sendAgentPhoneReaction(
   opts: { readonly messageId: string; readonly reaction: string },
   signal: AbortSignal,
 ) {
-  const result = await settle(
-    accept(
-      fetch(
-        `${agentPhoneApiBase()}/v1/messages/${encodeURIComponent(opts.messageId)}/reactions`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${agentPhoneApiKey()}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ reaction: opts.reaction }),
-          signal,
-        },
-      ),
-      [200],
-    ),
+  const response = await requestAgentPhone(
+    {
+      path: `/v1/messages/${encodeURIComponent(opts.messageId)}/reactions`,
+      method: "POST",
+      body: { reaction: opts.reaction },
+      acceptStatuses: [200],
+    },
+    signal,
   );
-  if (!result.ok) {
-    if (!(result.error instanceof HttpStatusError)) {
-      throw result.error;
-    }
-    const response = result.error.response;
-    throw makeAgentPhoneApiError(response.status, await response.text());
-  }
-  return agentPhoneReactionSchema.parse(await result.value.json());
+  return agentPhoneReactionSchema.parse(await response.json());
 }
 
 const conversationMediaCapabilitiesSchema = object({
@@ -354,24 +372,13 @@ export async function canSendAgentPhoneConversationMedia(
   conversationId: string,
   signal: AbortSignal,
 ): Promise<boolean> {
-  const responseResult = await settle(
-    accept(
-      fetch(
-        `${agentPhoneApiBase()}/v1/conversations/${encodeURIComponent(conversationId)}`,
-        { headers: { Authorization: `Bearer ${agentPhoneApiKey()}` }, signal },
-      ),
-      [200, 404],
-    ),
+  const response = await requestAgentPhone(
+    {
+      path: `/v1/conversations/${encodeURIComponent(conversationId)}`,
+      acceptStatuses: [200, 404],
+    },
+    signal,
   );
-  if (!responseResult.ok) {
-    const failure = responseResult.error;
-    if (!(failure instanceof HttpStatusError)) {
-      throw failure;
-    }
-    const response = failure.response;
-    throw makeAgentPhoneApiError(response.status, await response.text());
-  }
-  const response = responseResult.value;
   if (response.status === 404) {
     return false;
   }
@@ -408,24 +415,13 @@ export async function getAgentPhoneMessagesAfter(
     after: after.toISOString(),
     limit: "200",
   });
-  const responseResult = await settle(
-    accept(
-      fetch(
-        `${agentPhoneApiBase()}/v1/conversations/${encodeURIComponent(conversationId)}/messages?${query}`,
-        { headers: { Authorization: `Bearer ${agentPhoneApiKey()}` }, signal },
-      ),
-      [200, 404],
-    ),
+  const response = await requestAgentPhone(
+    {
+      path: `/v1/conversations/${encodeURIComponent(conversationId)}/messages?${query}`,
+      acceptStatuses: [200, 404],
+    },
+    signal,
   );
-  if (!responseResult.ok) {
-    const failure = responseResult.error;
-    if (!(failure instanceof HttpStatusError)) {
-      throw failure;
-    }
-    const response = failure.response;
-    throw makeAgentPhoneApiError(response.status, await response.text());
-  }
-  const response = responseResult.value;
   if (response.status === 404) {
     return null;
   }
@@ -437,32 +433,19 @@ async function readAgentPhoneConversation(
   opts: { readonly conversationId: string },
   signal?: AbortSignal,
 ) {
-  const responseResult = await settle(
-    accept(
-      fetch(
-        `${agentPhoneApiBase()}/v1/conversations/${encodeURIComponent(
-          opts.conversationId,
-        )}`,
-        {
-          headers: { Authorization: `Bearer ${agentPhoneApiKey()}` },
-          signal,
-        },
-      ),
-      [200],
-    ),
+  const response = await requestAgentPhone(
+    {
+      path: `/v1/conversations/${encodeURIComponent(opts.conversationId)}`,
+      acceptStatuses: [200],
+      onHttpError: (failedResponse) => {
+        log.warn("AgentPhone conversation lookup failed", {
+          status: failedResponse.status,
+        });
+        throw makeAgentPhoneApiError(failedResponse.status, "");
+      },
+    },
+    signal,
   );
-  if (!responseResult.ok) {
-    const failure = responseResult.error;
-    if (!(failure instanceof HttpStatusError)) {
-      throw failure;
-    }
-    const response = failure.response;
-    log.warn("AgentPhone conversation lookup failed", {
-      status: response.status,
-    });
-    throw makeAgentPhoneApiError(response.status, "");
-  }
-  const response = responseResult.value;
 
   const result = valueObject(await response.json());
   const data = valueObject(result.data);
@@ -470,13 +453,23 @@ async function readAgentPhoneConversation(
     valueObject(result.conversation).participants !== undefined
       ? valueObject(result.conversation)
       : valueObject(data.conversation);
-  const source =
-    Object.keys(conversation).length > 0
-      ? conversation
-      : Object.keys(data).length > 0
-        ? data
-        : result;
-  return source;
+  return Object.keys(conversation).length > 0
+    ? conversation
+    : Object.keys(data).length > 0
+      ? data
+      : result;
+}
+
+function participantIdentifier(participant: unknown): string | null {
+  if (typeof participant === "string") {
+    return participant;
+  }
+  return typeof participant === "object" &&
+    participant !== null &&
+    "identifier" in participant &&
+    typeof participant.identifier === "string"
+    ? participant.identifier
+    : null;
 }
 
 const agentPhoneGroupConversationSchema = object({
@@ -526,17 +519,7 @@ export async function getAgentPhoneConversationParticipants(
     ? source.participants
     : [];
   return participants
-    .map((participant) => {
-      if (typeof participant === "string") {
-        return participant;
-      }
-      return typeof participant === "object" &&
-        participant !== null &&
-        "identifier" in participant &&
-        typeof participant.identifier === "string"
-        ? participant.identifier
-        : null;
-    })
+    .map(participantIdentifier)
     .filter((identifier): identifier is string => {
       return Boolean(identifier);
     });
@@ -552,37 +535,22 @@ export async function sendAgentPhoneTypingIndicator(
   opts: { readonly conversationId: string },
   signal?: AbortSignal,
 ): Promise<void> {
-  const responseResult = await settle(
-    accept(
-      fetch(
-        `${agentPhoneApiBase()}/v1/conversations/${encodeURIComponent(
-          opts.conversationId,
-        )}/typing`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${agentPhoneApiKey()}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({}),
-          signal,
-        },
-      ),
-      [200, 204],
-    ),
+  await requestAgentPhone(
+    {
+      path: `/v1/conversations/${encodeURIComponent(opts.conversationId)}/typing`,
+      method: "POST",
+      body: {},
+      acceptStatuses: [200, 204],
+      onHttpError: async (failedResponse) => {
+        const text = await failedResponse.text();
+        log.debug("AgentPhone typing indicator failed", {
+          conversationId: opts.conversationId,
+          status: failedResponse.status,
+          body: text,
+        });
+        throw makeAgentPhoneApiError(failedResponse.status, text);
+      },
+    },
+    signal,
   );
-  if (!responseResult.ok) {
-    const failure = responseResult.error;
-    if (!(failure instanceof HttpStatusError)) {
-      throw failure;
-    }
-    const response = failure.response;
-    const text = await response.text();
-    log.debug("AgentPhone typing indicator failed", {
-      conversationId: opts.conversationId,
-      status: response.status,
-      body: text,
-    });
-    throw makeAgentPhoneApiError(response.status, text);
-  }
 }

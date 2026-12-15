@@ -42,6 +42,8 @@
     "src/lib/node-compatibility.json",
     "src/lib/desktop-version.ts",
     "src/lib/desktop-compatibility.ts",
+    "src/lib/bounded-expiring-map.ts",
+    "src/lib/signed-token.ts",
     "node_modules",
     "dist",
     "src/**/__benches__/**/*",

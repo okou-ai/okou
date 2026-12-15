@@ -93,6 +93,7 @@ import {
 } from "./discord-route-admission.service";
 import { authorizeDiscordSnapshot } from "./discord-provider-access";
 import { scheduleDiscordAdmissionTyping } from "./discord-run-typing.service";
+import { requireNonNullFields } from "./channel-chat-delivery.service";
 import {
   sendDiscordChatReply$,
   sendDiscordIngressNotice$,
@@ -277,28 +278,6 @@ function claimableIngress(currentTime: Date) {
     },
     currentTime,
   );
-}
-
-function discordIngressClaimWritePlan(ingressId: string) {
-  const currentTime = nowDate();
-  const claimToken = randomUUID();
-  return {
-    claimToken,
-    values: {
-      status: "processing" as const,
-      claimToken,
-      claimedAt: currentTime,
-      processingAttemptCount: sql`${discordChatIngress.processingAttemptCount} + 1`,
-      retryAt: null,
-      lastErrorClass: null,
-      lastError: null,
-      updatedAt: currentTime,
-    },
-    condition: and(
-      eq(discordChatIngress.id, ingressId),
-      claimableIngress(currentTime),
-    ),
-  };
 }
 
 type ClaimedIngress = Pick<
@@ -1158,24 +1137,16 @@ const recordIngressFailure$ = command(async function recordIngressFailure(
   signal.throwIfAborted();
   const message = claimed ? terminalIngressMessage(claimed.payload) : null;
   const route =
-    message &&
-    claimed?.route &&
-    claimed.route.id !== null &&
-    claimed.route.chatThreadId !== null &&
-    claimed.route.userId !== null &&
-    claimed.route.sessionKey !== null &&
-    claimed.route.orgId !== null &&
-    claimed.route.discordUserId !== null
-      ? {
-          id: claimed.route.id,
-          chatThreadId: claimed.route.chatThreadId,
-          userId: claimed.route.userId,
-          sessionKey: claimed.route.sessionKey,
-          destinationChannelId: claimed.route.destinationChannelId,
-          orgId: claimed.route.orgId,
-          discordUserId: claimed.route.discordUserId,
-        }
-      : undefined;
+    (message &&
+      requireNonNullFields(claimed?.route ?? undefined, [
+        "id",
+        "chatThreadId",
+        "userId",
+        "sessionKey",
+        "orgId",
+        "discordUserId",
+      ])) ||
+    undefined;
   const publication =
     route?.destinationChannelId && message
       ? {
@@ -1245,14 +1216,29 @@ const finishRecordedIngressFailure$ = command(
 
 const claimDiscordIngress$ = command(
   async ({ set }, ingressId: string, signal: AbortSignal) => {
-    const plan = discordIngressClaimWritePlan(ingressId);
+    const currentTime = nowDate();
+    const claimToken = randomUUID();
     const [claimed] = await set(writeDb$)
       .update(discordChatIngress)
-      .set(plan.values)
-      .where(plan.condition)
+      .set({
+        status: "processing",
+        claimToken,
+        claimedAt: currentTime,
+        processingAttemptCount: sql`${discordChatIngress.processingAttemptCount} + 1`,
+        retryAt: null,
+        lastErrorClass: null,
+        lastError: null,
+        updatedAt: currentTime,
+      })
+      .where(
+        and(
+          eq(discordChatIngress.id, ingressId),
+          claimableIngress(currentTime),
+        ),
+      )
       .returning({ attemptCount: discordChatIngress.processingAttemptCount });
     signal.throwIfAborted();
-    return claimed ? { ...claimed, claimToken: plan.claimToken } : null;
+    return claimed ? { ...claimed, claimToken } : null;
   },
 );
 

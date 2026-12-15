@@ -5,7 +5,6 @@ import {
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -24,18 +23,14 @@ import {
 } from "../../lib/feishu-message-content";
 import { formatConversationContext } from "../../lib/integration-conversation-context";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { writeDb$ } from "../external/db";
 import {
   deliverFeishuMessage$,
   type FeishuHistoryMessage,
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
 import { buildFeishuConnectUrl } from "./feishu-connect-token";
-import {
-  feishuOrgChangedAdminReadPlan,
-  feishuOrgChangedUserIds,
-} from "./feishu-realtime.service";
+import { publishFeishuOrgChanged$ } from "./feishu-realtime.service";
 
 interface FeishuPromptContext {
   readonly text: string;
@@ -411,20 +406,12 @@ export function feishuMessageReceivedCondition(installationId: string) {
 }
 
 const publishFeishuDisconnect$ = command(
-  async ({ get }, args: ConnectedCommandArgs) => {
-    const plan = feishuOrgChangedAdminReadPlan(args.installation.orgId);
-    const admins = await get(db$)
-      .select(plan.columns)
-      .from(orgMembersCache)
-      .where(plan.condition);
-    const userIds = feishuOrgChangedUserIds(
-      admins,
-      args.installation.ownerUserId,
-      [args.connection.userId],
-    );
-    if (userIds.length > 0) {
-      await publishUserSignal(userIds, "feishu:changed");
-    }
+  async ({ set }, args: ConnectedCommandArgs) => {
+    await set(publishFeishuOrgChanged$, {
+      orgId: args.installation.orgId,
+      ownerUserId: args.installation.ownerUserId,
+      additionalUserIds: [args.connection.userId],
+    });
   },
 );
 

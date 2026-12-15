@@ -1,4 +1,4 @@
-import { command, computed, type Computed } from "ccstate";
+import { command, computed } from "ccstate";
 import type { infer as zInfer } from "zod";
 import {
   slackOrgStatusSchema,
@@ -30,7 +30,7 @@ import { createSlackClient } from "../external/slack-message-client";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
-import { userFeatureSwitchContext } from "../services/feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import { buildAppHomeView } from "../../lib/slack-webhook-blocks";
 import {
@@ -104,22 +104,9 @@ const deleteSlackIntegrationQuery$ = queryOf(
   integrationsSlackContract.disconnect,
 );
 
-function decryptSlackInstallationToken(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly encryptedBotToken: string;
-}): Computed<Promise<string>> {
-  return computed(async (get): Promise<string> => {
-    return await decryptPersistentSecretValue(
-      args.encryptedBotToken,
-      await get(userFeatureSwitchContext(args.orgId, args.userId)),
-    );
-  });
-}
-
 const uninstallSlackIntegration$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -154,13 +141,16 @@ const uninstallSlackIntegration$ = command(
     signal.throwIfAborted();
 
     if (connections.length > 0) {
+      const featureContext = await set(
+        loadUserFeatureSwitchContext$,
+        args.orgId,
+        args.userId,
+        signal,
+      );
       const client = createSlackClient(
-        await get(
-          decryptSlackInstallationToken({
-            orgId: args.orgId,
-            userId: args.userId,
-            encryptedBotToken: installation.encryptedBotToken,
-          }),
+        await decryptPersistentSecretValue(
+          installation.encryptedBotToken,
+          featureContext,
         ),
       );
       const view = buildAppHomeView({

@@ -18,13 +18,17 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { THREAD_CONTEXT_PRIORITY } from "../../lib/conversation-guidance";
 import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { inferMimetype } from "../../lib/mimetype";
+import {
+  timingSafeBufferEqual,
+  timingSafeTextEqual,
+} from "../../lib/signed-token";
 import { now } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
@@ -189,19 +193,6 @@ function signAgentPhoneConnectParams(params: {
     .digest("hex");
 }
 
-function safeHexSignatureEqual(expected: string, actual: string): boolean {
-  if (actual.length !== expected.length || !/^[0-9a-f]+$/iu.test(actual)) {
-    return false;
-  }
-
-  const expectedBuffer = Buffer.from(expected, "hex");
-  const signatureBuffer = Buffer.from(actual, "hex");
-  if (expectedBuffer.length !== signatureBuffer.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuffer, signatureBuffer);
-}
-
 export function verifyAgentPhoneConnectSignature(params: {
   readonly phoneHandle: string;
   readonly agentphoneAgentId: string;
@@ -211,19 +202,16 @@ export function verifyAgentPhoneConnectSignature(params: {
   readonly secret: string;
 }): boolean {
   const nowSeconds = Math.floor(now() / 1000);
-  if (Math.abs(nowSeconds - params.timestamp) > MAX_CONNECT_AGE_SECONDS) {
+  if (
+    Math.abs(nowSeconds - params.timestamp) > MAX_CONNECT_AGE_SECONDS ||
+    !/^[0-9a-f]{64}$/iu.test(params.signature)
+  ) {
     return false;
   }
 
-  return safeHexSignatureEqual(
-    signAgentPhoneConnectParams({
-      phoneHandle: params.phoneHandle,
-      agentphoneAgentId: params.agentphoneAgentId,
-      timestamp: params.timestamp,
-      channel: params.channel,
-      secret: params.secret,
-    }),
-    params.signature,
+  return timingSafeBufferEqual(
+    Buffer.from(signAgentPhoneConnectParams(params), "hex"),
+    Buffer.from(params.signature, "hex"),
   );
 }
 
@@ -238,25 +226,20 @@ export function verifyAgentPhoneWebhook(params: {
   }
 
   const timestamp = Number(params.timestamp);
-  if (!Number.isFinite(timestamp)) {
-    return false;
-  }
-
-  const nowSeconds = Math.floor(now() / 1000);
-  if (Math.abs(nowSeconds - timestamp) > MAX_WEBHOOK_AGE_SECONDS) {
+  if (
+    !Number.isFinite(timestamp) ||
+    Math.abs(Math.floor(now() / 1000) - timestamp) > MAX_WEBHOOK_AGE_SECONDS
+  ) {
     return false;
   }
 
   const expectedDigest = createHmac("sha256", params.secret)
     .update(`${params.timestamp}.${params.rawBody}`)
     .digest("hex");
-  const expected = `${SIGNATURE_PREFIX}${expectedDigest}`;
-  const expectedBuffer = Buffer.from(expected);
-  const signatureBuffer = Buffer.from(params.signature);
-  if (expectedBuffer.length !== signatureBuffer.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuffer, signatureBuffer);
+  return timingSafeTextEqual(
+    `${SIGNATURE_PREFIX}${expectedDigest}`,
+    params.signature,
+  );
 }
 
 export function buildAgentPhoneConnectUrl(params: {
@@ -553,9 +536,7 @@ const fetchAgentPhoneContext$ = command(
         ? ""
         : formatAgentPhoneRecentHistoryContext(
             params.recentHistory.filter((message) => {
-              return params.channel === "whatsapp"
-                ? message.channel?.trim().toLowerCase() === "whatsapp"
-                : message.channel?.trim().toLowerCase() !== "whatsapp";
+              return message.channel?.trim().toLowerCase() !== "whatsapp";
             }),
             params.currentMessageId,
             false,
@@ -564,52 +545,44 @@ const fetchAgentPhoneContext$ = command(
       return { executionContext: providerContext };
     }
 
-    const messages =
-      params.isGroup && params.groupId
-        ? await db
-            .select({
-              messageId: agentphoneMessages.agentphoneMessageId,
-              body: agentphoneMessages.body,
-              mediaUrl: agentphoneMessages.mediaUrl,
-              isBot: agentphoneMessages.isBot,
-              direction: agentphoneMessages.direction,
-              fromNumber: agentphoneMessages.fromNumber,
-            })
-            .from(agentphoneMessages)
-            .where(
-              and(
-                eq(
-                  agentphoneMessages.agentphoneAgentId,
-                  params.agentphoneAgentId,
-                ),
-                eq(agentphoneMessages.groupId, params.groupId),
-                agentPhoneMessageVisibleTo(params),
+    const isStoredGroup = Boolean(params.isGroup && params.groupId);
+    const messages = await db
+      .select({
+        messageId: agentphoneMessages.agentphoneMessageId,
+        body: agentphoneMessages.body,
+        mediaUrl: agentphoneMessages.mediaUrl,
+        isBot: agentphoneMessages.isBot,
+        direction: agentphoneMessages.direction,
+        fromNumber: agentphoneMessages.fromNumber,
+      })
+      .from(agentphoneMessages)
+      .where(
+        isStoredGroup && params.groupId
+          ? and(
+              eq(
+                agentphoneMessages.agentphoneAgentId,
+                params.agentphoneAgentId,
               ),
+              eq(agentphoneMessages.groupId, params.groupId),
+              agentPhoneMessageVisibleTo(params),
             )
-            .orderBy(desc(agentphoneMessages.receivedAt))
-            .limit(MAX_CONTEXT_MESSAGES)
-        : await db
-            .select({
-              messageId: agentphoneMessages.agentphoneMessageId,
-              body: agentphoneMessages.body,
-              mediaUrl: agentphoneMessages.mediaUrl,
-              isBot: agentphoneMessages.isBot,
-              direction: agentphoneMessages.direction,
-              fromNumber: agentphoneMessages.fromNumber,
-            })
-            .from(agentphoneMessages)
-            .where(
-              and(
-                eq(
-                  agentPhoneMessageLinkColumn(params.channel),
-                  params.userLinkId,
-                ),
-                eq(agentphoneMessages.phoneHandle, phoneHandle),
-                isNull(agentphoneMessages.groupId),
+          : and(
+              eq(
+                agentPhoneMessageLinkColumn(params.channel),
+                params.userLinkId,
               ),
-            )
-            .orderBy(desc(agentphoneMessages.createdAt))
-            .limit(MAX_CONTEXT_MESSAGES);
+              eq(agentphoneMessages.phoneHandle, phoneHandle),
+              isNull(agentphoneMessages.groupId),
+            ),
+      )
+      .orderBy(
+        desc(
+          isStoredGroup
+            ? agentphoneMessages.receivedAt
+            : agentphoneMessages.createdAt,
+        ),
+      )
+      .limit(MAX_CONTEXT_MESSAGES);
 
     return {
       executionContext: formatAgentPhoneStoredContext({
@@ -988,21 +961,6 @@ const sendConnectPrompt$ = command(
   },
 );
 
-const sendGroupAccountCommandBlockedMessage$ = command(
-  async (
-    { set },
-    event: AgentPhoneMessageEvent,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      sendAgentPhoneText$,
-      event,
-      AGENTPHONE_GROUP_ACCOUNT_COMMAND_MESSAGE,
-      signal,
-    );
-  },
-);
-
 const blockUnauthorizedGroupAccountCommand$ = command(
   async (
     { set },
@@ -1020,7 +978,12 @@ const blockUnauthorizedGroupAccountCommand$ = command(
       return false;
     }
 
-    await set(sendGroupAccountCommandBlockedMessage$, args.event, signal);
+    await set(
+      sendAgentPhoneText$,
+      args.event,
+      AGENTPHONE_GROUP_ACCOUNT_COMMAND_MESSAGE,
+      signal,
+    );
     return true;
   },
 );
@@ -1549,13 +1512,13 @@ export const handleAgentPhoneMessage$ = command(
       recentHistory: params.event.recentHistory,
       currentMessageId: params.event.messageId,
     });
-    const { executionContext } = await (async () => {
-      const read = contextRead;
-      const result = await settle(read, signal);
-      return resolveOptionalChatEnrichment("agentphone", result, () => {
+    const { executionContext } = resolveOptionalChatEnrichment(
+      "agentphone",
+      await settle(contextRead, signal),
+      () => {
         return { executionContext: "" };
-      });
-    })();
+      },
+    );
     signal.throwIfAborted();
 
     const prompt = enrichAgentPhonePrompt({

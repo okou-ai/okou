@@ -20,7 +20,6 @@ import {
   lte,
   or,
   sql,
-  type InferInsertModel,
   type SQL,
 } from "drizzle-orm";
 import {
@@ -79,18 +78,21 @@ type IntegrationContext = Exclude<
   { readonly type: "agent_run" | "automation" }
 >;
 
+const INTEGRATION_CONTEXT_TABLES = Object.freeze({
+  email: chatEmailContext,
+  slack: chatSlackContext,
+  feishu: chatFeishuContext,
+  teams: chatTeamsContext,
+  telegram: chatTelegramContext,
+  agentphone: chatAgentphoneContext,
+});
+
 /** The provider context row the integration input references. */
 function integrationContextSql(
   context: IntegrationContext,
   chatThreadId: string,
   createdAt: Date,
 ): SQL {
-  if (context.type === "email") {
-    return gatedIntegrationContextSql(chatEmailContext, {
-      ...context,
-      createdAt,
-    });
-  }
   if (context.type === "wechat") {
     throw new Error("WeChat inputs use their atomic statement writer");
   }
@@ -105,28 +107,8 @@ function integrationContextSql(
       },
       sql`(id)`,
     );
-  } else if (context.type === "slack") {
-    return gatedIntegrationContextSql(chatSlackContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "feishu") {
-    return gatedIntegrationContextSql(chatFeishuContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "teams") {
-    return gatedIntegrationContextSql(chatTeamsContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "telegram") {
-    return gatedIntegrationContextSql(chatTelegramContext, {
-      ...context,
-      createdAt,
-    });
   }
-  return gatedIntegrationContextSql(chatAgentphoneContext, {
+  return gatedIntegrationContextSql(INTEGRATION_CONTEXT_TABLES[context.type], {
     ...context,
     createdAt,
   });
@@ -157,9 +139,9 @@ function discordIntegrationClaimPlan(
 
 /** Keep partial INSERT targets and each schema encoder; omitted values retain
  * their database defaults. Drizzle's INSERT SELECT requires every column. */
-function gatedIntegrationContextSql<T extends PgTable>(
-  table: T,
-  values: InferInsertModel<T>,
+function gatedIntegrationContextSql(
+  table: PgTable,
+  values: Readonly<Record<string, unknown>>,
   conflictTarget: SQL = sql.empty(),
 ): SQL {
   const columns = getTableColumns(table);

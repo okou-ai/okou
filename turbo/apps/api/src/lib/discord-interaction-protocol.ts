@@ -1,9 +1,5 @@
-import {
-  createHmac,
-  createPublicKey,
-  timingSafeEqual,
-  verify,
-} from "node:crypto";
+import { createHmac, createPublicKey, verify } from "node:crypto";
+import { timingSafeBufferEqual } from "./signed-token";
 
 import type {
   DiscordCommandInteraction,
@@ -200,8 +196,7 @@ export function parseDiscordPickerCustomId(args: {
     actor: args.actor,
     botToken: args.botToken,
   });
-  const actual = Buffer.from(signature, "base64url");
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+  if (!timingSafeBufferEqual(expected, Buffer.from(signature, "base64url"))) {
     return null;
   }
 

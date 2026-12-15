@@ -4,10 +4,8 @@ import { appendIntegrationMessageFooter } from "../../lib/integration-message-fo
 import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import { agentphoneMessages } from "@okouai/db/schema/agentphone-message";
 import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-access";
-import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { command } from "ccstate";
-import { optionalEnv } from "../../lib/env";
 import {
   integrationsPhoneUploadCompleteContract,
   type PhoneUploadCompleteBody,
@@ -30,10 +28,13 @@ import {
 } from "../services/uploaded-artifact.service";
 import {
   agentPhoneChannelForLinkedHandle,
-  normalizeAgentPhoneHandle,
   storeOutboundAgentPhoneMessage$,
 } from "../services/agentphone.service";
 import {
+  isAgentPhoneDefinitiveRejection,
+  isAgentPhoneProviderNetworkError,
+  loadAgentPhoneUserLink$,
+  resolveAgentPhoneDirectAgent$,
   resolveAgentPhoneParticipantVisibilityRecipients$,
   type AgentPhoneMessageVisibilityRecipient,
 } from "../services/agentphone-shared.service";
@@ -134,11 +135,7 @@ const resolvePhoneFileGroup$ = command(
           response: routeError(404, "iMessage group not found", "NOT_FOUND"),
         };
       }
-      if (
-        isAgentPhoneApiError(roster.error) ||
-        roster.error instanceof TypeError ||
-        roster.error instanceof SyntaxError
-      ) {
+      if (isAgentPhoneProviderNetworkError(roster.error)) {
         return {
           ok: false as const,
           response: routeError(
@@ -237,16 +234,12 @@ const uploadSendFailure$ = command(
     if (limited) {
       return limited;
     }
-    const rejected =
-      isAgentPhoneApiError(error) &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 408 &&
-      error.code !== "DELIVERY_UNCONFIRMED";
+    const rejected = isAgentPhoneDefinitiveRejection(error);
     const part = audioId ? "caption" : "file";
-    const reason = rejected
-      ? `AgentPhone rejected the ${part} (HTTP ${error.status}).`
-      : `The ${part} send has an unknown outcome. Do not retry it automatically.`;
+    const reason =
+      rejected && isAgentPhoneApiError(error)
+        ? `AgentPhone rejected the ${part} (HTTP ${error.status}).`
+        : `The ${part} send has an unknown outcome. Do not retry it automatically.`;
     return {
       status: rejected ? (400 as const) : (502 as const),
       body: {
@@ -304,7 +297,7 @@ const phoneNotConnected = routeError(
 
 const resolvePhoneFileDestination$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly userId: string;
       readonly orgId: string;
@@ -314,18 +307,11 @@ const resolvePhoneFileDestination$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const db = get(db$);
-    const [userLink] = await db
-      .select()
-      .from(agentphoneUserLinks)
-      .where(
-        and(
-          eq(agentphoneUserLinks.userId, args.userId),
-          eq(agentphoneUserLinks.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
+    const userLink = await set(
+      loadAgentPhoneUserLink$,
+      { userId: args.userId, orgId: args.orgId },
+      signal,
+    );
     if (!userLink) {
       return { ok: false as const, response: phoneNotConnected };
     }
@@ -351,33 +337,18 @@ const resolvePhoneFileDestination$ = command(
     const userChannel = group
       ? "imessage"
       : agentPhoneChannelForLinkedHandle(phoneHandle);
-
-    let agentphoneAgentId = group?.agentphoneAgentId;
-    if (!group) {
-      const [message] = await db
-        .select({ agentphoneAgentId: agentphoneMessages.agentphoneAgentId })
-        .from(agentphoneMessages)
-        .where(
-          and(
-            eq(agentphoneMessages.agentphoneUserLinkId, userLink.id),
-            args.agentphoneAgentId
-              ? eq(agentphoneMessages.agentphoneAgentId, args.agentphoneAgentId)
-              : undefined,
-            eq(
-              agentphoneMessages.phoneHandle,
-              normalizeAgentPhoneHandle(phoneHandle, userChannel),
-            ),
-          ),
-        )
-        .orderBy(desc(agentphoneMessages.createdAt))
-        .limit(1);
-      signal.throwIfAborted();
-      agentphoneAgentId =
-        args.agentphoneAgentId &&
-        args.agentphoneAgentId === optionalEnv("AGENTPHONE_AGENT_ID")
-          ? args.agentphoneAgentId
-          : message?.agentphoneAgentId;
-    }
+    const agentphoneAgentId =
+      group?.agentphoneAgentId ??
+      (await set(
+        resolveAgentPhoneDirectAgent$,
+        {
+          userLinkId: userLink.id,
+          phoneHandle,
+          userChannel,
+          requestedAgentId: args.agentphoneAgentId,
+        },
+        signal,
+      ));
     if (!agentphoneAgentId) {
       return {
         ok: false as const,

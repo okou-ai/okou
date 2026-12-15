@@ -7,8 +7,8 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { command } from "ccstate";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { array, object, string, uuid, record, type infer as zInfer } from "zod";
 import { accept } from "@okouai/connectors/accept";
@@ -19,21 +19,14 @@ import {
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
 import { env } from "../../lib/env";
+import { timingSafeTextEqual } from "../../lib/signed-token";
 import { now, nowDate } from "../../lib/time";
 import { plainTextFromHtml } from "../../lib/email-markdown";
 import { writeDb$ } from "../external/db";
 import { clerk$, type ClerkUser } from "../external/clerk";
-import { findClerkUser } from "../external/clerk-users";
 import { waitUntil } from "../context/wait-until";
 import { completeOnboarding$ } from "./onboarding.service";
-import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
-import {
-  integrationChatThreadValues,
-  integrationRouteAndThreadCreationSql,
-  requiredRouteRow,
-} from "./integration-chat-thread-publication";
+import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
 import {
@@ -42,9 +35,13 @@ import {
 } from "./chat-thread-queue-drain.service";
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
+  connectedOAuthMailConnectorCondition,
   linkEmailIdentity$,
+  loadActiveEmailOrgMember$,
+  ownsVerifiedEmail,
   consumeEmailConnectionCode$,
   emailConnectionCodeFromText,
+  replyEmailSubject,
 } from "./email-connection.service";
 import {
   confirmEmailSignup$,
@@ -99,18 +96,6 @@ function messageReferences(value: string | undefined): string[] {
   return value?.match(/<[^<>\s]+>/gu)?.slice(-100) ?? [];
 }
 
-function ownsVerifiedEmail(user: ClerkUser, email: string): boolean {
-  return (
-    !user.banned &&
-    user.emailAddresses.some((entry) => {
-      return (
-        entry.emailAddress.toLowerCase() === email &&
-        entry.verification?.status === "verified"
-      );
-    })
-  );
-}
-
 function emailConnectionSignature(
   messageId: string,
   sender: string,
@@ -133,12 +118,9 @@ export function validEmailConnectionSignature(
   ) {
     return false;
   }
-  return timingSafeEqual(
-    Buffer.from(signature, "hex"),
-    Buffer.from(
-      emailConnectionSignature(message.id, message.sender, expires),
-      "hex",
-    ),
+  return timingSafeTextEqual(
+    emailConnectionSignature(message.id, message.sender, expires),
+    signature,
   );
 }
 
@@ -165,9 +147,7 @@ const sendEmailConnectPrompt$ = command(
       {
         id: uuidv5(`connect:${message.id}`, EVENT_NAMESPACE),
         to: message.sender,
-        subject: /^re:/iu.test(message.subject)
-          ? message.subject
-          : `Re: ${message.subject}`,
+        subject: replyEmailSubject(message.subject),
         messageId: `<connect.${message.id}@okou.io>`,
         inReplyTo: message.messageId,
         references: message.references,
@@ -179,85 +159,58 @@ const sendEmailConnectPrompt$ = command(
   },
 );
 
-const ensureEmailThread$ = command(
-  async (
-    { set },
-    args: {
-      readonly link: typeof emailUserLinks.$inferSelect;
-      readonly rootMessageId: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const where = and(
-      eq(emailChatThreadRoutes.userLinkId, args.link.id),
-      eq(emailChatThreadRoutes.rootMessageId, args.rootMessageId),
-    );
-    const [existing] = await db
-      .select()
+interface EmailThreadRouteArgs {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly currentTime: Date;
+  readonly userLinkId: string;
+  readonly rootMessageId: string;
+}
+
+const emailThreadRouteSchema = object({
+  id: string(),
+  chatThreadId: string(),
+});
+
+const ensureEmailThread$ = createEnsureIntegrationChatThreadRoute<
+  EmailThreadRouteArgs,
+  zInfer<typeof emailThreadRouteSchema>
+>({
+  routeCteName: "email_route",
+  threadCteName: "email_thread",
+  resultSql: sql`SELECT id, chat_thread_id AS "chatThreadId" FROM email_route WHERE EXISTS (SELECT 1 FROM inserted)`,
+  schema: emailThreadRouteSchema,
+  conflictErrorMessage: "Email thread route is unavailable",
+  readRoute$: command(async ({ set }, args: EmailThreadRouteArgs, signal) => {
+    const [existing] = await set(writeDb$)
+      .select({
+        id: emailChatThreadRoutes.id,
+        chatThreadId: emailChatThreadRoutes.chatThreadId,
+      })
       .from(emailChatThreadRoutes)
-      .where(where)
+      .where(
+        and(
+          eq(emailChatThreadRoutes.userLinkId, args.userLinkId),
+          eq(emailChatThreadRoutes.rootMessageId, args.rootMessageId),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
-    if (existing) {
-      return existing;
-    }
-    const creation = {
-      orgId: args.link.orgId,
-      userId: args.link.userId,
-      currentTime: nowDate(),
-      initialModel: await set(
-        resolveDefaultModelFirstPin$,
-        {
-          orgId: args.link.orgId,
-          userId: args.link.userId,
-          orgPlanCapabilities: undefined,
-        },
-        signal,
-      ),
-    };
-    signal.throwIfAborted();
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.link.orgId, userId: args.link.userId },
-      signal,
-    );
-    signal.throwIfAborted();
-    const thread = integrationChatThreadValues(
-      creation,
-      randomUUID(),
-      defaults,
-    );
-    const insertRoute = db
+    return existing;
+  }),
+  routeInsertSql$: command(({ set }, args: EmailThreadRouteArgs, threadId) => {
+    return set(writeDb$)
       .insert(emailChatThreadRoutes)
       .values({
-        userLinkId: args.link.id,
+        userLinkId: args.userLinkId,
         rootMessageId: args.rootMessageId,
-        chatThreadId: thread.id,
+        chatThreadId: threadId,
       })
       .onConflictDoNothing()
-      .returning();
-    // The route, canonical thread, and created event publish in one statement.
-    await db.execute(
-      integrationRouteAndThreadCreationSql({
-        orgId: args.link.orgId,
-        thread,
-        routeCteName: "email_route",
-        threadCteName: "email_thread",
-        routeInsertSql: insertRoute.getSQL(),
-        resultSql: sql`SELECT id FROM email_route WHERE EXISTS (SELECT 1 FROM inserted)`,
-      }),
-    );
-    signal.throwIfAborted();
-    const routes = await db
-      .select()
-      .from(emailChatThreadRoutes)
-      .where(where)
-      .limit(1);
-    signal.throwIfAborted();
-    return requiredRouteRow(routes, "Email thread route is unavailable");
-  },
-);
+      .returning()
+      .getSQL();
+  }),
+});
 
 const resolveEmailMessageRoute$ = command(
   async (
@@ -297,7 +250,10 @@ const resolveEmailMessageRoute$ = command(
     const route = await set(
       ensureEmailThread$,
       {
-        link,
+        orgId: link.orgId,
+        userId: link.userId,
+        currentTime: nowDate(),
+        userLinkId: link.id,
         rootMessageId:
           referenced?.rootMessageId ??
           message.references[0] ??
@@ -382,7 +338,7 @@ const completeEmailOnboarding$ = command(
 
 export const processEmailChannelMessage$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly message: typeof emailChannelMessages.$inferSelect;
       readonly link: typeof emailUserLinks.$inferSelect;
@@ -400,24 +356,17 @@ export const processEmailChannelMessage$ = command(
     ) {
       return;
     }
-    const user = await findClerkUser(get(clerk$), link.userId, signal);
-    signal.throwIfAborted();
-    if (!user || user.banned) {
-      return;
-    }
-    const role = await set(
-      getMemberRoleAndUpdateCache$,
-      link.orgId,
-      link.userId,
+    const active = await set(
+      loadActiveEmailOrgMember$,
+      { orgId: link.orgId, userId: link.userId },
       signal,
     );
-    signal.throwIfAborted();
-    if (role.kind !== "member") {
+    if (!active) {
       return;
     }
     await set(
       completeEmailOnboarding$,
-      { orgId: link.orgId, user, role: role.role },
+      { orgId: link.orgId, user: active.user, role: active.role },
       signal,
     );
     signal.throwIfAborted();
@@ -488,23 +437,16 @@ export const processEmailChannelMessage$ = command(
 );
 
 const resolveConnectedMailSender$ = command(
-  async ({ get, set }, sender: string, signal: AbortSignal) => {
+  async ({ set }, sender: string, signal: AbortSignal) => {
     // Resolve the workspace from a verified OAuth mailbox even when it differs
     // from the sign-in address and has no Email binding yet.
-    const db = set(writeDb$);
-    const owners = await db
+    const owners = await set(writeDb$)
       .selectDistinct({ userId: connectors.userId, orgId: connectors.orgId })
       .from(connectors)
       .where(
         and(
           eq(sql`lower(${connectors.externalEmail})`, sender),
-          inArray(connectors.connectorSlug, ["gmail", "outlook-mail"]),
-          or(
-            eq(connectors.authMethod, "oauth"),
-            eq(connectors.automaticAuthType, "oauth"),
-          ),
-          eq(connectors.needsReconnect, false),
-          isNotNull(connectors.externalId),
+          connectedOAuthMailConnectorCondition(),
         ),
       )
       .limit(2);
@@ -517,19 +459,7 @@ const resolveConnectedMailSender$ = command(
     if (!owner) {
       return null;
     }
-    const user = await findClerkUser(get(clerk$), owner.userId, signal);
-    signal.throwIfAborted();
-    if (!user || user.banned) {
-      return { kind: "ignored" } as const;
-    }
-    const role = await set(
-      getMemberRoleAndUpdateCache$,
-      owner.orgId,
-      owner.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (role.kind !== "member") {
+    if (!(await set(loadActiveEmailOrgMember$, owner, signal))) {
       return { kind: "ignored" } as const;
     }
     const mailboxLink = await set(
@@ -673,9 +603,7 @@ const handleEmailConnectionCode$ = command(
       {
         id: uuidv5(`email-code:${id}`, EVENT_NAMESPACE),
         to: sender,
-        subject: /^re:/iu.test(received.subject)
-          ? received.subject
-          : `Re: ${received.subject}`,
+        subject: replyEmailSubject(received.subject),
         messageId: `<email-code.${id}@okou.io>`,
         inReplyTo: received.message_id,
         references: messageReferences(header(received.headers, "references")),

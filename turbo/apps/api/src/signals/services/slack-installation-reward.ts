@@ -1,5 +1,6 @@
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
-import { and, eq, or, sql, type SQL } from "drizzle-orm";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { and, eq, getTableColumns, or, sql, SQL } from "drizzle-orm";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
 
 export function slackRewardIdentity(
@@ -78,4 +79,44 @@ export function slackRewardWalletEntitlement(orgId: string) {
     { orgId, tier: "limited-free-1", source: "org_metadata_migration" },
     { stripeSubscriptionId: null, sourceMetadata: {} },
   );
+}
+
+/** Insert initial entitlement columns iff the caller's wallet CTE inserted a new row. */
+export function initialWalletEntitlementInsertSql(
+  orgId: string,
+  walletSource: SQL,
+): SQL {
+  const values = slackRewardWalletEntitlement(orgId);
+  const columns = Object.entries(getTableColumns(orgPlanEntitlements));
+  const fields = Object.entries(values)
+    .filter(([, value]) => {
+      return value !== undefined;
+    })
+    .map(([name, value]) => {
+      const column = columns.find(([property]) => {
+        return property === name;
+      })?.[1];
+      if (!column) {
+        throw new Error(`Unknown initial wallet entitlement field: ${name}`);
+      }
+      return {
+        column: sql.identifier(column.name),
+        value: value instanceof SQL ? value : sql.param(value, column),
+      };
+    });
+  // Drizzle's SELECT insert requires every column. Keep the original partial
+  // list so omitted entitlement fields retain their real database defaults.
+  return sql`INSERT INTO ${orgPlanEntitlements} (${sql.join(
+    fields.map((field) => {
+      return field.column;
+    }),
+    sql`, `,
+  )})
+    SELECT ${sql.join(
+      fields.map((field) => {
+        return field.value;
+      }),
+      sql`, `,
+    )} FROM ${walletSource} WHERE true
+    ON CONFLICT (org_id) DO NOTHING RETURNING org_id`;
 }

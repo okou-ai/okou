@@ -25,7 +25,7 @@ import {
 import {
   isFeishuInstallationEnabled$,
   feishuBotOpenUrl,
-  feishuOAuthAppCallbackUrl,
+  feishuAppCallbackUrl,
 } from "../services/feishu-config";
 import { verifyFeishuConnectToken } from "../services/feishu-connect-token";
 
@@ -44,15 +44,60 @@ function worksRedirect(params: Readonly<Record<string, string>>): Response {
   );
 }
 
-interface FeishuConnectArgs {
-  readonly orgId: string;
-  readonly userId: string;
+interface FeishuConnectTokenInput {
   readonly installationId: string;
   readonly openId: string;
   readonly chatId: string;
   readonly ts: number;
   readonly sig: string;
 }
+
+interface FeishuConnectArgs extends FeishuConnectTokenInput {
+  readonly orgId: string;
+  readonly userId: string;
+}
+
+const verifyAndLoadBrowserInstallation$ = command(
+  async ({ set }, input: FeishuConnectTokenInput, signal: AbortSignal) => {
+    if (
+      !verifyFeishuConnectToken({
+        installationId: input.installationId,
+        openId: input.openId,
+        chatId: input.chatId,
+        timestamp: input.ts,
+        signature: input.sig,
+      })
+    ) {
+      return { kind: "invalid" as const };
+    }
+    const [installation] = await set(writeDb$)
+      .select({
+        orgId: feishuOrgInstallations.orgId,
+        platform: feishuOrgInstallations.platform,
+        installationType: feishuOrgInstallations.installationType,
+        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
+        ownerUserId: feishuOrgInstallations.ownerUserId,
+        appId: feishuOrgInstallations.appId,
+        botName: feishuOrgInstallations.botName,
+      })
+      .from(feishuOrgInstallations)
+      .where(eq(feishuOrgInstallations.id, input.installationId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!installation) {
+      return { kind: "not_found" as const };
+    }
+    if (
+      !(await set(isFeishuInstallationEnabled$, installation, signal, {
+        useWriteDb: true,
+      }))
+    ) {
+      return { kind: "disabled" as const };
+    }
+    return { kind: "ok" as const, installation };
+  },
+);
 
 type FeishuConnectResult =
   | { readonly kind: "invalid" }
@@ -70,46 +115,19 @@ const startFeishuAccountOAuth$ = command(
     args: FeishuConnectArgs,
     signal: AbortSignal,
   ): Promise<FeishuConnectResult> => {
-    if (
-      !verifyFeishuConnectToken({
-        installationId: args.installationId,
-        openId: args.openId,
-        chatId: args.chatId,
-        timestamp: args.ts,
-        signature: args.sig,
-      })
-    ) {
+    const loaded = await set(verifyAndLoadBrowserInstallation$, args, signal);
+    if (loaded.kind === "invalid") {
       return { kind: "invalid" };
     }
-
-    const db = set(writeDb$);
-    const [installation] = await db
-      .select({
-        orgId: feishuOrgInstallations.orgId,
-        platform: feishuOrgInstallations.platform,
-        installationType: feishuOrgInstallations.installationType,
-        ownerUserId: feishuOrgInstallations.ownerUserId,
-        botName: feishuOrgInstallations.botName,
-        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-        removedAt: feishuOrgInstallations.removedAt,
-      })
-      .from(feishuOrgInstallations)
-      .where(eq(feishuOrgInstallations.id, args.installationId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
+    if (loaded.kind !== "ok") {
       return { kind: "installation_not_found" };
     }
-    if (
-      !(await set(isFeishuInstallationEnabled$, installation, signal, {
-        useWriteDb: true,
-      }))
-    ) {
-      return { kind: "installation_not_found" };
-    }
+    const { installation } = loaded;
     if (!installation.setupCompletedAt) {
       return { kind: "setup_incomplete" };
     }
+
+    const db = set(writeDb$);
 
     const connectorId = await set(
       ensureManagedFeishuConnector$,
@@ -143,7 +161,7 @@ const startFeishuAccountOAuth$ = command(
         orgId: args.orgId,
         userId: args.userId,
         connectorId,
-        redirectUri: feishuOAuthAppCallbackUrl(installation.platform),
+        redirectUri: feishuAppCallbackUrl(installation.platform),
         account,
         feishuContext: {
           installationId: args.installationId,
@@ -277,104 +295,39 @@ function invalidFeishuConnectLink() {
   };
 }
 
-function browserInstallationReadPlan(installationId: string) {
-  return {
-    columns: {
-      orgId: feishuOrgInstallations.orgId,
-      platform: feishuOrgInstallations.platform,
-      installationType: feishuOrgInstallations.installationType,
-      setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-      removedAt: feishuOrgInstallations.removedAt,
-      ownerUserId: feishuOrgInstallations.ownerUserId,
-      appId: feishuOrgInstallations.appId,
-      botName: feishuOrgInstallations.botName,
-    },
-    condition: eq(feishuOrgInstallations.id, installationId),
-  };
-}
-
-function browserMemberReadPlan(query: {
-  readonly installationId: string;
-  readonly openId: string;
-}) {
-  return {
-    columns: {
-      userId: feishuOrgConnections.userId,
-      orgId: feishuOrgConnections.orgId,
-      connectorId: feishuOrgConnections.connectorId,
-    },
-    condition: and(
-      eq(feishuOrgConnections.installationId, query.installationId),
-      eq(feishuOrgConnections.feishuOpenId, query.openId),
-    ),
-  };
-}
-
-function feishuBrowserStatus(
-  installation: Pick<
-    typeof feishuOrgInstallations.$inferSelect,
-    "botName" | "appId" | "platform"
-  >,
-  isConnected: boolean,
-) {
-  return {
-    status: 200 as const,
-    body: {
-      isConnected,
-      botName: installation.botName,
-      openUrl: feishuBotOpenUrl(installation.appId, installation.platform),
-    },
-  };
-}
-
-function isFeishuBrowserMemberOwner(
-  connection: { readonly orgId: string; readonly userId: string },
-  auth: { readonly orgId: string; readonly userId: string },
-) {
-  return connection.userId === auth.userId && connection.orgId === auth.orgId;
-}
-
 const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(feishuBrowserConnectContract.getStatus));
-  if (
-    !verifyFeishuConnectToken({
-      installationId: query.installationId,
-      openId: query.openId,
-      chatId: query.chatId,
-      timestamp: query.ts,
-      signature: query.sig,
-    })
-  ) {
+  const loaded = await set(verifyAndLoadBrowserInstallation$, query, signal);
+  if (loaded.kind === "invalid") {
     return invalidFeishuConnectLink();
   }
-
-  const db = set(writeDb$);
-  const installationPlan = browserInstallationReadPlan(query.installationId);
-  const [installation] = await db
-    .select(installationPlan.columns)
-    .from(feishuOrgInstallations)
-    .where(installationPlan.condition)
-    .limit(1);
-  signal.throwIfAborted();
-  if (!installation) {
+  if (loaded.kind === "not_found") {
     return notFound("Bot installation not found");
   }
-  if (
-    !(await set(isFeishuInstallationEnabled$, installation, signal, {
-      useWriteDb: true,
-    }))
-  ) {
+  if (loaded.kind === "disabled") {
     return notFound("Bot integration is unavailable");
   }
-  const connectionPlan = browserMemberReadPlan(query);
-  const [connection] = await db
-    .select(connectionPlan.columns)
+  const { installation } = loaded;
+  const [connection] = await set(writeDb$)
+    .select({
+      userId: feishuOrgConnections.userId,
+      orgId: feishuOrgConnections.orgId,
+      connectorId: feishuOrgConnections.connectorId,
+    })
     .from(feishuOrgConnections)
-    .where(connectionPlan.condition)
+    .where(
+      and(
+        eq(feishuOrgConnections.installationId, query.installationId),
+        eq(feishuOrgConnections.feishuOpenId, query.openId),
+      ),
+    )
     .limit(1);
   signal.throwIfAborted();
-  if (connection && !isFeishuBrowserMemberOwner(connection, auth)) {
+  if (
+    connection &&
+    (connection.userId !== auth.userId || connection.orgId !== auth.orgId)
+  ) {
     return conflict("This account is already connected");
   }
   const isConnected =
@@ -389,7 +342,14 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
       }),
     )) !== null;
   signal.throwIfAborted();
-  return feishuBrowserStatus(installation, isConnected);
+  return {
+    status: 200 as const,
+    body: {
+      isConnected,
+      botName: installation.botName,
+      openUrl: feishuBotOpenUrl(installation.appId, installation.platform),
+    },
+  };
 });
 
 export const feishuBrowserConnectRoutes: readonly RouteEntry[] = [
