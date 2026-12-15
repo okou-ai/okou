@@ -45,7 +45,7 @@ internal class WorkspaceNavigationRoutesTest {
             )
         val directWorkflow =
             WorkspaceScreen.DirectWorkflow(
-                route = WorkflowsRoute(mode = WorkflowsMode.Direct, id = "wf-1"),
+                route = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1"),
                 depth = 1,
             )
         val settingsOverview = WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0)

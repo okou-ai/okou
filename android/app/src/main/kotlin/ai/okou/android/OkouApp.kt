@@ -875,6 +875,13 @@ internal fun OkouApp(
 
     fun retireLinkPages(links: List<ConversationLinkReturn>) {
         documentChatReturns.retireChatDetours(links)
+        if (
+            navigation.artifacts?.sourceId == null &&
+                links.any { it.navigation.artifacts?.sourceId != null } &&
+                linkReturns.none { it.navigation.artifacts?.sourceId != null }
+        ) {
+            documentChatReturns.abandonHubDetour()
+        }
         for (link in links) {
             val source = link.navigation
             source.chatResourcesId?.let { id ->
@@ -3675,6 +3682,9 @@ internal fun OkouApp(
                                                 )
                                                 val searchArtifact = navigation.artifacts
                                                 if (searchArtifact?.searchResultId != null) {
+                                                    if (searchArtifact.sourceId != null) {
+                                                        documentChatReturns.abandonHubDetour()
+                                                    }
                                                     artifactPage.selectedId =
                                                         searchArtifact.searchResultId
                                                     artifactPage.catalogOpening =
