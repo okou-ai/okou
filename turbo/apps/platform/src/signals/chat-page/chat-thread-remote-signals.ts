@@ -1,5 +1,5 @@
 import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed, type Command } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
@@ -249,6 +249,29 @@ export function createRemoteChatThreadDraft(threadId: string) {
   });
 }
 
+// A debounced or failed save still belongs to this window after switching
+// threads. A later successful write for that draft releases the hold.
+const pendingDesktopDrafts$ = state(new Set<string | null>());
+export const hasUnsavedDesktopDraft$ = computed((get) => {
+  return get(pendingDesktopDrafts$).size > 0;
+});
+const markDraft$ = command(({ set }, id: string | null, pending: boolean) => {
+  if (window.okouDesktop) {
+    set(pendingDesktopDrafts$, (current) => {
+      if (current.has(id) === pending) {
+        return current;
+      }
+      const next = new Set(current);
+      if (pending) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+});
+
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const reset$ = resetSignal();
@@ -307,6 +330,8 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       if (threadId === null) {
         const client = get(apiClient$)(composerDraftContract);
         await accept(client.patch({ body, fetchOptions }), [204], signal);
+        signal.throwIfAborted();
+        set(markDraft$, threadId, false);
         return;
       }
       const direction =
@@ -322,6 +347,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         signal,
       );
       signal.throwIfAborted();
+      set(markDraft$, threadId, false);
       // Editing an already listed draft does not change the sidebar indicator.
       const listed = await get(sidebarDraftThreadIds$);
       signal.throwIfAborted();
@@ -333,6 +359,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const debouncedWrite$ = debounceCommand(write$, 500);
   return {
     queueDraftSync$: command(({ set }, signal: AbortSignal) => {
+      set(markDraft$, threadId, true);
       return set(debouncedWrite$, "save", set(reset$, signal));
     }),
     cancelDraftSync$: command(({ set }) => {
@@ -340,6 +367,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
     }),
     flushDraftClear$: command(({ set }, signal: AbortSignal) => {
       set(reset$);
+      set(markDraft$, threadId, true);
       return set(write$, "clear", signal);
     }),
   };

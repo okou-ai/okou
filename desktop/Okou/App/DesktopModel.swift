@@ -16,17 +16,36 @@ struct DesktopConfiguration: Decodable {
   let clerkPublishableKey: String
   let product: String
   var apiURL: URL { ServiceOrigin.api(for: platformUrl) }
+
+  // Never decode a preview credential from bundled resources.
+  private enum CodingKeys: CodingKey { case platformUrl, clerkPublishableKey, product }
+  private(set) var previewAccess: String?
+
   static func load() throws -> DesktopConfiguration {
     guard let url = Bundle.main.url(forResource: "desktop-runtime-config", withExtension: "json")
     else {
       throw DesktopFailure(
         "invalid_configuration", "The packaged Desktop runtime configuration is missing")
     }
-    let value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    var value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
     guard value.product == "okou", value.clerkPublishableKey.hasPrefix("pk_"),
       value.platformUrl.scheme == "https" || value.platformUrl.host == "localhost"
     else {
       throw DesktopFailure("invalid_configuration", "Invalid Desktop runtime configuration")
+    }
+    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
+      value.clerkPublishableKey.hasPrefix("pk_test_"),
+      CommandLine.arguments.contains("--preview-access-stdin"),
+      value.platformUrl.scheme == "https", value.platformUrl.port == nil,
+      value.platformUrl.host?.wholeMatch(of: #/(staging|pr-[0-9]+)-app\.omby\.ai/#) != nil,
+      let credential = readLine(), !credential.isEmpty,
+      let cookie = HTTPCookie(properties: [
+        .name: "x-vercel-protection-bypass", .value: credential, .originURL: value.apiURL,
+        .secure: "TRUE", .path: "/api", .discard: "TRUE",
+      ])
+    {
+      HTTPCookieStorage.shared.setCookie(cookie)
+      value.previewAccess = credential
     }
     return value
   }

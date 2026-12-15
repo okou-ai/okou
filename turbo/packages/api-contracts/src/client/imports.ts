@@ -821,6 +821,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "desktop-chat",
+    contracts: ["desktopChatContract"],
+    bindings: [],
+  },
+  {
     module: "desktop-shell-authorization",
     contracts: ["desktopShellAuthorizationContract"],
     bindings: [],

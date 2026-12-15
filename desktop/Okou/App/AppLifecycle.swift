@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
       chat.onEvent = { [weak self] event in self?.chatEvent(event) }
-      model.didSignIn = { [weak self] in self?.openPrimary() }
+      model.didSignIn = { [weak self] in self?.routePrimary() }
       if backgroundUpdateVersion != model.version && !Self.loginItemLaunch {
         primaryPending = true
         // Keep sign-in and retry controls reachable if restoring Clerk stalls.
@@ -159,12 +159,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         self, selector: #selector(workspaceDidWake), name: NSWorkspace.didWakeNotification,
         object: nil)
     } catch {
-      if !diagnosticRun { DesktopTelemetry.captureStartupFailure() }
+      if diagnosticRun {
+        FileHandle.standardError.write(Data("Desktop startup check failed.\n".utf8))
+        exit(EXIT_FAILURE)
+      }
+      DesktopTelemetry.captureStartupFailure()
       let alert = NSAlert()
       alert.messageText = "Unable to start Okou"
       alert.informativeText = error.localizedDescription
       alert.runModal()
-      if !diagnosticRun { DesktopTelemetry.close() }
+      DesktopTelemetry.close()
       NSApplication.shared.terminate(nil)
     }
   }
@@ -265,7 +269,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     else {
       throw DesktopFailure("invalid_package", "Native app package is incomplete")
     }
+    try chat.smokeTest()
     let proof: JSONValue = .object([
+      "chatSandbox": .bool(true),
       "bundleId": .string(Bundle.main.bundleIdentifier!), "native": .bool(true),
       "version": .string(
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String),
@@ -280,6 +286,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
 
   @objc private func openPrimary() {
+    Task {
+      await model.synchronizeSession()
+      routePrimary()
+    }
+  }
+
+  private func routePrimary() {
     primaryPending = true
     reconcileWindows()
   }

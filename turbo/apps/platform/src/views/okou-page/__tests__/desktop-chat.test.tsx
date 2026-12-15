@@ -30,7 +30,9 @@ function desktop() {
     switchWorkspace: vi.fn<() => void>(),
     signOut: vi.fn<() => void>(),
     onSignOut: vi.fn<() => void>(),
-    safeToRefresh: vi.fn<() => void>(),
+    onRefreshCheck: vi.fn<(check: () => Promise<boolean>) => () => void>(() => {
+      return vi.fn<() => void>();
+    }),
   };
   vi.stubGlobal("okouDesktop", bridge);
   return bridge;

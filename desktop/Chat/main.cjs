@@ -53,12 +53,14 @@ lines.on("line", (line) => {
 
 async function boot(line) {
   const config = JSON.parse(line);
-  const { origin } = new URL(config.origin);
+  const smoke = process.argv.includes("--smoke-test");
+  const { origin } = new URL(smoke ? "https://desktop.invalid" : config.origin);
   if (
-    !internal(config.origin, origin) ||
-    !config.ticket ||
-    !config.userId ||
-    !config.orgId
+    !smoke &&
+    (!internal(config.origin, origin) ||
+      !config.ticket ||
+      !config.userId ||
+      !config.orgId)
   ) {
     throw new Error("Invalid Desktop session");
   }
@@ -82,6 +84,12 @@ async function boot(line) {
       {
         role: "viewMenu",
         submenu: [
+          {
+            id: "refresh",
+            label: "Refresh Okou",
+            visible: false,
+            click: () => requestCheck(true),
+          },
           { role: "resetZoom" },
           { role: "zoomIn" },
           { role: "zoomOut" },
@@ -114,6 +122,33 @@ async function boot(line) {
     },
   });
   const contents = win.webContents;
+  if (smoke) {
+    setTimeout(fail, 15000).unref();
+    await win.loadURL("about:blank");
+    const isolated = await contents.executeJavaScript(
+      'typeof window.okouDesktop?.start === "function" && typeof require === "undefined" && typeof process === "undefined"',
+    );
+    if (!isolated || !contents.getLastWebPreferences().sandbox) return fail();
+    process.stdout.write("smoke-ok\n", () => app.exit(0));
+    return;
+  }
+  const preview = origin.match(/^https:\/\/(staging|pr-[0-9]+)-app\.omby\.ai$/);
+  if (preview && config.previewAccess) {
+    const api = "https://" + preview[1] + "-api.vm6.ai";
+    contents.session.webRequest.onBeforeSendHeaders(
+      { urls: [api + "/api/*"] },
+      (details, callback) => {
+        if (
+          new URL(details.url).origin === api &&
+          details.webContentsId === contents.id
+        ) {
+          details.requestHeaders["x-vercel-protection-bypass"] =
+            config.previewAccess;
+        }
+        callback({ requestHeaders: details.requestHeaders });
+      },
+    );
+  }
   const trusted = (event) => trustedFrame(event, contents, origin);
   const openExternal = (url) => {
     if (
@@ -133,8 +168,9 @@ async function boot(line) {
       openExternal(url);
     }
   });
-  contents.on("will-redirect", (event, url, _, mainFrame) => {
-    if (mainFrame && !internal(url, origin)) event.preventDefault();
+  contents.on("will-redirect", (event) => {
+    if (event.isMainFrame && !internal(event.url, origin))
+      event.preventDefault();
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
   contents.on("render-process-gone", fail);
@@ -174,18 +210,27 @@ async function boot(line) {
   }
   let hiddenSince = null;
   let locked = false;
-  let safe = false;
+  let currentAsset;
+  let updateSince = null;
+  let requestId = 0;
+  let manual = false;
+  const refreshItem = Menu.getApplicationMenu().getMenuItemById("refresh");
   let wantsWindow = true;
   let reloading = false;
   let deadline;
   const visible = () => win.isVisible() && !win.isMinimized();
   function visibility() {
+    requestId++;
+    report("busy");
     if (visible()) {
       hiddenSince = null;
       report("visible");
     } else {
       hiddenSince ??= Date.now();
       report("hidden");
+      setTimeout(() => {
+        if (!visible()) requestCheck(false);
+      }, 1000).unref();
     }
   }
   for (const event of ["hide", "show", "minimize", "restore"])
@@ -198,8 +243,9 @@ async function boot(line) {
     }
   });
   app.on("activate", show);
-  ipcMain.on("chat:ready", (event) => {
+  ipcMain.on("chat:ready", (event, script) => {
     if (!trusted(event) || stopping) return;
+    currentAsset = script;
     clearTimeout(deadline);
     reloading = false;
     if (!ready) {
@@ -208,26 +254,46 @@ async function boot(line) {
       if (wantsWindow) show();
     }
   });
-  ipcMain.on("chat:idle", (event, value) => {
-    if (!trusted(event)) return;
-    safe = value === true;
-    report(safe ? "safe" : "busy");
+  function requestCheck(explicit) {
+    if (stopping || !ready || reloading || (!explicit && visible())) return;
+    manual = explicit;
+    contents.send("chat:check", ++requestId);
+  }
+  ipcMain.on("chat:idle", (event, id, safe) => {
+    if (id !== requestId || !trusted(event) || stopping || reloading) return;
+    requestId++;
+    if (
+      updateSince !== null &&
+      safe === true &&
+      (manual ||
+        canRefresh({
+          hiddenSince,
+          now: Date.now(),
+          locked,
+          visible: visible(),
+          safe,
+        }))
+    ) {
+      reloading = true;
+      updateSince = null;
+      refreshItem.visible = false;
+      report("busy");
+      deadline = setTimeout(fail, 45000);
+      contents.reload();
+      return;
+    }
+    report(safe === true && !visible() ? "safe" : "busy");
   });
-  // Check the deployed script, since the displayed version may outlive a build.
+  // Poll the entry HTML, never a running conversation. A failed or redirected
+  // version check leaves this build untouched. Coalesce consecutive releases.
   let checking = false;
-  const eligible = () =>
-    !stopping &&
-    ready &&
-    !reloading &&
-    canRefresh({
-      hiddenSince,
-      now: Date.now(),
-      locked,
-      visible: visible(),
-      safe,
-    });
+  let lastPoll = 0;
   async function checkForUpdate() {
-    if (checking || !eligible()) return;
+    if (checking || stopping || !ready || reloading || !currentAsset) return;
+    if (Date.now() - lastPoll < 300000) {
+      requestCheck(false);
+      return;
+    }
     checking = true;
     try {
       const response = await contents.session.fetch(origin, {
@@ -239,19 +305,23 @@ async function boot(line) {
       if (!response.ok) return;
       const html = await response.text();
       const next = html.match(/src=["']([^"']*\/index-[\w-]+\.js)["']/)?.[1];
-      if (!next || !eligible()) return;
-      const current = await contents.executeJavaScript(
-        "Array.from(document.scripts).map(s => s.src).find(src => /\\/index-[\\w-]+\\.js$/.test(src))",
-      );
-      if (!current || current === new URL(next, origin).href || !eligible())
+      if (
+        !next ||
+        !internal(new URL(next, origin).href, origin) ||
+        stopping ||
+        reloading
+      )
         return;
-      reloading = true;
-      safe = false;
-      report("busy");
-      deadline = setTimeout(fail, 45000);
-      contents.reload();
+      lastPoll = Date.now();
+      updateSince =
+        currentAsset === new URL(next, origin).href
+          ? null
+          : (updateSince ?? lastPoll);
+      refreshItem.visible =
+        updateSince !== null && lastPoll - updateSince >= 86400000;
+      requestCheck(false);
     } catch {
-      // A failed version check leaves the current chat available.
+      // Keep the current chat available offline.
     } finally {
       checking = false;
     }
@@ -264,5 +334,16 @@ async function boot(line) {
   powerMonitor.on("unlock-screen", () => {
     locked = false;
   });
-  await win.loadURL(origin);
+  // Only a validated conversation UUID can cross back into native preferences.
+  const threadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  contents.on("did-navigate-in-page", (_, url, mainFrame) => {
+    if (!ready || !mainFrame || !internal(url, origin)) return;
+    const pathname = new URL(url).pathname;
+    if (pathname === "/") report("thread -");
+    const id = pathname.match(/^\/chats\/([^/]+)$/)?.[1];
+    if (id && threadId.test(id)) report("thread " + id);
+  });
+  await win.loadURL(
+    threadId.test(config.thread) ? origin + "/chats/" + config.thread : origin,
+  );
 }

@@ -25,6 +25,7 @@ final class DesktopChat {
   func open(identity: DesktopSessionIdentity, model: DesktopModel) {
     if self.identity == identity {
       if let input {
+        safeToRestart = false
         do {
           try input.write(contentsOf: Data("show\n".utf8))
         } catch { fail() }
@@ -43,7 +44,7 @@ final class DesktopChat {
         let ticket = try await model.chatTicket(for: identity)
         guard generation == expected, identity == model.chatIdentity else { return }
         let output = try launch(
-          origin: model.configuration.platformUrl, identity: identity, ticket: ticket)
+          configuration: model.configuration, identity: identity, ticket: ticket)
         for try await line in output.bytes.lines {
           guard generation == expected else { return }
           receive(line)
@@ -56,12 +57,8 @@ final class DesktopChat {
     }
   }
 
-  private func launch(origin: URL, identity: DesktopSessionIdentity, ticket: String) throws
-    -> FileHandle
-  {
+  private func makeProcess(commands: Pipe, events: Pipe) -> Process {
     let process = Process()
-    let commands = Pipe()
-    let events = Pipe()
     process.executableURL = Bundle.main.bundleURL.appendingPathComponent(
       "Contents/Helpers/Okou Chat.app/Contents/MacOS/Electron")
     process.standardInput = commands
@@ -70,10 +67,44 @@ final class DesktopChat {
     process.environment = ProcessInfo.processInfo.environment.filter {
       ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PATH"].contains($0.key)
     }
-    let boot = try JSONEncoder().encode([
-      "origin": origin.absoluteString, "ticket": ticket,
+    return process
+  }
+
+  /// Run the packaged executable, Chromium sandbox and isolated preload
+  /// without connecting to Clerk or loading any remote content.
+  func smokeTest() throws {
+    let commands = Pipe()
+    let events = Pipe()
+    let process = makeProcess(commands: commands, events: events)
+    process.arguments = ["--smoke-test"]
+    try process.run()
+    try commands.fileHandleForWriting.write(contentsOf: Data("{}\n".utf8))
+    process.waitUntilExit()
+    let result = try events.fileHandleForReading.readToEnd()
+    guard process.terminationStatus == 0, result == Data("smoke-ok\n".utf8) else {
+      throw DesktopFailure("invalid_package", "Chat renderer failed its startup test")
+    }
+  }
+
+  private func conversationKey(_ identity: DesktopSessionIdentity) -> String {
+    "chat.thread.\(identity.userId).\(identity.organizationId ?? "")"
+  }
+
+  private func launch(
+    configuration: DesktopConfiguration, identity: DesktopSessionIdentity, ticket: String
+  ) throws
+    -> FileHandle
+  {
+    let commands = Pipe()
+    let events = Pipe()
+    let process = makeProcess(commands: commands, events: events)
+    var payload = [
+      "origin": configuration.platformUrl.absoluteString, "ticket": ticket,
       "userId": identity.userId, "orgId": identity.organizationId ?? "",
-    ])
+    ]
+    payload["previewAccess"] = configuration.previewAccess
+    payload["thread"] = UserDefaults.standard.string(forKey: conversationKey(identity))
+    let boot = try JSONEncoder().encode(payload)
     let writer = commands.fileHandleForWriting
     guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
       throw DesktopFailure("pipe_error", "Unable to initialize Desktop chat")
@@ -86,6 +117,13 @@ final class DesktopChat {
   }
 
   private func receive(_ line: String) {
+    if let identity, line.hasPrefix("thread ") {
+      let id = String(line.dropFirst(7))
+      if id == "-" || UUID(uuidString: id) != nil {
+        UserDefaults.standard.set(id == "-" ? nil : id, forKey: conversationKey(identity))
+      }
+      return
+    }
     switch line {
     case "safe":
       safeToRestart = true

@@ -33,6 +33,19 @@ def make_app(directory, value):
     symbols.mkdir(parents=True)
     contents = app / "Contents"
     contents.mkdir(parents=True)
+    chat = contents / "Helpers/Okou Chat.app/Contents"
+    (chat / "Resources/app").mkdir(parents=True)
+    (chat / "Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": "Electron",
+                "CFBundleIdentifier": "ai.okou.desktop.chat",
+                "CFBundlePackageType": "APPL",
+            }
+        )
+    )
+    (chat / "Resources/app/main.cjs").write_text("// Chat packaging fixture\n")
+    (chat / "Frameworks/Electron Framework.framework").mkdir(parents=True)
     resources = contents / "Resources"
     (resources / "Clerk_ClerkKit.bundle").mkdir(parents=True)
     (resources / "desktop-runtime-config.json").write_text(
@@ -68,6 +81,7 @@ def make_app(directory, value):
             ("Helpers/rg", None),
             ("Helpers/okou-node", None),
             ("Helpers/okou-screen", None),
+            ("Helpers/Okou Chat.app/Contents/MacOS/Electron", None),
         )
     ):
         source = directory / f"main-{index}.c"
@@ -80,6 +94,7 @@ def make_app(directory, value):
         binary.chmod(0o755)
         if bundle is not None:
             run("dsymutil", binary, "-o", symbols / bundle)
+    run("codesign", "--force", "--sign", "-", chat.parent)
     return app, symbols
 
 

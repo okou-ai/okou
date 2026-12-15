@@ -258,7 +258,12 @@ def stage_chat(app, identifier):
         info = plistlib.loads(info_path.read_bytes())
         info["CFBundleIdentifier"] = identifier + ".chat" + info["CFBundleIdentifier"].removeprefix("com.github.Electron")
         if bundle == chat:
-            info.update(CFBundleName="Okou Chat", CFBundleDisplayName="Okou Chat", LSUIElement=True)
+            info.update(
+                CFBundleName="Okou Chat",
+                CFBundleDisplayName="Okou Chat",
+                LSUIElement=True,
+                NSMicrophoneUsageDescription="Record voice messages when you use the microphone in chat.",
+            )
             info.pop("CFBundleURLTypes", None)
         info_path.write_bytes(plistlib.dumps(info))
 

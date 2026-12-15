@@ -406,7 +406,8 @@ function ThisMacButton() {
       size="icon"
       className="size-9 text-sidebar-foreground"
       aria-label={label}
-      title={label}
+      showTooltip
+      tooltipSide="right"
       onClick={() => {
         desktop.openThisMac();
       }}

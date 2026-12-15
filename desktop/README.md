@@ -18,6 +18,19 @@ memory-only storage partition. Only the configured app origin's main frame can
 consume the ticket. Closing the window hides it. Changing identity or exiting
 retires the child and its storage. Browser tabs have no native controls.
 
+An ordinary Web deployment can refresh a hidden, idle conversation after ten
+minutes or on screen lock. The window defers while an edit is unconfirmed, a
+file or voice clip is attached, a dialog or utility panel is open, or a send
+or recording is in progress. After 24 hours the View menu offers a refresh.
+A mandatory upgrade stops the app and allows copying unsaved composer text.
+
+For protected staging and PR services only, launch the **Okou Dev** executable
+with `--preview-access-stdin` and pipe one line from the QA credential provider.
+Supply the value at runtime, keeping it out of command arguments, URLs, packaged
+files and logs. Only the matching preview API receives it. Production ignores
+this option. The package smoke test launches a hidden offline Chromium window
+and checks the isolated preload without signing in.
+
 ## Native remote desktop
 
 When the signed Mac app is online and has both Screen Recording and

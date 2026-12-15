@@ -60,7 +60,7 @@ declare global {
       signOut(): void;
       switchWorkspace(): void;
       failed(): void;
-      safeToRefresh(safe: boolean): void;
+      onRefreshCheck(check: () => Promise<boolean>): () => void;
       onSignOut(callback: () => Promise<void>): void;
     };
     __okouClerkBootstrap?: OkouClerkBootstrap;
