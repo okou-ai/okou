@@ -57,6 +57,7 @@ internal abstract class ConnectorModelTestFixture {
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         onPermissionsSaved: () -> Unit = {},
+        awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         ConnectorApiFixture(includeGrantExamples).use { fixture ->
@@ -90,6 +91,7 @@ internal abstract class ConnectorModelTestFixture {
                         val modelJob = model.viewModelScope.coroutineContext.job
                         try {
                             model.setOpen(true)
+                            if (awaitOverviewFirst) model.await { it.connected.data != null }
                             model.select(slug)
                             model.await { it.detail.data != null && it.accounts.data != null }
                             exercise(fixture, model)
@@ -852,6 +854,8 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
         withModel(
             CONNECTOR_CALENDAR,
             configure = { it.inspectionReplyGate = CountDownLatch(1) },
+            // With inspection held, Calendar can publish its status only into an existing overview.
+            awaitOverviewFirst = true,
         ) { fixture, model ->
             val target = CONNECTOR_CALENDAR_SECONDARY
             val before = model.await { state ->
