@@ -6610,9 +6610,9 @@
     "apps": {
       "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
       "desktop": {
-        "description": "Gunakan aplikasi, jalankan perintah, dan kelola file lokal",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Jalankan perintah dan kelola file lokal",
+        "macos": "macOS",
+        "title": "{{brandName}} untuk komputer"
       },
       "ios": {
         "beta": "TestFlight",

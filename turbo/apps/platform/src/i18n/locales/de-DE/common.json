@@ -6643,9 +6643,9 @@
     "apps": {
       "description": "Nutze die {{displayName}}-Apps oder verbinde dich über deine bevorzugten Kanäle",
       "desktop": {
-        "description": "Apps bedienen, Befehle ausführen und lokale Dateien bearbeiten",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Befehle ausführen und lokale Dateien bearbeiten",
+        "macos": "macOS",
+        "title": "{{brandName}} für Computer"
       },
       "ios": {
         "beta": "TestFlight",

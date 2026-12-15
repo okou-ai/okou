@@ -6610,9 +6610,9 @@
     "apps": {
       "description": "使用 {{displayName}} 應用程式，或透過常用管道連線",
       "desktop": {
-        "description": "操作應用程式、執行命令、處理本機檔案",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "執行指令，處理本機檔案",
+        "macos": "macOS",
+        "title": "{{brandName}} 電腦版"
       },
       "ios": {
         "beta": "TestFlight",
