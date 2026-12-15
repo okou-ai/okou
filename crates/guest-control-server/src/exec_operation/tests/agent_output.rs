@@ -59,15 +59,36 @@ fn run_agent_stdio_probe(
 }
 
 #[test]
+fn agent_streams_merged_output_with_discarded_stderr() {
+    for (limit_bytes, expected, truncated) in [
+        (1024, b"stdout:merged\nstderr\n".as_slice(), false),
+        (17, b"stdout:merged\nstd".as_slice(), true),
+    ] {
+        let (bytes, stream_truncated, message) = run_agent_stdio_probe(
+            ExecOutputPolicy::Stream {
+                limit_bytes,
+                chunk_limit_bytes: 4,
+            },
+            ExecOutputPolicy::Discard,
+            EXEC_OUTPUT_DRAIN_DEADLINE,
+        );
+        let result = guest_control_proto::decode_exec_result(&message.payload).unwrap();
+        assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
+        assert_eq!(bytes, expected);
+        assert_eq!(stream_truncated, truncated);
+        assert_eq!(result.stdout, ExecCapturedOutput::Discarded);
+        assert_eq!(result.stderr, ExecCapturedOutput::Discarded);
+    }
+}
+
+#[test]
 fn agent_streams_merged_output_with_empty_terminal_stderr_capture() {
     let (bytes, truncated, message) = run_agent_stdio_probe(
         ExecOutputPolicy::Stream {
             limit_bytes: 1024,
             chunk_limit_bytes: 4,
         },
-        ExecOutputPolicy::Capture {
-            limit_bytes: 64 * 1024,
-        },
+        ExecOutputPolicy::Capture { limit_bytes: 1024 },
         EXEC_OUTPUT_DRAIN_DEADLINE,
     );
     let result = guest_control_proto::decode_exec_result(&message.payload).unwrap();

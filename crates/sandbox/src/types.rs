@@ -1035,9 +1035,8 @@ pub enum ProcessOutputMode {
     },
     /// Request real-time stdout delivery through a bounded host receiver.
     ///
-    /// By default this mode requests stdout streaming only. Callers that need
-    /// startup diagnostics can request a small captured stderr tail without
-    /// changing stdout streaming behavior.
+    /// The Guest merges Agent stderr into stdout before streaming. Separate
+    /// workload stderr is discarded.
     Stream {
         /// Maximum stdout bytes the guest should emit as stream chunks.
         ///
@@ -1057,10 +1056,6 @@ pub enum ProcessOutputMode {
         /// The queue retains at most this many chunks; the next valid chunk
         /// closes delivery and marks the process exit as overflowed.
         queue_capacity: usize,
-        /// Optional captured stderr byte limit retained in [`ProcessExit`].
-        ///
-        /// When unset, providers may discard stderr in stream mode.
-        stderr_capture_limit_bytes: Option<u32>,
     },
 }
 
@@ -1089,17 +1084,6 @@ impl ProcessOutputMode {
             stream_limit_bytes: Self::DEFAULT_STREAM_LIMIT_BYTES,
             chunk_limit_bytes: Self::DEFAULT_CHUNK_LIMIT_BYTES,
             queue_capacity: Self::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: None,
-        }
-    }
-
-    /// Return stdout stream mode with bounded defaults and captured stderr.
-    pub const fn stream_with_stderr_capture(stderr_capture_limit_bytes: u32) -> Self {
-        Self::Stream {
-            stream_limit_bytes: Self::DEFAULT_STREAM_LIMIT_BYTES,
-            chunk_limit_bytes: Self::DEFAULT_CHUNK_LIMIT_BYTES,
-            queue_capacity: Self::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: Some(stderr_capture_limit_bytes),
         }
     }
 

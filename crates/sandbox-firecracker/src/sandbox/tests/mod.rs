@@ -2319,7 +2319,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 0,
                 queue_capacity: 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream chunk limit must be positive",
         ),
@@ -2328,7 +2327,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: 0,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be positive",
         ),
@@ -2337,7 +2335,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY + 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be at most 8192",
         ),
@@ -2380,7 +2377,6 @@ async fn start_process_output_accepts_maximum_queue_capacity() {
         stream_limit_bytes: 0,
         chunk_limit_bytes: 16,
         queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY,
-        stderr_capture_limit_bytes: None,
     };
     let request = StartProcessRequest {
         timeout_is_expected: false,
@@ -2647,7 +2643,7 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
     let request = StartAgentProcessRequest {
         timeout: Duration::from_secs(5),
         env: &[],
-        output: ProcessOutputMode::buffered(sandbox::EXEC_OUTPUT_LIMIT_1_MIB),
+        output: ProcessOutputMode::stream(),
     };
 
     let start_agent = sandbox.start_agent_process(&request);
@@ -2655,6 +2651,8 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
         let start = read_vsock_message(&mut guest).await;
         let decoded = guest_control_proto::decode_exec_start(&start.payload).unwrap();
         assert_eq!(decoded.role, guest_control_proto::ExecProcessRole::Agent);
+        assert!(matches!(decoded.stdout, ExecOutputPolicy::Stream { .. }));
+        assert_eq!(decoded.stderr, ExecOutputPolicy::Discard);
         assert!(decoded.command.is_empty());
         assert!(!decoded.sudo);
         assert!(matches!(
@@ -2675,24 +2673,7 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
     assert!(timing.ready_at >= timing.shell_started_at);
     let (process, _control) = handle.into_parts();
 
-    let payload = guest_control_proto::encode_exec_result(
-        guest_control_proto::ExecTermination::Exited { exit_code: 0 },
-        1,
-        guest_control_proto::ExecCapturedOutput::Captured {
-            bytes: b"",
-            truncated: false,
-        },
-        guest_control_proto::ExecCapturedOutput::Captured {
-            bytes: b"",
-            truncated: false,
-        },
-        "",
-    )
-    .unwrap();
-    let response =
-        guest_control_proto::encode(guest_control_proto::MSG_EXEC_RESULT, exec_seq, &payload)
-            .unwrap();
-    guest.write_all(&response).await.unwrap();
+    send_exec_exit(&mut guest, exec_seq).await;
     let exit = sandbox
         .wait_process(process, Duration::from_secs(5))
         .await
@@ -2701,6 +2682,43 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
         exit.termination,
         sandbox::ExecTermination::Exited { exit_code: 0 }
     );
+}
+
+#[tokio::test]
+async fn start_agent_process_preserves_diagnostic_before_ready_with_discarded_stderr() {
+    let sandbox = test_sandbox_with_state(SandboxState::Running);
+    let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+    let request = StartAgentProcessRequest {
+        timeout: Duration::from_secs(5),
+        env: &[],
+        output: ProcessOutputMode::stream(),
+    };
+
+    let fail_before_ready = async {
+        let start = read_vsock_message(&mut guest).await;
+        send_exec_started(&mut guest, start.seq, 73).await;
+        let payload = guest_control_proto::encode_exec_result(
+            guest_control_proto::ExecTermination::StartFailed,
+            1,
+            guest_control_proto::ExecCapturedOutput::Discarded,
+            guest_control_proto::ExecCapturedOutput::Discarded,
+            "bootstrap failed",
+        )
+        .unwrap();
+        let response =
+            guest_control_proto::encode(guest_control_proto::MSG_EXEC_RESULT, start.seq, &payload)
+                .unwrap();
+        guest.write_all(&response).await.unwrap();
+    };
+    let (result, ()) = tokio::join!(sandbox.start_agent_process(&request), fail_before_ready);
+    assert!(matches!(
+        result,
+        Err(SandboxError::Operation {
+            operation: SandboxOperation::StartAgentProcess,
+            reason: SandboxOperationReason::Guest,
+            message,
+        }) if message == "bootstrap failed"
+    ));
 }
 
 #[test]
@@ -2743,7 +2761,6 @@ fn process_output_stream_maps_to_supervised_stdout_only() {
         stream_limit_bytes: 123,
         chunk_limit_bytes: 45,
         queue_capacity: 7,
-        stderr_capture_limit_bytes: None,
     };
 
     assert_eq!(
@@ -2755,21 +2772,6 @@ fn process_output_stream_maps_to_supervised_stdout_only() {
     );
     assert_eq!(process_stderr_policy(output), ExecOutputPolicy::Discard);
     assert_eq!(process_stream_queue_capacity(output), Some(7));
-}
-
-#[test]
-fn process_output_stream_can_capture_stderr() {
-    let output = ProcessOutputMode::Stream {
-        stream_limit_bytes: 123,
-        chunk_limit_bytes: 45,
-        queue_capacity: 7,
-        stderr_capture_limit_bytes: Some(4096),
-    };
-
-    assert_eq!(
-        process_stderr_policy(output),
-        ExecOutputPolicy::Capture { limit_bytes: 4096 }
-    );
 }
 
 #[test]

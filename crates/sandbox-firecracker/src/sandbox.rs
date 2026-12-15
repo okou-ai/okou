@@ -2228,14 +2228,7 @@ fn process_stderr_policy(output: ProcessOutputMode) -> ExecOutputPolicy {
         ProcessOutputMode::Buffered { output_limits } => ExecOutputPolicy::Capture {
             limit_bytes: output_limits.stderr_limit_bytes,
         },
-        ProcessOutputMode::Stream {
-            stderr_capture_limit_bytes: Some(limit_bytes),
-            ..
-        } => ExecOutputPolicy::Capture { limit_bytes },
-        ProcessOutputMode::Stream {
-            stderr_capture_limit_bytes: None,
-            ..
-        } => ExecOutputPolicy::Discard,
+        ProcessOutputMode::Stream { .. } => ExecOutputPolicy::Discard,
     }
 }
 
