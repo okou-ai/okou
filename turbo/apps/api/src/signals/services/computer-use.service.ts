@@ -55,6 +55,7 @@ import {
   NODE_HOST_SESSION_PREFIX,
   generateNodeHostCredential,
   isNodeHostSessionId,
+  checkPresenceAuthority$,
   resolveComputerUseHost$,
   verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
@@ -221,13 +222,39 @@ export const hostAvailabilityFields = Object.freeze({
   livenessMode: computerUseHosts.livenessMode,
 });
 
+type AvailabilityHost = Pick<
+  ComputerUseHostRow,
+  keyof typeof hostAvailabilityFields
+>;
+
+function presenceAuthority(
+  host: AvailabilityHost,
+  now: Date,
+): ComputerUseHostAuthority | undefined {
+  if (
+    host.livenessMode === "heartbeat" ||
+    !host.sessionId ||
+    !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now)
+  ) {
+    return undefined;
+  }
+  return {
+    hostId: host.id,
+    orgId: host.orgId,
+    userId: host.userId,
+    sessionId: host.sessionId,
+    connectionGeneration: host.connectionGeneration,
+  };
+}
+
 /** Presence replaces only liveness; current server-owned authority is still required. */
 export const computerUseHostAvailability$ = command(
   async (
     { set },
-    host: Pick<ComputerUseHostRow, keyof typeof hostAvailabilityFields>,
+    host: AvailabilityHost,
     now: Date,
     signal: AbortSignal,
+    sessions?: ReadonlyMap<string, Date | null>,
   ): Promise<HostAvailability> => {
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
@@ -236,24 +263,12 @@ export const computerUseHostAvailability$ = command(
     if (host.livenessMode === "heartbeat") {
       return { online: computerUseHostIsOnline(host, now) };
     }
-    if (
-      !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now) ||
-      !host.sessionId
-    ) {
+    const authority = presenceAuthority(host, now);
+    if (!authority) {
       return { online: false };
     }
     const authorization = await settle(
-      set(
-        resolveComputerUseHost$,
-        {
-          hostId: host.id,
-          orgId: host.orgId,
-          userId: host.userId,
-          sessionId: host.sessionId,
-          connectionGeneration: host.connectionGeneration,
-        },
-        signal,
-      ),
+      set(checkPresenceAuthority$, authority, sessions, signal),
       signal,
     );
     if (!authorization.ok) {
@@ -271,9 +286,7 @@ export const computerUseHostAvailability$ = command(
       }
       throw authorization.error;
     }
-    const authorized = authorization.value;
-
-    if (authorized === null) {
+    if (!authorization.value) {
       return { online: false };
     }
     const span = trace
@@ -1077,7 +1090,7 @@ function supportsBrowserService(
 
 export const resolveBrowserNodeAccess$ = command(
   async (
-    { get, set },
+    { set },
     params: NodeAccessParams,
     signal: AbortSignal,
   ): Promise<
@@ -1096,28 +1109,7 @@ export const resolveBrowserNodeAccess$ = command(
     | { readonly status: "host_unsupported" }
   > => {
     const now = nowDate();
-    const [existing] = await get(db$)
-      .select({
-        id: computerUseHosts.id,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.targetHostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          or(
-            eq(computerUseHosts.userId, params.userId),
-            sharedConnection(params),
-          ),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return { status: "not_found" };
-    }
-    const { onlineHosts } = await set(
+    const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
       {
         orgId: params.orgId,
@@ -1129,6 +1121,9 @@ export const resolveBrowserNodeAccess$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!hasHosts) {
+      return { status: "not_found" };
+    }
     const host = onlineHosts.find((candidate) => {
       return candidate.id === params.targetHostId;
     });
@@ -1331,12 +1326,39 @@ export const listComputerUseHosts$ = command(
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
+    // Recheck all listed sessions in one snapshot. A replaced generation
+    // must stay offline even when its old presence channel is still active.
+    const conditions = hosts.flatMap((host) => {
+      const authority = presenceAuthority(host, now);
+      return authority ? [computerUseHostAuthorityCondition(authority)] : [];
+    });
+    const current = conditions.length
+      ? await db
+          .select({
+            id: computerUseHosts.id,
+            validatedAt: computerUseHosts.sessionValidatedAt,
+          })
+          .from(computerUseHosts)
+          .where(or(...conditions))
+      : [];
+    signal.throwIfAborted();
+    const sessions = new Map(
+      current.map((row) => {
+        return [row.id, row.validatedAt];
+      }),
+    );
     return {
       hosts: await joinAll(
         hosts.map(async (host) => {
           return serializeHost(
             host,
-            await set(computerUseHostAvailability$, host, now, signal),
+            await set(
+              computerUseHostAvailability$,
+              host,
+              now,
+              signal,
+              sessions,
+            ),
           );
         }),
       ),
