@@ -6,8 +6,17 @@
 
 Use the repository's [Dev Container](https://containers.dev/) for Node.js, pnpm,
 PostgreSQL, and the other development tools. Install Docker (or OrbStack on
-macOS) and VS Code's Dev Containers extension, clone the repository, and open
-`okou.code-workspace` with **Dev Containers: Open Workspace in Container**.
+macOS) and Node.js on the host. From the cloned repository root, run:
+
+```bash
+npx @devcontainers/cli up --workspace-folder .
+npx @devcontainers/cli exec --workspace-folder . zsh
+```
+
+The CLI enters the container directly. Use the [host browser](#browser-on-the-host)
+for the local App. The development image includes pgvector because the
+[baseline migration](turbo/packages/db/src/migrations/1078_baseline.sql) creates
+the extension when initializing an empty database.
 
 The supported Node and pnpm versions are declared in
 [turbo/package.json](turbo/package.json). Install Git hooks with

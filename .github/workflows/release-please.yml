@@ -1539,7 +1539,7 @@ jobs:
       group: deploy-host-worker-production
       cancel-in-progress: false
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     permissions:
       contents: read
     environment: production
@@ -1647,7 +1647,7 @@ jobs:
       group: deploy-pipe-worker-production
       cancel-in-progress: false
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     permissions:
       contents: read
     environment: production
@@ -1831,7 +1831,7 @@ jobs:
       needs.release-please.outputs.releases_created == 'true'
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     outputs:
       deployment_url: ${{ steps.deploy.outputs.url }}
       vercel_dashboard_url: ${{ steps.vercel-dashboard.outputs.url }}
@@ -2328,7 +2328,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     defaults:
       run:
         shell: bash
@@ -2722,7 +2722,7 @@ jobs:
     if: ${{ needs.release-please.outputs.runner_rs_release_created == 'true' }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     env:
       TARGET_TRIPLE: ${{ matrix.target }}
     defaults:
@@ -3026,7 +3026,7 @@ jobs:
     if: ${{ needs.release-please.outputs.runner_rs_release_created == 'true' }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     permissions:
       contents: read
     environment: production
@@ -3234,7 +3234,7 @@ jobs:
        needs.promote-app-worker-production.result == 'success')
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     permissions:
       contents: read
     environment: production
@@ -3422,7 +3422,7 @@ jobs:
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     permissions:
       contents: read
     steps:
