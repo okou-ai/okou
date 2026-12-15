@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, type Command, type Computed } from "ccstate";
 import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/ios-push-registrations";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -7,11 +7,15 @@ import { isActiveNativePushSession$ } from "../services/native-push-session.serv
 import { updateIosPushRegistration$ } from "../services/ios-push-registrations.service";
 import type { RouteEntry } from "../route-entry";
 
-function updateRegistration(enabled: boolean) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(authContext$);
-    if (auth.tokenType !== "session" || !auth.sessionId) {
-      return {
+export function activeAppSessionOrForbidden(auth: {
+  readonly tokenType: string;
+  readonly userId: string;
+  readonly sessionId?: string | null;
+}) {
+  if (auth.tokenType !== "session" || !auth.sessionId) {
+    return {
+      ok: false as const,
+      response: {
         status: 403 as const,
         body: {
           error: {
@@ -19,24 +23,47 @@ function updateRegistration(enabled: boolean) {
             message: "An active app session is required",
           },
         },
-      };
+      },
+    };
+  }
+  return { ok: true as const, userId: auth.userId, sessionId: auth.sessionId };
+}
+
+export function createNativePushRegistrationHandler<
+  TBody,
+  TError,
+  TBinding,
+  TSuccess,
+>(args: {
+  readonly body$: Computed<
+    Promise<
+      | { readonly ok: true; readonly data: TBody }
+      | { readonly ok: false; readonly response: TError }
+    >
+  >;
+  readonly enabled: boolean;
+  readonly toBinding: (
+    data: TBody,
+    session: { readonly userId: string; readonly sessionId: string },
+  ) => TBinding;
+  readonly update$: Command<Promise<boolean>, [TBinding, AbortSignal]>;
+  readonly onUpdated: TSuccess;
+}) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const session = activeAppSessionOrForbidden(get(authContext$));
+    if (!session.ok) {
+      return session.response;
     }
-    const body = await get(
-      bodyResultOf(
-        enabled
-          ? iosPushRegistrationsContract.register
-          : iosPushRegistrationsContract.unregister,
-      ),
-    );
+    const body = await get(args.body$);
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
     }
     if (
-      enabled &&
+      args.enabled &&
       !(await set(
         isActiveNativePushSession$,
-        { userId: auth.userId, sessionId: auth.sessionId },
+        { userId: session.userId, sessionId: session.sessionId },
         signal,
       ))
     ) {
@@ -51,21 +78,13 @@ function updateRegistration(enabled: boolean) {
       };
     }
     const updated = await set(
-      updateIosPushRegistration$,
-      {
-        ...body.data,
-        deviceToken: "deviceToken" in body.data ? body.data.deviceToken : "",
-        environment:
-          "environment" in body.data ? body.data.environment : "production",
-        userId: auth.userId,
-        sessionId: auth.sessionId,
-        enabled,
-      },
+      args.update$,
+      args.toBinding(body.data, session),
       signal,
     );
     signal.throwIfAborted();
     return updated
-      ? { status: 200 as const, body: { success: true as const } }
+      ? args.onUpdated
       : {
           status: 409 as const,
           body: {
@@ -75,6 +94,29 @@ function updateRegistration(enabled: boolean) {
             },
           },
         };
+  });
+}
+
+function updateRegistration(enabled: boolean) {
+  return createNativePushRegistrationHandler({
+    body$: bodyResultOf(
+      enabled
+        ? iosPushRegistrationsContract.register
+        : iosPushRegistrationsContract.unregister,
+    ),
+    enabled,
+    update$: updateIosPushRegistration$,
+    toBinding: (data, session) => {
+      return {
+        ...data,
+        deviceToken: "deviceToken" in data ? data.deviceToken : "",
+        environment: "environment" in data ? data.environment : "production",
+        userId: session.userId,
+        sessionId: session.sessionId,
+        enabled,
+      };
+    },
+    onUpdated: { status: 200 as const, body: { success: true as const } },
   });
 }
 

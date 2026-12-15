@@ -12,7 +12,16 @@ import { Buffer } from "node:buffer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { command } from "ccstate";
-import { and, count, eq, exists, gte, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  exists,
+  gte,
+  inArray,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import {
   array,
   boolean,
@@ -94,10 +103,7 @@ import {
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import {
-  publishBestEffortConnectorRuntimeWakeups$,
-  type ConnectorRuntimeWakeupBusinessArgs,
-} from "./connector-runtime-wakeup.service";
+import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
 import type { CapturedConnectorClientInvalidationAbort } from "./connector-client-invalidation.service";
 import {
   customConnectorAutomaticOAuthErrorCode,
@@ -434,43 +440,44 @@ function feishuOAuthTokenResult(token: {
   };
 }
 
-function isFeishuInvalidGrantCode(code: number): boolean {
-  return (
-    code === 20_008 ||
-    code === 20_009 ||
-    code === 20_010 ||
-    code === 20_024 ||
-    code === 20_026 ||
-    code === 20_037 ||
-    code === 20_048 ||
-    code === 20_064 ||
-    code === 20_066 ||
-    code === 20_069 ||
-    code === 20_073 ||
-    code === 20_074
-  );
-}
-
 function throwCustomConnectorFeishuOAuthError(error: unknown): never {
   if (!(error instanceof FeishuOAuthTokenError)) {
     throw error;
   }
+  const invalidGrantCodes = new Set([
+    20_008, 20_009, 20_010, 20_024, 20_026, 20_037, 20_048, 20_064, 20_066,
+    20_069, 20_073, 20_074,
+  ]);
   throw new OAuthProviderHttpError(
     error.message,
     error.routeStatus,
-    isFeishuInvalidGrantCode(error.code) ? "invalid_grant" : error.oauthError,
+    invalidGrantCodes.has(error.code) ? "invalid_grant" : error.oauthError,
   );
+}
+
+async function runFeishuOAuthTokenRequest(
+  task: Promise<{
+    readonly accessToken: string;
+    readonly refreshToken: string | null;
+    readonly expiresInSeconds: number;
+  }>,
+  signal: AbortSignal,
+): Promise<CustomConnectorOAuthTokenResult> {
+  const result = await settle(task, signal);
+  if (!result.ok) {
+    throwCustomConnectorFeishuOAuthError(result.error);
+  }
+  return feishuOAuthTokenResult(result.value);
 }
 
 export async function exchangeCustomConnectorFeishuOAuthCode(
   args: Parameters<typeof exchangeFeishuOAuthCode>[0],
   signal: AbortSignal,
 ): Promise<CustomConnectorOAuthTokenResult> {
-  const result = await settle(exchangeFeishuOAuthCode(args, signal), signal);
-  if (!result.ok) {
-    throwCustomConnectorFeishuOAuthError(result.error);
-  }
-  return feishuOAuthTokenResult(result.value);
+  return await runFeishuOAuthTokenRequest(
+    exchangeFeishuOAuthCode(args, signal),
+    signal,
+  );
 }
 
 async function requestAndEnrichStaticCustomOAuthToken(
@@ -534,7 +541,7 @@ async function refreshCustomConnectorOAuth2Token(
   signal: AbortSignal,
 ): Promise<CustomConnectorOAuthTokenResult> {
   if (args.config.providerAdapter === "feishu") {
-    const result = await settle(
+    return await runFeishuOAuthTokenRequest(
       refreshFeishuOAuthToken(
         {
           appId: args.config.clientId,
@@ -546,10 +553,6 @@ async function refreshCustomConnectorOAuth2Token(
       ),
       signal,
     );
-    if (!result.ok) {
-      throwCustomConnectorFeishuOAuthError(result.error);
-    }
-    return feishuOAuthTokenResult(result.value);
   }
   const form = new URLSearchParams({
     grant_type: "refresh_token",
@@ -738,19 +741,22 @@ function prepareCustomOAuthStart(
   };
 }
 
-const readAutomaticOAuthStartPreflight$ = command(
+const loadVerifiedCustomConnectorOAuthContract$ = command(
   async (
-    { get },
-    args: Pick<
-      StartCustomConnectorOAuth2Args,
-      "orgId" | "userId" | "account"
-    > & {
+    { get, set },
+    args: {
+      readonly orgId: string;
       readonly connectorId: string;
       readonly storageVersion: number;
+      readonly authMode: "oauth" | "automatic";
+      readonly dbMode: "read" | "write";
+      readonly lockForUpdate?: boolean;
     },
-  ) => {
-    const db = get(db$);
-    const [definition] = await db
+  ): Promise<{
+    readonly providerAdapter: CustomConnectorOAuthProviderAdapter | null;
+  }> => {
+    const db = args.dbMode === "write" ? set(writeDb$) : get(db$);
+    const query = db
       .select({
         authMode: orgCustomConnectors.authMode,
         storageVersion: orgCustomConnectors.storageVersion,
@@ -772,22 +778,46 @@ const readAutomaticOAuthStartPreflight$ = command(
           eq(orgCustomConnectors.id, args.connectorId),
           eq(orgCustomConnectors.orgId, args.orgId),
         ),
-      )
-      .for("update", { of: orgCustomConnectors })
-      .limit(1);
+      );
+    const [definition] = await (
+      args.lockForUpdate
+        ? query.for("update", { of: orgCustomConnectors })
+        : query
+    ).limit(1);
     if (
       !definition ||
-      definition.authMode !== "automatic" ||
+      definition.authMode !== args.authMode ||
       definition.storageVersion !== args.storageVersion
     ) {
       throw new Error(
         "Custom connector credential contract changed during OAuth connection",
       );
     }
+    return { providerAdapter: definition.providerAdapter };
+  },
+);
+
+const readAutomaticOAuthStartPreflight$ = command(
+  async (
+    { get, set },
+    args: Pick<
+      StartCustomConnectorOAuth2Args,
+      "orgId" | "userId" | "account"
+    > & {
+      readonly connectorId: string;
+      readonly storageVersion: number;
+    },
+  ) => {
+    await set(loadVerifiedCustomConnectorOAuthContract$, {
+      ...args,
+      authMode: "automatic",
+      dbMode: "read",
+      lockForUpdate: true,
+    });
     // The definition lock ends with its statement. Keep the account probe
     // separate so its snapshot follows any wait on that definition row.
     if (args.account.intent === "reconnect") {
-      const [existing] = await db
+      const [existing] = await get(db$)
         .select(existingConnectorConnectionSelection())
         .from(connectors)
         .where(
@@ -808,7 +838,7 @@ const readAutomaticOAuthStartPreflight$ = command(
     }
     // Add allows siblings and has no external-ID match. Still execute the
     // original bounded read and decode every selected field before proceeding.
-    await db
+    await get(db$)
       .select(existingConnectorConnectionSelection())
       .from(connectors)
       .where(
@@ -993,116 +1023,79 @@ interface AutomaticNoAuthPersistenceContext {
   readonly preserveOAuth: boolean;
 }
 
-function automaticNoAuthCredentialContractRef(
-  args: StartCustomConnectorOAuth2Args,
-  connector: AutomaticNoAuthConnector,
-) {
-  return {
-    orgId: args.orgId,
-    connectorId: connector.id,
-    storageVersion: connector.storageVersion,
-    authMode: "automatic" as const,
-  };
-}
-
-function noAuthWriteArgs(
-  args: StartCustomConnectorOAuth2Args,
-  connector: AutomaticNoAuthConnector,
-  resolution: Extract<ConnectorConnectionMutationResolution, { kind: "ready" }>,
-) {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    authMethod: "none" as const,
-    storageVersion: connector.storageVersion,
-    tokenExpiresAt: null,
-    target: {
-      kind: "custom" as const,
-      customConnectorId: connector.id,
-      oauthScopes: null,
-      identity: { kind: "local" as const },
-    },
-    resolution: resolution.mutation,
-  };
-}
-
-function automaticNoAuthConnectionResponse(
-  connector: AutomaticNoAuthConnector,
-  connection: { readonly id: string },
-) {
-  return {
-    result: "connected" as const,
-    connector: serialiseCustomConnector({
-      row: connector,
-    }),
-    connectionId: connection.id,
-  };
-}
-
 const automaticNoAuthPublicationRow = object({
   contract_current: boolean(),
   connection_id: uuid().nullable(),
 });
 
 const commitAutomaticNoAuthConnection$ = command(
-  function persistAutomaticNoAuthConnection(
+  async (
     { set },
     context: AutomaticNoAuthPersistenceContext,
     signal: AbortSignal,
-  ) {
+  ) => {
     const { connector, args } = context;
     const db = set(writeDb$);
-    const publication = (async () => {
-      await set(
-        readCustomConnectorOAuth2CredentialContract$,
-        automaticNoAuthCredentialContractRef(args, connector),
-      );
-      const { resolution } = await set(
-        resolveConnectorConnectionMutation$,
-        automaticNoAuthMutation(args, connector),
-      );
-      if (resolution.kind !== "ready") {
-        return { resolution, connection: null };
-      }
-      const statement = automaticNoAuthPublicationSql(
-        noAuthWriteArgs(args, connector, resolution),
-        context.preserveOAuth,
-        {
-          definitionUpdatedAt: connector.updatedAt,
+    await set(loadVerifiedCustomConnectorOAuthContract$, {
+      orgId: args.orgId,
+      connectorId: connector.id,
+      storageVersion: connector.storageVersion,
+      authMode: "automatic",
+      dbMode: "write",
+    });
+    signal.throwIfAborted();
+    const { resolution } = await set(resolveConnectorConnectionMutation$, {
+      orgId: args.orgId,
+      userId: args.userId,
+      target: { kind: "custom", customConnectorId: connector.id },
+      mutation: args.account,
+      allowSiblings: true,
+    });
+    signal.throwIfAborted();
+    if (resolution.kind !== "ready") {
+      return { resolution, connection: null };
+    }
+    const statement = automaticNoAuthPublicationSql(
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        authMethod: "none",
+        storageVersion: connector.storageVersion,
+        tokenExpiresAt: null,
+        target: {
+          kind: "custom",
+          customConnectorId: connector.id,
+          oauthScopes: null,
+          identity: { kind: "local" },
         },
+        resolution: resolution.mutation,
+      },
+      context.preserveOAuth,
+      { definitionUpdatedAt: connector.updatedAt },
+    );
+    signal.throwIfAborted();
+    const [row] = parseRawRows(
+      automaticNoAuthPublicationRow,
+      await db.execute(statement),
+    );
+    if (!row) {
+      throw new Error("Automatic no-auth publication returned no row");
+    }
+    if (!row.contract_current) {
+      throw new Error(
+        "Custom connector credential contract changed during OAuth connection",
       );
-      signal.throwIfAborted();
-      const [row] = parseRawRows(
-        automaticNoAuthPublicationRow,
-        await db.execute(statement),
-      );
-      if (!row) {
-        throw new Error("Automatic no-auth publication returned no row");
-      }
-      if (!row.contract_current) {
-        throw new Error(
-          "Custom connector credential contract changed during OAuth connection",
-        );
-      }
-      if (row.connection_id === null) {
-        return { changed: true as const };
-      }
-      return { resolution, connection: { id: row.connection_id } };
-    })();
-    return (async () => {
-      const result = await publication;
-      if ("changed" in result) {
-        return result;
-      }
-      const wakeup = automaticNoAuthWakeup(args, connector, result.connection);
-      if (wakeup) {
-        await set(publishBestEffortConnectorRuntimeWakeups$, {
-          ...wakeup,
-          dbMode: "write",
-        });
-      }
-      return result;
-    })();
+    }
+    if (row.connection_id === null) {
+      return { changed: true as const };
+    }
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      scope: { orgId: args.orgId, userId: args.userId },
+      targets: [{ kind: "custom", customConnectorId: connector.id }],
+      dbMode: "write",
+    });
+    signal.throwIfAborted();
+    return { resolution, connection: { id: row.connection_id } };
   },
 );
 
@@ -1133,7 +1126,11 @@ const persistAutomaticNoAuthConnection$ = command(
       throw postCommitAbort.reason;
     }
     signal.throwIfAborted();
-    return automaticNoAuthConnectionResponse(connector, result.connection);
+    return {
+      result: "connected" as const,
+      connector: serialiseCustomConnector({ row: connector }),
+      connectionId: result.connection.id,
+    };
   },
 );
 
@@ -1175,13 +1172,7 @@ export const startCustomConnectorOAuth2$ = command(
     );
     let prepared: PreparedOAuthStart;
     if (customOAuth) {
-      const base = prepareCustomOAuthStart(connector, args);
-      prepared = {
-        ...base,
-        context: {
-          ...base.context,
-        },
-      };
+      prepared = prepareCustomOAuthStart(connector, args);
     } else if (automaticOAuth && args.automaticOAuthClient) {
       const featureContext = await get(
         userFeatureSwitchContext(args.orgId, args.userId),
@@ -1514,40 +1505,31 @@ export function connectionTokenRows(args: {
   readonly userId: string;
   readonly encrypted: Awaited<ReturnType<typeof encryptTokenValues>>;
 }): (typeof secrets.$inferInsert)[] {
-  return [
-    {
-      name: CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME,
-      encryptedValue: args.encrypted.accessToken,
-      type: "connector",
-      connectorId: args.connectionId,
-      userId: args.userId,
-      orgId: args.orgId,
-    },
-    ...(args.encrypted.refreshToken
+  const entries = [
+    [
+      CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME,
+      args.encrypted.accessToken,
+    ],
+    [
+      CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
+      args.encrypted.refreshToken,
+    ],
+    [CUSTOM_CONNECTOR_OAUTH_ID_TOKEN_SECRET_NAME, args.encrypted.idToken],
+  ] as const;
+  return entries.flatMap(([name, encryptedValue]) => {
+    return encryptedValue
       ? [
           {
-            name: CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
-            encryptedValue: args.encrypted.refreshToken,
+            name,
+            encryptedValue,
             type: "connector" as const,
             connectorId: args.connectionId,
             userId: args.userId,
             orgId: args.orgId,
           },
         ]
-      : []),
-    ...(args.encrypted.idToken
-      ? [
-          {
-            name: CUSTOM_CONNECTOR_OAUTH_ID_TOKEN_SECRET_NAME,
-            encryptedValue: args.encrypted.idToken,
-            type: "connector" as const,
-            connectorId: args.connectionId,
-            userId: args.userId,
-            orgId: args.orgId,
-          },
-        ]
-      : []),
-  ];
+      : [];
+  });
 }
 
 const replaceConnectionTokens$ = command(
@@ -1665,56 +1647,6 @@ const replaceConnectionTokens$ = command(
   },
 );
 
-const readCustomConnectorOAuth2CredentialContract$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly connectorId: string;
-      readonly storageVersion: number;
-      readonly authMode: "oauth" | "automatic";
-    },
-  ): Promise<{
-    readonly providerAdapter: CustomConnectorOAuthProviderAdapter | null;
-  }> => {
-    const db = set(writeDb$);
-    const [definition] = await db
-      .select({
-        authMode: orgCustomConnectors.authMode,
-        storageVersion: orgCustomConnectors.storageVersion,
-        providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
-      })
-      .from(orgCustomConnectors)
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .where(
-        and(
-          eq(orgCustomConnectors.id, args.connectorId),
-          eq(orgCustomConnectors.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    if (
-      !definition ||
-      definition.authMode !== args.authMode ||
-      definition.storageVersion !== args.storageVersion
-    ) {
-      throw new Error(
-        "Custom connector credential contract changed during OAuth connection",
-      );
-    }
-    return { providerAdapter: definition.providerAdapter };
-  },
-);
-
 const readCustomConnectorAutomaticOAuthBinding$ = command(
   async ({ set }, connectionId: string) => {
     const db = set(writeDb$);
@@ -1819,14 +1751,6 @@ function customOAuthConnectionMutationValues(
   };
 }
 
-function customOAuthTokenRows(
-  args: StoreCustomConnectorOAuth2ConnectionArgs,
-  connectionId: string,
-  encrypted: Awaited<ReturnType<typeof encryptTokenValues>>,
-) {
-  return connectionTokenRows({ ...args, connectionId, encrypted });
-}
-
 type StoreCustomConnectorOAuth2ConnectionResult =
   | {
       readonly kind: "stored";
@@ -1846,14 +1770,13 @@ export const storeCustomConnectorOAuth2Connection$ = command(
     args: StoreCustomConnectorOAuth2ConnectionArgs,
     signal: AbortSignal,
   ): Promise<StoreCustomConnectorOAuth2ConnectionResult> {
-    const db = set(writeDb$);
     const encrypted = await encryptTokenValues(args);
     signal.throwIfAborted();
     const contractRef = customOAuth2CredentialContractRef(args);
-    const contract = await set(
-      readCustomConnectorOAuth2CredentialContract$,
-      contractRef,
-    );
+    const contract = await set(loadVerifiedCustomConnectorOAuthContract$, {
+      ...contractRef,
+      dbMode: "write",
+    });
     signal.throwIfAborted();
     const { resolution, accountRevision } = await set(
       resolveConnectorConnectionMutation$,
@@ -1874,51 +1797,70 @@ export const storeCustomConnectorOAuth2Connection$ = command(
       providerAdapter: contract.providerAdapter,
       account: metadata === null ? null : { metadata, accountRevision },
       // The statement replaces this descriptor's ID with its actual winning account.
-      tokens: customOAuthTokenRows(
-        args,
-        "00000000-0000-4000-8000-000000000000",
+      tokens: connectionTokenRows({
+        ...args,
+        connectionId: "00000000-0000-4000-8000-000000000000",
         encrypted,
-      ),
+      }),
       binding: args.automaticOAuthBinding
         ? { customConnectorId: args.connectorId, ...args.automaticOAuthBinding }
         : null,
     });
     signal.throwIfAborted();
     // Finish the admitted publication before the caller observes post-commit abort.
-    return await (async () => {
-      const result = await settle(
-        (async () => {
-          return parseRawRows(
-            customOAuthPublicationRow,
-            await db.execute(query),
-          );
-        })(),
-      );
-      if (!result.ok) {
-        if (safeSqlStateCode(result.error) === "22012") {
-          throw new Error(
-            "Custom connector account or credential contract changed while connecting; submit the connection again",
-            { cause: result.error },
-          );
-        }
-        throw result.error;
+    return await set(executeCustomOAuthPublication$, {
+      query,
+      resolution,
+      getStartedTaskEventId,
+    });
+  },
+);
+
+const executeCustomOAuthPublication$ = command(
+  async (
+    { set },
+    args: {
+      readonly query: SQL;
+      readonly resolution:
+        | { readonly kind: "ready" }
+        | { readonly kind: "missing" | "ambiguous" | "sibling-disabled" };
+      readonly getStartedTaskEventId: string;
+    },
+  ): Promise<StoreCustomConnectorOAuth2ConnectionResult> => {
+    const db = set(writeDb$);
+    const result = await settle(
+      (async () => {
+        return parseRawRows(
+          customOAuthPublicationRow,
+          await db.execute(args.query),
+        );
+      })(),
+    );
+    if (!result.ok) {
+      if (safeSqlStateCode(result.error) === "22012") {
+        throw new Error(
+          "Custom connector account or credential contract changed while connecting; submit the connection again",
+          { cause: result.error },
+        );
       }
-      const [published] = result.value;
-      if (result.value.length !== 1 || !published) {
-        throw new Error("Custom OAuth publication returned an invalid result");
-      }
-      if (resolution.kind !== "ready") {
-        return resolution;
-      }
-      if (published.connection_id === null) {
-        throw new Error("Custom OAuth publication did not return its account");
-      }
-      return {
-        kind: "stored",
-        connectionId: published.connection_id,
-        getStartedTaskEventId,
-      };
-    })();
+      throw result.error;
+    }
+    const rows = result.value;
+    const [published] = rows;
+    if (rows.length !== 1 || !published) {
+      throw new Error("Custom OAuth publication returned an invalid result");
+    }
+    if (args.resolution.kind !== "ready") {
+      return args.resolution;
+    }
+    if (published.connection_id === null) {
+      throw new Error("Custom OAuth publication did not return its account");
+    }
+    return {
+      kind: "stored",
+      connectionId: published.connection_id,
+      getStartedTaskEventId: args.getStartedTaskEventId,
+    };
   },
 );
 
@@ -1945,30 +1887,20 @@ function storedConnectionFromRows(
     readonly encryptedValue: (typeof secrets.$inferSelect)["encryptedValue"];
   }[],
 ): StoredConnection {
+  const tokensByName = new Map(
+    tokenRows.map((row) => {
+      return [row.secretName, row.encryptedValue] as const;
+    }),
+  );
   return {
-    id: connection.id,
-    tokenExpiresAt: connection.tokenExpiresAt,
-    needsReconnect: connection.needsReconnect,
-    oauthScopes: connection.oauthScopes,
-    externalId: connection.externalId,
-    externalUsername: connection.externalUsername,
-    externalEmail: connection.externalEmail,
+    ...connection,
     encryptedAccessToken:
-      tokenRows.find((row) => {
-        return (
-          row.secretName === CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME
-        );
-      })?.encryptedValue ?? null,
+      tokensByName.get(CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME) ?? null,
     encryptedRefreshToken:
-      tokenRows.find((row) => {
-        return (
-          row.secretName === CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME
-        );
-      })?.encryptedValue ?? null,
+      tokensByName.get(CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME) ??
+      null,
     encryptedIdToken:
-      tokenRows.find((row) => {
-        return row.secretName === CUSTOM_CONNECTOR_OAUTH_ID_TOKEN_SECRET_NAME;
-      })?.encryptedValue ?? null,
+      tokensByName.get(CUSTOM_CONNECTOR_OAUTH_ID_TOKEN_SECRET_NAME) ?? null,
   };
 }
 
@@ -2015,62 +1947,6 @@ export class CustomConnectorOAuth2TokenRefreshError extends Error {
     this.name = "CustomConnectorOAuth2TokenRefreshError";
   }
 }
-
-function refreshedConnectionTokenResult(
-  replacement:
-    | { readonly kind: "replaced"; readonly encryptedAccessToken: string }
-    | { readonly kind: "publication-lost" },
-  tokenExpiresAt: Date | null,
-  signal: AbortSignal,
-):
-  | CustomConnectorOAuth2AccessTokenResolution
-  | { readonly kind: "publication-lost" } {
-  if (replacement.kind === "publication-lost") {
-    return replacement;
-  }
-  signal.throwIfAborted();
-  return {
-    kind: "available",
-    encryptedAccessToken: replacement.encryptedAccessToken,
-    tokenExpiresAt: tokenExpiresAt,
-    status: "refreshed",
-  };
-}
-
-const storeRefreshedConnectionTokens$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connection: StoredConnection;
-      readonly definitionUpdatedAt: Date;
-      readonly token: CustomConnectorOAuthTokenResult;
-      readonly fallbackRefreshToken: string;
-      readonly featureContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | CustomConnectorOAuth2AccessTokenResolution
-    | { readonly kind: "publication-lost" }
-  > => {
-    return refreshedConnectionTokenResult(
-      await set(replaceConnectionTokens$, {
-        connectionId: args.connection.id,
-        orgId: args.orgId,
-        userId: args.userId,
-        storedIdentity: args.connection,
-        definitionUpdatedAt: args.definitionUpdatedAt,
-        token: args.token,
-        fallbackRefreshToken: args.fallbackRefreshToken,
-        fallbackEncryptedIdToken: args.connection.encryptedIdToken ?? undefined,
-        featureContext: args.featureContext,
-      }),
-      args.token.expiresAt,
-      signal,
-    );
-  },
-);
 
 interface ResolveCustomConnectorOAuth2AccessTokenArgs {
   readonly orgId: string;
@@ -2127,27 +2003,25 @@ const markCustomOAuthRefreshReconnect$ = command(
         "missing_refresh_token" | "authorization_expired_or_revoked";
     },
   ): Promise<{ readonly kind: "reconnect-required" }> => {
-    const reconnectDb = set(writeDb$);
-    const reconnectConnectorId = args.connectionId;
-    const reconnectReason = args.reason;
-    const reconnectObservedToken = args.observedEncryptedRefreshToken;
-    await (async () => {
-      await reconnectDb
-        .update(connectors)
-        .set({ needsReconnect: true, reconnectReason, updatedAt: nowDate() })
-        .where(
-          customConnectorRefreshReconnectCondition(
-            reconnectConnectorId,
-            reconnectObservedToken,
-            CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
-          ),
-        )
-        .returning({
-          auditEventId: connectorAccountAuditSql(
-            "account.reconnect_required",
-          ).as("audit_event_id"),
-        });
-    })();
+    await set(writeDb$)
+      .update(connectors)
+      .set({
+        needsReconnect: true,
+        reconnectReason: args.reason,
+        updatedAt: nowDate(),
+      })
+      .where(
+        customConnectorRefreshReconnectCondition(
+          args.connectionId,
+          args.observedEncryptedRefreshToken,
+          CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
+        ),
+      )
+      .returning({
+        auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
+          "audit_event_id",
+        ),
+      });
     return { kind: "reconnect-required" };
   },
 );
@@ -2156,20 +2030,10 @@ const retireAutomaticOAuthRefreshRegistration$ = command(
     { set },
     registrationId: string,
   ): Promise<{ readonly kind: "reconnect-required" }> => {
-    const db = set(writeDb$);
-    await db.execute(
+    await set(writeDb$).execute(
       retireCustomConnectorDcrRegistrationSql(registrationId, nowDate()),
     );
     return { kind: "reconnect-required" };
-  },
-);
-const requestCustomOAuthTokenRefresh$ = command(
-  async (
-    _,
-    args: Parameters<typeof refreshCustomConnectorOAuth2Token>[0],
-    signal: AbortSignal,
-  ) => {
-    return await settle(refreshCustomConnectorOAuth2Token(args, signal));
   },
 );
 
@@ -2305,16 +2169,19 @@ const requestProviderRefreshToken$ = command(
       { connector },
       signal,
     );
-    const refreshResult = await set(
-      requestCustomOAuthTokenRefresh$,
-      {
-        config: connector.oauthConfig,
-        clientSecret: credentials.clientSecret,
-        refreshToken,
-        fetchFn: network.fetch,
-      },
+    const refreshResult = await settle(
+      refreshCustomConnectorOAuth2Token(
+        {
+          config: connector.oauthConfig,
+          clientSecret: credentials.clientSecret,
+          refreshToken,
+          fetchFn: network.fetch,
+        },
+        signal,
+      ),
       signal,
     );
+    signal.throwIfAborted();
     if (!refreshResult.ok) {
       if (
         !isOAuthProviderHttpError(refreshResult.error) ||
@@ -2328,7 +2195,6 @@ const requestProviderRefreshToken$ = command(
         reason: "authorization_expired_or_revoked",
       });
     }
-    signal.throwIfAborted();
     return { kind: "refreshed", refreshToken, token: refreshResult.value };
   },
 );
@@ -2364,19 +2230,27 @@ const refreshStoredOAuthConnection$ = command(
     if (outcome.kind !== "refreshed") {
       return outcome;
     }
-    return await set(
-      storeRefreshedConnectionTokens$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        connection,
-        definitionUpdatedAt: connector.updatedAt,
-        token: outcome.token,
-        fallbackRefreshToken: outcome.refreshToken,
-        featureContext: args.featureContext,
-      },
-      signal,
-    );
+    const replacement = await set(replaceConnectionTokens$, {
+      connectionId: connection.id,
+      orgId: args.orgId,
+      userId: args.userId,
+      storedIdentity: connection,
+      definitionUpdatedAt: connector.updatedAt,
+      token: outcome.token,
+      fallbackRefreshToken: outcome.refreshToken,
+      fallbackEncryptedIdToken: connection.encryptedIdToken ?? undefined,
+      featureContext: args.featureContext,
+    });
+    signal.throwIfAborted();
+    if (replacement.kind === "publication-lost") {
+      return replacement;
+    }
+    return {
+      kind: "available",
+      encryptedAccessToken: replacement.encryptedAccessToken,
+      tokenExpiresAt: outcome.token.expiresAt,
+      status: "refreshed",
+    };
   },
 );
 
@@ -2480,30 +2354,4 @@ function customOAuthWriteArgs(
     resolution: resolution.mutation,
     insertConnectionId: args.insertConnectionId,
   };
-}
-
-function automaticNoAuthMutation(
-  args: StartCustomConnectorOAuth2Args,
-  connector: AutomaticNoAuthConnector,
-): ConnectorConnectionMutationArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    target: { kind: "custom", customConnectorId: connector.id },
-    mutation: args.account,
-    allowSiblings: true,
-  };
-}
-
-function automaticNoAuthWakeup(
-  args: StartCustomConnectorOAuth2Args,
-  connector: AutomaticNoAuthConnector,
-  connection: { readonly id: string } | null,
-): ConnectorRuntimeWakeupBusinessArgs | undefined {
-  return connection
-    ? {
-        scope: { orgId: args.orgId, userId: args.userId },
-        targets: [{ kind: "custom", customConnectorId: connector.id }],
-      }
-    : undefined;
 }

@@ -1,11 +1,31 @@
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import { gunzipSync } from "node:zlib";
 import { entriesSync } from "tar";
 import { validateTemplateGuidanceFiles } from "@okouai/core/template-guidance-bundle";
+import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
+import { userTemplates } from "@okouai/db/schema/user-template";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 
+import { badRequestMessage } from "../../lib/error";
 import { safeSync } from "../utils";
+import { writeDb$ } from "../external/db";
+import {
+  publishPresentationTemplatesChangedForOrgSafely,
+  publishPresentationTemplatesChangedForUserSafely,
+} from "../external/realtime";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
+import { templateArtifactBucket } from "./private-artifact-storage.service";
+import {
+  resolvePresentationTemplatePreviewPresignedUrls$,
+  resolvedTemplatePreviewAssets,
+  type AccessibleTemplatePreviewAsset,
+} from "./system-storage-presigned-url-cache.service";
+import { publishTemplateGuidanceBundle$ } from "./template-guidance-bundle.service";
 import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
+import {
+  parseTemplatePreviewAssetId,
+  userTemplateStorageVersionId,
+} from "./user-template-data.service";
 
 /**
  * The parts of publishing a compiled template that do not depend on what the
@@ -273,3 +293,323 @@ export const loadTemplatePackage$ = command(
       : { kind: "files", files: validated.ok };
   },
 );
+
+export type TemplateRejected = {
+  readonly kind: "rejected";
+  readonly response: ReturnType<typeof badRequestMessage>;
+};
+
+export function templateRejected(message: string): TemplateRejected {
+  return { kind: "rejected", response: badRequestMessage(message) };
+}
+
+export function checkTemplateSource(
+  source: ResolvedUpload,
+  policy: {
+    readonly accepted: readonly string[];
+    readonly maxBytes: number;
+    readonly typeLabel: string;
+    readonly sizeLabel: string;
+  },
+): string | null {
+  if (!policy.accepted.includes(source.contentType)) {
+    return `${policy.typeLabel} must be one of: ${policy.accepted.join(", ")}`;
+  }
+  if (source.sizeBytes > policy.maxBytes) {
+    return `${policy.sizeLabel} must be ${policy.maxBytes.toString()} bytes or smaller`;
+  }
+  return null;
+}
+
+export const resolveRequiredTemplateUploads$ = command(
+  async (
+    { set },
+    args: {
+      readonly ownerUserId: string;
+      readonly orgId: string;
+      readonly ids: readonly string[];
+    },
+    signal: AbortSignal,
+  ) => {
+    const uploads = await set(resolveTemplateUploads$, args, signal);
+    signal.throwIfAborted();
+    const missing = args.ids.find((id) => {
+      return !uploads.has(id);
+    });
+    if (missing) {
+      return templateRejected(`Uploaded file not found: ${missing}`);
+    }
+    return { kind: "ok" as const, uploads };
+  },
+);
+
+export const publishValidatedTemplatePackage$ = command(
+  async (
+    { set },
+    args: {
+      readonly upload: ResolvedUpload;
+      readonly limits: TemplatePackageLimits;
+    },
+    signal: AbortSignal,
+  ) => {
+    const packageResult = await set(loadTemplatePackage$, args, signal);
+    signal.throwIfAborted();
+    if (packageResult.kind === "rejected") {
+      return templateRejected(packageResult.message);
+    }
+    const guidanceBundle = await set(
+      publishTemplateGuidanceBundle$,
+      packageResult.files,
+      signal,
+    );
+    signal.throwIfAborted();
+    return { kind: "ok" as const, guidanceBundle };
+  },
+);
+
+export const templateReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "agent:read",
+} as const;
+
+export const templateWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "agent:write",
+} as const;
+
+export async function publishTemplateCatalogChangedSafely(
+  sharedVisible: boolean,
+  auth: { readonly orgId: string; readonly userId: string },
+) {
+  if (sharedVisible) {
+    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
+  } else {
+    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
+  }
+}
+
+export function templatePreviewAsset(args: {
+  readonly prefix: string;
+  readonly templateId: string;
+  readonly objectKey: string;
+  readonly orgId: string;
+}): AccessibleTemplatePreviewAsset {
+  const storageVersionId = userTemplateStorageVersionId(args.objectKey);
+  return {
+    previewAssetId: `${args.prefix}${args.templateId}:${storageVersionId}`,
+    request: {
+      bucket: templateArtifactBucket(args.objectKey),
+      objectKey: args.objectKey,
+      storageVersionId,
+      resolvedOrgId: args.orgId,
+      publicEndpoint: true,
+    },
+  };
+}
+
+export function templatePreviewAssetsForRow(args: {
+  readonly prefix: string;
+  readonly templateId: string;
+  readonly objectKeys: readonly string[];
+  readonly orgId: string;
+}): readonly AccessibleTemplatePreviewAsset[] {
+  return args.objectKeys.map((objectKey) => {
+    return templatePreviewAsset({
+      prefix: args.prefix,
+      templateId: args.templateId,
+      objectKey,
+      orgId: args.orgId,
+    });
+  });
+}
+
+export function accessibleTemplatePreviewAssets<
+  TRow extends { readonly id: string },
+>(args: {
+  readonly prefix: string;
+  readonly rows: readonly TRow[];
+  readonly previewAssetIds: readonly string[];
+  readonly orgId: string;
+  readonly objectKeysForRow: (row: TRow) => readonly string[];
+}): readonly AccessibleTemplatePreviewAsset[] {
+  const rowById = new Map(
+    args.rows.map((row) => {
+      return [row.id, row];
+    }),
+  );
+  return [...new Set(args.previewAssetIds)].flatMap((previewAssetId) => {
+    const identity = parseTemplatePreviewAssetId(args.prefix, previewAssetId);
+    const row = identity ? rowById.get(identity.templateId) : undefined;
+    const objectKey =
+      identity && row
+        ? args.objectKeysForRow(row).find((key) => {
+            return (
+              userTemplateStorageVersionId(key) === identity.storageVersionId
+            );
+          })
+        : undefined;
+    return row === undefined || objectKey === undefined
+      ? []
+      : [
+          templatePreviewAsset({
+            prefix: args.prefix,
+            templateId: row.id,
+            objectKey,
+            orgId: args.orgId,
+          }),
+        ];
+  });
+}
+
+export const resolveCatalogPreviewAssets$ = command(
+  async (
+    { set },
+    args: {
+      readonly assetsByTemplateId: ReadonlyMap<
+        string,
+        readonly AccessibleTemplatePreviewAsset[]
+      >;
+    },
+  ): Promise<
+    ReadonlyMap<string, ReturnType<typeof resolvedTemplatePreviewAssets>>
+  > => {
+    const urlsByCacheKey = await set(
+      resolvePresentationTemplatePreviewPresignedUrls$,
+      {
+        requests: [...args.assetsByTemplateId.values()].flatMap((assets) => {
+          return assets.map((asset) => {
+            return asset.request;
+          });
+        }),
+      },
+    );
+    return new Map(
+      [...args.assetsByTemplateId.entries()].map(([templateId, assets]) => {
+        return [
+          templateId,
+          resolvedTemplatePreviewAssets(assets, urlsByCacheKey),
+        ];
+      }),
+    );
+  },
+);
+
+type OwnedTemplateTable = typeof userTemplates | typeof presentationTemplates;
+
+interface OwnedTemplateKey {
+  readonly orgId: string;
+  readonly ownerUserId: string;
+  readonly templateId: string;
+}
+
+function createDeleteOwnedTemplateCommand<TTable extends OwnedTemplateTable>(
+  table: TTable,
+) {
+  return command(
+    async (
+      { set },
+      args: OwnedTemplateKey,
+      signal: AbortSignal,
+    ): Promise<{
+      readonly visibility: TTable["$inferSelect"]["visibility"];
+    } | null> => {
+      // Source and page objects are normal user uploads. Deleting a template must
+      // not delete independently owned attachments that may be reused elsewhere.
+      //
+      // Concurrent deletes of the same template need no marker column or advisory
+      // lock: the row lock a single `DELETE ... RETURNING` takes already lets
+      // exactly one caller observe the row, and the loser returns nothing.
+      const [deleted] = await set(writeDb$)
+        .delete(table)
+        .where(
+          and(
+            eq(table.id, args.templateId),
+            eq(table.orgId, args.orgId),
+            eq(table.ownerUserId, args.ownerUserId),
+          ),
+        )
+        .returning({ visibility: table.visibility });
+      signal.throwIfAborted();
+      return deleted ?? null;
+    },
+  );
+}
+
+export const deleteOwnedUserTemplate$ =
+  createDeleteOwnedTemplateCommand(userTemplates);
+export const deleteOwnedPresentationTemplate$ =
+  createDeleteOwnedTemplateCommand(presentationTemplates);
+
+interface OwnedTemplateMetadataUpdate<
+  TTable extends OwnedTemplateTable,
+> extends OwnedTemplateKey {
+  readonly title?: string;
+  readonly visibility?: TTable["$inferSelect"]["visibility"];
+}
+
+function createUpdateOwnedTemplateMetadataCommand<
+  TTable extends OwnedTemplateTable,
+>(
+  table: TTable,
+): Command<
+  Promise<{
+    readonly row: TTable["$inferSelect"];
+    readonly previousVisibility: TTable["$inferSelect"]["visibility"];
+  } | null>,
+  [OwnedTemplateMetadataUpdate<TTable>, AbortSignal]
+>;
+function createUpdateOwnedTemplateMetadataCommand(table: OwnedTemplateTable) {
+  return command(
+    async (
+      { set },
+      args: OwnedTemplateMetadataUpdate<OwnedTemplateTable>,
+      signal: AbortSignal,
+    ) => {
+      const db = set(writeDb$);
+      const whereOwner = and(
+        eq(table.id, args.templateId),
+        eq(table.orgId, args.orgId),
+        eq(table.ownerUserId, args.ownerUserId),
+      );
+      // Keep the existing row lock in this dependent read so a concurrent edit
+      // cannot leave the prior visibility at the statement snapshot and miss a
+      // shared-to-private retraction.
+      const previous = db
+        .$with("previous_template")
+        .as(
+          db
+            .select({ id: table.id, visibility: table.visibility })
+            .from(table)
+            .where(whereOwner)
+            .for("update")
+            .limit(1),
+        );
+      const [mutation] = await db
+        .with(previous)
+        .update(table)
+        .set({
+          title: args.title,
+          visibility: args.visibility,
+          // Sample after the dependent lock-read, since clients use updatedAt to
+          // reject older edit responses.
+          updatedAt: sql`timezone('UTC', clock_timestamp())`,
+          updatedBy: args.ownerUserId,
+        })
+        .from(previous)
+        .where(and(whereOwner, eq(table.id, previous.id)))
+        .returning({
+          row: getTableColumns(table),
+          previousVisibility: previous.visibility,
+        });
+      signal.throwIfAborted();
+      return mutation ?? null;
+    },
+  );
+}
+
+export const updateOwnedUserTemplateMetadata$ =
+  createUpdateOwnedTemplateMetadataCommand(userTemplates);
+export const updateOwnedPresentationTemplateMetadata$ =
+  createUpdateOwnedTemplateMetadataCommand(presentationTemplates);

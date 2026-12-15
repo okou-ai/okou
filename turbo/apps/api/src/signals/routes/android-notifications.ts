@@ -4,6 +4,7 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { reconcileDeliveredNotifications$ } from "../services/native-notification-reconciliation";
+import { activeAppSessionOrForbidden } from "./ios-push-registrations";
 import type { RouteEntry } from "../route-entry";
 
 const reconciliationBody$ = bodyResultOf(
@@ -11,17 +12,9 @@ const reconciliationBody$ = bodyResultOf(
 );
 
 const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(authContext$);
-  if (auth.tokenType !== "session" || !auth.sessionId) {
-    return {
-      status: 403 as const,
-      body: {
-        error: {
-          code: "FORBIDDEN",
-          message: "An active app session is required",
-        },
-      },
-    };
+  const session = activeAppSessionOrForbidden(get(authContext$));
+  if (!session.ok) {
+    return session.response;
   }
   const body = await get(reconciliationBody$);
   signal.throwIfAborted();
@@ -30,7 +23,7 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const removeIdentifiers = await set(
     reconcileDeliveredNotifications$,
-    { userId: auth.userId, notifications: body.data.notifications },
+    { userId: session.userId, notifications: body.data.notifications },
     signal,
   );
   signal.throwIfAborted();

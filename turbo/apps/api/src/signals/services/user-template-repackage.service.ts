@@ -3,29 +3,21 @@ import { userTemplates } from "@okouai/db/schema/user-template";
 import { and, eq, getTableColumns, isNull, or, sql } from "drizzle-orm";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
-import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
-  loadTemplatePackage$,
-  resolveTemplateUploads$,
+  publishValidatedTemplatePackage$,
+  resolveRequiredTemplateUploads$,
+  type TemplateRejected,
 } from "./template-package.service";
 import type { UserTemplateRow } from "./user-template-data.service";
 import { packageLimitsFor } from "./user-template-publish.service";
-import { publishTemplateGuidanceBundle$ } from "./template-guidance-bundle.service";
 
 type RepackageResult =
   | { readonly kind: "replaced"; readonly row: UserTemplateRow }
   | { readonly kind: "not-found" }
   | { readonly kind: "conflict" }
-  | {
-      readonly kind: "rejected";
-      readonly response: ReturnType<typeof badRequestMessage>;
-    };
-
-function rejected(message: string): RepackageResult {
-  return { kind: "rejected", response: badRequestMessage(message) };
-}
+  | TemplateRejected;
 
 /**
  * Replace the guidance a published template hands to a later run.
@@ -87,8 +79,8 @@ export const replaceUserTemplatePackage$ = command(
       return { kind: "not-found" };
     }
 
-    const uploads = await set(
-      resolveTemplateUploads$,
+    const resolved = await set(
+      resolveRequiredTemplateUploads$,
       {
         ownerUserId: args.userId,
         orgId: args.orgId,
@@ -96,31 +88,21 @@ export const replaceUserTemplatePackage$ = command(
       },
       signal,
     );
-    signal.throwIfAborted();
-    const packageUpload = uploads.get(args.packageFileId);
-    if (!packageUpload) {
-      return rejected(`Uploaded file not found: ${args.packageFileId}`);
+    if (resolved.kind === "rejected") {
+      return resolved;
     }
-
-    const packageResult = await set(
-      loadTemplatePackage$,
+    const publishedPackage = await set(
+      publishValidatedTemplatePackage$,
       {
-        upload: packageUpload,
+        upload: resolved.uploads.get(args.packageFileId)!,
         limits: packageLimitsFor(row.manifest.kind),
       },
       signal,
     );
-    signal.throwIfAborted();
-    if (packageResult.kind === "rejected") {
-      return rejected(packageResult.message);
+    if (publishedPackage.kind === "rejected") {
+      return publishedPackage;
     }
-
-    const guidanceBundle = await set(
-      publishTemplateGuidanceBundle$,
-      packageResult.files,
-      signal,
-    );
-    signal.throwIfAborted();
+    const { guidanceBundle } = publishedPackage;
 
     // Publish bytes first, then switch only the owner revision we selected.
     // Outgoing prepared APIs also compare the pointer before invalidating it.

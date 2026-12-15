@@ -20,8 +20,11 @@ import {
   builtInGenerationIsPrivate,
   completeBuiltInGenerationJob$,
   failBuiltInGenerationJob$,
+  failBuiltInGenerationJobWithErrorResponse$,
   getBuiltInGenerationWebhookJob$,
+  isBuiltInGenerationErrorResponse,
   readBuiltInGenerationRequestInternal,
+  type BuiltInGenerationErrorResponse,
   type BuiltInGenerationWebhookJob,
 } from "../services/built-in-generation.service";
 import { verifyBuiltInGenerationProviderWebhookToken } from "../services/built-in-generation-provider-webhooks.service";
@@ -34,15 +37,6 @@ const falWebhookPathParams$ = pathParamsOf(
   webhookBuiltInGenerationFalContract.post,
 );
 const falWebhookQuery$ = queryOf(webhookBuiltInGenerationFalContract.post);
-interface GenerationErrorResponse {
-  readonly status: number;
-  readonly body: {
-    readonly error: {
-      readonly message: string;
-      readonly code: string;
-    };
-  };
-}
 
 type ProviderWebhookResponse =
   | {
@@ -71,16 +65,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isErrorResponse(value: unknown): value is GenerationErrorResponse {
-  if (!isRecord(value) || !isRecord(value.body)) {
-    return false;
-  }
-  return isRecord(value.body.error);
-}
-
 function parseJobImageOptions(job: BuiltInGenerationWebhookJob): ImageOptions {
   const options = parseImageOptions(job.request);
-  if (isErrorResponse(options)) {
+  if (isBuiltInGenerationErrorResponse(options)) {
     throw new Error(options.body.error.message);
   }
   return options;
@@ -93,7 +80,7 @@ function failError(message: string, code = "INTERNAL_SERVER_ERROR") {
 function activeImagePricing(
   pricing: ImagePricing,
   options: ImageOptions,
-): ImagePricing | GenerationErrorResponse {
+): ImagePricing | BuiltInGenerationErrorResponse {
   const missing = getMissingImagePricing(pricing, options.model);
   if (missing.length > 0) {
     return {
@@ -494,15 +481,20 @@ const handleFalImageCompletion$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const options = parseJobImageOptions(args.job);
-    const falResult = parseFalImageResult(args.payload);
-    if (isErrorResponse(falResult)) {
+    const fail = async (
+      errorResponse: BuiltInGenerationErrorResponse,
+    ): Promise<void> => {
       await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.job.id, error: falResult.body.error },
+        failBuiltInGenerationJobWithErrorResponse$,
+        { generationId: args.job.id, errorResponse },
         signal,
       );
-      return;
+      signal.throwIfAborted();
+    };
+    const options = parseJobImageOptions(args.job);
+    const falResult = parseFalImageResult(args.payload);
+    if (isBuiltInGenerationErrorResponse(falResult)) {
+      return await fail(falResult);
     }
     const falBillableUnits = await getFalImageBillableUnits(
       options,
@@ -512,13 +504,8 @@ const handleFalImageCompletion$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (isErrorResponse(falBillableUnits)) {
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.job.id, error: falBillableUnits.body.error },
-        signal,
-      );
-      return;
+    if (isBuiltInGenerationErrorResponse(falBillableUnits)) {
+      return await fail(falBillableUnits);
     }
     const generation = await downloadFalImage(
       falResult,
@@ -527,24 +514,14 @@ const handleFalImageCompletion$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (isErrorResponse(generation)) {
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.job.id, error: generation.body.error },
-        signal,
-      );
-      return;
+    if (isBuiltInGenerationErrorResponse(generation)) {
+      return await fail(generation);
     }
     const imagePricing = await get(imagePricing$);
     signal.throwIfAborted();
     const pricing = activeImagePricing(imagePricing, options);
-    if (isErrorResponse(pricing)) {
-      await set(
-        failBuiltInGenerationJob$,
-        { generationId: args.job.id, error: pricing.body.error },
-        signal,
-      );
-      return;
+    if (isBuiltInGenerationErrorResponse(pricing)) {
+      return await fail(pricing);
     }
     const result = await set(
       recordGeneratedImage$,

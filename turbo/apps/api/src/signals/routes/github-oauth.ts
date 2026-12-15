@@ -2,7 +2,7 @@ import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept } from "@okouai/connectors/accept";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { array, number, object, string } from "zod";
 import {
   githubOauthContract,
@@ -115,9 +115,7 @@ function replayGithubAppSetupCallbackAt(
 function replayPersistedGithubAppSetupCallback(args: {
   readonly request: Request;
 }): string | null {
-  const requestOrigin = new URL(args.request.url).origin;
-  const apiOrigins = new Set([githubApiOrigin(args.request)]);
-  if (!apiOrigins.has(requestOrigin)) {
+  if (new URL(args.request.url).origin !== githubApiOrigin(args.request)) {
     return null;
   }
   return replayGithubAppSetupCallbackAt(
@@ -128,23 +126,16 @@ function replayPersistedGithubAppSetupCallback(args: {
 
 async function resolveGithubOauthMethod(
   resolver: ConnectorActionResolver,
+  forNewAction = false,
 ): Promise<ResolvedConnectorActionMethod | null> {
-  const resolved = await resolver.resolveMethod({
+  const req = {
     connectorSlug: GITHUB_CONNECTOR_SLUG,
     authMethodId: getGithubOAuthAuthMethod(),
-    expectedGrantKind: "auth-code",
-  });
-  return resolved.ok ? resolved : null;
-}
-
-async function resolveGithubOauthMethodForNewAction(
-  resolver: ConnectorActionResolver,
-): Promise<ResolvedConnectorActionMethod | null> {
-  const resolved = await resolver.resolveNewActionMethod({
-    connectorSlug: GITHUB_CONNECTOR_SLUG,
-    authMethodId: getGithubOAuthAuthMethod(),
-    expectedGrantKind: "auth-code",
-  });
+    expectedGrantKind: "auth-code" as const,
+  };
+  const resolved = await (forNewAction
+    ? resolver.resolveNewActionMethod(req)
+    : resolver.resolveMethod(req));
   return resolved.ok ? resolved : null;
 }
 
@@ -154,7 +145,7 @@ async function githubAppInstallRequestedScopes(
 ): Promise<readonly string[] | undefined> {
   const result = await settle(
     (async () => {
-      return await resolveGithubOauthMethodForNewAction(await resolver);
+      return await resolveGithubOauthMethod(await resolver, true);
     })(),
     signal,
   );
@@ -654,65 +645,10 @@ const connectGithubUserAfterSetup$ = command(
   },
 );
 
-function githubSetupCompleteRedirect(connected: boolean): Response {
-  if (connected) {
-    return redirectResponse(appUrl("/workflows"));
-  }
-  return redirectResponse(appUrl("/workflows"));
-}
-
-const connectExistingGithubInstallation$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly installationId: string;
-      readonly state: ParsedGithubOauthState;
-      readonly identity: GithubSetupUserIdentity;
-      readonly connectUser: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<Response | null> => {
-    const existing = await set(
-      findGithubInstallationByInstallationId$,
-      {
-        installationId: args.installationId,
-        orgId: args.orgId,
-      },
-      signal,
-    );
-    if (!existing) {
-      return null;
-    }
-    if (!args.connectUser) {
-      return githubSetupCompleteRedirect(false);
-    }
-    const connection = await set(
-      connectGithubUserAfterSetup$,
-      {
-        orgId: args.orgId,
-        installRecordId: existing.id,
-        state: args.state,
-        identity: args.identity,
-      },
-      signal,
-    );
-    if (connection.ok && connection.getStartedTaskEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
-      );
-    }
-    return connection.ok
-      ? githubSetupCompleteRedirect(connection.connected)
-      : connection.response;
-  },
-);
-
 const installGithubOauth$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const request = get(request$).raw;
     const callbackOrigin = githubApiOrigin(request);
-    const providerCallbackOrigin = githubApiOrigin(request);
     const appSlug = optionalEnv("GITHUB_APP_SLUG");
     if (!appSlug) {
       return jsonErrorResponse("GitHub App integration is not configured", 503);
@@ -765,7 +701,7 @@ const installGithubOauth$ = command(
         userId,
         orgId: auth.orgId,
         callbackOrigin,
-        providerCallbackOrigin,
+        providerCallbackOrigin: callbackOrigin,
         oauthRequestedScopes,
         secretsEncryptionKey: env("SECRETS_ENCRYPTION_KEY"),
       },
@@ -871,7 +807,7 @@ const connectGithubUserOauth$ = command(
     set(writeDb$);
     const resolver = await set(readConnectorResolver$, [GITHUB_CONNECTOR_SLUG]);
     signal.throwIfAborted();
-    const resolvedMethod = await resolveGithubOauthMethodForNewAction(resolver);
+    const resolvedMethod = await resolveGithubOauthMethod(resolver, true);
     signal.throwIfAborted();
     if (!resolvedMethod) {
       return worksErrorRedirect("GitHub OAuth is not available");
@@ -1025,55 +961,46 @@ const completeGithubAppInstallationCallback$ = command(
       return prepared.response;
     }
 
-    const existingResponse = await set(
-      connectExistingGithubInstallation$,
-      {
-        installationId,
-        orgId,
-        state: args.state,
-        identity: prepared.identity,
-        connectUser: args.connectUser,
-      },
+    const existing = await set(
+      findGithubInstallationByInstallationId$,
+      { installationId, orgId },
       signal,
     );
-    if (existingResponse) {
-      return existingResponse;
+    let installRecordId: string;
+    if (existing) {
+      installRecordId = existing.id;
+    } else {
+      if (access.orgAlreadyHasActiveInstallation) {
+        return worksErrorRedirect(GITHUB_SINGLE_INSTALLATION_REQUIRED);
+      }
+      const installInfo = prepared.identity.installInfo;
+      installRecordId = await set(
+        createOrActivateGithubInstallation$,
+        {
+          orgId,
+          installationId,
+          installInfo,
+          encryptedAccessToken: await set(
+            encryptGithubInstallationAccessToken$,
+            {
+              appId: args.appId,
+              privateKey: args.privateKey,
+              installationId,
+              orgId,
+              userId: args.state.userId,
+            },
+            signal,
+          ),
+          adminGithubUserId:
+            installInfo.targetType === "User" ? installInfo.targetId : null,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
     }
-
-    if (access.orgAlreadyHasActiveInstallation) {
-      return worksErrorRedirect(GITHUB_SINGLE_INSTALLATION_REQUIRED);
-    }
-
-    const installInfo = prepared.identity.installInfo;
-
-    const adminGithubUserId =
-      installInfo.targetType === "User" ? installInfo.targetId : null;
-
-    const installRecordId = await set(
-      createOrActivateGithubInstallation$,
-      {
-        orgId,
-        installationId,
-        installInfo,
-        encryptedAccessToken: await set(
-          encryptGithubInstallationAccessToken$,
-          {
-            appId: args.appId,
-            privateKey: args.privateKey,
-            installationId,
-            orgId,
-            userId: args.state.userId,
-          },
-          signal,
-        ),
-        adminGithubUserId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
 
     if (!args.connectUser) {
-      return githubSetupCompleteRedirect(false);
+      return redirectResponse(appUrl("/workflows"));
     }
     const connection = await set(
       connectGithubUserAfterSetup$,
@@ -1091,7 +1018,7 @@ const completeGithubAppInstallationCallback$ = command(
       );
     }
     return connection.ok
-      ? githubSetupCompleteRedirect(connection.connected)
+      ? redirectResponse(appUrl("/workflows"))
       : connection.response;
   },
 );
@@ -1186,23 +1113,28 @@ const claimGithubInstallationCallback$ = command(
   },
 );
 
+const resolvedGithubCallbackState$ = computed((get) => {
+  return resolveGithubCallbackState({
+    stateString: get(queryOf(githubOauthContract.setupCallback)).state,
+    secretsEncryptionKey: env("SECRETS_ENCRYPTION_KEY"),
+  });
+});
+
 const completeCallbackGithubOauth$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const request = get(request$).raw;
     const query = get(queryOf(githubOauthContract.setupCallback));
-    const secretsEncryptionKey = env("SECRETS_ENCRYPTION_KEY");
-    const stateResolution = await resolveGithubCallbackState({
-      stateString: query.state,
-      secretsEncryptionKey,
-    });
+    const stateResolution = await get(resolvedGithubCallbackState$);
     signal.throwIfAborted();
-    const replayResponse = signedGithubCallbackReplayResponse({
-      request,
-      stateString: query.state,
-      stateResolution,
-    });
-    if (replayResponse) {
-      return replayResponse;
+    if (query.responseMode === "json") {
+      const replayResponse = signedGithubCallbackReplayResponse({
+        request,
+        stateString: query.state,
+        stateResolution,
+      });
+      if (replayResponse) {
+        return replayResponse;
+      }
     }
 
     const appId = optionalEnv("GITHUB_APP_ID");
@@ -1225,7 +1157,7 @@ const completeCallbackGithubOauth$ = command(
         {
           request,
           installationId: query.installation_id,
-          replayPersistedSetup: !query.state || !stateResolution.ok,
+          replayPersistedSetup: true,
         },
         signal,
       );
@@ -1280,10 +1212,7 @@ const callbackGithubOauth$ = command(
     if (query.responseMode === "json") {
       return await set(callbackGithubAuthenticated$, signal);
     }
-    const stateResolution = await resolveGithubCallbackState({
-      stateString: query.state,
-      secretsEncryptionKey: env("SECRETS_ENCRYPTION_KEY"),
-    });
+    const stateResolution = await get(resolvedGithubCallbackState$);
     signal.throwIfAborted();
     const replay = signedGithubCallbackReplayResponse({
       request: get(request$).raw,

@@ -17,25 +17,93 @@ interface AudioInputQuotaIdentity {
   readonly userId: string;
 }
 
-export const recordAudioInputUsage$ = command(
-  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
+function userBehaviorCountsWhere(
+  orgId: string,
+  userId: string,
+  behaviorKeys: readonly string[],
+) {
+  return and(
+    eq(userBehaviorCount.orgId, orgId),
+    eq(userBehaviorCount.userId, userId),
+    inArray(userBehaviorCount.behaviorKey, [...behaviorKeys]),
+  );
+}
+
+function toUserBehaviorCountMap(
+  rows: readonly { readonly key: string; readonly count: number }[],
+): Map<string, number> {
+  return new Map(
+    rows.map((row): readonly [string, number] => {
+      return [row.key, row.count];
+    }),
+  );
+}
+
+export const loadUserBehaviorCounts$ = command(
+  async (
+    { get },
+    orgId: string,
+    userId: string,
+    behaviorKeys: readonly string[],
+  ): Promise<Map<string, number>> => {
+    const rows = await get(db$)
+      .select({
+        key: userBehaviorCount.behaviorKey,
+        count: userBehaviorCount.count,
+      })
+      .from(userBehaviorCount)
+      .where(userBehaviorCountsWhere(orgId, userId, behaviorKeys));
+    return toUserBehaviorCountMap(rows);
+  },
+);
+
+export const incrementUserBehaviorCounts$ = command(
+  async (
+    { set },
+    orgId: string,
+    userId: string,
+    increments: readonly {
+      readonly behaviorKey: string;
+      readonly count: number;
+    }[],
+    signal: AbortSignal,
+  ): Promise<void> => {
     await set(writeDb$)
       .insert(userBehaviorCount)
-      .values({
-        orgId,
-        userId,
-        behaviorKey: AUDIO_INPUT_BEHAVIOR_KEY,
-        count: 1,
-      })
+      .values(
+        increments.map((entry) => {
+          return {
+            orgId,
+            userId,
+            behaviorKey: entry.behaviorKey,
+            count: entry.count,
+          };
+        }),
+      )
       .onConflictDoUpdate({
         target: [
           userBehaviorCount.orgId,
           userBehaviorCount.userId,
           userBehaviorCount.behaviorKey,
         ],
-        set: { count: sql`${userBehaviorCount.count} + 1`, lastAt: sql`now()` },
+        set: {
+          count: sql`${userBehaviorCount.count} + EXCLUDED.count`,
+          lastAt: sql`now()`,
+        },
       });
     signal.throwIfAborted();
+  },
+);
+
+export const recordAudioInputUsage$ = command(
+  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
+    await set(
+      incrementUserBehaviorCounts$,
+      orgId,
+      userId,
+      [{ behaviorKey: AUDIO_INPUT_BEHAVIOR_KEY, count: 1 }],
+      signal,
+    );
   },
 );
 
@@ -75,19 +143,21 @@ export function audioInputLifetimeQuota(
       return lifetimeQuota(lifetimeLimit, 0);
     }
 
-    const [row] = await db
-      .select({ count: userBehaviorCount.count })
+    const rows = await db
+      .select({
+        key: userBehaviorCount.behaviorKey,
+        count: userBehaviorCount.count,
+      })
       .from(userBehaviorCount)
       .where(
-        and(
-          eq(userBehaviorCount.orgId, orgId),
-          eq(userBehaviorCount.userId, userId),
-          eq(userBehaviorCount.behaviorKey, AUDIO_INPUT_BEHAVIOR_KEY),
-        ),
-      )
-      .limit(1);
+        userBehaviorCountsWhere(orgId, userId, [AUDIO_INPUT_BEHAVIOR_KEY]),
+      );
+    const counts = toUserBehaviorCountMap(rows);
 
-    return lifetimeQuota(lifetimeLimit, row?.count ?? 0);
+    return lifetimeQuota(
+      lifetimeLimit,
+      counts.get(AUDIO_INPUT_BEHAVIOR_KEY) ?? 0,
+    );
   });
 }
 
@@ -110,28 +180,20 @@ export function audioInputQuota(
     const rateLimit = capabilities?.audioDailyRateLimit ?? 0;
     const durationLimit = capabilities?.audioDailyDurationSeconds ?? 0;
 
-    const behaviorRows = await db
+    const rows = await db
       .select({
         key: userBehaviorCount.behaviorKey,
         count: userBehaviorCount.count,
       })
       .from(userBehaviorCount)
       .where(
-        and(
-          eq(userBehaviorCount.orgId, orgId),
-          eq(userBehaviorCount.userId, userId),
-          inArray(userBehaviorCount.behaviorKey, [
-            AUDIO_INPUT_BEHAVIOR_KEY,
-            rateKey,
-            durationKey,
-          ]),
-        ),
+        userBehaviorCountsWhere(orgId, userId, [
+          AUDIO_INPUT_BEHAVIOR_KEY,
+          rateKey,
+          durationKey,
+        ]),
       );
-    const counts = new Map(
-      behaviorRows.map((row): readonly [string, number] => {
-        return [row.key, row.count];
-      }),
-    );
+    const counts = toUserBehaviorCountMap(rows);
 
     const rateCount = counts.get(rateKey) ?? 0;
     if (rateCount >= rateLimit) {
