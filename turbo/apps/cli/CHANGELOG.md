@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.26.0](https://github.com/okou-ai/okou/compare/cli-v11.25.5...cli-v11.26.0) (2026-12-15)
+
+
+### Features
+
+* bound appended prompts and expose run context on demand ([#56440](https://github.com/okou-ai/okou/issues/56440)) ([a237411](https://github.com/okou-ai/okou/commit/a237411e5e0071ab2ed3fd6aed53cf63d153b10a))
+* probe the live sandbox and control the current run from the usage panel ([#56433](https://github.com/okou-ai/okou/issues/56433)) ([c93d337](https://github.com/okou-ai/okou/commit/c93d337cfa487d532e5887fd03c84e302f1f20b6))
+
+
+### Bug Fixes
+
+* **cli:** require a continuation prompt for web chat permission requests ([#56434](https://github.com/okou-ai/okou/issues/56434)) ([7dddc6d](https://github.com/okou-ai/okou/commit/7dddc6de24eb378accee4d236de1a2cca7867aad))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/pi-agent-runtime bumped to 1.55.30
+
 ## [11.25.5](https://github.com/okou-ai/okou/compare/cli-v11.25.4...cli-v11.25.5) (2026-12-15)
 
 

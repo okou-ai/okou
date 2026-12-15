@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.17...runner-lifecycle-v0.20.18) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** distinguish idle cleanup completion from confirmed process exit ([#56535](https://github.com/okou-ai/okou/issues/56535)) ([147f23e](https://github.com/okou-ai/okou/commit/147f23e56c63eb4b7b9f22c4326456cc1214e802))
+
 ## [0.20.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.16...runner-lifecycle-v0.20.17) (2026-12-15)
 
 ## [0.20.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.15...runner-lifecycle-v0.20.16) (2026-12-14)

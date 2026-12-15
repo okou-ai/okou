@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.126.5"
+version = "0.126.6"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1886,7 +1886,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.8.10"
+version = "0.8.11"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.24.49"
+version = "0.24.50"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -1977,7 +1977,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.308"
+version = "0.12.309"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3815,7 +3815,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.269.19"
+version = "0.269.20"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3907,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.32.12"
+version = "0.32.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3979,7 +3979,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.20.17"
+version = "0.20.18"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4197,7 +4197,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.33.21"
+version = "0.33.22"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4430,7 +4430,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.56.16"
+version = "0.56.17"
 dependencies = [
  "api-contracts",
  "async-trait",
