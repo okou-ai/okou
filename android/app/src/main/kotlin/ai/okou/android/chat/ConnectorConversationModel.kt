@@ -1329,6 +1329,7 @@ internal constructor(
                 cards.hasPending(id)
         )
             return
+        val review = overlayAuthorization.overlays.active.value
         val retain =
             when {
                 entry.followup.isPending -> return
@@ -1337,6 +1338,7 @@ internal constructor(
                     setOf(Phase.Reading, Phase.CheckingPolicy, Phase.Applying, Phase.ApplyFailed) ->
                     return
                 entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
+                review is ConversationCardOverlay.Permissions && review.id == id -> true
                 else -> entry.selectedDuration != null || entry.defaultAccountMismatch
             }
         val evicted = cards.keyToEvict(id, retain) ?: return

@@ -1859,8 +1859,9 @@ remains editable if the initial preflight fails or the first write is confirmed
 to have made no change. Show the local expiration date and time for each active
 timed grant. When it expires in an open review, update the decision and
 available actions. Refresh a visible review when a targeted connector changes.
-Keep the review open during a policy refresh, with
-confirmation disabled until the current decisions arrive. If a target is
+Keep the review open and retain the chosen duration when the window pauses.
+Refresh policies on return. During any policy refresh, keep the review open
+and disable confirmation until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
@@ -2014,7 +2015,8 @@ progress, or show a write failure when the request remains pending or the
 re-read fails. Offer `Check status` when the server reports `Applying` or when
 follow-up delivery is unconfirmed. Distinguish applied, cancelled, changed,
 uncertain, expired and unavailable outcomes. Refresh visible requests on return
-to the foreground and on remote changes. A settled request with a missing
+to the foreground and on remote changes. Keep known request details visible
+while refreshing and after a temporary read failure. A settled request with a missing
 follow-up can continue the conversation using the original event identity. Keep
 a confirmed rejection or revocation for that input on foreground and remote
 refreshes.

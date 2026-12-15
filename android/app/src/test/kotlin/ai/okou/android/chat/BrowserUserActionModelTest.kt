@@ -579,6 +579,12 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             val expired = model.settled { it.problem == BrowserActionProblem.Expired }
             assertNull(expired.editor)
             assertEquals(FollowupState.Ready, expired.followup)
+            model.deactivate(request)
+            api.readFailure = MockResponse().setResponseCode(422)
+            model.activate(request)
+            val refreshed = model.settled { it.problem != null }
+            assertEquals(BrowserActionProblem.Expired, refreshed.problem)
+            assertFalse(refreshed.canStart)
             val posts = api.requests.count { it.method == "POST" }
             model.open(request)
             model.cancel(request)
@@ -695,10 +701,26 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                 readEntered.await()
                 model.deactivate(request)
-                assertNull(model.currentEntry(request))
+                val paused = checkNotNull(model.currentEntry(request))
+                assertNull(paused.operation)
+                assertTrue(paused.canStart)
             } finally {
                 releaseRead.countDown()
             }
+        }
+    }
+
+    @Test
+    fun failedForegroundRefreshKeepsTheKnownBrowserRequest() = runTest {
+        withModel { api, model, _ ->
+            val action = checkNotNull(model.currentEntry(request)?.action)
+            model.deactivate(request)
+            api.readFailure = MockResponse().setResponseCode(422)
+            model.activate(request)
+
+            val refreshed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
+            assertEquals(action, refreshed.action)
+            assertTrue(refreshed.canStart)
         }
     }
 

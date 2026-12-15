@@ -639,6 +639,39 @@ class ConnectorConversationCardTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun pausedReviewKeepsDurationAndRefreshesPermissionsWithoutItsCard() {
+        val api = PermissionApi()
+        withPermissions(api) { service ->
+            val visible = mutableStateOf(true)
+            val block = batchRequest()
+            renderConversation(service, send = { AcceptedInput(checkNotNull(it.threadId)) }) {
+                if (visible.value) ConnectorConversationCard(block, "assistant-message", Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            val duration = compose.onNodeWithText("Access duration")
+            duration.performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithText("Review").assertDoesNotExist()
+
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            duration.assertTextContains("7 days")
+            api.setGrant("slack", "messages:read")
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+            compose.waitUntilAtLeastOneExists(hasText("Currently allowed"), 10_000)
+            duration.assertTextContains("7 days")
+            assertTrue(api.writes.isEmpty())
+            compose.onNodeWithText("Allow").performClick()
+            compose.runOnIdle { visible.value = true }
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            assertEquals(listOf("github:7d"), api.writes.toList())
+        }
+    }
+
+    @Test
     fun batchApprovalRequiresConfirmationWhenAnotherPermissionBecomesMissing() {
         val apiFixture = PermissionApi()
         apiFixture.setGrant("slack", "messages:read")

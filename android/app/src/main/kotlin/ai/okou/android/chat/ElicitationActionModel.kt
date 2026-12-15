@@ -300,7 +300,7 @@ internal constructor(
         )
             return
         val evicted =
-            cards.keyToEvict(key, retain = entry(key).receipt == ElicitationReceipt.Answered)
+            cards.keyToEvict(key, retain = entry(key).receipt != ElicitationReceipt.Loading)
                 ?: return
         mutable.update { it.copy(entries = it.entries - evicted) }
     }

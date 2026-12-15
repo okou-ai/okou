@@ -264,6 +264,25 @@ class ElicitationActionModelTest {
     }
 
     @Test
+    fun failedForegroundRefreshPreservesThePendingRequestButNotTheClosedDraft() = runTest {
+        withModel { api, model, _, _, _ ->
+            show(model, form)
+            assertTrue(model.open(form))
+            model.edit(form, "name", JsonPrimitive("Ada"))
+            model.closeEditor(form)
+            model.deactivate(form)
+            api.read = { throw ApiFailure.Http(422, null, null, null) }
+            show(model, form)
+
+            val card = model.currentCard(form)
+            assertEquals(ElicitationProblem.ReadFailed, card.entry.problem)
+            assertTrue(card.entry.canRespond)
+            assertNull(card.editor)
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
     fun failedReceiptReadRecoversOnResumeAndMissingRequestStaysLocal() = runTest {
         withModel { api, model, _, _, _ ->
             api.read = { throw ApiFailure.Http(503, null, null, null) }

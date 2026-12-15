@@ -376,13 +376,15 @@ internal constructor(
         change: (BrowserActionEditor) -> BrowserActionEditor,
     ) = update(request) { entry -> entry.copy(editor = entry.editor?.let(change)) }
 
+    private fun BrowserActionEntry.inUse() =
+        jobs.isVisible(request) || jobs.hasJob(request) || editor != null
+
     private fun prune(request: BrowserUserActionRequest) {
         val entry = current(request) ?: return
-        if (jobs.isVisible(request) || jobs.hasJob(request) || entry.editor != null) return
-        // Keep delivery evidence across a pause. A pending link must not pin an old prompt
-        // to its token after the last card and the editor have both gone away.
+        if (entry.inUse()) return
         val evicted =
-            jobs.keyToEvict(request, retain = entry.followup != FollowupState.Ready) ?: return
+            jobs.keyToEvict(request, retain = entry.action != null || entry.terminalProblem)
+                ?: return
         entries.value = entries.value - evicted.token
     }
 
@@ -432,10 +434,13 @@ internal constructor(
     private fun refresh(request: BrowserUserActionRequest, explicit: Boolean = false) {
         if (retired || request !in jobs.visibleKeys) return
         val current = entries.value[request.token]
-        if (current == null) {
+        if (current?.request != request) {
+            if (current != null) {
+                // A cached prompt must not pin the token once the last presentation closes.
+                if (current.inUse() || current.followup != FollowupState.Ready) return
+                jobs.keyToEvict(current.request, retain = false)
+            }
             entries.value = entries.value + (request.token to BrowserActionEntry(request))
-        } else if (current.request != request) {
-            return
         }
         if (jobs.hasJob(request)) {
             markInvalidated(request.token, explicit)
@@ -455,7 +460,10 @@ internal constructor(
                     checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (!surfaceAccessFailure(request, error))
+                if (
+                    !surfaceAccessFailure(request, error) &&
+                        current(request)?.terminalProblem != true
+                )
                     update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
             } catch (_: BrowserActionMismatch) {
                 currentCoroutineContext().ensureActive()
