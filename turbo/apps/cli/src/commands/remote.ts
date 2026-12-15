@@ -829,11 +829,15 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("pipe")
     .description(
-      "Forward a loopback port via --connection-id (Desktop/Node) or --run-id (published Sandbox port)",
+      "Forward a loopback port via --connection-id (Desktop/Node) or --run-id (Sandbox port or agent)",
     )
     .option(
       "--run-id <id>",
-      "Another active Run of yours in this organization. The target must use okou remote publish --port.",
+      "Another active Run of yours in this organization. TCP requires okou remote publish --port.",
+    )
+    .option(
+      "--service <target>",
+      "Use svc:agent with --run-id for the active agent service (normally read-only context). Requires chat-event:write.",
     )
     .option(
       "--connection-id <id>",
@@ -863,12 +867,21 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           options: {
             readonly connectionId?: string;
             readonly runId?: string;
+            readonly service?: string;
             readonly reason: string;
             readonly remoteHost: string;
             readonly remotePort?: number;
           },
         ) => {
-          const address = `${options.remoteHost}:${options.remotePort ?? port}`;
+          if (options.service !== undefined) {
+            if (options.service !== "svc:agent" || options.runId === undefined)
+              throw new Error("Use --service svc:agent with --run-id.");
+            if (options.remotePort !== undefined)
+              throw new Error("Choose either --service or --remote-port.");
+          }
+          const destination = options.remotePort ?? port;
+          const address =
+            options.service ?? `${options.remoteHost}:${destination}`;
           const log = (message: string) => {
             console.error(`okou remote pipe: ${message}`);
           };
@@ -879,10 +892,13 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
               throw new Error("Sandbox pipes only support 127.0.0.1.");
             if (!uuid().safeParse(options.runId).success)
               throw new Error("Expected a Run UUID for --run-id.");
-            assertCapability("sandbox-node:publish", "Sandbox pipe");
+            assertCapability(
+              options.service ? "chat-event:write" : "sandbox-node:publish",
+              "Sandbox pipe",
+            );
             const peer = await openSandboxTunnel(
               options.runId,
-              options.remotePort ?? port,
+              options.service ?? destination,
             );
             return runTunnelForward(
               peer,

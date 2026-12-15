@@ -1,7 +1,19 @@
 import { sandboxPeerPipesEnabled$ } from "../services/remote-service-feature";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
-import { and, eq, exists, gt, lte, inArray, isNotNull } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  lte,
+  inArray,
+  isNotNull,
+  ne,
+  or,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import {
@@ -24,6 +36,7 @@ import {
 } from "../services/pipe-grant";
 
 const LEASE_SECONDS = 60;
+const RELAY_SECONDS = 300;
 const offerBody$ = bodyResultOf(nodeTunnelContract.offerSandbox);
 const releaseBody$ = bodyResultOf(nodeTunnelContract.releaseSandbox);
 const unavailable = () => {
@@ -85,11 +98,9 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
       ? targets[0]
       : undefined;
   const tcpPort = tcpTarget ? Number(tcpTarget.split(":").at(-1)) : undefined;
-  const contextOnly =
-    targets.length === 1 && targets[0] === "svc:agent:context";
   const grant = createHostPipeGrant({
     // Bound existing streams as well as new opens. The relay closes at expiry.
-    ...(contextOnly || tcpPort !== undefined ? { maxTtlSeconds: 300 } : {}),
+    maxTtlSeconds: RELAY_SECONDS,
     orgId: auth.orgId,
     userId: auth.userId,
   });
@@ -289,19 +300,65 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const { runId } = body.data;
+  const runId = body.data.runId.toLowerCase();
+  const peer = auth.tokenType === "agent";
+  if (
+    peer &&
+    (!auth.runId ||
+      auth.runId.toLowerCase() === runId ||
+      !(await get(sandboxPeerPipesEnabled$)))
+  ) {
+    return unavailable();
+  }
+  signal.throwIfAborted();
   const db = set(writeDb$);
   const instant = now();
-  // Consume only the built-in context offer. Keep claimed=true across API versions.
+  const input = alias(chatEvents, "queued_input");
+  // An agent-initiated Run inherits eligibility from the original queued
+  // prompt. Background parents can send chat messages but cannot grant it.
+  const inherited = exists(
+    db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .innerJoin(input, eq(input.id, chatEvents.revokesEventId))
+      .where(
+        and(eq(chatEvents.id, runs.runId), eq(input.sourceNodeAccess, true)),
+      ),
+  );
+  const source = peer
+    ? exists(
+        db
+          .select({ id: runs.runId })
+          .from(runs)
+          .where(
+            and(
+              ownedRun(auth, auth.runId),
+              or(ne(runs.triggerSource, "agent"), inherited),
+            ),
+          ),
+      )
+    : undefined;
+  // Keep the exact offer identity for the Guest audience as we consume
+  // the targets. Never let a concurrent rotation substitute a different pipe.
+  const pending = alias(nodes, "pending");
   const [offer] = await db
     .update(nodes)
     .set({ targets: [] })
+    .from(pending)
     .where(
       and(
         eq(nodes.runId, runId),
-        eq(nodes.targets, ["svc:agent:context"]),
+        eq(pending.runId, nodes.runId),
+        eq(pending.pipeId, nodes.pipeId),
+        source,
+        or(
+          eq(nodes.targets, ["svc:agent:context"]),
+          peer ? eq(nodes.targets, ["svc:agent"]) : undefined,
+        ),
         gt(nodes.leaseUntil, new Date(instant)),
         gt(nodes.pipeExp, Math.floor(instant / 1000)),
+        // Old API instances can still issue hour-long manual offers.
+        lte(nodes.pipeExp, Math.floor(instant / 1000) + RELAY_SECONDS),
         exists(
           db
             .select({ id: runs.runId })
@@ -320,13 +377,17 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       nodeId: nodes.nodeId,
       pipeId: nodes.pipeId,
       exp: nodes.pipeExp,
+      targets: pending.targets,
     });
   signal.throwIfAborted();
   const issuedAt = Math.floor(now() / 1000);
   if (!offer || offer.exp <= issuedAt) {
     return unavailable();
   }
-  const nodeId = `context:${runId}:${offer.nodeId}:${offer.pipeId}`;
+  const nodeId =
+    offer.targets[0] === "svc:agent:context"
+      ? `context:${runId}:${offer.nodeId}:${offer.pipeId}`
+      : `sandbox:${runId}:${offer.nodeId}`;
   const ticket = signNodeTicket(
     {
       nodeId,
@@ -367,7 +428,8 @@ export const sandboxNodeRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        accept: ["session"],
+        accept: ["session", "agent"],
+        requiredCapability: "chat-event:write",
       },
       openContext$,
     ),

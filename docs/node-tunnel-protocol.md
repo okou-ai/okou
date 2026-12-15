@@ -617,8 +617,8 @@ personal API tokens can connect to a registered loopback port, including
 
 A turn-scoped publisher owns the agent lease. Independent TCP publishers
 can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
-the built-in producer. It opens no port. A session-only
-`POST /api/node-tunnel/sandbox/context` claims that offer once after checking
+the built-in producer. It opens no port. Browser sessions can claim only
+this marker. `POST /api/node-tunnel/sandbox/context` consumes it once after checking
 Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
 a separate audience bound to the Run, publisher and pipe. The relay expires
 after five minutes. Reconnection requires another authorized claim.
@@ -683,7 +683,17 @@ same organization can connect directly by Run ID through the relay.
 one pending relay for the exact published loopback port. The API issues a
 ticket scoped to that canonical TCP target and publisher. The relay expires
 within five minutes. Reconnecting requires a new claim. The caller cannot
-choose a remote host, access the agent slot or fall back to a device.
+choose a remote host, access the agent slot through this TCP claim or fall back to a device.
+
+For the agent slot, use
+`okou remote pipe 4000 --run-id <A> --service svc:agent --reason "Observe A"`.
+The caller needs `chat-event:write`. The context endpoint checks both active
+Runs, including the original admission receipt for a delegated caller. It
+accepts either the built-in read-only context or an explicitly published
+`--agent-port`. The latter uses the Guest's `sandbox:<runId>:<nodeId>`
+audience and carries the publisher's protocol. Both tickets authorize only
+`svc:agent`. A claim consumes one offer even when a browser and a peer race.
+No TCP port, host override or device approval grants agent access.
 
 ### Assignment and lifecycle
 

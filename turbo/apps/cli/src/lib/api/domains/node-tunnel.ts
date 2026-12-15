@@ -57,9 +57,15 @@ export async function createNodeTunnelPipe(body: {
   handleError(result, "Failed to authorize the device tunnel relay");
 }
 
-export async function claimSandboxPort(runId: string, port: number) {
+export async function claimSandboxTarget(
+  runId: string,
+  target: number | "svc:agent",
+) {
   const client = await getNodeTunnelClient();
-  const result = await client.openSandboxPort({ body: { runId, port } });
+  const result =
+    target === "svc:agent"
+      ? await client.openAgentContext({ body: { runId } })
+      : await client.openSandboxPort({ body: { runId, port: target } });
   if (result.status === 200) return result.body;
-  handleError(result, "Could not open the published Sandbox port");
+  handleError(result, "Could not open the published Sandbox service");
 }
