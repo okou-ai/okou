@@ -1686,7 +1686,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         cachedOnly = prepareImage,
                         fallbackCacheKey = access.uploadedImageCacheKey,
                         use = useFile,
-                    )
+                    ) ?: Unit
                 },
                 buildContent = { state, file, neighboring ->
                     ArtifactContent.OriginalImage(
@@ -1708,7 +1708,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         access.version,
                         cachedOnly = preparePdf,
                         use = useFile,
-                    )
+                    ) ?: Unit
                 },
                 buildContent = { _, file, neighboring ->
                     ArtifactContent.Pdf(file, prepared = neighboring)
@@ -1748,7 +1748,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         access: ArtifactAccess,
         initialAccess: ArtifactAccess,
         releaseHandoffPins: () -> Unit,
-        withFile: suspend (suspend (F) -> Unit) -> Unit?,
+        withFile: suspend (suspend (F) -> Unit) -> Unit,
         buildContent: (ArtifactPreviewState, F, Boolean) -> ArtifactContent,
         onAttached: ((ArtifactPreviewState, F) -> Unit)? = null,
     ) {
