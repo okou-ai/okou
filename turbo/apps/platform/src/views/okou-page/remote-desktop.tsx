@@ -235,7 +235,7 @@ function DesktopMenu({
           })}
           <ChevronRight className="ml-auto text-muted-foreground group-aria-expanded:rotate-90" />
         </DropdownMenuItem>
-        <Collapsible.Panel>
+        <Collapsible.Panel className="px-2 py-1.5">
           <DesktopMenuStats signals={signals} />
         </Collapsible.Panel>
       </Collapsible.Root>

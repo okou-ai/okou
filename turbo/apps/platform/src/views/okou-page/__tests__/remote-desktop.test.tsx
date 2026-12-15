@@ -522,6 +522,9 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   const panel = within(
     await screen.findByRole("dialog", { name: "Connection stats" }),
   );
+  expect(
+    panel.getByRole("heading", { name: "Connection stats" }),
+  ).toBeInTheDocument();
   const draw = await ready;
   await draw();
   elapsed = 1000;
@@ -533,7 +536,6 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;
   await panel.findByText("0 FPS");
-  expect(panel.getByText("No recent screen changes")).toBeInTheDocument();
   visibility.changeTo("hidden");
   await waitFor(() => {
     expect(panel.queryByText("0 FPS")).toBeNull();

@@ -5067,7 +5067,6 @@
     "frames": "Display updates",
     "fullscreen": "Toggle full screen",
     "history": "Download · 60 s",
-    "idle": "No recent screen changes",
     "input": "Remote input",
     "latency": "Round trip",
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
