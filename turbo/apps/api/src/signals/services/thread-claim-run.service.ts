@@ -580,14 +580,16 @@ async function settledPreparationValue<T>(
   return settled.ok ? settled.value : PENDING_PREPARATION;
 }
 
+interface FoldedInitialOwnerInput {
+  readonly sendOwned: boolean;
+  readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
+  readonly memoryArchive: RunResourcePreparation["memoryArchive"];
+  readonly memoryEmpty: boolean;
+  readonly bundleUrls: ExecutionBundleUrlsRead;
+}
+
 async function resolveFoldedInitialOwner(
-  args: {
-    readonly sendOwned: boolean;
-    readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
-    readonly memoryArchive: RunResourcePreparation["memoryArchive"];
-    readonly memoryEmpty: boolean;
-    readonly bundleUrls: ExecutionBundleUrlsRead;
-  },
+  args: FoldedInitialOwnerInput,
   signal: AbortSignal,
 ): Promise<DirectRunTarget | null> {
   if (!args.sendOwned) {
@@ -2453,13 +2455,13 @@ export function createThreadClaimRunObjects(
         context,
         timing,
         dispatchInput,
-        initialOwner: initialOwnerPromise,
+        foldedOwner,
       }: {
         readonly claim: ThreadClaim;
         readonly context: ThreadRunContext;
         readonly timing: ClaimRunTiming;
         readonly dispatchInput: DirectRunInput;
-        readonly initialOwner: Promise<DirectRunTarget | null>;
+        readonly foldedOwner: FoldedInitialOwnerInput;
       },
       signal: AbortSignal,
     ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
@@ -2490,7 +2492,7 @@ export function createThreadClaimRunObjects(
       }
       const [{ enqueueCapacityLimit }, initialOwner] = await Promise.all([
         get(preparation$),
-        initialOwnerPromise,
+        resolveFoldedInitialOwner(foldedOwner, signal),
       ]);
       signal.throwIfAborted();
       const preparedCommit: PreparedThreadLaunchCommit = {
@@ -2824,16 +2826,13 @@ export function createThreadClaimRunObjects(
               context,
               timing: get(claimRunTiming$),
               dispatchInput,
-              initialOwner: resolveFoldedInitialOwner(
-                {
-                  sendOwned: requestInput?.id === context.head.id,
-                  candidateSnapshot,
-                  memoryArchive,
-                  memoryEmpty: context.launch.memoryMount.head.isEmpty,
-                  bundleUrls,
-                },
-                signal,
-              ),
+              foldedOwner: {
+                sendOwned: requestInput?.id === context.head.id,
+                candidateSnapshot,
+                memoryArchive,
+                memoryEmpty: context.launch.memoryMount.head.isEmpty,
+                bundleUrls,
+              },
             },
             signal,
           ),
