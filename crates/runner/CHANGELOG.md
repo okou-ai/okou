@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.269.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.21...runner-rs-v0.269.22) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** keep active websocket inference pending across late terminal replays ([#56546](https://github.com/okou-ai/okou/issues/56546)) ([1d826b8](https://github.com/okou-ai/okou/commit/1d826b8f0ffae7060696175ab474cc747fdfec77))
+
+
+### Refactoring
+
+* **mitm-addon:** require compiled state for marked host policy checks ([#56549](https://github.com/okou-ai/okou/issues/56549)) ([72655f6](https://github.com/okou-ai/okou/commit/72655f6c0c465a006a31f3c3288ae2d712e3f27f))
+* **python:** retire test-only synchronous jsonl flush interfaces ([#56550](https://github.com/okou-ai/okou/issues/56550)) ([054cef5](https://github.com/okou-ai/okou/commit/054cef50053a9b3605a39b77560f8e6180ff2253))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.20...runner-rs-v0.269.21) (2026-12-15)
 
 

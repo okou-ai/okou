@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.7...guest-agent-v0.126.8) (2026-12-15)
+
+
+### Performance Improvements
+
+* **guest-agent:** bound tool result copies during activity projection ([#56551](https://github.com/okou-ai/okou/issues/56551)) ([0617238](https://github.com/okou-ai/okou/commit/06172386c7eb4c88dc6e2e47cccd4802ea178645))
+
 ## [0.126.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.6...guest-agent-v0.126.7) (2026-12-15)
 
 
