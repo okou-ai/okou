@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.View
 import android.widget.ImageView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -42,7 +43,8 @@ internal class ReplyAvatarPlayback(context: Context) {
     val viewport = LayoutBoundsHolder()
     val drawable by
         lazy(LazyThreadSafetyMode.NONE) {
-            context.getDrawable(R.drawable.avd_okou_idle_avatar) as AnimatedVectorDrawable
+            AppCompatResources.getDrawable(context, R.drawable.avd_okou_idle_avatar)
+                as AnimatedVectorDrawable
         }
     private var visibleHost by mutableStateOf<Any?>(null)
 
