@@ -61,24 +61,19 @@ Anyone authorized to control this node's desktop can interact with the
 login screen. Use a dedicated, trusted account on a single-user machine.
 Leave this disabled on multi-user or untrusted shared hosts.
 
-Install the current node and the dependencies above. Run the following
-from `crates/okou-node` of the matching trusted release as the enrolled
-user. Administrator access is required to install the socket and its
-helper. Keep the helper in sync with the binary when upgrading.
+After installing the dependencies above, run `okou-node install` as the
+enrolled user in an interactive terminal. On a machine with GDM and sudo,
+the installer offers to enable remote access to the X11 login screen.
+Choose **yes** to authorize setup through sudo. The command installs
+the bundled helper and systemd units, limits the socket to your
+account, enables lingering and restarts the node. Restarting interrupts
+active node connections. The node continues running as your user.
 
-```sh
-sudo install -D -o root -g root -m 0644 src/node/screen.py /usr/local/libexec/okou-gdm-screen.py
-sudo install -o root -g root -m 0644 linux/okou-gdm-screen.socket linux/okou-gdm-screen@.service /etc/systemd/system/
-sudo install -d -m 0755 /etc/systemd/system/okou-gdm-screen.socket.d
-printf '[Socket]\nSocketUser=%s\n' "$(id -u)" | sudo tee /etc/systemd/system/okou-gdm-screen.socket.d/account.conf
-sudo systemctl daemon-reload
-sudo systemctl enable --now okou-gdm-screen.socket
-sudo loginctl enable-linger "$(id -un)"
-systemctl --user restart okou-node.service
-```
-
-Older installations may use `okou-gateway.service`. Use the service name
-shown by `okou-node status` for the restart command.
+Press Enter to skip this step. Without sudo, on authorization failure,
+or during a noninteractive install, ordinary user service installation
+continues. Run `okou-node install` interactively later to opt in.
+`install --no-start` only writes the user service definition.
+An existing private socket for your account skips the prompt.
 
 A seat change closes the video stream. Reopen Desktop after login to
 pair with the enrolled user's active session. Other accounts are refused.
@@ -92,8 +87,8 @@ update alone cannot change the resident process's advertised capabilities.
 
 To revoke login screen access, run
 `sudo systemctl disable --now okou-gdm-screen.socket` and restart the user
-service. Disable lingering
-only if no other services need it.
+service. Removing the user service alone leaves system-level access in
+place. Disable lingering only if no other services need it.
 
 Run the login screen tests on Ubuntu with the capture dependencies,
 `python3-dbus`, `dbus-daemon`, `xvfb` and `xauth` installed.
@@ -134,8 +129,8 @@ Both nodes need delegation support. Older managed nodes support direct delegatio
 ## Install
 
 Run these commands on the target Mac or Linux machine as the account that
-will run the node. No root access is required. Use the browser link printed
-by `login` to authorize the device.
+will run the node. The ordinary user service needs no root access. Use the
+browser link printed by `login` to authorize the device.
 
 ```sh
 curl -fsSL https://node.okou.ai | sh
@@ -158,7 +153,7 @@ can have an installed service file while the process is stopped.
   installations. If logout stops the service, check
   `loginctl show-user "$USER" -p Linger`. Where permitted,
   `loginctl enable-linger "$USER"` keeps the user manager available after
-  logout and starts it at boot. The installer never changes this setting.
+  logout and starts it at boot. Only the optional login screen setup enables lingering.
 - **Linux containers without a systemd user manager**: when `install` detects
   a container, it starts the enrolled node in the foreground. It writes no
   service file and stays attached until stopped. Keep the terminal open or
@@ -205,8 +200,8 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 The official unpinned installer enables background updates for the user service.
 For older versions, stop the old foreground process or unload the old
 service before running `okou-node install`. Older processes cannot report
-their connection to the new CLI. Reinstalling does not force a running node
-to restart or release its connections. Pinned and custom-source
+their connection to the new CLI. Reinstalling preserves active connections
+unless you opt into login screen setup. Pinned and custom-source
 installations default to manual updates. Foreground runs never replace themselves.
 
 ```sh
