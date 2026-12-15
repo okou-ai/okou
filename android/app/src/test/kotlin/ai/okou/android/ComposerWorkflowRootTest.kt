@@ -140,6 +140,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val workflows = ComposerWorkflowApiFixture(app.fixture)
         val catalog = CountDownLatch(1)
         workflows.beforeCatalog = { catalog.await() }
+        // History can confirm a published input before the send response arrives.
+        val sendStarted = CountDownLatch(1)
+        app.fixture.beforeCreateReturn = {
+            sendStarted.countDown()
+            app.sendGate.await()
+        }
         try {
             app.contextGate.countDown()
             compose.onNodeWithText("New chat").performClick()
@@ -155,14 +161,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             assertTrue(app.fixture.inputs.isEmpty())
             assertTrue(workflows.recentWrites.isEmpty())
             compose.onNodeWithContentDescription("Send").performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
+            awaitConversation { sendStarted.count == 0L }
+            assertTrue(app.fixture.inputs.isEmpty())
+            assertTrue(workflows.recentWrites.isEmpty())
+            app.sendGate.countDown()
+            awaitConversation { workflows.recentWrites.isNotEmpty() }
             assertEquals(
                 "Please run /release-check ",
                 app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content,
             )
-            assertTrue(workflows.recentWrites.isEmpty())
-            app.sendGate.countDown()
-            awaitConversation { workflows.recentWrites.isNotEmpty() }
             assertEquals(
                 listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)),
                 workflows.recentWrites,
