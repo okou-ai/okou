@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.46.0](https://github.com/okou-ai/okou/compare/api-v3.45.3...api-v3.46.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* **api:** show inherited coupon names in plan change previews ([#56435](https://github.com/okou-ai/okou/issues/56435)) ([ffaaf12](https://github.com/okou-ai/okou/commit/ffaaf128f04246692bbb36729987ed8e55f29f5f))
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.1
+    * @okouai/core bumped to 8.967.0
+    * @okouai/db bumped to 3.22.5
+    * @okouai/pi-agent-runtime bumped to 1.55.29
+
 ## [3.45.3](https://github.com/okou-ai/okou/compare/api-v3.45.2...api-v3.45.3) (2026-12-15)
 
 
