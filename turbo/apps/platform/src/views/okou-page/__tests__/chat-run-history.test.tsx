@@ -518,13 +518,17 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
   expect(view.getByText(literal)).toBeVisible();
 });
 
-function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
+function mockLiveDiagnostics(
+  diagnostics: LiveRunDiagnostics,
+  onDiagnosticsOpen?: (send: (frame: LiveRunDiagnostics) => void) => void,
+) {
   mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
     diagnostics,
+    onDiagnosticsOpen,
   });
 }
 
@@ -697,4 +701,117 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(indicator).not.toBeInTheDocument();
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
+});
+
+async function openProgress(enabled: boolean) {
+  const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics(
+    {
+      liveRates: {
+        tps: Array.from({ length: 30 }, () => {
+          return 0;
+        }),
+      },
+      plan: {
+        steps: [
+          { step: "Read source", status: "completed" },
+          { step: "Review changes", status: "inProgress" },
+          { step: "Verify", status: "pending" },
+        ],
+        truncated: false,
+      },
+      subagents: [
+        {
+          id: 0,
+          name: "Ada",
+          task: "review",
+          activity: "command",
+          status: "running",
+          elapsed: 65,
+        },
+        {
+          id: 1,
+          name: null,
+          task: "tests",
+          activity: null,
+          status: "completed",
+          elapsed: 48,
+        },
+      ],
+    },
+    (send) => {
+      stream.resolve(send);
+    },
+  );
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      input(run, 1, "Review changes"),
+      output(run, 2, "Reading code"),
+    ],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.CodexLiveProgress]: enabled },
+  });
+  const pane = transcript(await screen.findByText("Reading code"));
+  await userEvent
+    .setup({ delay: null })
+    .click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByRole("img", { name: "Output speed" });
+  return { panel, send: await stream.promise };
+}
+
+test("thinking popover replaces Codex plan and subagent snapshots in place", async () => {
+  const { panel, send } = await openProgress(true);
+  expect(panel.getByText("1 / 3")).toBeVisible();
+  expect(panel.getByText("Read source")).toBeVisible();
+  expect(panel.getByText("Review changes").parentElement).toHaveTextContent(
+    "In progress",
+  );
+  expect(panel.getByText("Verify").parentElement).toHaveTextContent("Pending");
+  expect(panel.getByText("Ada")).toBeVisible();
+  expect(panel.getByText("review")).toBeVisible();
+  expect(panel.getByText("Running a command")).toBeVisible();
+  expect(panel.getByText("1:05")).toBeVisible();
+  expect(panel.getByText("Agent 2")).toBeVisible();
+  expect(panel.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
+  send({
+    plan: {
+      steps: [{ step: "Revised plan", status: "pending" }],
+      truncated: true,
+    },
+    subagents: [],
+  });
+  await panel.findByText("Revised plan");
+  expect(panel.getByText("Partial plan")).toBeVisible();
+  expect(panel.queryByText("1 / 3")).toBeNull();
+  expect(panel.queryByText("Verify")).toBeNull();
+  expect(panel.queryByText("Subagents")).toBeNull();
+  send({
+    plan: { steps: [], truncated: false },
+    subagents: [
+      {
+        id: 0,
+        name: "Ada",
+        task: null,
+        activity: null,
+        status: "failed",
+        elapsed: 82,
+      },
+    ],
+  });
+  await panel.findByText("Failed");
+  expect(panel.queryByText("Plan")).toBeNull();
+  expect(panel.getByText("1:22")).toBeVisible();
+});
+
+test("the original usage panel ignores subagents when disabled", async () => {
+  const { panel } = await openProgress(false);
+  expect(panel.queryByText("Plan")).toBeNull();
+  expect(panel.queryByText("Subagents")).toBeNull();
 });
