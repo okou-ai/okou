@@ -393,7 +393,7 @@ def verify(app, version, development):
     assert info["CFBundleVersion"] == version
     chat = app / CHAT_APP / "Contents"
     assert (chat / "Resources/app/main.cjs").is_file()
-    assert (chat / "Frameworks/Electron Framework.framework").is_dir()
+    assert (chat / "Frameworks/Electron Framework.framework/Electron Framework").is_file()
     run("lipo", chat / "MacOS/Electron", "-verify_arch", "arm64")
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
     config = json.loads(

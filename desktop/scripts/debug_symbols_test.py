@@ -45,7 +45,29 @@ def make_app(directory, value):
         )
     )
     (chat / "Resources/app/main.cjs").write_text("// Chat packaging fixture\n")
-    (chat / "Frameworks/Electron Framework.framework").mkdir(parents=True)
+    # codesign validates nested code recursively. Use a real signed framework
+    # layout so this fixture exercises the same packaging checks as Electron.
+    framework = chat / "Frameworks/Electron Framework.framework"
+    version = framework / "Versions/A"
+    (version / "Resources").mkdir(parents=True)
+    (version / "Resources/Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": "Electron Framework",
+                "CFBundleIdentifier": "ai.okou.fixture.framework",
+                "CFBundlePackageType": "FMWK",
+                "CFBundleVersion": "1",
+            }
+        )
+    )
+    (framework / "Versions/Current").symlink_to("A")
+    for item in ("Resources", "Electron Framework"):
+        (framework / item).symlink_to(f"Versions/Current/{item}")
+    run(
+        "xcrun", "clang", "-arch", "arm64", "-dynamiclib", "-x", "c", "/dev/null",
+        "-o", version / "Electron Framework",
+    )
+    run("codesign", "--force", "--sign", "-", framework)
     resources = contents / "Resources"
     (resources / "Clerk_ClerkKit.bundle").mkdir(parents=True)
     (resources / "desktop-runtime-config.json").write_text(
@@ -118,7 +140,7 @@ class DebugSymbolsTestCase(unittest.TestCase):
         self.case = Path(self.directory.name)
         self.app = self.case / "Okou.app"
         self.symbols = self.case / "dSYMs"
-        shutil.copytree(self.base_app, self.app)
+        shutil.copytree(self.base_app, self.app, symlinks=True)
         shutil.copytree(self.base_symbols, self.symbols)
         self.bin = self.case / "bin"
         self.bin.mkdir()
