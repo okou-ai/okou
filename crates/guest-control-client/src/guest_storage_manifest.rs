@@ -50,7 +50,15 @@ pub struct GuestStorageManifestPipelineRequest<'a> {
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout in milliseconds.
     pub process_timeout_ms: u32,
-    /// Host end-to-end budget covering frame write and terminal response wait.
+    /// Host timeout, separate from the Guest helper's [`Self::process_timeout_ms`].
+    /// A primary request (`0x18`) shares one budget across the frame write and
+    /// the wait for the terminal response.
+    ///
+    /// For a prefetched successor, this timeout bounds the frame write. After
+    /// the predecessor succeeds, the host promotes a serial (`0x2A`) or
+    /// still-pending concurrent (`0x2B`) successor. At promotion the host
+    /// starts a fresh response wait with the full budget, so the response
+    /// can arrive more than `request_timeout` after the write began.
     pub request_timeout: Duration,
     /// Transmit this batch via `0x2B` so Guest may execute it concurrently with
     /// its immediate predecessor after verifying mount disjointness. Ignored at
@@ -1002,9 +1010,9 @@ async fn drain_concurrent_after_primary_failure(
 fn promote_prefetched_batch(
     mut next: InFlightStorageBatch,
 ) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
-    // Batch `next` only starts its Guest execution timer when predecessor
-    // `current` finishes, so give `next` its full response-wait budget from
-    // promotion rather than prefetch time.
+    // Give both modes a full host response budget at promotion. A serial
+    // 0x2A waits for its predecessor, but an eligible 0x2B helper may already
+    // be running in the Guest.
     match RequestBudget::new(next.request_timeout) {
         Ok(promoted_budget) => {
             next.budget = promoted_budget;
