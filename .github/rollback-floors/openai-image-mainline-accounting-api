@@ -1,0 +1,4 @@
+The first-parent main commit adding this marker is the minimum API rollback
+artifact after Luna image orchestration is activated. Earlier APIs always bill
+orchestration as GPT-4.1 and cannot safely settle retained Luna jobs. Deploy this
+model-aware reader and complete the outgoing API request drain before activation.
