@@ -34,6 +34,8 @@ use super::support::{
 use runner_provider::RunCancellationHandle;
 use runner_types::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
 
+mod home_retirement;
+
 fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
     let mut tar = tar::Builder::new(encoder);
