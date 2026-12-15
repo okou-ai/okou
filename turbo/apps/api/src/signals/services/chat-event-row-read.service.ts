@@ -207,6 +207,16 @@ interface SnapshotPointer {
   readonly lastSeqId: number;
 }
 
+function currentSnapshotCondition(threadId: string) {
+  return and(
+    eq(chatEventSnapshots.chatThreadId, threadId),
+    eq(
+      chatEventSnapshots.archiveSchemaVersion,
+      CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+    ),
+  );
+}
+
 export const currentSnapshotPointer$ = command(
   async ({ get }, threadId: string): Promise<SnapshotPointer | null> => {
     const [pointer] = await get(db$)
@@ -216,15 +226,7 @@ export const currentSnapshotPointer$ = command(
         lastSeqId: chatEventSnapshots.terminalSeqId,
       })
       .from(chatEventSnapshots)
-      .where(
-        and(
-          eq(chatEventSnapshots.chatThreadId, threadId),
-          eq(
-            chatEventSnapshots.archiveSchemaVersion,
-            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-          ),
-        ),
-      )
+      .where(currentSnapshotCondition(threadId))
       .limit(1);
     if (pointer === undefined) {
       return null;
@@ -272,15 +274,7 @@ function currentSnapshotCursor(
         physicalLastSeqId: chatEventSnapshots.lastSeqId,
       })
       .from(chatEventSnapshots)
-      .where(
-        and(
-          eq(chatEventSnapshots.chatThreadId, args.threadId),
-          eq(
-            chatEventSnapshots.archiveSchemaVersion,
-            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-          ),
-        ),
-      )
+      .where(currentSnapshotCondition(args.threadId))
       .limit(1);
     return snapshot;
   });

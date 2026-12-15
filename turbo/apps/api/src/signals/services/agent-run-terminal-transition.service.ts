@@ -1,7 +1,3 @@
-import {
-  unacceptedAccountCleanupCondition,
-  unacceptedProviderCleanupCondition,
-} from "./unstarted-run-cleanup";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import {
@@ -26,6 +22,7 @@ import {
   or,
   sql,
   type SQL,
+  type WithSubquery,
 } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
@@ -276,54 +273,164 @@ function cancellationHardUpgradeCondition(
   );
 }
 
-function cancellationAccountCleanupCondition() {
+function terminalAccountCleanupCondition(
+  terminalCte: string,
+  barriers: readonly string[],
+) {
+  const terminal = sql.identifier(terminalCte);
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
-    barrier("cancellation_last_thread_run_meta"),
-    barrier("cancellation_removed_diagnostics"),
+    ...barriers.map(barrier),
     sql`EXISTS (
-    SELECT 1 FROM cancellation_terminal_runs
-    WHERE cancellation_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
-      AND cancellation_terminal_runs.org_id = ${modelProviderAccounts.orgId}
-      AND cancellation_terminal_runs.user_id = ${modelProviderAccounts.userId}
-  ) AND NOT EXISTS (
-    SELECT 1 FROM ${activeAgentRuns}
-    WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
-      AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
-      AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
-      AND ${activeAgentRuns.status} IN ('pending', 'running')
-      AND NOT EXISTS (
-        SELECT 1 FROM cancellation_terminal_runs
-        WHERE cancellation_terminal_runs.id = ${activeAgentRuns.runId}
-      )
-  )`,
+      SELECT 1 FROM ${terminal}
+      WHERE ${terminal}.model_provider_id = ${modelProviderAccounts.id}
+        AND ${terminal}.org_id = ${modelProviderAccounts.orgId}
+        AND ${terminal}.user_id = ${modelProviderAccounts.userId}
+    ) AND NOT EXISTS (
+      SELECT 1 FROM ${activeAgentRuns}
+      WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+        AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+        AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+        AND ${activeAgentRuns.status} IN ('pending', 'running')
+        AND NOT EXISTS (
+          SELECT 1 FROM ${terminal}
+          WHERE ${terminal}.id = ${activeAgentRuns.runId}
+        )
+    )`,
   );
 }
 
-function cancellationProviderCleanupCondition() {
+function terminalProviderCleanupCondition(removedAccountsCte: string): SQL {
+  const removedAccounts = sql.identifier(removedAccountsCte);
   return sql`${modelProviders.id} IN (
-    SELECT model_provider_id FROM cancellation_removed_accounts
+    SELECT model_provider_id FROM ${removedAccounts}
   ) AND NOT EXISTS (
     SELECT 1 FROM ${modelProviderAccounts}
     WHERE ${eq(modelProviderAccounts.modelProviderId, modelProviders.id)}
       AND NOT EXISTS (
-        SELECT 1 FROM cancellation_removed_accounts
-        WHERE cancellation_removed_accounts.id = ${modelProviderAccounts.id}
+        SELECT 1 FROM ${removedAccounts}
+        WHERE ${removedAccounts}.id = ${modelProviderAccounts.id}
       )
   )`;
 }
 
-function cancellationSlotReleaseCondition() {
-  return sqlConditions([
-    sql`${activeAgentRuns.runId} IN ${runIdsFrom(
-      "cancellation_terminal_runs",
-      sql`started_at IS NULL`,
-    )}`,
-    barrier("cancellation_last_thread_run_meta"),
-    barrier("cancellation_removed_diagnostics"),
-    barrier("cancellation_removed_providers"),
-  ]);
+function retainedSlotsSql(terminalCte: string, mode: "hard" | "column"): SQL {
+  const terminal = sql.identifier(terminalCte);
+  return new PgDialect().buildUpdateQuery({
+    table: activeAgentRuns,
+    set: {
+      status: sql.param("cancelled", activeAgentRuns.status),
+      runnerCancellationMode:
+        mode === "hard"
+          ? sql.param("hard", activeAgentRuns.runnerCancellationMode)
+          : sql`${terminal}.runner_cancellation_mode`,
+    },
+    from: sql`${terminal}`,
+    joins: [],
+    where: and(
+      eq(activeAgentRuns.runId, sql`${terminal}.id`),
+      sql`${terminal}.started_at IS NOT NULL`,
+    ),
+    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
+  });
 }
+
+const buildTerminalCleanupCtes$ = command(
+  (
+    { set },
+    options: {
+      readonly prefix: string;
+      readonly completedAt?: Date;
+      readonly cleanupAccounts: boolean;
+      readonly retainStartedMode?: "hard" | "column";
+    },
+  ) => {
+    const db = set(writeDb$);
+    const { prefix, completedAt, cleanupAccounts, retainStartedMode } = options;
+    const terminalCte = `${prefix}_terminal_runs`;
+    const terminalRunIds = runIdsFrom(terminalCte);
+    const ctes: WithSubquery[] = [];
+    const releaseBarriers: string[] = [];
+    if (completedAt) {
+      const metaName = `${prefix}_last_thread_run_meta`;
+      ctes.push(
+        db.$with(metaName, {}).as(
+          upsertLastThreadRunMetaSql({
+            condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
+            completedAt,
+          }),
+        ),
+      );
+      releaseBarriers.push(metaName);
+    }
+    const diagName = `${prefix}_removed_diagnostics`;
+    ctes.push(
+      db.$with(diagName).as(
+        db
+          .delete(agentRunConnectorDiagnosticRegistrations)
+          .where(
+            sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
+          )
+          .returning({
+            runId: agentRunConnectorDiagnosticRegistrations.runId,
+          }),
+      ),
+    );
+    releaseBarriers.push(diagName);
+    if (cleanupAccounts) {
+      const accountsName = `${prefix}_removed_accounts`;
+      const providersName = `${prefix}_removed_providers`;
+      ctes.push(
+        db.$with(accountsName).as(
+          db
+            .delete(modelProviderAccounts)
+            .where(
+              terminalAccountCleanupCondition(terminalCte, releaseBarriers),
+            )
+            .returning({
+              id: modelProviderAccounts.id,
+              modelProviderId: modelProviderAccounts.modelProviderId,
+            }),
+        ),
+        db
+          .$with(providersName)
+          .as(
+            db
+              .delete(modelProviders)
+              .where(terminalProviderCleanupCondition(accountsName))
+              .returning({ id: modelProviders.id }),
+          ),
+      );
+      releaseBarriers.push(providersName);
+    }
+    if (retainStartedMode) {
+      ctes.push(
+        db
+          .$with(`${prefix}_retained_slots`, {})
+          .as(retainedSlotsSql(terminalCte, retainStartedMode)),
+      );
+    }
+    const releaseIds = retainStartedMode
+      ? runIdsFrom(terminalCte, sql`started_at IS NULL`)
+      : terminalRunIds;
+    const released = db.$with(`${prefix}_released_slots`).as(
+      db
+        .delete(activeAgentRuns)
+        .where(
+          sqlConditions([
+            sql`${activeAgentRuns.runId} IN ${releaseIds}`,
+            ...releaseBarriers.map(barrier),
+          ]),
+        )
+        .returning({
+          runId: activeAgentRuns.runId,
+          orgId: activeAgentRuns.orgId,
+        }),
+    );
+    ctes.push(released);
+    return { ctes, released };
+  },
+);
 
 type CommittedCancellationRow = LockedCancellationRun & {
   readonly status: string;
@@ -362,23 +469,6 @@ function committedCancellationResult(
   return cancellationResult(run, apiStartTime, mode, true, false);
 }
 
-function cancellationRetainedSlotsSql() {
-  return new PgDialect().buildUpdateQuery({
-    table: activeAgentRuns,
-    set: {
-      status: sql.param("cancelled", activeAgentRuns.status),
-      runnerCancellationMode: sql`cancellation_terminal_runs.runner_cancellation_mode`,
-    },
-    from: sql`cancellation_terminal_runs`,
-    joins: [],
-    where: and(
-      eq(activeAgentRuns.runId, sql`cancellation_terminal_runs.id`),
-      sql`cancellation_terminal_runs.started_at IS NOT NULL`,
-    ),
-    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
-  });
-}
-
 /** The tenant-scoped active row lock classifies current state, followed by
  * one atomic terminal/billing/cleanup/slot statement. Started slots remain
  * held. The entry's existing post-commit abort and scheduling order is retained. */
@@ -409,63 +499,14 @@ export const commitRunCancellation$ = command(
           .where(cancellationHardUpgradeCondition(args))
           .returning({ runId: activeAgentRuns.runId }),
       );
-    const lastThreadMeta = writeDb
-      .$with("cancellation_last_thread_run_meta", {})
-      .as(
-        upsertLastThreadRunMetaSql({
-          condition: sql`${activeAgentRuns.runId} IN ${runIdsFrom("cancellation_terminal_runs")}`,
-          completedAt,
-        }),
-      );
-    const diagnostics = writeDb.$with("cancellation_removed_diagnostics").as(
-      writeDb
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${runIdsFrom("cancellation_terminal_runs")}`,
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-    );
-    const accounts = writeDb.$with("cancellation_removed_accounts").as(
-      writeDb
-        .delete(modelProviderAccounts)
-        .where(cancellationAccountCleanupCondition())
-        .returning({
-          id: modelProviderAccounts.id,
-          modelProviderId: modelProviderAccounts.modelProviderId,
-        }),
-    );
-    const providers = writeDb
-      .$with("cancellation_removed_providers")
-      .as(
-        writeDb
-          .delete(modelProviders)
-          .where(cancellationProviderCleanupCondition())
-          .returning({ id: modelProviders.id }),
-      );
-    const retainedSlots = writeDb
-      .$with("cancellation_retained_slots", {})
-      .as(cancellationRetainedSlotsSql());
-    const released = writeDb.$with("cancellation_released_slots").as(
-      writeDb
-        .delete(activeAgentRuns)
-        .where(cancellationSlotReleaseCondition())
-        .returning({
-          runId: activeAgentRuns.runId,
-          orgId: activeAgentRuns.orgId,
-        }),
-    );
+    const { ctes, released } = set(buildTerminalCleanupCtes$, {
+      prefix: "cancellation",
+      completedAt,
+      cleanupAccounts: true,
+      retainStartedMode: "column",
+    });
     const [row] = await writeDb
-      .with(
-        locked,
-        terminal,
-        hardUpgrade,
-        lastThreadMeta,
-        diagnostics,
-        accounts,
-        providers,
-        retainedSlots,
-        released,
-      )
+      .with(locked, terminal, hardUpgrade, ...ctes)
       .select({
         ...locked._.selectedFields,
         upgradedRunId: hardUpgrade.runId,
@@ -541,64 +582,13 @@ export const failUnacceptedRun$ = command(
       sql`SELECT run_id AS id, org_id, user_id, model_provider_id, status
         FROM unaccepted_locked_run`,
     );
-    const terminalRunIds = runIdsFrom("unaccepted_terminal_runs");
-    const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
-      upsertLastThreadRunMetaSql({
-        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
-        completedAt,
-      }),
-    );
-    const diagnostics = db.$with("unaccepted_removed_diagnostics").as(
-      db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-    );
-    const accounts = db.$with("unaccepted_removed_accounts").as(
-      db
-        .delete(modelProviderAccounts)
-        .where(unacceptedAccountCleanupCondition())
-        .returning({
-          id: modelProviderAccounts.id,
-          modelProviderId: modelProviderAccounts.modelProviderId,
-        }),
-    );
-    const providers = db
-      .$with("unaccepted_removed_providers")
-      .as(
-        db
-          .delete(modelProviders)
-          .where(unacceptedProviderCleanupCondition())
-          .returning({ id: modelProviders.id }),
-      );
-    const released = db.$with("unaccepted_released_slots").as(
-      db
-        .delete(activeAgentRuns)
-        .where(
-          sqlConditions([
-            sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
-            barrier("unaccepted_last_thread_run_meta"),
-            barrier("unaccepted_removed_diagnostics"),
-            barrier("unaccepted_removed_providers"),
-          ]),
-        )
-        .returning({
-          runId: activeAgentRuns.runId,
-          orgId: activeAgentRuns.orgId,
-        }),
-    );
+    const { ctes, released } = set(buildTerminalCleanupCtes$, {
+      prefix: "unaccepted",
+      completedAt,
+      cleanupAccounts: true,
+    });
     const [row] = await db
-      .with(
-        locked,
-        terminal,
-        lastThreadMeta,
-        diagnostics,
-        accounts,
-        providers,
-        released,
-      )
+      .with(locked, terminal, ...ctes)
       .select({
         ...locked._.selectedFields,
         releasedOrgId: released.orgId,
@@ -694,34 +684,14 @@ export const commitClerkDeletedOwnerRuns$ = command(
     const terminal = db
       .$with("clerk_terminal_runs", {})
       .as(sql`SELECT run_id AS id FROM clerk_stopped_runs`);
-    const terminalRunIds = runIdsFrom("clerk_terminal_runs");
-    const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
-      upsertLastThreadRunMetaSql({
-        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
-        completedAt,
-      }),
-    );
-    // These registrations are transient runtime attachments, not stored
-    // credentials or history. Do not run disconnected account cleanup here.
-    const removedDiagnostics = db.$with("clerk_removed_run_diagnostics").as(
-      db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-    );
-    const released = db.$with("clerk_released_run_slots").as(
-      db
-        .delete(activeAgentRuns)
-        .where(sql`${activeAgentRuns.runId} IN ${terminalRunIds}`)
-        .returning({
-          runId: activeAgentRuns.runId,
-          orgId: activeAgentRuns.orgId,
-        }),
-    );
+    // Transient diagnostic registrations only; do not run disconnected account cleanup.
+    const { ctes, released } = set(buildTerminalCleanupCtes$, {
+      prefix: "clerk",
+      completedAt,
+      cleanupAccounts: false,
+    });
     const runs = await db
-      .with(cancelled, terminal, lastThreadMeta, removedDiagnostics, released)
+      .with(cancelled, terminal, ...ctes)
       .select({
         ...cancelled._.selectedFields,
         releasedOrgId: released.orgId,
@@ -732,39 +702,6 @@ export const commitClerkDeletedOwnerRuns$ = command(
     return publishBulkCancellations(runs, completedAt);
   },
 );
-
-function bannedUserAccountCleanupCondition() {
-  return sql`EXISTS (
-        SELECT 1 FROM banned_terminal_runs
-        WHERE banned_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
-          AND banned_terminal_runs.org_id = ${modelProviderAccounts.orgId}
-          AND banned_terminal_runs.user_id = ${modelProviderAccounts.userId}
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM ${activeAgentRuns}
-        WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
-          AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
-          AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
-          AND ${activeAgentRuns.status} IN ('pending', 'running')
-          AND NOT EXISTS (
-            SELECT 1 FROM banned_terminal_runs
-            WHERE banned_terminal_runs.id = ${activeAgentRuns.runId}
-          )
-      )`;
-}
-
-function bannedUserProviderCleanupCondition() {
-  return sql`${modelProviders.id} IN (
-      SELECT model_provider_id FROM banned_removed_accounts
-    ) AND NOT EXISTS (
-      SELECT 1 FROM ${modelProviderAccounts}
-      WHERE ${eq(modelProviderAccounts.modelProviderId, modelProviders.id)}
-        AND NOT EXISTS (
-          SELECT 1 FROM banned_removed_accounts
-          WHERE banned_removed_accounts.id = ${modelProviderAccounts.id}
-        )
-    )`;
-}
 
 function publishBulkCancellations(
   runs: readonly (ActiveTerminalRun & {
@@ -783,47 +720,6 @@ function publishBulkCancellations(
       return { runId, orgId, userId, runnerGroup, startedAt, releasedOrgId };
     },
   );
-}
-
-function bannedSlotReleaseCondition() {
-  return sqlConditions([
-    sql`${activeAgentRuns.runId} IN ${runIdsFrom(
-      "banned_terminal_runs",
-      sql`started_at IS NULL`,
-    )}`,
-    barrier("banned_last_thread_run_meta"),
-    barrier("banned_removed_diagnostics"),
-    barrier("banned_removed_providers"),
-  ]);
-}
-
-function bannedAccountCleanupWhere() {
-  return and(
-    isNotNull(modelProviderAccounts.disconnectedAt),
-    bannedUserAccountCleanupCondition(),
-    barrier("banned_last_thread_run_meta"),
-    barrier("banned_removed_diagnostics"),
-  );
-}
-
-function bannedRetainedSlotsSql() {
-  return new PgDialect().buildUpdateQuery({
-    table: activeAgentRuns,
-    set: {
-      status: sql.param("cancelled", activeAgentRuns.status),
-      runnerCancellationMode: sql.param(
-        "hard",
-        activeAgentRuns.runnerCancellationMode,
-      ),
-    },
-    from: sql`banned_terminal_runs`,
-    joins: [],
-    where: and(
-      eq(activeAgentRuns.runId, sql`banned_terminal_runs.id`),
-      sql`banned_terminal_runs.started_at IS NOT NULL`,
-    ),
-    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
-  });
 }
 
 // Ban behavior is deliberately separate from account-deletion stop behavior.
@@ -854,59 +750,14 @@ export const cancelClerkBannedUserRuns$ = command(
       sql`SELECT run_id AS id, org_id, user_id, model_provider_id, started_at
         FROM banned_runs`,
     );
-    const terminalRunIds = runIdsFrom("banned_terminal_runs");
-    const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
-      upsertLastThreadRunMetaSql({
-        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
-        completedAt,
-      }),
-    );
-    const removedDiagnostics = db.$with("banned_removed_diagnostics").as(
-      db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-    );
-    const removedAccounts = db.$with("banned_removed_accounts").as(
-      db
-        .delete(modelProviderAccounts)
-        .where(bannedAccountCleanupWhere())
-        .returning({
-          id: modelProviderAccounts.id,
-          modelProviderId: modelProviderAccounts.modelProviderId,
-        }),
-    );
-    const removedProviders = db
-      .$with("banned_removed_providers")
-      .as(
-        db
-          .delete(modelProviders)
-          .where(bannedUserProviderCleanupCondition())
-          .returning({ id: modelProviders.id }),
-      );
-    const retainedSlots = db
-      .$with("banned_retained_slots", {})
-      .as(bannedRetainedSlotsSql());
-    // Subtract winning terminal/deleted rows in-statement so slot release consumes all cleanup.
-    const released = db.$with("banned_released_slots").as(
-      db.delete(activeAgentRuns).where(bannedSlotReleaseCondition()).returning({
-        runId: activeAgentRuns.runId,
-        orgId: activeAgentRuns.orgId,
-      }),
-    );
+    const { ctes, released } = set(buildTerminalCleanupCtes$, {
+      prefix: "banned",
+      completedAt,
+      cleanupAccounts: true,
+      retainStartedMode: "hard",
+    });
     const runs = await db
-      .with(
-        cancelled,
-        terminal,
-        lastThreadMeta,
-        removedDiagnostics,
-        removedAccounts,
-        removedProviders,
-        retainedSlots,
-        released,
-      )
+      .with(cancelled, terminal, ...ctes)
       .select({
         ...cancelled._.selectedFields,
         releasedOrgId: released.orgId,
@@ -956,50 +807,6 @@ function timeoutTerminalRunsSql(
       AND status IN ('pending', 'running')
       AND chat_thread_id IS NOT DISTINCT FROM ${expectedChatThreadId}::uuid
       AND last_heartbeat_at < ${sql.param(cutoff, activeAgentRuns.lastHeartbeatAt)}`;
-}
-
-function timeoutAccountCleanupCondition() {
-  return and(
-    isNotNull(modelProviderAccounts.disconnectedAt),
-    barrier("timeout_removed_diagnostics"),
-    sql`EXISTS (
-      SELECT 1 FROM timeout_terminal_runs
-      WHERE timeout_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
-        AND timeout_terminal_runs.org_id = ${modelProviderAccounts.orgId}
-        AND timeout_terminal_runs.user_id = ${modelProviderAccounts.userId}
-    ) AND NOT EXISTS (
-      SELECT 1 FROM ${activeAgentRuns}
-      WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
-        AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
-        AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
-        AND ${activeAgentRuns.status} IN ('pending', 'running')
-        AND NOT EXISTS (
-          SELECT 1 FROM timeout_terminal_runs
-          WHERE timeout_terminal_runs.id = ${activeAgentRuns.runId}
-        )
-    )`,
-  );
-}
-
-function timeoutProviderCleanupCondition() {
-  return sql`${modelProviders.id} IN (
-    SELECT model_provider_id FROM timeout_removed_accounts
-  ) AND NOT EXISTS (
-    SELECT 1 FROM ${modelProviderAccounts}
-    WHERE ${eq(modelProviderAccounts.modelProviderId, modelProviders.id)}
-      AND NOT EXISTS (
-        SELECT 1 FROM timeout_removed_accounts
-        WHERE timeout_removed_accounts.id = ${modelProviderAccounts.id}
-      )
-  )`;
-}
-
-function timeoutSlotReleaseCondition() {
-  return sqlConditions([
-    sql`${activeAgentRuns.runId} IN ${runIdsFrom("timeout_terminal_runs")}`,
-    barrier("timeout_removed_diagnostics"),
-    barrier("timeout_removed_providers"),
-  ]);
 }
 
 type TimeoutStatementRow = ActiveTerminalRun & {
@@ -1076,42 +883,12 @@ export const commitStaleRunTimeout$ = command(
           id: sql`id`.mapWith(activeAgentRuns.runId).as("id"),
         })
         .as(timeoutTerminalRunsSql(run, expectedChatThreadId, cutoff));
-      const diagnostics = db.$with("timeout_removed_diagnostics").as(
-        db
-          .delete(agentRunConnectorDiagnosticRegistrations)
-          .where(
-            sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${runIdsFrom("timeout_terminal_runs")}`,
-          )
-          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-      );
-      const accounts = db.$with("timeout_removed_accounts").as(
-        db
-          .delete(modelProviderAccounts)
-          .where(timeoutAccountCleanupCondition())
-          .returning({
-            id: modelProviderAccounts.id,
-            modelProviderId: modelProviderAccounts.modelProviderId,
-          }),
-      );
-      const providers = db
-        .$with("timeout_removed_providers")
-        .as(
-          db
-            .delete(modelProviders)
-            .where(timeoutProviderCleanupCondition())
-            .returning({ id: modelProviders.id }),
-        );
-      const released = db.$with("timeout_released_slots").as(
-        db
-          .delete(activeAgentRuns)
-          .where(timeoutSlotReleaseCondition())
-          .returning({
-            runId: activeAgentRuns.runId,
-            orgId: activeAgentRuns.orgId,
-          }),
-      );
+      const { ctes, released } = set(buildTerminalCleanupCtes$, {
+        prefix: "timeout",
+        cleanupAccounts: true,
+      });
       const [row] = await db
-        .with(locked, terminal, diagnostics, accounts, providers, released)
+        .with(locked, terminal, ...ctes)
         .select({
           ...locked._.selectedFields,
           terminalRunId: terminal.id,

@@ -40,10 +40,7 @@ import {
   publishThreadListChangedSafely,
 } from "../external/realtime";
 import { settle } from "../utils";
-import {
-  projectCommittedChatThreadSearch$,
-  publishChatThreadMessageCreated$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
@@ -487,15 +484,8 @@ export const publishCommittedChannelChatThread$ = command(
       await publishThreadListChangedSafely(owner);
     }
     signal.throwIfAborted();
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        { ...owner, threadId: args.chatThreadId },
-        signal,
-      ),
-    );
     await set(
-      publishChatThreadMessageCreated$,
+      publishCommittedChatThreadEvents$,
       { ...owner, threadId: args.chatThreadId },
       signal,
     );

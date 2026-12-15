@@ -1,8 +1,4 @@
-import { waitUntil } from "../context/wait-until";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
@@ -268,19 +264,8 @@ const materializePreparedRunOutputEvents$ = command(
     // Auxiliary failures must not hide a committed event from live clients.
     // Retried receipts dedupe the row and therefore cannot own this wakeup.
     if (thread && insertion?.insertedRowCount) {
-      waitUntil(
-        set(
-          projectCommittedChatThreadSearch$,
-          {
-            userId: thread.userId,
-            orgId: thread.orgId,
-            threadId: thread.chatThreadId,
-          },
-          signal,
-        ),
-      );
       await set(
-        publishChatThreadMessageCreated$,
+        publishCommittedChatThreadEvents$,
         {
           userId: thread.userId,
           orgId: thread.orgId,
