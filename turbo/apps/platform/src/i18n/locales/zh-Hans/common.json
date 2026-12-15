@@ -4907,7 +4907,6 @@
     "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
-    "loadThreadsError": "无法加载全部对话，请重试后再删除。",
     "localFolder": "本地文件夹（可选）",
     "localFolderAccessActive": "已授权访问",
     "localFolderNeedsAccess": "需要授权",
@@ -5844,6 +5843,13 @@
         },
         "sectionTitle": "基本信息"
       },
+      "security": {
+        "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
+        "sectionTitle": "安全",
+        "title": "敏感操作二次验证",
+        "upgrade": "升级到 Team",
+        "upgradeDescription": "升级到 Team 后，可要求成员在执行敏感操作前再次验证身份。"
+      },
       "toasts": {
         "deleted": "工作区已删除",
         "invitationAlreadyAccepted": "对方已接受邀请。",
@@ -6536,6 +6542,13 @@
         "slugTitle": "只能使用小写字母、数字和连字符"
       },
       "notFound": "未找到该工作流。",
+      "overview": {
+        "flow": "流程",
+        "showFewerSteps": "收起",
+        "showMoreSteps": "显示其余 {{remaining}} 步",
+        "tab": "概览",
+        "triggers": "触发"
+      },
       "refineWith": "用{{assistantName}}优化",
       "sectionNavigation": "工作流详情栏目",
       "visibility": {
@@ -6619,7 +6632,6 @@
       "openPrivateCopy": "打开私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共享定义。",
-      "recapVisualization": "可视化",
       "sharedWith": "与 {{workspace}} 共享",
       "usedFor": "用于 /{{name}}"
     }

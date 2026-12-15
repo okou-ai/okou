@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
@@ -35,6 +36,26 @@ export const closeRemotePanel$ = command(({ get, set }) => {
 export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
+
+const requestDesktopPairing$ = command(
+  (
+    { get },
+    connectionId: string,
+    rtcSession: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    return accept(
+      get(apiClient$)(nodeTunnelContract).openDesktop({
+        query: { screen: "native", rtcSession },
+        body: { connectionId },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 403, 404, 409, 503],
+      signal,
+      { showErrorToast: false },
+    );
+  },
+);
 
 export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
@@ -89,18 +110,17 @@ export function createDesktopSignals() {
         if (!connectionId) {
           return;
         }
+        const [verification] = await Promise.allSettled([
+          set(reverify$, signal),
+        ]);
+        signal.throwIfAborted();
+        if (verification.status === "rejected") {
+          update("denied");
+          return;
+        }
         using rtc = prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
-          accept(
-            get(apiClient$)(nodeTunnelContract).openDesktop({
-              query: { screen: "native", rtcSession: rtc?.session },
-              body: { connectionId },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 403, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          ),
+          set(requestDesktopPairing$, connectionId, rtc?.session, signal),
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {

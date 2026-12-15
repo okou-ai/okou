@@ -172,3 +172,12 @@ the initiating page and explain the result.
 - Observe the first, third, and subsequent membership failures with no active
   workspace. Verify background retry while visible and correct empty or
   picker routing on success.
+
+## Sensitive actions
+
+Before granting access or connecting an account, ask the API whether the current
+session needs verification. Only Team workspaces with the policy enabled require
+a challenge after ten minutes. Use a native code dialog for
+Clerk session verification. Identify the code source, offer Cancel and Continue,
+and keep the code in memory only. Cancelling, changing workspace or a failed
+challenge must leave the requested access unchanged. Revocation remains available.

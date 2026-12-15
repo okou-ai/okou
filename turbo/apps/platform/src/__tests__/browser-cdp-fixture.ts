@@ -992,6 +992,9 @@ export function mockBrowserCdp(
     openConnection() {
       socket.open(cdpUrl);
     },
+    receiveMessage(message: string) {
+      socket.receive(cdpUrl, message);
+    },
     failConnection() {
       socket.fail(cdpUrl);
     },

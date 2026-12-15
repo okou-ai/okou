@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -9,8 +10,41 @@ import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+
+/** Each opening has its own identity, even for two links to the same request. */
+internal sealed interface ConversationCardOverlay {
+    sealed class Review : ConversationCardOverlay {
+        var returnFocus = false
+            internal set
+    }
+
+    class Browser(val request: BrowserUserActionRequest) : Review()
+
+    class Form(val request: ElicitationActionRequest) : Review()
+
+    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : Review()
+
+    class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
+
+    class Reset(
+        val request: ConversationWorkspaceRequest.Reset,
+        val account: RecoverySubscriptionsSubscriptionsItem,
+    ) : Review()
+}
+
+/** Shared with authorization because its preparation can finish after another card opens. */
+internal class ConversationCardOverlaySlot {
+    private val mutable = MutableStateFlow<ConversationCardOverlay?>(null)
+    val active = mutable.asStateFlow()
+
+    fun show(target: ConversationCardOverlay) = mutable.compareAndSet(null, target)
+
+    fun close(target: ConversationCardOverlay) = mutable.compareAndSet(target, null)
+}
 
 internal data class ConversationActionCardStores(
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
@@ -84,14 +118,53 @@ private constructor(
         elicitationActions?.onChatChanges(changes)
     }
 
-    internal fun dismissHostOverlays() {
+    private val overlays =
+        connectorConversation?.overlayAuthorization?.overlays
+            ?: mailDrafts?.overlayAuthorization?.overlays
+            ?: ConversationCardOverlaySlot()
+    internal val overlay = overlays.active
+    private var conversationId: String? = null
+
+    internal fun showOverlay(target: ConversationCardOverlay.Review): Boolean {
+        if (!overlays.show(target)) return false
+        val opened =
+            when (target) {
+                is ConversationCardOverlay.Browser ->
+                    browserUserActions?.open(target.request) == true
+                is ConversationCardOverlay.Form -> elicitationActions?.open(target.request) == true
+                is ConversationCardOverlay.Banking -> bankingActions != null
+                is ConversationCardOverlay.Permissions -> connectorConversation != null
+                is ConversationCardOverlay.Reset -> codexResets != null
+            }
+        if (!opened) overlays.close(target)
+        return opened
+    }
+
+    internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
+        if (overlay.value !== target) return false
+        target.returnFocus = true
+        return overlays.close(target)
+    }
+
+    internal fun onConversationChanged(id: String?) {
+        if (conversationId != null && conversationId != id) dismissOverlays()
+        conversationId = id
+    }
+
+    internal fun dismissOverlays() {
         connectorConversation?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
-        browserUserActions?.dismissEditorForNavigation()
-        elicitationActions?.dismissEditorForNavigation()
+        val target = overlay.value ?: return
+        when (target) {
+            is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
+            is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
+            else -> Unit
+        }
+        overlays.close(target)
     }
 
     override fun onCleared() {
+        overlay.value?.let(overlays::close)
         browserUserActions?.clear()
         elicitationActions?.clear()
     }

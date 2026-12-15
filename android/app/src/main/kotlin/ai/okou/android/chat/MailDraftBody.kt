@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.LocalFileState
@@ -450,7 +449,10 @@ internal fun MailPartPreview(
         else localFilePreviewKind(resolvedType, part.filename, size)
     val preview by
         key(model, id, part, revision) {
-            produceState<LocalFileState>(LocalFileState.Loading) {
+            produceState<LocalFileState>(
+                if (tooLarge || part.partId == null) LocalFileState.Unavailable
+                else LocalFileState.Loading,
+            ) {
                 val partId = part.partId
                 if (tooLarge || partId == null) {
                     value = LocalFileState.Unavailable
@@ -475,7 +477,6 @@ internal fun MailPartPreview(
                 }
             }
         }
-    val readyFile = (preview as? LocalFileState.Ready)?.file
     if (previewKind != null) {
         LocalFileViewer(
             item =
@@ -490,27 +491,15 @@ internal fun MailPartPreview(
             listPaneWidth = null,
             onBack = close,
         )
-    } else if (readyFile != null) {
+    } else {
         ChatAttachmentFilePreview(
-            part.filename,
-            resolvedType,
-            part.size,
-            readyFile,
-            cached = true,
+            filename = part.filename,
+            contentType = resolvedType,
+            size = size,
+            file = preview,
+            tooLarge = tooLarge,
+            loadingKey = part.partId ?: id,
             close = close,
         )
-    } else {
-        SettingsSheet(
-            title = part.filename,
-            onDismiss = close,
-            fullScreenInShortWindow = true,
-        ) {
-            when {
-                tooLarge -> Text(stringResource(R.string.chat_attachment_too_large))
-                preview is LocalFileState.Unavailable ->
-                    Text(stringResource(R.string.chat_attachment_preview_unavailable))
-                else -> ConversationActionSkeleton(part.partId ?: id, "mail-part-skeleton")
-            }
-        }
     }
 }

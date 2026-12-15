@@ -4995,7 +4995,6 @@
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
     "localFolderNeedsAccess": "Requiere acceso",
@@ -5940,6 +5939,13 @@
         },
         "sectionTitle": "Perfil"
       },
+      "security": {
+        "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "sectionTitle": "Seguridad",
+        "title": "Verificación para acciones sensibles",
+        "upgrade": "Mejorar a Team",
+        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+      },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
         "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",
@@ -6639,6 +6645,13 @@
         "slugTitle": "Usa solo letras minúsculas, números y guiones"
       },
       "notFound": "Flujo de trabajo no encontrado.",
+      "overview": {
+        "flow": "Flujo",
+        "showFewerSteps": "Ver menos",
+        "showMoreSteps": "Ver {{remaining}} más",
+        "tab": "Resumen",
+        "triggers": "Eventos"
+      },
       "refineWith": "Refinar con {{assistantName}}",
       "sectionNavigation": "Sección de detalles del flujo de trabajo",
       "visibility": {
@@ -6722,7 +6735,6 @@
       "openPrivateCopy": "Abrir copia privada",
       "overridden": "Sustituido para ti",
       "overrideHelp": "/{{name}} usa tu copia privada. Estás viendo la definición compartida.",
-      "recapVisualization": "Visualización",
       "sharedWith": "Compartido con {{workspace}}",
       "usedFor": "Se usa para /{{name}}"
     }

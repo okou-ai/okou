@@ -10,11 +10,12 @@ import pytest
 
 import jsonl_writer
 import logging_utils
+from tests.jsonl_log_helpers import wait_for_jsonl_writes
 
 
 def _write_and_flush(path: Path, record_id: str) -> None:
     logging_utils.log_network_entry(str(path), {"id": record_id})
-    assert logging_utils.flush_log_path(str(path), timeout=2)
+    assert wait_for_jsonl_writes(path, timeout=2)
 
 
 def _record_ids(path: Path) -> list[str]:
@@ -71,7 +72,7 @@ def test_partial_batch_failure_preserves_recovered_records(
         finally:
             release_gate.set()
 
-        assert logging_utils.flush_log_path(str(path), timeout=2)
+        assert wait_for_jsonl_writes(path, timeout=2)
 
     assert calls == 3
     log.warn.assert_called_once()

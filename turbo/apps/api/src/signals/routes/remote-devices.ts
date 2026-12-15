@@ -1,4 +1,8 @@
 import {
+  reverificationDenied$,
+  verificationRequired,
+} from "../auth/reverification";
+import {
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -291,13 +295,21 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  const restrictAudience =
+    body.data.scope !== "private" &&
+    (await get(reverificationDenied$)) !== null;
+  signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
     owner,
     deviceId,
-    body.data,
+    { access: body.data, restrictAudience },
     signal,
   );
+  signal.throwIfAborted();
+  if (outcome === "verificationRequired") {
+    return verificationRequired;
+  }
   if (outcome === "missing") {
     return missing;
   }
@@ -371,6 +383,13 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  if (body.data.action === "allow" || body.data.action === "approve") {
+    const denied = await get(reverificationDenied$);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+  }
   const result = await set(
     applyServiceChange$,
     owner,
@@ -442,6 +461,13 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
+  }
+  if (body.data.mode !== "denied") {
+    const denied = await get(reverificationDenied$);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
   }
   const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
   signal.throwIfAborted();
@@ -710,6 +736,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.approveConnection,
-    handler: authRoute(ownerAuth, approve$),
+    handler: authRoute({ ...ownerAuth, reverify: true }, approve$),
   },
 ];

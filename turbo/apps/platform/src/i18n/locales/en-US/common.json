@@ -4936,7 +4936,6 @@
     "folderAlreadyLinked": "This folder is already linked to \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Local folder (optional)",
     "localFolderAccessActive": "Access active",
     "localFolderNeedsAccess": "Needs access",
@@ -5874,6 +5873,13 @@
         },
         "sectionTitle": "Profile"
       },
+      "security": {
+        "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "sectionTitle": "Security",
+        "title": "Require verification for sensitive actions",
+        "upgrade": "Upgrade to Team",
+        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+      },
       "toasts": {
         "deleted": "Workspace deleted",
         "invitationAlreadyAccepted": "This invitation has already been accepted.",
@@ -6567,6 +6573,13 @@
         "slugTitle": "Use lowercase letters, numbers, and hyphens only"
       },
       "notFound": "Workflow not found.",
+      "overview": {
+        "flow": "Flow",
+        "showFewerSteps": "Show less",
+        "showMoreSteps": "Show {{remaining}} more",
+        "tab": "Overview",
+        "triggers": "Triggers"
+      },
       "refineWith": "Refine with {{assistantName}}",
       "sectionNavigation": "Workflow details section",
       "visibility": {
@@ -6650,7 +6663,6 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
-      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }

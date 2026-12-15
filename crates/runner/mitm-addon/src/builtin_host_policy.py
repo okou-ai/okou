@@ -60,8 +60,7 @@ class BuiltinHostPolicyError(ValueError):
 class BuiltinRuntimeHostPolicyError(ValueError):
     """Reject ordinary credential injection for the current request destination.
 
-    ``reason`` is propagated to the proxy log and public denial response. Request dispatch may also
-    construct this exception for failures detected before the destination validator runs.
+    ``reason`` is propagated to the proxy log and public denial response.
     """
 
     def __init__(self, *, reason: str, message: str) -> None:
@@ -96,19 +95,6 @@ class CompiledBuiltinHostPolicy:
     """
 
     _policy: _ConfiguredHostPolicy
-
-
-def _compiled_host_policy_value(
-    *,
-    firewall_name: str,
-    compiled: CompiledBuiltinHostPolicy,
-) -> _ConfiguredHostPolicy:
-    policy = compiled._policy
-    if isinstance(policy, (_ProviderOwnedHostPolicy, _PublicDestinationHostPolicy)):
-        return policy
-    raise BuiltinHostPolicyError(
-        f'builtin firewall "{firewall_name}" runtime host policy state is invalid'
-    )
 
 
 def validate_credentialed_builtin_base(
@@ -170,8 +156,9 @@ def validate_credentialed_builtin_request_destination(
     """Validate the current destination before ordinary upstream credential injection.
 
     The narrower credential gate covers header, query, and AWS SigV4 injection. If it is inactive,
-    return without inspecting the policy or destination. ``host_policy`` may be raw policy state or
-    the ``CompiledBuiltinHostPolicy`` owned by the same resolved registry snapshot.
+    return without inspecting the policy or destination. Otherwise require the
+    ``CompiledBuiltinHostPolicy`` owned by the same resolved registry snapshot. Dispatch skips
+    this check for entries without a runtime marker.
 
     ``providerOwned`` validates the trusted request host and port. ``publicDestination`` rejects a
     non-public trusted-host IP literal and, when ``upstream_endpoint`` is supplied, a non-public
@@ -180,35 +167,37 @@ def validate_credentialed_builtin_request_destination(
 
     Successful and gated calls return ``None``. Rejections raise ``BuiltinRuntimeHostPolicyError``
     with one of these validator-owned public reasons: ``invalid_host_policy``,
-    ``provider_host_not_allowed``, ``provider_non_default_port``,
+    ``trusted_authority_unavailable``, ``provider_host_not_allowed``, ``provider_non_default_port``,
     ``public_host_non_public_ip``, or ``public_endpoint_non_public_ip``.
     """
     if not auth_config_injects_ordinary_upstream_credentials(auth_config):
         return
-    try:
-        if isinstance(host_policy, CompiledBuiltinHostPolicy):
-            parsed_host_policy = _compiled_host_policy_value(
-                firewall_name=firewall_name,
-                compiled=host_policy,
-            )
-        else:
-            parsed_host_policy = _parse_host_policy(
-                firewall_name=firewall_name,
-                host_policy=host_policy,
-            )
-        _validate_builtin_runtime_host_policy(
-            firewall_name=firewall_name,
-            trusted_host=trusted_host,
-            trusted_port=trusted_port,
-            host_policy=parsed_host_policy,
-            upstream_endpoint=upstream_endpoint,
-        )
-    except BuiltinHostPolicyError as e:
+    if not isinstance(host_policy, CompiledBuiltinHostPolicy) or not isinstance(
+        host_policy._policy, _ConfiguredHostPolicy
+    ):
         raise _runtime_host_policy_error(
             reason="invalid_host_policy",
             firewall_name=firewall_name,
-            message=str(e),
-        ) from e
+            message="runtime host policy state is invalid",
+        )
+    if not trusted_host:
+        raise BuiltinRuntimeHostPolicyError(
+            reason="trusted_authority_unavailable",
+            message="trusted request authority is unavailable",
+        )
+    if isinstance(host_policy._policy, _ProviderOwnedHostPolicy):
+        _validate_provider_owned_runtime_host_policy(
+            firewall_name=firewall_name,
+            trusted_host=trusted_host,
+            trusted_port=trusted_port,
+            policy=host_policy._policy,
+        )
+        return
+    _validate_public_destination_runtime_host_policy(
+        firewall_name=firewall_name,
+        trusted_host=trusted_host,
+        upstream_endpoint=upstream_endpoint,
+    )
 
 
 def _invalid_resolved_base_url(firewall_name: str) -> BuiltinHostPolicyError:
@@ -561,31 +550,6 @@ def _validate_public_destination_runtime_host_policy(
             firewall_name=firewall_name,
             message=f'host policy does not allow non-public upstream IP "{endpoint_host}"',
         )
-
-
-def _validate_builtin_runtime_host_policy(
-    *,
-    firewall_name: str,
-    trusted_host: str,
-    trusted_port: int,
-    host_policy: _ParsedHostPolicy,
-    upstream_endpoint: tuple[str, int] | None,
-) -> None:
-    if host_policy is None:
-        return
-    if isinstance(host_policy, _ProviderOwnedHostPolicy):
-        _validate_provider_owned_runtime_host_policy(
-            firewall_name=firewall_name,
-            trusted_host=trusted_host,
-            trusted_port=trusted_port,
-            policy=host_policy,
-        )
-        return
-    _validate_public_destination_runtime_host_policy(
-        firewall_name=firewall_name,
-        trusted_host=trusted_host,
-        upstream_endpoint=upstream_endpoint,
-    )
 
 
 def _validate_builtin_base_host_policy(

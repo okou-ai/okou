@@ -4938,7 +4938,6 @@
     "folderAlreadyLinked": "Dieser Ordner ist bereits mit „{{name}}“ verknüpft.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Pfad ausblenden",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Lokaler Ordner (optional)",
     "localFolderAccessActive": "Zugriff aktiv",
     "localFolderNeedsAccess": "Zugriff erforderlich",
@@ -5876,6 +5875,13 @@
         },
         "sectionTitle": "Profil"
       },
+      "security": {
+        "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "sectionTitle": "Sicherheit",
+        "title": "Identität bei sensiblen Aktionen prüfen",
+        "upgrade": "Auf Team upgraden",
+        "upgradeDescription": "Mit Team können Sie die Identitätsprüfung für sensible Aktionen verpflichtend machen."
+      },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",
         "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",
@@ -6569,6 +6575,13 @@
         "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche"
       },
       "notFound": "Workflow nicht gefunden.",
+      "overview": {
+        "flow": "Ablauf",
+        "showFewerSteps": "Weniger anzeigen",
+        "showMoreSteps": "{{remaining}} weitere anzeigen",
+        "tab": "Übersicht",
+        "triggers": "Trigger"
+      },
       "refineWith": "Verfeinern mit {{assistantName}}",
       "sectionNavigation": "Bereich der Workflow-Details",
       "visibility": {
@@ -6652,7 +6665,6 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
-      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

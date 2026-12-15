@@ -1,3 +1,4 @@
+import { reverify$ } from "../reverification.ts";
 import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
 import type {
@@ -161,6 +162,7 @@ function createBankingMutationSignals(
       signal: AbortSignal,
     ): Promise<BankingWorkspaceStatus> => {
       const client = get(apiClient$)(bankingWorkspaceContract);
+      await set(reverify$, signal);
       const result = await accept(
         client.saveGrant({
           body: {

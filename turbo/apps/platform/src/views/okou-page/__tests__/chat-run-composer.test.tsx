@@ -74,9 +74,14 @@ test("chat-run-composer-004 submits the full launch board with the Auto message"
       ],
     });
   });
-  const file = new File([new Uint8Array(12_000_000)], "launch-board.png", {
-    type: "image/png",
-  });
+  // Keep the Auto attachment above the 5 MiB multipart request threshold.
+  const file = new File(
+    [new Uint8Array(5 * 1024 * 1024 + 1)],
+    "launch-board.png",
+    {
+      type: "image/png",
+    },
+  );
   const id = "bc4927e2-aee5-4ade-b740-774594fbcc69";
   context.mocks.upload.success({
     id,

@@ -236,6 +236,7 @@ const internalWorkflowAutomationCreateDialog$ = state<{
 const internalCreatedWorkflowWebhookAutomation$ =
   state<WorkflowWebhookAutomationSummary | null>(null);
 const internalWorkflowAutomationPickerOpen$ = state(false);
+const internalWorkflowRecapStepsExpanded$ = state(false);
 type WorkflowWebhookUpgradeDialogSource =
   | { readonly action: "create"; readonly workflowId: string }
   | { readonly action: "enable"; readonly automationId: string }
@@ -445,7 +446,18 @@ export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(internalWorkflowAutomationCreateDialog$, null);
   set(internalCreatedWorkflowWebhookAutomation$, null);
   set(internalAutomationFormDraft$, defaultWorkflowAutomationFormDraft());
+  set(internalWorkflowRecapStepsExpanded$, false);
 });
+
+export const workflowRecapStepsExpanded$ = computed((get) => {
+  return get(internalWorkflowRecapStepsExpanded$);
+});
+
+export const setWorkflowRecapStepsExpanded$ = command(
+  ({ set }, expanded: boolean) => {
+    set(internalWorkflowRecapStepsExpanded$, expanded);
+  },
+);
 
 export const workflowDetailActiveTab$ = computed((get) => {
   const route = get(activeRoute$);

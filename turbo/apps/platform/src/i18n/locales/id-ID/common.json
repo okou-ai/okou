@@ -4907,7 +4907,6 @@
     "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Folder lokal (opsional)",
     "localFolderAccessActive": "Akses aktif",
     "localFolderNeedsAccess": "Perlu akses",
@@ -5844,6 +5843,13 @@
         },
         "sectionTitle": "Profil"
       },
+      "security": {
+        "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "sectionTitle": "Keamanan",
+        "title": "Verifikasi untuk tindakan sensitif",
+        "upgrade": "Tingkatkan ke Team",
+        "upgradeDescription": "Tingkatkan ke Team untuk mewajibkan verifikasi identitas pada tindakan sensitif."
+      },
       "toasts": {
         "deleted": "Ruang kerja dihapus",
         "invitationAlreadyAccepted": "Undangan ini sudah diterima.",
@@ -6536,6 +6542,13 @@
         "slugTitle": "Gunakan hanya huruf kecil, angka, dan tanda hubung"
       },
       "notFound": "Alur kerja tidak ditemukan.",
+      "overview": {
+        "flow": "Alur",
+        "showFewerSteps": "Tampilkan lebih sedikit",
+        "showMoreSteps": "Tampilkan {{remaining}} lagi",
+        "tab": "Ringkasan",
+        "triggers": "Pemicu"
+      },
       "refineWith": "Perhalus dengan {{assistantName}}",
       "sectionNavigation": "Bagian detail alur kerja",
       "visibility": {
@@ -6619,7 +6632,6 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
-      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   BookOpenCheck,
@@ -281,11 +281,18 @@ function CapabilityTabs({
  * in Dark, where the ink is light.
  */
 export function CapabilityTray(props: CapabilityTrayProps) {
-  const switches = useLastResolved(featureSwitches$);
-  return switches?.[FeatureSwitchKey.ComposerTrayCategories] ? (
+  const switches = useLastLoadable(featureSwitches$);
+  // Mount one tray so the first interaction cannot target a discarded panel.
+  if (switches.state === "loading") {
+    return null;
+  }
+  return switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.ComposerTrayCategories] ? (
     <KindTabsTray
       {...props}
-      websiteCategories={switches[FeatureSwitchKey.ComposerWebsiteCategories]}
+      websiteCategories={
+        switches.data[FeatureSwitchKey.ComposerWebsiteCategories]
+      }
     />
   ) : (
     <CapabilityTabsTray {...props} />

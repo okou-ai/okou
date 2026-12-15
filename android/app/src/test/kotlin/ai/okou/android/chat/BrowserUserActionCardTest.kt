@@ -89,7 +89,8 @@ class BrowserUserActionCardTest {
                             ),
                         ),
                 )
-            render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+            val visible = mutableStateOf(true)
+            render(api) { if (visible.value) BrowserUserActionCard(browserInputRequest) }
             compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
             compose.onNodeWithText("Enter input").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
@@ -101,8 +102,11 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.onNode(hasSetTextAction()).performTextInput("fixture password")
+            compose.runOnIdle { visible.value = false }
+            compose.onNode(hasTestTag("browser-user-action-card")).assertDoesNotExist()
             compose.onNodeWithContentDescription("Show password").performClick()
             compose.onNodeWithContentDescription("Hide password").assertIsDisplayed()
+            compose.runOnIdle { visible.value = true }
             compose.onNodeWithText("Cancel").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
             compose.onNodeWithText("Enter input").performClick()
@@ -144,7 +148,7 @@ class BrowserUserActionCardTest {
                                 it.copy(checked = false)
                             },
                 )
-            render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+            render(api) { BrowserUserActionCard(browserInputRequest) }
             compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
             compose.onNodeWithText("Enter input").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Display name (required)"), 5_000)
@@ -234,7 +238,7 @@ class BrowserUserActionCardTest {
                                 },
                             ),
                     )
-                render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+                render(api) { BrowserUserActionCard(browserInputRequest) }
                 compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
                 compose.onNodeWithText("Enter input").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Current plan"), 5_000)
@@ -344,7 +348,7 @@ class BrowserUserActionCardTest {
                 jsonResponse(Json.encodeToString(api.response))
             }
             try {
-                render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+                render(api) { BrowserUserActionCard(browserInputRequest) }
                 compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
                 compose.onNodeWithText("Enter input").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Standard plan"), 5_000)
@@ -408,7 +412,7 @@ class BrowserUserActionCardTest {
                     }
                     settled.countDown()
                 }
-                BrowserUserActionCard(browserInputRequest, "card")
+                BrowserUserActionCard(browserInputRequest)
             }
             try {
                 compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
@@ -455,7 +459,7 @@ class BrowserUserActionCardTest {
             }
             val history = MutableStateFlow(ConversationUiState())
             render(api, history = history) {
-                BrowserUserActionCard(browserInputRequest, "card")
+                BrowserUserActionCard(browserInputRequest)
             }
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
             compose.onNodeWithText("Check status").assertIsDisplayed()
@@ -489,7 +493,7 @@ class BrowserUserActionCardTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         BrowserUserActionFixture().use { api ->
             api.readFailure = MockResponse().setResponseCode(422)
-            render(api, changes) { BrowserUserActionCard(browserInputRequest, "card") }
+            render(api, changes) { BrowserUserActionCard(browserInputRequest) }
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Enter input").assertDoesNotExist()
@@ -557,7 +561,7 @@ class BrowserUserActionCardTest {
             }
 
             api.readFailure = MockResponse().setResponseCode(422)
-            render(api, changes) { BrowserUserActionCard(browserInputRequest, "card") }
+            render(api, changes) { BrowserUserActionCard(browserInputRequest) }
             verify("Couldn’t check this request.") { it.onSurfaceVariant }
 
             api.readFailure = null
@@ -585,7 +589,7 @@ class BrowserUserActionCardTest {
     fun sheetStatusColorsDistinguishReadFailuresFromValidationAndFileRejections() {
         BrowserUserActionFixture().use { api ->
             val action = browserInputResponse()
-            val editor = BrowserActionEditor("card", BrowserInputForm(action))
+            val editor = BrowserActionEditor(BrowserInputForm(action))
             val entry = mutableStateOf(BrowserActionEntry(browserInputRequest, action, editor))
             render(api) {
                 BrowserUserActionSheet(
@@ -680,10 +684,10 @@ class BrowserUserActionCardTest {
                     }
                 }
             OkouTheme(dark = dark.value) {
-                CompositionLocalProvider(
-                    LocalConversationActionCards provides cards,
-                    content = content,
-                )
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
             }
         }
     }

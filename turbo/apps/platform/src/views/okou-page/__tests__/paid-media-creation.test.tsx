@@ -9,6 +9,8 @@ import {
   sendComposerMessage,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
 const context = testContext();
 function preferences(beforeSave?: () => Promise<void>) {
   let disabled = true;
@@ -33,13 +35,14 @@ test("paid-media-creation-004 the disabled image category leaves Website templat
     context,
     path: "/",
   });
-  click(await findFastControl("button", "Image"));
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(within(types).getByText("Image", { selector: '[role="tab"]' }));
   await screen.findByText("Image generation is off for you");
   expect(
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  click(await within(types).findByText("Website"));
+  click(within(types).getByText("Website", { selector: '[role="tab"]' }));
   const shelf = await screen.findByRole("group", { name: "Website templates" });
   expect(screen.queryByText("Image generation is off for you")).toBeNull();
   await expect(

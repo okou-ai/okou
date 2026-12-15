@@ -16,10 +16,12 @@ final class NotificationWorkspaceCache {
       return nil
     }
     if let preparedWorkspace, preparedWorkspace.scopeID == scopeID { return preparedWorkspace }
+    let verification = SessionReverification()
     let client = APIClient(
       baseURL: configuration.apiURL, clientVersion: configuration.appVersion, session: session,
       member: WorkspaceMemberID(userID: userID, workspaceID: workspaceID),
       distribution: { await InstallationDistribution.shared.current() },
+      reverify: { try await verification.verify(authentication, scope: scopeID) },
       bearerToken: {
         try await authentication.accessToken(workspaceID: workspaceID, scopeID: scopeID)
       }

@@ -298,7 +298,8 @@ describe("POST /api/skill-import/sessions", () => {
 
   it("skill-import.bdd-003 issues an upload session for the workspace member", async () => {
     const member = newMember();
-    const before = now();
+    const issuedAt = Date.parse("2026-01-01T12:00:00Z");
+    mockNow(issuedAt);
     const session = await openSession(member);
 
     expect(session.uploadUrl).toBe(
@@ -313,9 +314,7 @@ describe("POST /api/skill-import/sessions", () => {
       maxTotalFileBytes: 1024 * 1024,
       maxRequestBytes: 2 * 1024 * 1024,
     });
-    const remaining = Date.parse(session.expiresAt) - before;
-    expect(remaining).toBeGreaterThan(23 * 60 * 60 * 1000);
-    expect(remaining).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(Date.parse(session.expiresAt) - issuedAt).toBe(24 * 60 * 60 * 1000);
   });
 });
 

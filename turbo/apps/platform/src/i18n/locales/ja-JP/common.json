@@ -4907,7 +4907,6 @@
     "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "ローカルフォルダ（任意）",
     "localFolderAccessActive": "アクセス有効",
     "localFolderNeedsAccess": "アクセス許可が必要",
@@ -5844,6 +5843,13 @@
         },
         "sectionTitle": "プロフィール"
       },
+      "security": {
+        "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "sectionTitle": "セキュリティ",
+        "title": "重要な操作で再認証を求める",
+        "upgrade": "Team にアップグレード",
+        "upgradeDescription": "Team にアップグレードすると、重要な操作で再認証を必須にできます。"
+      },
       "toasts": {
         "deleted": "ワークスペースが削除されました",
         "invitationAlreadyAccepted": "この招待はすでに承諾されています。",
@@ -6536,6 +6542,13 @@
         "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
       "notFound": "ワークフローが見つかりません。",
+      "overview": {
+        "flow": "フロー",
+        "showFewerSteps": "折りたたむ",
+        "showMoreSteps": "残り {{remaining}} ステップを表示",
+        "tab": "概要",
+        "triggers": "トリガー"
+      },
       "refineWith": "{{assistantName}} で絞り込む",
       "sectionNavigation": "ワークフロー詳細セクション",
       "visibility": {
@@ -6619,7 +6632,6 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
-      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

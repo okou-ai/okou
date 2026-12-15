@@ -4907,7 +4907,6 @@
     "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "로컬 폴더(선택 사항)",
     "localFolderAccessActive": "액세스 활성",
     "localFolderNeedsAccess": "액세스 필요",
@@ -5844,6 +5843,13 @@
         },
         "sectionTitle": "프로필"
       },
+      "security": {
+        "description": "마지막 인증 후 10분이 지나면 액세스를 허용하거나 터미널 또는 원격 데스크톱을 열기 전에 다시 인증해야 합니다.",
+        "sectionTitle": "보안",
+        "title": "민감한 작업 시 재인증 요구",
+        "upgrade": "Team으로 업그레이드",
+        "upgradeDescription": "Team으로 업그레이드하면 민감한 작업에 본인 인증을 요구할 수 있습니다."
+      },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
         "invitationAlreadyAccepted": "이미 수락한 초대입니다.",
@@ -6536,6 +6542,13 @@
         "slugTitle": "소문자, 숫자, 하이픈만 사용하세요"
       },
       "notFound": "워크플로를 찾을 수 없습니다.",
+      "overview": {
+        "flow": "흐름",
+        "showFewerSteps": "접기",
+        "showMoreSteps": "나머지 {{remaining}}단계 보기",
+        "tab": "개요",
+        "triggers": "트리거"
+      },
       "refineWith": "{{assistantName}}와 함께 다듬기",
       "sectionNavigation": "워크플로 상세 섹션",
       "visibility": {
@@ -6619,7 +6632,6 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
-      "recapVisualization": "시각화",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }

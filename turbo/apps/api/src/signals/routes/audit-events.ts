@@ -102,6 +102,19 @@ function permissionBatch(db: ReadonlyDb) {
 
 /** Apply the write policy to historical rows before limiting or paginating. */
 function memberHistoryFilter() {
+  return or(
+    and(
+      eq(auditEvents.type, "remote_device"),
+      eq(auditEvents.action, "connection.accessed"),
+      eq(auditEvents.actorType, "user"),
+      isNull(auditEvents.runId),
+      sql`${auditEvents.details}->>'operation' IN ('terminal', 'remote_desktop')`,
+    ),
+    successfulChanges(),
+  );
+}
+
+function successfulChanges() {
   return and(
     eq(auditEvents.outcome, "success"),
     or(

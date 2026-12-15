@@ -82,8 +82,8 @@ async function selectPresentation() {
 
 async function openChart() {
   await clickComposerAddMenuItem("Create");
-  const types = screen.getByRole("radiogroup", { name: "Create" });
-  const chart = queryAllByRoleFast("radio", types).find((candidate) => {
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  const chart = queryAllByRoleFast("tab", types).find((candidate) => {
     return candidate.textContent?.trim() === "Chart";
   });
   if (!chart) {

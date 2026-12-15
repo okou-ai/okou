@@ -851,6 +851,7 @@ export async function retryClerkRead<T>(
 
 /** Session identity as the API models it, independent of Clerk's auth object. */
 export interface ClerkSessionIdentity {
+  readonly recentlyVerified: boolean;
   readonly userId: string;
   readonly sessionId: string | null;
   readonly orgId: string | null;
@@ -1079,6 +1080,7 @@ export async function authenticateClerkSession(
 
   return {
     identity: {
+      recentlyVerified: auth.has?.({ reverification: "strict" }) === true,
       userId,
       sessionId:
         typeof auth.sessionId === "string" && auth.sessionId.length > 0

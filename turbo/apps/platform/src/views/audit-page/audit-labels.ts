@@ -243,6 +243,18 @@ export function auditFilterActionLabel(action: AuditAction): string {
 }
 
 export function auditEventHeading(event: AuditEvent): string {
+  if (event.action === "connection.accessed") {
+    if (event.details.operation === "terminal") {
+      return i18n.t(($) => {
+        return $.webTerminal.title;
+      });
+    }
+    if (event.details.operation === "remote_desktop") {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.desktop;
+      });
+    }
+  }
   if (event.action === "request.completed") {
     if (event.outcome === "denied") {
       return i18n.t(($) => {

@@ -50,7 +50,6 @@ private enum class BrowserActionWrite(val settled: ActionState) {
 }
 
 internal data class BrowserActionEditor(
-    val source: String,
     val form: BrowserInputForm? = null,
     val problem: BrowserEditorProblem? = null,
 )
@@ -114,17 +113,15 @@ internal constructor(
     private val history: StateFlow<ConversationUiState>? = null,
 ) {
     private val continuation = ChatActionContinuation(composer, history)
-    private val mounted = VisibleConversationCards<BrowserUserActionRequest>()
-    private val visible = VisibleConversationCards<BrowserUserActionRequest>()
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
-    private val jobs = ConversationCardTracker<String>(scope)
+    private val jobs = ConversationCardTracker<BrowserUserActionRequest>(scope)
     private val invalidated = mutableMapOf<String, Boolean>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private var retired = false
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || (!changes.resync && changes.browserUserActionThreads.isEmpty())) return
-        for (request in visible.keys) {
+        for (request in jobs.visibleKeys) {
             if (changes.resync || request.threadId in changes.browserUserActionThreads) {
                 refresh(request)
             }
@@ -171,56 +168,29 @@ internal constructor(
         )
     }
 
-    internal fun mount(request: BrowserUserActionRequest) {
-        mounted.enter(request)
-    }
-
-    internal fun unmount(request: BrowserUserActionRequest, source: String, recreating: Boolean) {
-        mounted.leave(request)
-        if (!recreating && current(request)?.editor?.source == source) {
-            closeEditor(request)
-        } else {
-            prune(request)
-        }
-    }
-
     internal fun activate(request: BrowserUserActionRequest) {
-        if (visible.enter(request)) refresh(request)
+        if (jobs.activate(request)) refresh(request)
     }
 
     internal fun deactivate(request: BrowserUserActionRequest) {
-        visible.leave(request)
-        if (
-            request !in visible.keys &&
-                current(request)?.operation == BrowserActionOperation.Reading
-        ) {
-            jobs.cancel(request.token)
+        if (!jobs.deactivate(request)) return
+        if (current(request)?.operation == BrowserActionOperation.Reading) {
+            jobs.cancel(request)
             invalidated.remove(request.token)
             update(request) { it.copy(operation = null) }
-            prune(request)
         }
+        prune(request)
     }
 
     internal fun check(request: BrowserUserActionRequest) {
         refresh(request, explicit = true)
     }
 
-    internal fun open(request: BrowserUserActionRequest, source: String) {
-        if (current(request)?.canStart != true) return
-        if (
-            entries.value.values.any {
-                it.editor != null &&
-                    (it.operation == BrowserActionOperation.Uploading ||
-                        it.operation == BrowserActionOperation.Applying)
-            }
-        )
-            return
-        // A URL can appear twice; only the card which opened the editor presents it.
-        for (entry in entries.value.values) {
-            if (entry.editor != null) dismiss(entry.request)
-        }
-        update(request) { it.copy(editor = BrowserActionEditor(source), problem = null) }
+    internal fun open(request: BrowserUserActionRequest): Boolean {
+        if (current(request)?.canStart != true) return false
+        update(request) { it.copy(editor = BrowserActionEditor(), problem = null) }
         preflight(request)
+        return true
     }
 
     internal fun dismiss(request: BrowserUserActionRequest) {
@@ -233,12 +203,7 @@ internal constructor(
         closeEditor(request)
     }
 
-    internal fun dismissEditorForNavigation() {
-        val active = entries.value.values.firstOrNull { it.editor != null } ?: return
-        closeEditor(active.request)
-    }
-
-    private fun closeEditor(request: BrowserUserActionRequest) {
+    internal fun closeEditor(request: BrowserUserActionRequest) {
         returnedFiles.remove(request.token)
         val cancelled = cancelEditorJob(request)
         update(request) {
@@ -411,15 +376,16 @@ internal constructor(
         change: (BrowserActionEditor) -> BrowserActionEditor,
     ) = update(request) { entry -> entry.copy(editor = entry.editor?.let(change)) }
 
+    private fun BrowserActionEntry.inUse() =
+        jobs.isVisible(request) || jobs.hasJob(request) || editor != null
+
     private fun prune(request: BrowserUserActionRequest) {
-        if (
-            request !in mounted.keys &&
-                !jobs.hasJob(request.token) &&
-                current(request)?.editor == null &&
-                current(request) != null
-        ) {
-            entries.value = entries.value - request.token
-        }
+        val entry = current(request) ?: return
+        if (entry.inUse()) return
+        val evicted =
+            jobs.keyToEvict(request, retain = entry.action != null || entry.terminalProblem)
+                ?: return
+        entries.value = entries.value - evicted.token
     }
 
     private fun markInvalidated(token: String, explicit: Boolean = false) {
@@ -433,13 +399,13 @@ internal constructor(
                 operation != BrowserActionOperation.PickingFiles
         )
             return false
-        jobs.cancel(request.token)
+        jobs.cancel(request)
         return true
     }
 
     private fun drainInvalidation(request: BrowserUserActionRequest) {
         val explicit = invalidated.remove(request.token) ?: return
-        if (request in visible.keys) refresh(request, explicit = explicit)
+        if (request in jobs.visibleKeys) refresh(request, explicit = explicit)
     }
 
     private fun run(
@@ -449,7 +415,7 @@ internal constructor(
     ) {
         if (retired || current(request) == null) return
         jobs.launchExclusive(
-            key = request.token,
+            key = request,
             onStarted = { update(request) { it.copy(operation = operation) } },
             onFinally = {
                 if (!retired) {
@@ -466,14 +432,17 @@ internal constructor(
     }
 
     private fun refresh(request: BrowserUserActionRequest, explicit: Boolean = false) {
-        if (retired || request !in visible.keys) return
+        if (retired || request !in jobs.visibleKeys) return
         val current = entries.value[request.token]
-        if (current == null) {
+        if (current?.request != request) {
+            if (current != null) {
+                // A cached prompt must not pin the token once the last presentation closes.
+                if (current.inUse() || current.followup != FollowupState.Ready) return
+                jobs.keyToEvict(current.request, retain = false)
+            }
             entries.value = entries.value + (request.token to BrowserActionEntry(request))
-        } else if (current.request != request) {
-            return
         }
-        if (jobs.hasJob(request.token)) {
+        if (jobs.hasJob(request)) {
             markInvalidated(request.token, explicit)
             return
         }
@@ -483,7 +452,7 @@ internal constructor(
             }
             try {
                 val action =
-                    readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
+                    readWithBoundedRetry({ request in jobs.visibleKeys }) { service.read(request) }
                 currentCoroutineContext().ensureActive()
                 publishAction(request, action)
                 val proofNeeded = current(request)?.followup == FollowupState.Unconfirmed
@@ -491,7 +460,10 @@ internal constructor(
                     checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (!surfaceAccessFailure(request, error))
+                if (
+                    !surfaceAccessFailure(request, error) &&
+                        current(request)?.terminalProblem != true
+                )
                     update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
             } catch (_: BrowserActionMismatch) {
                 currentCoroutineContext().ensureActive()
@@ -584,7 +556,9 @@ internal constructor(
                 }
                 val fresh =
                     try {
-                        readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
+                        readWithBoundedRetry({ request in jobs.visibleKeys }) {
+                            service.read(request)
+                        }
                     } catch (readError: ApiFailure) {
                         currentCoroutineContext().ensureActive()
                         if (!surfaceAccessFailure(request, readError)) {

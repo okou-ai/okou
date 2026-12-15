@@ -14,6 +14,8 @@ import {
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
 const context = testContext();
 
 function catalog() {
@@ -160,8 +162,9 @@ test.each([
     await setupPage({ context, path: "/" });
     const editor = await screen.findByLabelText("Message");
     await fill(editor, "Prepare the briefing");
-    click(await findAction("button", initial));
-    const choices = await screen.findByRole("radiogroup", { name: "Create" });
+    await clickComposerAddMenuItem("Create");
+    const choices = await screen.findByRole("tablist", { name: "Create" });
+    click(within(choices).getByText(initial, { selector: '[role="tab"]' }));
     click(await within(choices).findByText(task));
     const shelf = await screen.findByRole("group", {
       name: task === "Image" ? "Image styles" : task + " templates",

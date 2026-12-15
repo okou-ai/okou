@@ -19224,6 +19224,12 @@ data class UpdateInstructionsRequest(
 )
 
 @Serializable
+data class ReverificationStatus(
+    val `enabled`: Boolean,
+    val `required`: Boolean,
+)
+
+@Serializable
 enum class OrganizationRole {
     @SerialName("admin") ADMIN,
     @SerialName("member") MEMBER,
@@ -19234,6 +19240,7 @@ data class Organization(
     val `id`: String,
     val `name`: String,
     val `tier`: String? = null,
+    val `requireReverification`: Boolean? = null,
     val `role`: OrganizationRole? = null,
     val `createdBy`: String? = null,
 )
