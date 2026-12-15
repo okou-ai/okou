@@ -17,6 +17,31 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.972.0](https://github.com/okou-ai/okou/compare/core-v8.971.0...core-v8.972.0) (2026-12-15)
+
+
+### Features
+
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+* release trickle ice and web terminals and unify computers controls ([#56746](https://github.com/okou-ai/okou/issues/56746)) ([305921e](https://github.com/okou-ai/okou/commit/305921ee6b616428203b7cbe6bbc7728a9f5c35f))
+
+
+### Bug Fixes
+
+* start web terminals in the project folder with the configured login shell ([#56761](https://github.com/okou-ai/okou/issues/56761)) ([345fef7](https://github.com/okou-ai/okou/commit/345fef7ae7f662b0fdfb6d0cc9fd422c4475e7a0))
+
+
+### Refactoring
+
+* remove subscription promotion codes feature switch ([#56753](https://github.com/okou-ai/okou/issues/56753)) ([f1d7c01](https://github.com/okou-ai/okou/commit/f1d7c0139613dd55d50e438535a7af2b85ae0a93))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.48.0
+
 ## [8.971.0](https://github.com/okou-ai/okou/compare/core-v8.970.0...core-v8.971.0) (2026-12-15)
 
 

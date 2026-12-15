@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.56.21](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.20...sandbox-firecracker-v0.56.21) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
 ## [0.56.20](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.19...sandbox-firecracker-v0.56.20) (2026-12-15)
 
 ## [0.56.19](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.18...sandbox-firecracker-v0.56.19) (2026-12-15)

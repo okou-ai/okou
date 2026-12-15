@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.51.0](https://github.com/okou-ai/okou/compare/api-v3.50.0...api-v3.51.0) (2026-12-15)
+
+
+### Features
+
+* **api:** verify staff identity for debug mcp grants ([#56674](https://github.com/okou-ai/okou/issues/56674)) ([e57c7d2](https://github.com/okou-ai/okou/commit/e57c7d236a1f26901fc1da6d24d602f980fdc692))
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* **api:** hide proactive threads and exclude their runs from workspace concurrency ([#56441](https://github.com/okou-ai/okou/issues/56441)) ([23173f2](https://github.com/okou-ai/okou/commit/23173f21b42607c63b8b5c2a64a7adb36e500cca))
+* **api:** prepare model-aware image orchestration billing ([#56595](https://github.com/okou-ai/okou/issues/56595)) ([c27abd2](https://github.com/okou-ai/okou/commit/c27abd2ebdbd92e0e4f1047a6fe069cd06c4d859))
+* **api:** skip ably chat broadcasts for hidden runs ([#56759](https://github.com/okou-ai/okou/issues/56759)) ([26f92c8](https://github.com/okou-ai/okou/commit/26f92c8e2debabf0ca4ad07f48f826c68f8ffd6d))
+* prioritize home reuse during runner drain and dispatch handoff ([#56680](https://github.com/okou-ai/okou/issues/56680)) ([e92f707](https://github.com/okou-ai/okou/commit/e92f707b0f74fbdfc17982293b9d1f42ebf810f3))
+
+
+### Refactoring
+
+* remove subscription promotion codes feature switch ([#56753](https://github.com/okou-ai/okou/issues/56753)) ([f1d7c01](https://github.com/okou-ai/okou/commit/f1d7c0139613dd55d50e438535a7af2b85ae0a93))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.48.0
+    * @okouai/core bumped to 8.972.0
+    * @okouai/db bumped to 3.24.0
+    * @okouai/pi-agent-runtime bumped to 1.55.34
+
 ## [3.50.0](https://github.com/okou-ai/okou/compare/api-v3.49.0...api-v3.50.0) (2026-12-15)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.33.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.0...runner-executor-v0.33.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **rust:** return typed failures from guest instruction application ([#56723](https://github.com/okou-ai/okou/issues/56723)) ([3ef858d](https://github.com/okou-ai/okou/commit/3ef858d14d422aca48637d0e46b4e880ab142bb4))
+
 ## [0.33.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.15...runner-executor-v0.33.0) (2026-12-15)
 
 

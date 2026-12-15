@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.128.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.127.0...guest-agent-v0.128.0) (2026-12-15)
+
+
+### Features
+
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* **guest-agent:** recover malformed pi history before launch ([#56718](https://github.com/okou-ai/okou/issues/56718)) ([088f81d](https://github.com/okou-ai/okou/commit/088f81dea991894416f608cdb06399e6f0b64abf))
+
 ## [0.127.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.8...guest-agent-v0.127.0) (2026-12-15)
 
 

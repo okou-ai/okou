@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.23.0](https://github.com/okou-ai/okou/compare/desktop-v1.22.1...desktop-v1.23.0) (2026-12-15)
+
+
+### Features
+
+* add okou-node doctor and desktop permission setup for macos and linux ([#56752](https://github.com/okou-ai/okou/issues/56752)) ([57a057c](https://github.com/okou-ai/okou/commit/57a057c4d964ca2eea0a6808d7444e1c10f98a59))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.22.1](https://github.com/okou-ai/okou/compare/desktop-v1.22.0...desktop-v1.22.1) (2026-12-15)
 
 ### Release Dependencies

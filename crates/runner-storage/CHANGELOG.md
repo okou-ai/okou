@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.40](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.39...runner-storage-v0.13.40) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** parse archive retry-after dates using http rules ([#56717](https://github.com/okou-ai/okou/issues/56717)) ([f322676](https://github.com/okou-ai/okou/commit/f3226760457dfaea929cc0959ca7017c2890672b))
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
 ## [0.13.39](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.38...runner-storage-v0.13.39) (2026-12-15)
 
 ## [0.13.38](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.37...runner-storage-v0.13.38) (2026-12-15)
