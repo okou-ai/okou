@@ -168,25 +168,33 @@ internal fun applyMentionInputTransform(
     return remaining
 }
 
+// A tap and a character key can land at the same offset inside a mention. Only the
+// key moves across the entire token, regardless of the final character's UTF-16 length.
+internal fun moveAcrossMention(
+    selection: TextRange,
+    mentions: List<ComposerInlineMention>,
+    backward: Boolean,
+): TextRange? {
+    if (!selection.collapsed) return null
+    val caret = selection.start
+    return if (backward) {
+        mentions.firstOrNull { it.end == caret }?.let { TextRange(it.start) }
+    } else {
+        mentions.firstOrNull { it.start == caret }?.let { TextRange(it.end) }
+    }
+}
+
 internal fun snapMentionSelection(
     selection: TextRange,
     composition: TextRange?,
     mentions: List<ComposerInlineMention>,
-    previous: TextRange,
 ): TextRange {
     if (composition != null || mentions.isEmpty()) return selection
     return if (selection.collapsed) {
         val caret = selection.start
         val mention =
             mentions.firstOrNull { caret > it.start && caret < it.end } ?: return selection
-        val boundary =
-            when {
-                previous == TextRange(mention.start) && caret == mention.start + 1 -> mention.end
-                previous == TextRange(mention.end) && caret == mention.end - 1 -> mention.start
-                caret - mention.start <= mention.end - caret -> mention.start
-                else -> mention.end
-            }
-        TextRange(boundary)
+        TextRange(if (caret - mention.start <= mention.end - caret) mention.start else mention.end)
     } else {
         val start =
             mentions.firstOrNull { selection.min > it.start && selection.min < it.end }?.start

@@ -54,11 +54,35 @@ internal class ComposerMentionDocumentTest {
     }
 
     @Test
-    fun caretSkipsTokenAndReverseSelectionExpandsToItsBoundary() {
-        val caret = snapMentionSelection(TextRange(1), null, mentions, TextRange(0))
-        assertEquals(TextRange(6), caret)
-        val selection = snapMentionSelection(TextRange(8, 2), null, mentions, TextRange(0))
-        assertEquals(TextRange(8, 0), selection)
+    fun characterKeysCrossTheWholeMentionRegardlessOfItsLastCharacter() {
+        val start = "See ".length
+        for (suffix in listOf("", "🚀", "𠮷", "e\u0301", "👩‍💻")) {
+            val target = project.copy(nameSnapshot = "Research$suffix")
+            val end = start + target.displayToken().length
+            val spans = listOf(ComposerInlineMention(start, end, target))
+            assertEquals(
+                TextRange(start),
+                moveAcrossMention(TextRange(end), spans, backward = true),
+            )
+            assertEquals(
+                TextRange(end),
+                moveAcrossMention(TextRange(start), spans, backward = false),
+            )
+        }
+    }
+
+    @Test
+    fun placementBeforeTheEmojiSnapsToTheNearerEndAndRangesExpandInEitherDirection() {
+        val target = chat.copy(titleSnapshot = "Topic🚀")
+        val end = target.displayToken().length
+        val spans = listOf(ComposerInlineMention(0, end, target))
+        val beforeEmoji = TextRange("@Topic".length)
+        assertEquals(TextRange(end), snapMentionSelection(beforeEmoji, null, spans))
+        assertEquals(TextRange(0), snapMentionSelection(TextRange(1), null, spans))
+        assertEquals(TextRange(10, 0), snapMentionSelection(TextRange(10, 2), null, spans))
+        assertEquals(TextRange(0, end), snapMentionSelection(TextRange(0, 2), null, spans))
+        assertNull(moveAcrossMention(TextRange(0, end), spans, backward = true))
+        assertNull(moveAcrossMention(TextRange(end + 1), spans, backward = true))
     }
 
     @Test
@@ -103,7 +127,7 @@ internal class ComposerMentionDocumentTest {
         assertTrue(remaining.isEmpty())
         assertEquals(
             TextRange(3),
-            snapMentionSelection(TextRange(3), TextRange(2, 3), mentions, TextRange(3)),
+            snapMentionSelection(TextRange(3), TextRange(2, 3), mentions),
         )
     }
 

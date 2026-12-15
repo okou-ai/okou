@@ -100,7 +100,7 @@ impl TokenManager {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPermissions {
     pub accessibility: bool,
@@ -434,6 +434,16 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
+        self.authed_post_json(&url, body, Duration::from_secs(10))
+            .await
+    }
+
+    pub(crate) async fn publish_state(
+        &self,
+        host_id: &str,
+        body: &HostRuntimeBody,
+    ) -> Result<HostHeartbeatResponse, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }

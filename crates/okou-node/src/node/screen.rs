@@ -25,7 +25,7 @@ fn invalid() -> io::Error {
 #[cfg(target_os = "macos")]
 fn helper() -> io::Result<Command> {
     Ok(Command::new(
-        std::env::current_exe()?.with_file_name("okou-screen"),
+        crate::doctor::mac::helpers()?.join("okou-screen"),
     ))
 }
 
