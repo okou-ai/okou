@@ -14,6 +14,25 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1291.2](https://github.com/okou-ai/okou/compare/app-v0.1291.1...app-v0.1291.2) (2026-12-15)
+
+
+### Refactoring
+
+* **platform:** consolidate workflow automation forms and shared helpers ([#56404](https://github.com/okou-ai/okou/issues/56404)) ([d86b69f](https://github.com/okou-ai/okou/commit/d86b69f0e3b21f9942993293d674482074f94452))
+* **platform:** eliminate redundant billing, workspace, settings, and permissions logic ([#56385](https://github.com/okou-ai/okou/issues/56385)) ([d91ed7a](https://github.com/okou-ai/okou/commit/d91ed7a3fc5ec9059c690b54639d73dc1180565d))
+* **platform:** unify connector connect, account dialog, and custom connector flows ([#56396](https://github.com/okou-ai/okou/issues/56396)) ([baefe31](https://github.com/okou-ai/okou/commit/baefe319a5985e722471f31600d540dd8d44c096))
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/ui bumped to 1.29.27
+
 ## [0.1291.1](https://github.com/okou-ai/okou/compare/app-v0.1291.0...app-v0.1291.1) (2026-12-14)
 
 
