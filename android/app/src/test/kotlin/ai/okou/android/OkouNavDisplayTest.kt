@@ -348,11 +348,22 @@ internal class OkouNavDisplayTest {
         val original = pageBounds("nav-page-1")
 
         drag(progress = 0.6f)
-        assertTrue(pageBounds("nav-page-1").width < original.width)
+        val dragged = pageBounds("nav-page-1")
+        assertTrue(dragged.width < original.width)
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { backInput.backCancelled() }
-            compose.mainClock.advanceTimeBy(32)
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            val rewinding = pageBounds("nav-page-1")
+            assertTrue(
+                "Expected page 1 to rewind from $dragged toward $original, saw $rewinding",
+                rewinding.width > dragged.width && rewinding.width < original.width,
+            )
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
+
             compose.mainClock.advanceTimeBy(300)
             assertEquals(original, pageBounds("nav-page-1"))
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
