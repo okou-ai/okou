@@ -22,8 +22,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ExperimentalComposeRuntimeApi
+import androidx.compose.runtime.RecomposeScope
+import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.tooling.CompositionObserver
+import androidx.compose.runtime.tooling.ObservableComposition
+import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -67,6 +74,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -993,6 +1001,84 @@ class ArtifactPresentationAndAvatarTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @OptIn(ExperimentalComposeRuntimeApi::class)
+    @Test
+    fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
+        val url = "https://slides.okou.app/deck".toHttpUrl()
+        val preview =
+            ArtifactPreviewState(
+                "slides",
+                item = null,
+                content = ArtifactContent.HostedPresentation(url, remainingRetries = 2),
+            )
+        val counter = PreviewCompositionCounter()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            // Observe the viewport's BoxWithConstraints subcomposition as well as its parent.
+            val composition = currentComposer.composition
+            DisposableEffect(composition) {
+                val handle = checkNotNull(composition.setObserver(counter))
+                onDispose { handle.dispose() }
+            }
+            OkouTheme(false) {
+                PresentationViewerPage(
+                    preview,
+                    "Slides",
+                    Modifier,
+                    active = true,
+                    animationScale = 0f,
+                )
+            }
+        }
+        val view = checkNotNull(activeWebView())
+        val beforeLoad = compose.runOnIdle { counter.passes }
+        compose.runOnIdle {
+            view.webViewClient.onPageCommitVisible(view, url.toString())
+            view.webViewClient.onPageFinished(view, url.toString())
+        }
+        val loaded = compose.runOnIdle { counter.passes }
+        assertTrue(loaded > beforeLoad)
+
+        for (offset in listOf(24, 48, 72)) {
+            compose.runOnIdle { view.scrollTo(0, offset) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle {
+                assertEquals(offset, view.scrollY)
+                assertEquals(loaded, counter.passes)
+            }
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+        val restored = checkNotNull(activeWebView())
+        assertNotSame(view, restored)
+        compose.runOnIdle {
+            restored.webViewClient.onPageFinished(restored, url.toString())
+            assertEquals(72, restored.scrollY)
+        }
+    }
+
+    @OptIn(ExperimentalComposeRuntimeApi::class)
+    private class PreviewCompositionCounter : CompositionObserver {
+        var passes = 0
+            private set
+
+        override fun onBeginComposition(composition: ObservableComposition) {
+            passes++
+        }
+
+        override fun onEndComposition(composition: ObservableComposition) = Unit
+
+        override fun onScopeEnter(scope: RecomposeScope) = Unit
+
+        override fun onScopeExit(scope: RecomposeScope) = Unit
+
+        override fun onScopeInvalidated(scope: RecomposeScope, value: Any?) = Unit
+
+        override fun onScopeDisposed(scope: RecomposeScope) = Unit
+
+        override fun onReadInScope(scope: RecomposeScope, value: Any) = Unit
     }
 
     @Test
