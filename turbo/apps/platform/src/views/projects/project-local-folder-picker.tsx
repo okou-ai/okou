@@ -1,4 +1,4 @@
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   DeviceIdentity,
   useDeviceHost,
@@ -218,7 +218,7 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const search = t(($) => {
     return $.chat.workspace.searchComputers;

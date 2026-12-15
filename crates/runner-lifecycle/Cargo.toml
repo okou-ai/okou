@@ -33,6 +33,7 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 uuid = { workspace = true, features = ["serde", "std", "v4"] }
 
 [dev-dependencies]
+nix = { workspace = true, features = ["socket"] }
 runner-storage = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true
 runner-host = { workspace = true, features = ["test-support"] }

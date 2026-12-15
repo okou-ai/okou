@@ -11,7 +11,7 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import usage
 from tests.flow_helpers import header_map
-from tests.model_provider_flow_helpers import make_model_provider_flow
+from tests.model_provider_flow_helpers import make_model_provider_flow, model_usage_source_entries
 
 
 class TestUsageReportingIdempotency:
@@ -51,6 +51,9 @@ class TestUsageReportingIdempotency:
             mitm_addon.error(flow)
             usage.flush_usage_events(trigger="test")
 
+        [source] = model_usage_source_entries(flow)
+        [source_event] = source["usage_events"]
+        assert source_event["buffer_accepted"] is True
         events = webhook.usage_events()
         assert [(event["category"], event["quantity"]) for event in events] == [
             ("tokens.output", 20)

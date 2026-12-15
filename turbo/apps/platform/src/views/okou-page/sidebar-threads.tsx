@@ -1,5 +1,5 @@
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
@@ -544,7 +544,7 @@ function SidebarRowMenu({
   const menuOpenChanged = useSet(projectThreadMenuOpenChanged$);
   // Resolve the feature with the list so opening a local Project doesn't
   // replace the keyboard-focused popup as the feature resolves.
-  const nodeSidebar = useLastResolved(nodeSidebarEnabled$) === true;
+  const nodeSidebar = useLastResolved(computersEnabled$) === true;
   return (
     <TooltipProvider delay={200}>
       {nodeSidebar && <ProjectPresence rows={rows} />}

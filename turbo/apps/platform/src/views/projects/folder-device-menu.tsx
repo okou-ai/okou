@@ -1,5 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import type {
   RemoteDeviceDirectoryItem,
   RemoteServiceChange,
@@ -117,7 +117,7 @@ function DeviceMenuContent({
   const pane = useGet(signals.pane$);
 
   const time = useGet(signals.time$);
-  const sidebarEnabled = useLastResolved(nodeSidebarEnabled$);
+  const sidebarEnabled = useLastResolved(computersEnabled$);
   const sidebar = inline || sidebarEnabled;
   const paired = device.connections.find((c) => {
     return c.kind === "desktop" && c.id === connectionId;

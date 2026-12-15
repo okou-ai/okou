@@ -233,8 +233,9 @@ async def test_reset_retires_idle_siblings_and_drains_headers_body_and_late_fail
         assert len([r for _, r in peer.requests if r.target == "/late"]) == 1
 
 
-async def test_auth_returns_before_retired_tls_peer_processes_shutdown(
-    mitm_ctx, tmp_path, monkeypatch
+@pytest.mark.parametrize("retire_pool", [True, False], ids=["retired", "connection-close"])
+async def test_auth_returns_before_tls_peer_processes_shutdown(
+    mitm_ctx, tmp_path, monkeypatch, retire_pool: bool
 ):
     auth_path = "/api/webhooks/run/firewall/auth"
     send_auth_response = asyncio.Event()
@@ -249,7 +250,8 @@ async def test_auth_returns_before_retired_tls_peer_processes_shutdown(
             # Pause TLS reads before writing the final response. The peer can
             # send the HTTP body while its close_notify processing is gated.
             writer.transport.pause_reading()
-            await _reply_success(identity, request, writer)
+            writer.write(_response(persistent=retire_pool))
+            await writer.drain()
             await allow_tls_shutdown.wait()
             writer.transport.resume_reading()
             return True
@@ -269,11 +271,14 @@ async def test_auth_returns_before_retired_tls_peer_processes_shutdown(
                 auth_identity, request = await asyncio.wait_for(peer.arrived.get(), 2)
                 assert (request.method, request.target) == ("POST", auth_path)
 
-                with pytest.raises(ConnectionResetError):
-                    await _send(origin, "/reset")
-                reset_identity, _ = await asyncio.wait_for(peer.arrived.get(), 2)
-                assert reset_identity != auth_identity
-                assert not auth.done()
+                previous_connections = {auth_identity}
+                if retire_pool:
+                    with pytest.raises(ConnectionResetError):
+                        await _send(origin, "/reset")
+                    reset_identity, _ = await asyncio.wait_for(peer.arrived.get(), 2)
+                    assert reset_identity != auth_identity
+                    previous_connections.add(reset_identity)
+                    assert not auth.done()
 
                 send_auth_response.set()
                 result = await auth
@@ -283,7 +288,7 @@ async def test_auth_returns_before_retired_tls_peer_processes_shutdown(
             await asyncio.wait_for(peer.closed[auth_identity].wait(), 2)
             await _send(origin, "/replacement")
             replacement_identity, _ = await peer.arrived.get()
-            assert replacement_identity not in (auth_identity, reset_identity)
+            assert replacement_identity not in previous_connections
         assert [request.method for _, request in peer.requests if request.target == auth_path] == [
             "POST"
         ]

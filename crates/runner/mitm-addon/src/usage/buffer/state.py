@@ -82,7 +82,6 @@ from ..webhook import WebhookDeliveryOutcome
 from .batching import (
     build_flush_batches,
     copy_source_event,
-    resource_event_fits,
     source_event_batches,
     source_event_size,
 )
@@ -152,19 +151,23 @@ class _UsageBufferState:
         atomic_source_key: str | None,
         accepted_source_keys: set[str] | None,
     ) -> int:
+        atomic_sizes: dict[str, int] | None = None
         if atomic_source_key is not None:
             events = tuple(events)
             if any(not is_usage_quantity(event["quantity"]) for event in events):
                 _log_rejected_usage_quantity(proxy_log_path, run_id)
                 return 0
-            if any(not resource_event_fits(run_id, event) for event in events):
-                _log_rejected_resource_size(proxy_log_path, run_id)
-                return 0
-            batch_source_keys = {event["idempotencyKey"] for event in events}
+            atomic_sizes = {}
+            for event in events:
+                size = source_event_size(run_id, event)
+                if size is None:
+                    _log_rejected_resource_size(proxy_log_path, run_id)
+                    return 0
+                atomic_sizes[event["idempotencyKey"]] = size
             if (
                 atomic_source_key in self._seen_source_keys
-                or len(batch_source_keys) != len(events)
-                or any(source_key in self._seen_source_keys for source_key in batch_source_keys)
+                or len(atomic_sizes) != len(events)
+                or any(source_key in self._seen_source_keys for source_key in atomic_sizes)
             ):
                 return 0
 
@@ -180,22 +183,26 @@ class _UsageBufferState:
             if not is_usage_quantity(event["quantity"]):
                 _log_rejected_usage_quantity(proxy_log_path, run_id)
                 continue
-            if not resource_event_fits(run_id, event):
+            source_key = event["idempotencyKey"]
+            size = (
+                atomic_sizes[source_key]
+                if atomic_sizes is not None
+                else source_event_size(run_id, event)
+            )
+            if size is None:
                 _log_rejected_resource_size(proxy_log_path, run_id)
                 continue
-            source_key = event["idempotencyKey"]
             if source_key in self._seen_source_keys:
                 continue
             self._seen_source_keys[source_key] = None
             if preserve_source_idempotency or event.get("protocol") == "x-resource-v1":
                 if source_events is None:
                     source_events = self._source_events.setdefault(destination, [])
-                copied = copy_source_event(event)
                 source_events.append(
                     _BufferedSourceEvent(
                         run_id=run_id,
-                        event=copied,
-                        encoded_size=source_event_size(copied),
+                        event=copy_source_event(event),
+                        encoded_size=size,
                     )
                 )
             else:

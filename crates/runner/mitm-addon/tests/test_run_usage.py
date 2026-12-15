@@ -184,6 +184,29 @@ async def test_json_totals_survive_flush_and_deduplicate_across_flows(
     assert bool(webhook.usage_events()) is billable
 
 
+@pytest.mark.parametrize("diagnostics", [False, True])
+@pytest.mark.parametrize("input_tokens", [55, 60], ids=["same-total", "larger-total"])
+async def test_output_regression_preserves_last_coherent_usage(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, input_tokens, diagnostics
+):
+    path = write_registration(tmp_path, diagnostics=diagnostics)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        json_response(await admit(real_flow), payload())
+        first = read_usage(control)
+        json_response(await admit(real_flow), payload(input_tokens=input_tokens, output_tokens=15))
+        revised = read_usage(control)
+
+    if diagnostics:
+        assert first["timing"]["generated"] == 20
+        assert revised["timing"]["generated"] <= revised["totals"]["output"]
+        assert revised["timing"] == first["timing"]
+    assert revised["totals"] == first["totals"]
+    assert revised["observedResponses"] == 1
+    assert revised["outstandingResponses"] == 0
+    assert revised["complete"] is False
+    assert revised["reasons"] == ["ambiguous_response"]
+
+
 @pytest.mark.parametrize("zero", [False, True])
 async def test_provider_zero_is_distinct_from_absent_usage(
     tmp_path,
@@ -715,6 +738,48 @@ async def test_repeated_websocket_snapshots_keep_disjoint_input_when_details_dis
         "total": 70,
     }
     assert result["observedResponses"] == 1
+
+
+async def test_websocket_revisions_allow_cache_repartition_but_preserve_measured_output(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = make_openai_responses_websocket_request_flow(real_flow)
+        await mitm_addon.request(flow)
+        flow.response = tutils.tresp(
+            status_code=101, headers=make_openai_responses_websocket_response_headers()
+        )
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+        await deliver(flow, b'{"type":"response.create"}', from_client=True)
+        await deliver(flow, b'{"type":"response.created","response":{"id":"response-1"}}')
+        await deliver(
+            flow, b'{"type":"response.output_item.added","item":{"type":"function_call"}}'
+        )
+
+        async def complete(response):
+            event = {"type": "response.completed", "response": response}
+            await deliver(flow, json.dumps(event).encode())
+            return read_usage(control)
+
+        first = await complete(payload())
+        repartitioned = payload()
+        repartitioned["usage"]["input_tokens_details"]["cached_tokens"] = 15
+        valid = await complete(repartitioned)
+        assert valid["complete"] is True
+        assert valid["totals"] == {**first["totals"], "input": 20, "cacheRead": 15}
+        assert valid["timing"] == first["timing"]
+        revised = await complete(payload(input_tokens=55, output_tokens=15))
+        assert revised["timing"]["generated"] <= revised["totals"]["output"]
+        mitm_addon.websocket_end(flow)
+
+    result = read_usage(control)
+    assert result["totals"] == valid["totals"]
+    assert result["timing"] == first["timing"]
+    assert result["timing"]["generated"] == 20
+    assert result["timing"]["toolCalls"] == 1
+    assert result["reasons"] == ["ambiguous_response"]
 
 
 async def test_ambiguous_websocket_recovers_observable_idle_and_pending_boundaries(

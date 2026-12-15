@@ -284,14 +284,6 @@ export const openThreadArtifacts$ = command(
   },
 );
 
-export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return (
-    features[FeatureSwitchKey.ChatConnectionsSidebar] ||
-    features[FeatureSwitchKey.Computers]
-  );
-});
-
 export const openThreadConnections$ = command(
   (
     { get, set },

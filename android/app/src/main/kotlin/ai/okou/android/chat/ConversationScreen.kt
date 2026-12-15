@@ -232,9 +232,7 @@ internal fun ConversationRoute(
             val transcript = state.transcript.takeIf { thread != null && !missing }
             val presentation =
                 controls?.presentation
-                    ?: remember(transcript, output, threadId, localMessages) {
-                        conversationContent(transcript, output, threadId, localMessages, emptySet())
-                    }
+                    ?: rememberConversationContent(transcript, output, threadId, localMessages)
             val content = presentation.messages.takeUnless { missing }.orEmpty()
             val queue = presentation.queue.takeUnless { missing }.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()

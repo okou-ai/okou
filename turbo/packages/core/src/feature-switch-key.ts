@@ -5,11 +5,9 @@
  */
 export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   PhoneUse = "_phoneUse",
-  ChatConnectionsSidebar = "chatConnectionsSidebar",
   OrgReverification = "orgReverification",
   AuditEvents = "auditEvents",
   MailBatchSend = "mailBatchSend",
@@ -48,7 +46,6 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
-  RemoteNodeSidebar = "remoteNodeSidebar",
   SandboxPeerPipes = "sandboxPeerPipes",
   NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",

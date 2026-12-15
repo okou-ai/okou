@@ -1,7 +1,7 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
@@ -35,10 +35,7 @@ import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
-import {
-  ComposerProjectRow,
-  useProjectPicker,
-} from "../projects/composer-project-picker.tsx";
+import { ComposerProjectRow } from "../projects/composer-project-picker.tsx";
 import {
   ComposerProjectControl,
   useComposerProjectMenuItem,
@@ -1974,7 +1971,7 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
@@ -2587,7 +2584,7 @@ function useComposerAddMenuGroups(
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
   const project = useComposerProjectMenuItem(signals);
-  const picker = useProjectPicker();
+  const picker = useLastResolved(computersEnabled$) === true;
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
     return {
@@ -3787,7 +3784,7 @@ function ComposerIdleControls({
   actions: ComposerActions;
   connectorActions: ComposerConnectorActions;
 }) {
-  const picker = useProjectPicker();
+  const picker = useLastResolved(computersEnabled$) === true;
   const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
   const showImageModel =
     imageModelPicker.state === "hasData" && imageModelPicker.data;
@@ -4015,7 +4012,7 @@ export function ChatComposer({
   layout = "default",
   discovery,
 }: ChatComposerProps) {
-  const picker = useProjectPicker();
+  const picker = useLastResolved(computersEnabled$) === true;
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   return (
     <>

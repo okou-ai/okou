@@ -30,17 +30,23 @@ export interface OpenAiImageResponseError {
   };
 }
 
-export interface OpenAiImageMainModelUsage {
-  /** Total main-model input, INCLUDING cachedInputTokens. */
+export type OpenAiImageMainModelUsage = {
+  /** Total input includes cache reads and writes. */
   readonly inputTokens: number;
   readonly cachedInputTokens: number;
   readonly outputTokens: number;
-}
+} & (
+  | { readonly model: "gpt-4.1" }
+  | { readonly model: "gpt-6-luna"; readonly cacheWriteTokens: number }
+);
 
 const tokenCount = number().int().nonnegative();
 const mainModelUsageSchema = object({
   input_tokens: tokenCount,
-  input_tokens_details: object({ cached_tokens: tokenCount }),
+  input_tokens_details: object({
+    cached_tokens: tokenCount,
+    cache_write_tokens: tokenCount.optional(),
+  }),
   output_tokens: tokenCount,
   total_tokens: tokenCount,
 }).refine((usage) => {
@@ -91,6 +97,7 @@ const imageSchema = object({
 
 const responseSchema = object({
   id: string().min(1),
+  model: string().optional(),
   status: zEnum([
     "queued",
     "in_progress",
@@ -382,16 +389,33 @@ export async function deleteOpenAiImageResponse(
 
 function readMainlineUsage(
   value: unknown,
+  model: string | undefined,
 ): OpenAiImageMainModelUsage | undefined {
   const parsed = mainModelUsageSchema.safeParse(value);
   if (!parsed.success) {
     return undefined;
   }
-  return {
+  const usage = {
     inputTokens: parsed.data.input_tokens,
     cachedInputTokens: parsed.data.input_tokens_details.cached_tokens,
     outputTokens: parsed.data.output_tokens,
   };
+  if (model === "gpt-6-luna") {
+    const cacheWriteTokens =
+      parsed.data.input_tokens_details.cache_write_tokens;
+    if (
+      cacheWriteTokens === undefined ||
+      cacheWriteTokens + usage.cachedInputTokens > usage.inputTokens
+    ) {
+      return undefined;
+    }
+    return { ...usage, model, cacheWriteTokens };
+  }
+  // Responses may return the dated GPT-4.1 snapshot for an older job.
+  if (model && /^gpt-4\.1(?:-\d{4}-\d{2}-\d{2})?$/.test(model)) {
+    return { ...usage, model: "gpt-4.1" };
+  }
+  return undefined;
 }
 
 function responseFailure(error: unknown): OpenAiImageResponseError | undefined {
@@ -452,7 +476,7 @@ function readOpenAiImageResponse(
   if (image && !image.success) {
     return badResponse();
   }
-  const mainModelUsage = readMainlineUsage(result.usage);
+  const mainModelUsage = readMainlineUsage(result.usage, result.model);
   const toolUsage = toolUsageSchema.safeParse(result.tool_usage);
   if (
     result.status === "completed" &&
@@ -484,7 +508,11 @@ function readOpenAiImageResponse(
 export function parseOpenAiImageResponse(
   response: OpenAiImageResponse,
   options: ImageOptions,
-): ParsedImageGeneration | OpenAiImageResponseError {
+):
+  | (ParsedImageGeneration & {
+      readonly mainModelUsage: OpenAiImageMainModelUsage;
+    })
+  | OpenAiImageResponseError {
   if (response.error) {
     return response.error;
   }
@@ -512,6 +540,7 @@ export function parseOpenAiImageResponse(
     return badResponse();
   }
   return {
+    mainModelUsage: response.mainModelUsage,
     model: options.model,
     provider: "openai",
     imageBytes,

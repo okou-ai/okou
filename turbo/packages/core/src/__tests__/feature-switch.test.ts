@@ -42,7 +42,6 @@ describe("isFeatureEnabled", () => {
     },
   );
   it.each([
-    FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
@@ -71,6 +70,8 @@ describe("isFeatureEnabled", () => {
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.PresentationDeliveryActions, "released"],
+    [FeatureSwitchKey.NodeTrickleIce, "released"],
+    [FeatureSwitchKey.WebTerminal, "released"],
   ] as const)("%s defaults on and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -296,9 +297,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.ComposerProjectPicker].rolloutStage).toBe(
-      "beta",
-    );
+    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
   });
 });
 

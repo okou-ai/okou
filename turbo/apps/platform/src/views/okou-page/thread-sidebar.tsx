@@ -1,6 +1,5 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
-import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { ConnectionsPanel } from "./connections-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { RemoteTerminal } from "./remote-terminal.tsx";
@@ -552,7 +551,7 @@ function ThreadRemotePanel({
   >;
 }) {
   const close = useSet(thread.sidebar.close$);
-  const enabled = useLastResolved(computerSidebarEnabled$);
+  const enabled = useLastResolved(computersEnabled$);
   if (enabled === undefined) {
     return null;
   }
@@ -620,13 +619,8 @@ function ThreadConnections({
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
-  const computers = useLastResolved(computersEnabled$);
   const title = t(($) => {
-    return remote && computers
-      ? $.computers.title
-      : remote
-        ? $.connectors.catalog.remoteAccess
-        : $.chat.connectors.title;
+    return remote ? $.computers.title : $.chat.connectors.title;
   });
   return (
     <aside

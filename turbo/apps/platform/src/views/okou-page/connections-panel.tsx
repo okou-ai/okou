@@ -1,10 +1,5 @@
-import {
-  computerDirectoryPath$,
-  computersEnabled$,
-} from "../../signals/computers.ts";
-import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computerDirectoryPath$ } from "../../signals/computers.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { now } from "../../lib/time.ts";
 import { ServiceDialogContent } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -17,16 +12,9 @@ import {
   cn,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  ChevronDown,
-  ChevronRight,
-  Monitor,
-  Plus,
-  Settings2,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import {
   mountRemoteHostStatus$,
   deviceAccessAllowed,
@@ -55,16 +43,13 @@ import {
 function DeviceDetails({
   device,
   enabled,
-  threadId,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly enabled: boolean;
-  readonly threadId: string;
 }) {
   const directoryPath =
     useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
-  const openDesktop = useSet(openThreadRemote$);
   return (
     <>
       <Link
@@ -103,33 +88,11 @@ function DeviceDetails({
               <span className="min-w-0 flex-1 truncate">
                 {connection.displayName}
               </span>
-              {connection.kind !== "desktop" && (
-                <span className="text-xs text-muted-foreground">
-                  {connectionKindLabel(connection.kind)}
-                </span>
-              )}
+              <span className="text-xs text-muted-foreground">
+                {connectionKindLabel(connection.kind)}
+              </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
-            {connection.supportsRemoteDesktop &&
-              connection.kind === "desktop" &&
-              (device.ownerAccess ||
-                deviceAccessAllowed(device, now(), "desktop")) && (
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => {
-                    openDesktop(threadId, {
-                      connectionId: connection.id,
-                      name: device.displayName,
-                      type: "desktop",
-                    });
-                  }}
-                >
-                  {t(($) => {
-                    return $.remoteDesktop.title;
-                  })}
-                </Button>
-              )}
           </div>
         );
       })}
@@ -155,13 +118,11 @@ function DeviceRow({
   device,
   expanded,
   time,
-  threadId,
   toggle,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly expanded: boolean;
   readonly time: number;
-  readonly threadId: string;
   readonly toggle: (id: string) => void;
 }) {
   const enabled = deviceAccessAllowed(device, time);
@@ -219,7 +180,7 @@ function DeviceRow({
         )}
       </div>
       <Collapsible.Panel className="border-t border-border/50 p-2">
-        <DeviceDetails threadId={threadId} device={device} enabled={enabled} />
+        <DeviceDetails device={device} enabled={enabled} />
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -233,10 +194,8 @@ function DeviceList({
   readonly search: string;
 }) {
   const { t } = useTranslation();
-  const computers = useLastResolved(computersEnabled$);
   const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.composer.connector.chatAccess.panel;
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -247,7 +206,6 @@ function DeviceList({
     }) ?? [];
   const renderDevice = (device: RemoteDeviceDirectoryItem) => {
     if (
-      sidebar &&
       device.connections.some((c) => {
         return c.kind === "desktop";
       })
@@ -267,7 +225,6 @@ function DeviceList({
         device={device}
         expanded={device.id === id}
         time={time}
-        threadId={thread.threadId}
         toggle={toggle}
       />
     );
@@ -275,25 +232,6 @@ function DeviceList({
   return (
     <section ref={mount}>
       {expiry}
-      {!computers && (
-        <div className="flex items-center gap-2">
-          <h3 className="min-w-0 flex-1 text-sm font-medium">
-            {t(($) => {
-              return $.remoteDevices.title;
-            })}
-          </h3>
-          <Link
-            pathname="/connectors"
-            options={deviceLink()}
-            aria-label={t(($) => {
-              return $.remoteDevices.manage;
-            })}
-            className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-          >
-            <Settings2 size={16} />
-          </Link>
-        </div>
-      )}
       {load.state === "hasError" && <RemoteDeviceLoadError />}
       {load.state === "loading" && !devices && (
         <Skeleton className="h-20 w-full" />
@@ -306,19 +244,8 @@ function DeviceList({
         </p>
       )}
       {matches.length > 0 && (
-        <div
-          ref={sidebar ? monitor : undefined}
-          className={
-            computers
-              ? "min-w-0"
-              : "min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card"
-          }
-        >
-          {computers ? (
-            <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
-          ) : (
-            matches.map(renderDevice)
-          )}
+        <div ref={monitor} className="min-w-0">
+          <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
         </div>
       )}
     </section>
@@ -339,7 +266,6 @@ export function ConnectionsPanel({
   const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchConnections$);
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);
@@ -386,9 +312,7 @@ export function ConnectionsPanel({
           >
             <Monitor size={16} />
             {t(($) => {
-              return sidebar
-                ? $.remoteDevices.addNode
-                : $.chat.computerUse.connectMyComputer;
+              return $.remoteDevices.addNode;
             })}
           </Button>
         )}

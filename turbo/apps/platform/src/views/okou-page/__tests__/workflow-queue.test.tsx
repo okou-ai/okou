@@ -115,7 +115,7 @@ test("the compact queue disappears after the last event is skipped", async () =>
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ComposerProjectPicker]: true },
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const toggle = await findAction("button", "1 event waiting");
   expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -146,7 +146,7 @@ test("a cloud project stays visible when reviewing its pending events", async ()
         pending("Send digest", 3),
       ],
     },
-    projectPicker: true,
+    computers: true,
     threads: [thread],
     path: "/chats/" + thread.id,
   });

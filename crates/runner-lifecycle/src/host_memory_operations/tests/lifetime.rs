@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 
 use super::*;
 
@@ -14,13 +13,7 @@ async fn accepted_write(env: &Env) -> (super::super::MemoryOperationTask<()>, Un
     )
     .await;
     let path = env.dir.path().join("required.txt");
-    let (mut writer, mut reader) = UnixStream::pair().unwrap();
-    writer
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    reader
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (mut writer, mut reader) = blocked_write_pair();
     let task = permit
         .spawn(move |operation| async move {
             let mut operation = tokio::task::spawn_blocking(move || {
@@ -130,13 +123,7 @@ async fn producer_panic_keeps_transferred_blocking_io_owned_and_shutdown_joined(
     .await;
     let path = env.dir.path().join("required-after-producer-panic");
     let saved = path.clone();
-    let (mut writer, mut reader) = UnixStream::pair().unwrap();
-    writer
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    reader
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (mut writer, mut reader) = blocked_write_pair();
     let (panic_now, panicking) = oneshot::channel();
     let (finished, io_finished) = oneshot::channel();
     let task: super::super::MemoryOperationTask<()> = permit
