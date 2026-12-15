@@ -475,17 +475,27 @@ stale cache, only suggestions below a hidden reply, or background content.
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
 unseen. Bind submission, retry, readback and receipts to the original
-boundary. A later manual mark unread takes precedence over an older
-automatic request or snapshot. Keep temporary state in memory and
-use bounded safe retry. Terminal failure or unknown result silently
-removes just that unconfirmed read, using latest confirmed and newer
-user operations. Manual read toggles use list feedback.
+boundary. A manual mark unread takes precedence over older automatic
+requests and snapshots and stops automatic reads for the current visit.
+On the next visit, acknowledge displayed replies normally, even if the
+chat reopened while the manual action was pending.
+
+Keep temporary state in memory and use bounded safe retry. Terminal
+failure or unknown result silently removes just that unconfirmed read,
+using latest confirmed and newer user operations. Manual read toggles
+use list feedback.
 
 Verify by showing reply A, observing optimistic removal, then receiving
 B while A's request is pending and B is offscreen. A's acknowledgement
 and retry leave B in Unread and its Project count. Viewing B marks B
 read. Repeat with a subsequent manual mark unread and with final
 automatic-read failure.
+
+Return to Inbox while A's acknowledgement is pending, mark the chat
+unread and reopen it before the acknowledgement arrives. Verify that
+the manual write follows A's acknowledgement and B stays unread until
+displayed. If B was already displayed on the new visit while the write
+was pending, acknowledge B once the write finishes.
 
 ## Run activity and turn summaries
 

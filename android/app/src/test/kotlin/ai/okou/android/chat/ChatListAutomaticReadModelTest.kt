@@ -645,6 +645,75 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun reopeningWhileMarkUnreadWaitsAllowsLaterDisplayedRepliesToBeRead() =
+        verifyReopenedRead(displayBeforeReceipt = false)
+
+    @Test
+    fun aDisplayQueuedOnReopenWaitsForMarkUnreadToFinish() =
+        verifyReopenedRead(displayBeforeReceipt = true)
+
+    private fun verifyReopenedRead(displayBeforeReceipt: Boolean) = runTest {
+        val receipt = CompletableDeferred<ReadState>()
+        val explicit = CompletableDeferred<ReadState>()
+        val writes = mutableListOf<String>()
+        val service =
+            HistoryService().apply {
+                mark = {
+                    val event = checkNotNull(readBoundaries.last())
+                    writes += event
+                    if (event == HISTORY_LAST_EVENT) receipt.await()
+                    else {
+                        statusRead = { read }
+                        ReadState(newer)
+                    }
+                }
+                markExplicitlyUnread = {
+                    writes += "unread"
+                    explicit.await()
+                }
+            }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            val history = model.history
+            val first = displayLatest(model)
+            runCurrent()
+            assertEquals(HistoryReadState.Pending, first.readState.value)
+            history.endVisit(first)
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
+            val reopened =
+                checkNotNull(history.beginVisit(CHAT_IN_PROJECT, history.uiState.value.generation))
+            runCurrent()
+
+            suspend fun displayNextReply() {
+                service.followingTerminal = newer
+                service.statusRead = { unread(newer) }
+                model.refreshIndicators()
+                val next = history.synchronizeNextTerminal()
+                runCurrent()
+                assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+                assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
+                reopened.confirmDisplayed(next)
+                runCurrent()
+            }
+
+            if (displayBeforeReceipt) displayNextReply()
+            assertEquals(listOf(HISTORY_LAST_EVENT), writes)
+            receipt.complete(ReadState(CHAT_DATE))
+            runCurrent()
+            assertEquals(listOf(HISTORY_LAST_EVENT, "unread"), writes)
+            explicit.complete(ReadState(null))
+            advanceUntilIdle()
+            if (!displayBeforeReceipt) displayNextReply()
+            advanceUntilIdle()
+
+            assertEquals(listOf(HISTORY_LAST_EVENT, "unread", nextTerminalId), writes)
+            assertEquals(HistoryReadState.Confirmed, reopened.readState.value)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+        }
+    }
+
+    @Test
     fun aReceiptAfterWorkspaceRetirementCannotChangeConfirmedIndicators() = runTest {
         val receipt = CompletableDeferred<ReadState>()
         var active = true
