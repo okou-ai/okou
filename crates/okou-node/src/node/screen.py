@@ -44,6 +44,7 @@ CAST = "org.freedesktop.portal.ScreenCast"
 # SOFTWARE.
 class Portal:
     def __init__(self, loop):
+        self.loop = loop
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         session = GLib.Variant("s", "okou_" + secrets.token_hex(8))
         result = self.request(REMOTE, "CreateSession", session_handle_token=session)
@@ -70,11 +71,10 @@ class Portal:
         sender = self.bus.get_unique_name().lstrip(":").replace(".", "_")
         path = f"{PATH}/request/{sender}/{token}"
         responses = []
-        wait = GLib.MainLoop()
 
         def receive(_bus, _sender, _path, _iface, _signal, result, *_):
             responses.append(result.unpack())
-            wait.quit()
+            self.loop.quit()
 
         subscription = self.bus.signal_subscribe(
             BUS, "org.freedesktop.portal.Request", "Response", path, None,
@@ -86,7 +86,10 @@ class Portal:
                                        Gio.DBusCallFlags.NONE, 10000, None)
             if reply.unpack() != (path,):
                 raise RuntimeError("Unexpected portal request handle")
-            wait.run()
+            # A seat change must interrupt consent as well as streaming.
+            self.loop.run()
+            if not responses:
+                raise PermissionError("Session changed during portal setup")
             code, result = responses.pop()
             if code:
                 raise PermissionError("Remote desktop request declined")

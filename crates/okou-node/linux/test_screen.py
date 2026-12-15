@@ -41,6 +41,19 @@ class UserManager(dbus.service.Object):
         )
 
 
+class PendingPortal(dbus.service.Object):
+    @dbus.service.method(
+        "org.freedesktop.portal.RemoteDesktop",
+        in_signature="a{sv}",
+        out_signature="o",
+        sender_keyword="sender",
+    )
+    def CreateSession(self, options, sender):
+        self.pending.set()
+        client = sender[1:].replace(".", "_")
+        return f"/org/freedesktop/portal/desktop/request/{client}/{options['handle_token']}"
+
+
 class ScreenTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -52,6 +65,10 @@ class ScreenTest(unittest.TestCase):
         cls.manager_name = dbus.service.BusName(
             "org.freedesktop.systemd1", bus, do_not_queue=True
         )
+        cls.portal_name = dbus.service.BusName(
+            "org.freedesktop.portal.Desktop", bus, do_not_queue=True
+        )
+        cls.portal = PendingPortal(bus, "/org/freedesktop/portal/desktop")
         cls.manager = UserManager(bus, "/org/freedesktop/systemd1")
         cls.seat = LoginObject(bus, SEAT)
         cls.session = LoginObject(bus, SESSION)
@@ -127,6 +144,20 @@ class ScreenTest(unittest.TestCase):
         width, height, codec = struct.unpack(">HHB", output)
         self.assertGreater(width * height, 0)
         self.assertEqual(codec, 3)
+
+    def test_seat_change_cancels_pending_wayland_portal(self):
+        self.session.properties.update(Class="user", Type="wayland")
+        self.portal.pending = threading.Event()
+        node = self.helper("--seat", "/unavailable")
+        self.assertTrue(self.portal.pending.wait(timeout=5))
+        self.seat.PropertiesChanged(
+            "org.freedesktop.login1.Seat",
+            {"ActiveSession": ("2", dbus.ObjectPath("/new"))},
+            [],
+        )
+        output, error = node.communicate(b"0\nR\n", timeout=5)
+        self.assertEqual(output, b"")
+        self.assertIn(b"PermissionError", error)
 
     def test_wayland_greeter_requires_a_different_capture_backend(self):
         self.session.properties.update(Type="wayland")
