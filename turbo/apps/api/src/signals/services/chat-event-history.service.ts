@@ -157,12 +157,24 @@ function replyAndFollowUpPositions(rows: readonly ChatEventRow[]) {
 
 function selectSharedEvents(
   history: readonly ChatEventRow[],
-  requested: ReadonlySet<string>,
+  selectedEventIds: readonly string[],
 ) {
   const revoked = revokedChatEventIds(history);
-  const rows = history.filter((row) => {
-    return requested.has(row.id) && !revoked.has(row.id);
-  });
+  const requested = new Set(
+    selectedEventIds.map((id) => {
+      return id.toLowerCase();
+    }),
+  );
+  // After retention a live event can reuse an archived ID. Match the
+  // newest occurrence, as Web and the next snapshot publication do.
+  const rows: ChatEventRow[] = [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const row = history[i]!;
+    if (requested.delete(row.id) && !revoked.has(row.id)) {
+      rows.push(row);
+    }
+  }
+  rows.reverse();
   const positions = replyAndFollowUpPositions(rows);
   if (positions.size === 0) {
     return rows;
@@ -237,12 +249,7 @@ export const readSelectedThreadEvents$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const requested = new Set(
-      selectedEventIds.map((id) => {
-        return id.toLowerCase();
-      }),
-    );
-    return selectSharedEvents(history, requested);
+    return selectSharedEvents(history, selectedEventIds);
   },
 );
 

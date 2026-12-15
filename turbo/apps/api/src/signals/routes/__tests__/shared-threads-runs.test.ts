@@ -677,6 +677,7 @@ async function turnWithDelayedConfirmation() {
   installSharedThreadStorage(context);
 
   return {
+    ids,
     async finish(laterAnswer?: string) {
       if (laterAnswer) {
         await reply(laterAnswer, 1);
@@ -697,12 +698,12 @@ async function turnWithDelayedConfirmation() {
       );
       await flushWaitUntilForTest();
     },
-    async share(extraIds: string[] = []) {
+    async share(eventIds = ids) {
       const created = await accept(
         shares.create({
           headers: signIn(actor),
           params: { threadId },
-          body: { eventIds: [...ids, ...extraIds] },
+          body: { eventIds },
         }),
         [201],
       );
@@ -752,8 +753,14 @@ test("only moves the completed reply past prompts submitted before it", async ()
       content: "What about support?",
     },
   ]);
-  // A missing selection forces the snapshot and tail reader.
-  await expect(turn.share([randomUUID()])).resolves.toStrictEqual(completed);
+  // A missing ID forces the snapshot and tail reader. Each requested
+  // UUID must resolve once, including repeated and uppercase selections.
+  const upper = turn.ids.map((id) => {
+    return id.toUpperCase();
+  });
+  await expect(
+    turn.share([...upper, ...upper, randomUUID()]),
+  ).resolves.toStrictEqual(completed);
 });
 
 test("a later private answer keeps an earlier shared response in place", async () => {
