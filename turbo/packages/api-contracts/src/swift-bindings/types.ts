@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { desktopChatContract } from "../contracts/desktop-chat";
 import { authContract } from "../contracts/auth";
 import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import {
@@ -23,6 +24,11 @@ export interface SwiftTypeBinding {
  * Bodies the Desktop app decodes or authors.
  */
 export const swiftTypeBindings = [
+  {
+    schema: desktopChatContract.ticket.responses[200],
+    swiftTypeName: "DesktopChatTicket",
+    doc: ["Single-use sign-in ticket for the embedded chat window."],
+  },
   {
     schema: computerUseSessionHostsContract.register.responses[200],
     swiftTypeName: "ComputerUseHostRegistration",

@@ -50,6 +50,14 @@
             if (controller.signal.aborted) {
               return;
             }
+            // A mandated upgrade can arrive during a debounced write. Keep a
+            // copyable plain-text fallback in this window until the user reloads.
+            const desktopDrafts = window.okouDesktop
+              ? Array.from(
+                  document.querySelectorAll('[contenteditable="true"].tiptap'),
+                  (editor) => editor.innerText,
+                ).filter(Boolean)
+              : [];
             controller.abort(
               new DOMException("Client upgrade required", "AbortError"),
             );
@@ -87,7 +95,7 @@
             } catch (_) {
               shouldAutoReload = false;
             }
-            if (shouldAutoReload) {
+            if (shouldAutoReload && !window.okouDesktop) {
               window.location.reload();
               return;
             }
@@ -114,6 +122,16 @@
                 "[data-force-upgrade-reload]",
               );
               if (reloadButton) {
+                for (const text of desktopDrafts) {
+                  const copy = document.createElement("textarea");
+                  copy.readOnly = true;
+                  copy.value = text;
+                  copy.setAttribute(
+                    "aria-label",
+                    "Copy your draft before refreshing",
+                  );
+                  reloadButton.before(copy);
+                }
                 reloadButton.addEventListener(
                   "click",
                   () => {

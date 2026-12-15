@@ -627,6 +627,10 @@ export function useAccountActions(
 
   const handleAccountAction = (action: AccountAction) => {
     if (action === "signout") {
+      if (window.okouDesktop) {
+        window.okouDesktop.signOut();
+        return;
+      }
       const sessionId = clerk?.session?.id;
       const signInUrl = clerk?.buildSignInUrl({ redirectUrl: location.href });
       detach(

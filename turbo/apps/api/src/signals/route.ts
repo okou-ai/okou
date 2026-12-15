@@ -107,6 +107,7 @@ import { cronSteerRunTimeBudgetRoutes } from "./routes/cron-steer-run-time-budge
 import { cronSyncSkillsRoutes } from "./routes/cron-sync-skills";
 import { cronTelegramCleanupRoutes } from "./routes/cron-telegram-cleanup";
 import { customConnectorsRoutes } from "./routes/custom-connectors";
+import { desktopChatRoutes } from "./routes/desktop-chat";
 import { desktopUpdateRoutes } from "./routes/desktop-updates";
 import { androidUpdateRoutes } from "./routes/android-updates";
 import { wechatReceiverRoutes } from "./routes/wechat-receiver";
@@ -271,6 +272,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...buildInfoRoutes,
   ...authMeRoutes,
   ...cliAuthRoutes,
+  ...desktopChatRoutes,
   ...desktopUpdateRoutes,
   ...androidUpdateRoutes,
   ...githubOauthRoutes,

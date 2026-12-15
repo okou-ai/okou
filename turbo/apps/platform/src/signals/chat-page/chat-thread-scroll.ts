@@ -1,6 +1,10 @@
 import { command, computed, state, type Command, type Computed } from "ccstate";
+import { number, object, string } from "zod";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import { sessionStorageSignals } from "../external/session-storage.ts";
 import { logger } from "../log.ts";
 import {
+  jsonParseOr,
   onDomEventFn,
   onRef,
   waitForAnimationFrame,
@@ -69,7 +73,46 @@ export interface ChatThreadScrollSignals {
   readonly restoreHiddenLayout$: Command<Promise<void>, [AbortSignal]>;
 }
 
-const threadScrollPositions$ = state(new Map<string, ThreadScrollPosition>());
+const positions$ = state<Map<string, ThreadScrollPosition> | null>(null);
+const desktopAnchor = sessionStorageSignals("desktop_chat_scroll");
+const anchorSchema = object({
+  owner: string(),
+  threadId: string(),
+  targetEventId: string(),
+  viewportOffsetTop: number(),
+});
+
+// Seed the render window before its first layout. Restoring a DOM pixel value
+// later would race the initial follow-latest scroll.
+const threadScrollPositions$ = computed((get) => {
+  const current = get(positions$);
+  if (current) {
+    return current;
+  }
+  const initial = new Map<string, ThreadScrollPosition>();
+  if (window.okouDesktop) {
+    const saved = anchorSchema.safeParse(
+      jsonParseOr(get(desktopAnchor.get$) ?? "null", null),
+    );
+    if (saved.success && saved.data.owner === get(authenticatedSessionKey$)) {
+      const { threadId, targetEventId, viewportOffsetTop } = saved.data;
+      initial.set(threadId, { targetEventId, viewportOffsetTop });
+    }
+  }
+  return initial;
+});
+
+export const checkpointDesktopScroll$ = command(
+  ({ get, set }, threadId: string | undefined) => {
+    const owner = get(authenticatedSessionKey$);
+    const position = threadId && get(threadScrollPositions$).get(threadId);
+    if (owner && position) {
+      set(desktopAnchor.set$, JSON.stringify({ owner, threadId, ...position }));
+    } else {
+      set(desktopAnchor.clear$);
+    }
+  },
+);
 
 interface ThreadScrollPositionSignals {
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
@@ -323,7 +366,7 @@ function createRecordThreadScrollPosition(threadId: string) {
     } else {
       next.set(threadId, position);
     }
-    set(threadScrollPositions$, next);
+    set(positions$, next);
     return true;
   });
 }

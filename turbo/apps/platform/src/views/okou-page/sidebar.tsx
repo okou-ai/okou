@@ -1,9 +1,12 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  Laptop,
   Monitor,
   LayoutGrid,
   Package,
@@ -364,6 +367,33 @@ function LabeledFooterRailLinks() {
   });
 }
 
+function ThisMacButton() {
+  const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const desktop = window.okouDesktop;
+  if (!desktop || !switches?.[FeatureSwitchKey.DesktopWebChat]) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.chat.computerUse.setupSteps.thisMac;
+  });
+  return (
+    <Button
+      variant="quiet"
+      size="icon"
+      className="size-9 text-sidebar-foreground"
+      aria-label={label}
+      showTooltip
+      tooltipSide="right"
+      onClick={() => {
+        desktop.openThisMac();
+      }}
+    >
+      <Laptop size={19} className="opacity-70" />
+    </Button>
+  );
+}
+
 function LabeledNavRail() {
   // Each link group owns its navigation inputs. Workspace/account menus keep
   // their element identity when only a destination or label changes.
@@ -427,6 +457,7 @@ function LabeledNavRailFrame({
         <LabeledFooterRailLinks />
       </nav>
       <div className="flex w-full shrink-0 flex-col items-center gap-2 px-1.5 pt-1">
+        {window.okouDesktop && <ThisMacButton />}
         {accountMenu}
       </div>
     </aside>

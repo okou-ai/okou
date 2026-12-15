@@ -321,6 +321,8 @@ import {
   dataRouterHistoryContract,
   runDataRouterRequestContract,
 } from "./data-router";
+import { desktopChatContract as OriginalDesktopChatContract } from "../contracts/desktop-chat";
+import { desktopChatContract } from "./desktop-chat";
 import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
 import { desktopUpdatesContract as OriginalDesktopUpdatesContract } from "../contracts/desktop-updates";
@@ -1035,6 +1037,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
   [runDataRouterRequestContract, OriginalRunDataRouterRequestContract],
+  [desktopChatContract, OriginalDesktopChatContract],
   [
     desktopShellAuthorizationContract,
     OriginalDesktopShellAuthorizationContract,

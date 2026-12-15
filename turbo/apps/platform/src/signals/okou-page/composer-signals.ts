@@ -1,4 +1,7 @@
 import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
+import { hasUnsavedDesktopDraft$ } from "../chat-page/chat-thread-remote-signals.ts";
+import { checkpointDesktopScroll$ } from "../chat-page/chat-thread-scroll.ts";
+import { activeThreadSidebar$ } from "../chat-page/thread-sidebar-coordinator.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
@@ -665,6 +668,24 @@ function createComposerMentionSources(
   return { artifacts, workspaceFiles, onMentionQueryChange$ };
 }
 
+function createTaskChips(
+  create: ComposerCreateSignals,
+  workflowComposer: WorkflowComposerSignals,
+  options: CreateComposerSignalsOptions,
+) {
+  return createComposerTaskChipsSignals(
+    create,
+    {
+      insertTemplate$: workflowComposer.insertTemplate$,
+      insertPrompt$: workflowComposer.replacePromptText$,
+      clearPrompt$: workflowComposer.clearUnchangedPrompt$,
+      focusEditor$: workflowComposer.focus$,
+      saveDraft$: options.draft.save$,
+    },
+    workflowComposer.editor,
+  );
+}
+
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {
@@ -689,17 +710,7 @@ export function createComposerSignals(
     createComposerFeedbackModel(),
   );
   const create = createComposerCreateSignals(workflowComposer, ui);
-  const taskChips = createComposerTaskChipsSignals(
-    create,
-    {
-      insertTemplate$: workflowComposer.insertTemplate$,
-      insertPrompt$: workflowComposer.replacePromptText$,
-      clearPrompt$: workflowComposer.clearUnchangedPrompt$,
-      focusEditor$: workflowComposer.focus$,
-      saveDraft$: options.draft.save$,
-    },
-    workflowComposer.editor,
-  );
+  const taskChips = createTaskChips(create, workflowComposer, options);
   const voice = createComposerVoiceInput(options, workflowComposer);
   const submission = createComposerSubmissionSignals(
     options,
@@ -785,12 +796,16 @@ export function createComposerSignals(
       setGenerationTemplate$: draft.setGenerationTemplate$,
     },
     ...annotation,
-    setLifecycleRef$: createComposerLifecycleRef(
+    setLifecycleRef$: createComposerLifecycleRef({
       taskChips,
-      annotation.imageAnnotation,
+      imageAnnotation: annotation.imageAnnotation,
       draft,
       googleDrivePicker,
-    ),
+      threadId: options.threadId,
+      eventSignals,
+      submission,
+      voice,
+    }),
   };
 }
 
@@ -801,18 +816,54 @@ export function createComposerSignals(
  * in-place composers can also disappear without navigating, so their DOM
  * teardown must cancel Picker selection.
  */
-function createComposerLifecycleRef(
-  taskChips: ComposerTaskChipsSignals,
-  imageAnnotation: ImageAnnotationSignals,
-  draft: DraftSignals,
-  googleDrivePicker: GoogleDrivePickerSignals,
-) {
+function createComposerLifecycleRef(options: {
+  taskChips: ComposerTaskChipsSignals;
+  imageAnnotation: ImageAnnotationSignals;
+  draft: DraftSignals;
+  googleDrivePicker: GoogleDrivePickerSignals;
+  threadId: string | undefined;
+  eventSignals: ReturnType<typeof createComposerChatEventSignals>;
+  submission: Pick<ComposerSubmissionSignals, "hasCurrentInvocation$">;
+  voice: ComposerVoiceInputSignals;
+}) {
+  const {
+    taskChips,
+    imageAnnotation,
+    draft,
+    googleDrivePicker,
+    eventSignals,
+    submission,
+    voice,
+  } = options;
+  const checkRefresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const sending = await get(eventSignals.sending$);
+    signal.throwIfAborted();
+    if (
+      sending ||
+      get(submission.hasCurrentInvocation$) ||
+      get(hasUnsavedDesktopDraft$) ||
+      get(draft.attachments$).length > 0 ||
+      get(draft.voiceClipIds$).length > 0 ||
+      get(voice.capture$) ||
+      get(voice.captureStarting$) ||
+      get(voice.pendingAction$) ||
+      get(activeThreadSidebar$)
+    ) {
+      return false;
+    }
+    set(checkpointDesktopScroll$, options.threadId);
+    return true;
+  });
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(taskChips.home.layout.mount$, element, signal);
+      const unsubscribe = window.okouDesktop?.onRefreshCheck(() => {
+        return set(checkRefresh$, signal);
+      });
       signal.addEventListener(
         "abort",
         () => {
+          unsubscribe?.();
           set(googleDrivePicker.close$);
           set(imageAnnotation.closeAnnotationEditor$);
           for (const attachment of get(draft.attachments$)) {

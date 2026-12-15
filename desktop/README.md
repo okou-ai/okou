@@ -2,8 +2,37 @@
 
 Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
 later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
-PWA, MCP, filesystem sharing, or plugin runtime.
+uses Clerk's native macOS SDK. The default experience remains native.
+
+## Hosted chat
+
+After sign-in, Desktop reads `desktopWebChat` from the existing enabled-switch
+response for the current user and workspace. With this switch on, **Open Okou**
+opens one hosted chat window. **This Mac** above the Web avatar opens native
+controls. Chat does not require Screen Recording or Accessibility. A missing key,
+an unavailable API or a failed launch leaves the native controls available.
+
+The arm64 Electron runtime is checksum-pinned in `scripts/build.py`. Swift passes
+a single-use Clerk ticket over an inherited pipe to a sandboxed window with a
+memory-only storage partition. Only the configured app origin's main frame can
+consume the ticket. Closing the window hides it. Changing identity or exiting
+retires the child and its storage. Browser tabs have no native controls.
+On a child crash, Swift tries to revoke the confirmed Electron session by
+matching its digest, creation time and workspace against the current user's
+Clerk sessions. This recovery needs a live native session and a connection.
+
+An ordinary Web deployment can refresh a hidden, idle conversation after ten
+minutes or on screen lock. The window defers while an edit is unconfirmed, a
+file or voice clip is attached, a dialog or utility panel is open, or a send
+or recording is in progress. After 24 hours the View menu offers a refresh.
+A mandatory upgrade stops the app and allows copying unsaved composer text.
+
+For protected staging and PR services only, launch the **Okou Dev** executable
+with `--preview-access-stdin` and pipe one line from the QA credential provider.
+Supply the value at runtime, keeping it out of command arguments, URLs, packaged
+files and logs. Only the matching preview API receives it. Production ignores
+this option. The package smoke test launches a hidden offline Chromium window
+and checks the isolated preload without signing in.
 
 ## Native remote desktop
 

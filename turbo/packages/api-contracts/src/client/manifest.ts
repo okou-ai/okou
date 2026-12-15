@@ -302,6 +302,10 @@ export const clientDescriptorManifest = [
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
   },
   {
+    module: "desktop-chat",
+    contracts: ["desktopChatContract"],
+  },
+  {
     module: "desktop-shell-authorization",
     contracts: ["desktopShellAuthorizationContract"],
   },

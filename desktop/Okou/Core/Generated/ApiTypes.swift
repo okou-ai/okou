@@ -4,6 +4,15 @@
 
 import Foundation
 
+/// Single-use sign-in ticket for the embedded chat window.
+public struct DesktopChatTicket: Codable, Equatable, Sendable {
+  public let ticket: String
+
+  public init(ticket: String) {
+    self.ticket = ticket
+  }
+}
+
 /// `POST /api/computer-use/hosts/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public struct CommandNotifications: Codable, Equatable, Sendable {

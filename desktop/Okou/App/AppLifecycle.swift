@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var modeSwitchControl: NSSegmentedControl?
   private var window: NSWindow!
   private var model: DesktopModel!
+  private let chat = DesktopChat()
+  private var primaryPending = false
+  private var launchTimeout: Task<Void, Never>?
   private var statusItem: NSStatusItem!
   private var defaultTrayImage: NSImage?
   private var orangeTrayImage: NSImage?
@@ -103,7 +106,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let backgroundUpdateVersion = UserDefaults.standard.string(
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
-      if backgroundUpdateVersion != model.version { showWindow() }
+      chat.onEvent = { [weak self] event in self?.chatEvent(event) }
+      model.didSignIn = { [weak self] in self?.routePrimary() }
+      if backgroundUpdateVersion != model.version && !Self.loginItemLaunch {
+        primaryPending = true
+        // Keep sign-in and retry controls reachable if restoring Clerk stalls.
+        launchTimeout = Task { [weak self] in
+          do { try await Task.sleep(for: .seconds(15)) } catch { return }
+          guard let self, self.primaryPending else { return }
+          self.primaryPending = false
+          self.showWindow()
+        }
+      }
       statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
       if let url = Bundle.main.url(forResource: "trayTemplate", withExtension: "png"),
         let image = NSImage(contentsOf: url)
@@ -119,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       }
       updateStatusButton()
       model.didChange = { [weak self] in
+        self?.reconcileWindows()
         self?.scheduleMenus()
         self?.installPendingUpdateWhenIdle()
       }
@@ -144,12 +159,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         self, selector: #selector(workspaceDidWake), name: NSWorkspace.didWakeNotification,
         object: nil)
     } catch {
-      if !diagnosticRun { DesktopTelemetry.captureStartupFailure() }
+      if diagnosticRun {
+        FileHandle.standardError.write(Data("Desktop startup check failed.\n".utf8))
+        exit(EXIT_FAILURE)
+      }
+      DesktopTelemetry.captureStartupFailure()
       let alert = NSAlert()
       alert.messageText = "Unable to start Okou"
       alert.informativeText = error.localizedDescription
       alert.runModal()
-      if !diagnosticRun { DesktopTelemetry.close() }
+      DesktopTelemetry.close()
       NSApplication.shared.terminate(nil)
     }
   }
@@ -250,7 +269,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     else {
       throw DesktopFailure("invalid_package", "Native app package is incomplete")
     }
+    try chat.smokeTest()
     let proof: JSONValue = .object([
+      "chatSandbox": .bool(true),
       "bundleId": .string(Bundle.main.bundleIdentifier!), "native": .bool(true),
       "version": .string(
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String),
@@ -258,6 +279,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     ])
     print(proof.formatted)
   }
+  private static var loginItemLaunch: Bool {
+    NSAppleEventManager.shared().currentAppleEvent?
+      .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+      == OSType(keyAELaunchedAsLogInItem)
+  }
+
+  @objc private func openPrimary() {
+    Task {
+      await model.synchronizeSession()
+      routePrimary()
+    }
+  }
+
+  private func routePrimary() {
+    primaryPending = true
+    reconcileWindows()
+  }
+
+  private func reconcileWindows() {
+    guard !terminating, !updateInstalling else { return }
+    if chat.identity != nil, chat.identity != model.chatIdentity {
+      chat.stop()
+      primaryPending = true
+    }
+    guard primaryPending, !model.busy, !model.preparing || model.compatibility.required else {
+      return
+    }
+    launchTimeout?.cancel()
+    primaryPending = false
+    guard model.chatEnabled, let identity = model.chatIdentity else {
+      chat.stop()
+      showWindow()
+      return
+    }
+    window.orderOut(nil)
+    chat.open(identity: identity, model: model)
+  }
+
+  private func chatEvent(_ event: DesktopChat.Event) {
+    switch event {
+    case .ready:
+      NSApplication.shared.setActivationPolicy(.regular)
+      window.orderOut(nil)
+    case .controls: showStatus()
+    case .signOut:
+      chat.stop()
+      model.signOut()
+      showWindow()
+    case .workspace:
+      chat.stop()
+      showWindow()
+      model.switchWorkspace()
+    case .quit: quit()
+    case .failed:
+      model.error = "Couldn’t open chat. Choose Open Okou to retry."
+      showWindow()
+    case .hidden:
+      if !window.isVisible { NSApplication.shared.setActivationPolicy(.accessory) }
+      installPendingUpdateWhenIdle()
+    case .visible:
+      NSApplication.shared.setActivationPolicy(.regular)
+    }
+  }
+
   @objc private func showWindow() {
     NSApplication.shared.setActivationPolicy(.regular)
     window?.makeKeyAndOrderFront(nil)
@@ -292,12 +377,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    showWindow()
+    openPrimary()
     return false
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     sender.orderOut(nil)
-    NSApplication.shared.setActivationPolicy(.accessory)
+    if !chat.isVisible { NSApplication.shared.setActivationPolicy(.accessory) }
     return false
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -314,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     terminating = true
     Task {
+      chat.stop()
       await model.shutdown()
       DesktopTelemetry.close()
       NSApplication.shared.reply(toApplicationShouldTerminate: true)
@@ -475,7 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       menu.addItem(accessItem)
     }
     menu.addItem(.separator())
-    menu.addItem(item("Open Okou", action: #selector(showWindow)))
+    menu.addItem(item("Open Okou", action: #selector(openPrimary)))
     if model.ready {
       menu.addItem(item("Logs", action: #selector(showLogs)))
       menu.addItem(item("Settings...", action: #selector(showSettings)))
@@ -645,13 +731,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func installPendingUpdateWhenIdle() {
     guard !terminating, !updateInstalling, !model.busy,
+      (model.compatibility.required || !chat.blocksUpdate),
       let install = pendingUpdate
     else { return }
     pendingUpdate = nil
     Task {
       if !model.compatibility.required {
         let ready = await model.waitForUpdateWindow()
-        if !ready && !model.compatibility.required {
+        if (!ready || chat.blocksUpdate) && !model.compatibility.required {
           pendingUpdate = install
           return
         }
@@ -669,6 +756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         await model.drainForUpgrade()
         model.upgradePhase = .installing
       }
+      chat.stop()
       await model.stopForUpdate()
       install()
     }

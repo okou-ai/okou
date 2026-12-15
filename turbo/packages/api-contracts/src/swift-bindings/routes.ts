@@ -1,3 +1,4 @@
+import { desktopChatContract } from "../contracts/desktop-chat";
 import { authContract } from "../contracts/auth";
 import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
@@ -23,6 +24,10 @@ export interface SwiftRouteBinding {
  * become functions.
  */
 export const swiftRouteBindings = [
+  {
+    swiftName: "desktopChatTicket",
+    route: desktopChatContract.ticket,
+  },
   {
     swiftName: "computerUseHostRegister",
     route: computerUseSessionHostsContract.register,

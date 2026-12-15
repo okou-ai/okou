@@ -220,6 +220,54 @@ def stage_okou_node(app):
     run("chmod", "755", destination)
 
 
+ELECTRON_VERSION = "45.7.0"
+ELECTRON_ARCHIVE = f"electron-v{ELECTRON_VERSION}-darwin-arm64.zip"
+ELECTRON_SHA256 = "6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3"
+CHAT_APP = "Contents/Helpers/Okou Chat.app"
+
+
+def stage_chat(app, identifier):
+    cache = ROOT / ".cache"
+    cache.mkdir(exist_ok=True)
+    archive = cache / ELECTRON_ARCHIVE
+    if not archive.exists():
+        url = (
+            "https://github.com/electron/electron/releases/download/"
+            f"v{ELECTRON_VERSION}/{ELECTRON_ARCHIVE}"
+        )
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            download = Path(tmp) / ELECTRON_ARCHIVE
+            run("curl", "-fsSL", "--retry", "3", "-o", download, url)
+            verify_sha256(download, ELECTRON_SHA256)
+            download.replace(archive)
+    verify_sha256(archive, ELECTRON_SHA256)
+    chat = app / CHAT_APP
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        run("ditto", "-x", "-k", archive, tmp)
+        run("ditto", Path(tmp) / "Electron.app", chat)
+        resources = chat / "Contents/Resources"
+        for license_name in ("LICENSE", "LICENSES.chromium.html"):
+            shutil.copyfile(Path(tmp) / license_name, resources / license_name)
+    (resources / "default_app.asar").unlink()
+    (resources / "app").mkdir()
+    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs"):
+        shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
+    shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
+    for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:
+        info_path = bundle / "Contents/Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        info["CFBundleIdentifier"] = identifier + ".chat" + info["CFBundleIdentifier"].removeprefix("com.github.Electron")
+        if bundle == chat:
+            info.update(
+                CFBundleName="Okou Chat",
+                CFBundleDisplayName="Okou Chat",
+                LSUIElement=True,
+                NSMicrophoneUsageDescription="Record voice messages when you use the microphone in chat.",
+            )
+            info.pop("CFBundleURLTypes", None)
+        info_path.write_bytes(plistlib.dumps(info))
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -270,6 +318,7 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
+    stage_chat(app, identifier)
     run(
         "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
         "-target", "arm64-apple-macos14.0",
@@ -322,7 +371,10 @@ def sign(app, identity):
         and p.suffix in (".framework", ".app", ".xpc")
     ]
     for path in sorted(bundles, key=lambda p: len(p.parts), reverse=True):
-        run(*common, path)
+        if path.suffix == ".app" and path.is_relative_to(app / CHAT_APP):
+            run(*common, "--entitlements", ROOT / "Chat/Entitlements.plist", path)
+        else:
+            run(*common, path)
     run(*common, "--entitlements", ROOT / "Resources/Entitlements.plist", app)
     run("codesign", "--verify", "--deep", "--strict", app)
 
@@ -339,7 +391,10 @@ def verify(app, version, development):
     assert info["LSMinimumSystemVersion"] == "14.0"
     assert info["CFBundleShortVersionString"] == version
     assert info["CFBundleVersion"] == version
-    assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
+    chat = app / CHAT_APP / "Contents"
+    assert (chat / "Resources/app/main.cjs").is_file()
+    assert (chat / "Frameworks/Electron Framework.framework/Electron Framework").is_file()
+    run("lipo", chat / "MacOS/Electron", "-verify_arch", "arm64")
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
     config = json.loads(
         (app / "Contents/Resources/desktop-runtime-config.json").read_text()
