@@ -57,9 +57,10 @@ behavior, and the test stays. "Old code is gone" is not a security boundary.
 
 ## 2. Features Behind a Feature Switch Need No Fallback
 
-A feature that has not reached full rollout has no external users. While it is
-gated by a `FeatureSwitchKey` that is off by default or staff-only, do not
-write compatibility code for it:
+A [feature switch](deployment-compatibility.md#feature-switches) sets a
+rollout default. Users outside staff organizations can opt in. While the
+switch is off by default or enabled only for staff by default, do not add
+compatibility code solely for the feature's own pre-GA cutover:
 
 - no dual-read or dual-write between the old and new shape,
 - no tolerance branch for data written by the previous iteration of the
@@ -68,11 +69,9 @@ write compatibility code for it:
   returns,
 - no migration or backfill for rows only staff produced.
 
-**A temporary 500 or a broken screen during the cutover is acceptable.** The
-blast radius is the staff org that opted in, and the recovery is a refresh or
-a redeploy. Paying for a fallback here buys nothing and slows every subsequent
-iteration, because each iteration then has to carry, test, and later remove
-that fallback.
+A temporary 500 or broken screen on the pre-GA surface during cutover is
+acceptable. A refresh or redeploy can restore it. Keep compatibility for any
+shared GA surface affected by the change.
 
 ```typescript
 // ❌ Bad: compatibility branch for a pre-GA feature's own earlier shape

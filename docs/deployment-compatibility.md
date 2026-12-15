@@ -204,11 +204,37 @@ Compatibility is not required between package internals in one frontend build,
 API build, or Runner artifact, or for state private to one Runner-owned sandbox
 lifetime. Determine the owner and lifetime before adding version negotiation.
 
-These requirements protect GA behavior. A feature still behind a non-GA switch
-has no old external client solely because its implementation exists; follow
+These requirements protect GA behavior. For a non-GA feature's own cutover, follow
 [Fallbacks](fallback.md#2-features-behind-a-feature-switch-need-no-fallback).
 A staff-only surface does not make a shared GA billing or credential writer
 non-GA.
+
+## Feature Switches
+
+Gate new user-facing behavior, including UI entry points, public API endpoints,
+integrations, and agent capabilities. A bug fix or internal refactor alone
+does not need a switch. A switch controls rollout. Enforce permissions
+independently because users can override rollout defaults in Lab, including
+defaults enabled only for staff. Never add a staff check to enforce a
+rollout default.
+
+1. Add a stable [key](../turbo/packages/core/src/feature-switch-key.ts) using
+   ASCII letters, digits, and underscores. Register its maintainer, description,
+   and default in the [registry](../turbo/packages/core/src/feature-switch.ts).
+   Start disabled for a staged rollout. Set `enabled: true` for GA.
+2. Evaluate the switch with the active user, organization, and persisted
+   overrides. Use the [API context](../turbo/apps/api/src/signals/services/feature-switches.service.ts)
+   and follow the [scope rules](../turbo/apps/api/src/signals/services/feature-switch-scope.ts)
+   for shared organization settings. Passing only IDs to `isFeatureEnabled`
+   skips overrides. In Platform, read the server result from
+   [`featureSwitches$`](../turbo/apps/platform/src/signals/external/feature-switch.ts).
+3. Gate the operation as well as its entry points. Include affected
+   [token capabilities](../turbo/apps/api/src/signals/auth/tokens.ts).
+   Deploy [connector method associations](../turbo/apps/api/src/signals/services/connector-auth-method-feature-switches.ts)
+   before publishing gated methods. Remove associations when the switch graduates.
+4. Verify the enabled and disabled behavior through the affected public
+   boundaries. Follow the [switch retirement rules](fallback.md#2-features-behind-a-feature-switch-need-no-fallback)
+   when rollout ends.
 
 ## Required Change Patterns
 

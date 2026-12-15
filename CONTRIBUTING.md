@@ -122,7 +122,7 @@ Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
 
 1. Branch from current `main`, implement a focused change, and inspect its diff.
 2. Select checks for the changed files and consumers using
-   [project verification](CLAUDE.md#development-and-verification).
+   [project verification](docs/testing.md#project-verification).
 3. For tests, use the matching [testing guide](docs/testing.md). Prefer package
    scope, such as `pnpm -F @okouai/app exec vitest run <test-file>` from `turbo`.
    Run only one Vitest process at a time. Do not make full-repository build or
@@ -133,6 +133,11 @@ Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
    and open a PR. Report local checks separately from CI and deployment state.
    Required protected checks must pass before merge.
 
+For release impact, check the affected package paths and changelog sections in
+[release configuration](release-please-config.json). Workspace dependencies
+can propagate version changes. Confirm the outcome in the generated release
+PR and [workflow](.github/workflows/release-please.yml).
+
 For schema changes, use [database migrations](turbo/packages/db/MIGRATIONS.md)
-and [database development](.claude/skills/database-development/SKILL.md). Do not
+and [database development](docs/api/database.md). Do not
 run production migrations as part of local setup.

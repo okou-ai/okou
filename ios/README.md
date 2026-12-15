@@ -3,8 +3,8 @@
 Start with [iOS development](../docs/ios/ios-development.md) for architecture,
 state ownership, and verification, and [iOS ccstate](../docs/ios/ios-ccstate.md)
 for native graphs and SwiftUI bindings.
-For native UI work, start with the [Mobile Design System](../docs/ios/mobile-design-system.md)
-and [`AGENTS.md`](AGENTS.md). Shared tokens and reusable UI live in `Okou/DesignSystem/`.
+For native UI work, follow the [Mobile Design System](../docs/ios/mobile-design-system.md).
+Shared tokens and reusable UI live in `Okou/DesignSystem/`.
 
 Native SwiftUI MVP for iPhone in portrait orientation, targeting iOS 26 or later.
 This folder is a standalone Xcode project inside the Okou monorepo. It does not
