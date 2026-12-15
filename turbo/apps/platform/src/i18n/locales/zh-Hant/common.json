@@ -4893,7 +4893,6 @@
     "folderAlreadyLinked": "此資料夾已綁定到專案「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隱藏路徑",
-    "loadThreadsError": "無法載入全部聊天，請重試後再刪除。",
     "localFolder": "本機資料夾（選填）",
     "localFolderAccessActive": "已授權存取",
     "localFolderNeedsAccess": "需要授權",

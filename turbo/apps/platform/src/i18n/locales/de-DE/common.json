@@ -4924,7 +4924,6 @@
     "folderAlreadyLinked": "Dieser Ordner ist bereits mit „{{name}}“ verknüpft.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Pfad ausblenden",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Lokaler Ordner (optional)",
     "localFolderAccessActive": "Zugriff aktiv",
     "localFolderNeedsAccess": "Zugriff erforderlich",

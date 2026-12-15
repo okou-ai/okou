@@ -499,23 +499,17 @@ async function replaceSnapshotUnderHiddenConversation(
       ),
     );
   });
-  // More events than the page keeps make it adopt the newer snapshot, which
-  // folded the hidden conversation's change away.
-  const activity = Array.from({ length: 120 }, (_, index) => {
-    return chatListEvent(598, index + 2, "sort_touched", visible.id, {
-      createdAt: new Date(Date.UTC(2026, 7, 1, 2, 0, index)).toISOString(),
-    });
-  });
+  // Expire only the old cursor so the page must adopt the new snapshot.
   context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
-    const sinceSeqId = query.sinceSeqId ?? 0;
-    return respond(200, {
-      events: replaced
-        ? activity.filter(({ seqId }) => {
-            return seqId > sinceSeqId;
-          })
-        : [],
-      hasMore: false,
-    });
+    if (replaced && query.sinceSeqId === 1) {
+      return respond(410, {
+        error: {
+          code: "CHAT_THREAD_EVENTS_EXPIRED",
+          message: "Chat thread events cursor has expired",
+        },
+      });
+    }
+    return respond(200, { events: [], hasMore: false });
   });
   context.mocks.api(chatThreadMetadataContract.get, ({ params, respond }) => {
     if (params.id !== hidden.id || (replaced && change === "deleted")) {

@@ -97,9 +97,6 @@ export async function projectEditor(
       hasMore: false,
     });
   });
-  context.mocks.api(projectsContract.threads, ({ respond }) => {
-    return respond(200, { threads: [], nextAfter: null });
-  });
   context.mocks.api(projectsContract.create, async ({ body, respond }) => {
     creating.resolve(body.id);
     await options.createGate;

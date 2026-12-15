@@ -172,7 +172,8 @@ async function multipartRecording(missing = false) {
   });
   const finalizing = context.mocks.deferred<void>(),
     completed = context.mocks.deferred<void>();
-  context.mocks.api(uploadsContract.prepare, ({ respond }) => {
+  context.mocks.api(uploadsContract.prepare, ({ body, respond }) => {
+    expect(body.multipart).toBeTruthy();
     return respond(200, {
       ...meta,
       multipart: {
@@ -233,10 +234,19 @@ async function multipartRecording(missing = false) {
     }
   }
   vi.stubGlobal("XMLHttpRequest", StoragePart);
-  await userEvent.upload(
-    await uploader(),
-    new File([new Uint8Array(size)], filename, { type: "video/webm" }),
+  // Storage observes byte ranges and progress, never the recording contents.
+  const recording = new File([], filename, { type: "video/webm" });
+  Object.defineProperty(recording, "size", { value: size });
+  vi.spyOn(recording, "slice").mockImplementation(
+    (start = 0, end = size, type = "") => {
+      const part = new Blob([], { type });
+      Object.defineProperty(part, "size", {
+        value: Math.min(end, size) - start,
+      });
+      return part;
+    },
   );
+  await userEvent.upload(await uploader(), recording);
   return { transfers, partRequests, finalizing, completed, block };
 }
 test("chat-continuity-uploads-006 progress tracks uploaded bytes and waits at 99 until finalization", async () => {

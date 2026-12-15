@@ -4922,7 +4922,6 @@
     "folderAlreadyLinked": "This folder is already linked to \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Local folder (optional)",
     "localFolderAccessActive": "Access active",
     "localFolderNeedsAccess": "Needs access",

@@ -4981,7 +4981,6 @@
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
     "localFolderNeedsAccess": "Requiere acceso",

@@ -4,11 +4,11 @@ import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { now } from "../../lib/time.ts";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import { chatThreadByIdContract } from "@okouai/api-contracts/client/chat-threads";
-import type { ChatThreadSnapshotProjection } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
+  canonicalProjectChatThreads$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
   catchUpChatThreadEventSource$,
@@ -33,7 +33,7 @@ const deletionSession$ = computed((get) => {
   const dialog = get(projectDialogSession$);
   return {
     projectId: dialog?.kind === "delete" ? dialog.projectId : null,
-    confirmation$: state<readonly ChatThreadSnapshotProjection[] | null>(null),
+    confirmation$: state<readonly EventDrivenChatThread[] | null>(null),
     changed$: state(false),
     deletedThreadIds$: state<readonly string[]>([]),
     attemptedThreadIds$: state<readonly string[]>([]),
@@ -41,25 +41,15 @@ const deletionSession$ = computed((get) => {
   };
 });
 
-const readProjectDeletionThreads$ = command(
-  async ({ get }, projectId: string, signal: AbortSignal) => {
-    const client = get(apiClient$)(projectsContract);
-    const threads: ChatThreadSnapshotProjection[] = [];
-    let after: string | undefined;
-    do {
-      const result = await accept(
-        client.threads({
-          params: { id: projectId },
-          query: { archived: "all", limit: 100, after },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      threads.push(...result.body.threads);
-      after = result.body.nextAfter ?? undefined;
-    } while (after);
-    return threads;
+// Synchronize only on permanent deletion. Pending local moves must never
+// authorize deleting a thread that still belongs to a different project.
+const syncProjectDeletionThreads$ = command(
+  async ({ get, set }, projectId: string, signal: AbortSignal) => {
+    await set(catchUpChatThreadEventSource$, signal);
+    signal.throwIfAborted();
+    return get(canonicalProjectChatThreads$).filter((thread) => {
+      return thread.projectId === projectId;
+    });
   },
 );
 
@@ -80,31 +70,15 @@ export const projectDeletionChanged$ = computed((get) => {
   return get(get(deletionSession$).changed$);
 });
 export const confirmProjectThreadDeletion$ = command(
-  async (
-    { get, set },
-    dialog: Extract<ProjectDialog, { kind: "delete" }>,
-    signal: AbortSignal,
-  ) => {
+  ({ get, set }, dialog: Extract<ProjectDialog, { kind: "delete" }>) => {
     if (get(projectDialogSession$) !== dialog) {
+      return;
+    }
+    const threads = get(projectDeletionThreads$);
+    if (threads.length === 0) {
       return;
     }
     const session = get(deletionSession$);
-    if (!session.projectId) {
-      return;
-    }
-    const threads = await set(
-      readProjectDeletionThreads$,
-      session.projectId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (get(projectDialogSession$) !== dialog) {
-      return;
-    }
-    if (threads.length === 0) {
-      await set(catchUpChatThreadEventSource$, signal);
-      return;
-    }
     set(session.confirmation$, threads);
     set(session.changed$, false);
   },
@@ -197,7 +171,7 @@ export const deleteProjectAndThreads$ = command(
     // Reconcile before each attempt. A failed request may already have deleted
     // its thread, and membership may have changed while confirmation was open.
     const current = await set(
-      readProjectDeletionThreads$,
+      syncProjectDeletionThreads$,
       session.projectId,
       signal,
     );
@@ -249,7 +223,7 @@ export const deleteProjectAndThreads$ = command(
       });
     }
     const remaining = await set(
-      readProjectDeletionThreads$,
+      syncProjectDeletionThreads$,
       session.projectId,
       signal,
     );

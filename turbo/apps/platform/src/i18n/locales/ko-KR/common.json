@@ -4893,7 +4893,6 @@
     "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "로컬 폴더(선택 사항)",
     "localFolderAccessActive": "액세스 활성",
     "localFolderNeedsAccess": "액세스 필요",

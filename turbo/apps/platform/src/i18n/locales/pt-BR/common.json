@@ -4981,7 +4981,6 @@
     "folderAlreadyLinked": "Esta pasta já está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar caminho",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Pasta local (opcional)",
     "localFolderAccessActive": "Acesso ativo",
     "localFolderNeedsAccess": "Precisa de acesso",

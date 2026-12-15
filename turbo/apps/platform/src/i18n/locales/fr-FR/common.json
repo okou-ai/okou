@@ -4981,7 +4981,6 @@
     "folderAlreadyLinked": "Ce dossier est déjà associé à « {{name}} ».",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Masquer le chemin",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Dossier local (facultatif)",
     "localFolderAccessActive": "Accès actif",
     "localFolderNeedsAccess": "Accès requis",
