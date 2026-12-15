@@ -96,8 +96,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.CodexLiveProgress]: {
     maintainer: "ethan@okou.ai",
-    description:
-      "Receive live Codex subagent and plan snapshots in Run diagnostics.",
+    description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
   },
   [FeatureSwitchKey.RunEstimate]: {

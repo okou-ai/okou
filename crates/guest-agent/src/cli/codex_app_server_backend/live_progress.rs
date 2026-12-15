@@ -1,5 +1,5 @@
 //! Live diagnostics only. Never feed child events to the run's event sink.
-use super::super::live_context::SnapshotPublisher;
+use super::super::live_context::{SnapshotPublisher, plan_snapshot};
 use super::ServerNotification;
 use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use serde_json::{Value, json};
@@ -24,35 +24,12 @@ impl LiveProgress {
     // Replace the entire plan, including an explicit empty list. Do not copy
     // explanations or other event fields into the live channel.
     pub(super) fn replace_plan(&self, event: &Value) {
-        const MAX_STEPS: usize = 64;
-        const MAX_CHARS: usize = 256;
         let Some(plan) = event.get("plan").and_then(Value::as_array) else {
             return;
         };
-        let mut truncated = plan.len() > MAX_STEPS;
-        let steps: Vec<_> = plan
-            .iter()
-            .take(MAX_STEPS)
-            .map(|item| {
-                let mut step = item["step"].clone();
-                if let Value::String(text) = &mut step
-                    && let Some((end, _)) = text.char_indices().nth(MAX_CHARS)
-                {
-                    text.truncate(end);
-                    truncated = true;
-                }
-                let status = &item["status"];
-                let status = if status == "in_progress" {
-                    json!("inProgress")
-                } else {
-                    status.clone()
-                };
-                json!({"step": step, "status": status})
-            })
-            .collect();
         // A fresh frame resets the CLI's elapsed-time baseline for running agents.
         let agents = self.agents.snapshot();
-        let plan = json!({"steps": steps, "truncated": truncated});
+        let plan = plan_snapshot(plan, "step");
         self.publisher.tx.send_modify(|snapshot| {
             snapshot["subagents"] = agents;
             snapshot["plan"] = plan;

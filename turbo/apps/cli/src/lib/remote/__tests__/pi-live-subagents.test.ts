@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
-  liveCodexProgressSchema,
+  liveProgressSchema,
   liveRunDiagnosticsSchema,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { streamPiSubagents, type LiveSubagents } from "../pi-live-subagents";
@@ -42,7 +42,7 @@ async function withSubagentWatcher(
     runDirectory,
     controller.signal,
     ({ subagents }) => {
-      const parsed = liveCodexProgressSchema.parse({ subagents }).subagents;
+      const parsed = liveProgressSchema.parse({ subagents }).subagents;
       queue.write(parsed);
     },
     5,

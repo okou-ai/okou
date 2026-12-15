@@ -1,6 +1,6 @@
 import {
   liveRunDiagnosticsSchema,
-  liveCodexProgressSchema,
+  liveProgressSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
@@ -188,7 +188,7 @@ class DiagnosticsReader {
   }
 }
 
-type LiveProgress = ReturnType<typeof liveCodexProgressSchema.parse>;
+type LiveProgress = ReturnType<typeof liveProgressSchema.parse>;
 type ProgressSource =
   | Readable
   | ((
@@ -251,7 +251,7 @@ function publisher(
       if (typeof progressSource === "function") {
         void progressSource(signal, (value) => {
           try {
-            progress = liveCodexProgressSchema.parse(value);
+            progress = liveProgressSchema.parse(value);
             observedAt = performance.now();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
@@ -264,7 +264,7 @@ function publisher(
         const lines = createInterface({ input: progressSource, signal });
         lines.on("line", (line) => {
           try {
-            progress = liveCodexProgressSchema.parse(JSON.parse(line));
+            progress = liveProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
@@ -404,23 +404,20 @@ export function contextService(
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
-  return publisher(
-    async (signal, update) => {
-      if (claude) {
-        const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
-        const path = join(home, "projects", project, thread + ".jsonl");
-        await streamContext(path, new ClaudeSession(), signal, update);
-      } else {
-        await streamContext(
-          await findRollout(home, thread, signal),
-          new Rollout(),
-          signal,
-          update,
-        );
-      }
-    },
-    claude ? undefined : progress,
-  );
+  return publisher(async (signal, update) => {
+    if (claude) {
+      const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
+      const path = join(home, "projects", project, thread + ".jsonl");
+      await streamContext(path, new ClaudeSession(), signal, update);
+    } else {
+      await streamContext(
+        await findRollout(home, thread, signal),
+        new Rollout(),
+        signal,
+        update,
+      );
+    }
+  }, progress);
 }
 
 function snapshotService(

@@ -31,6 +31,35 @@ pub(super) fn start(
     cmd.spawn().ok()
 }
 
+/// Bound a whole-plan replacement for the live channel. Each item carries its
+/// step text under `text` and a `pending`, `in_progress` or `completed` status.
+pub(super) fn plan_snapshot(items: &[Value], text: &str) -> Value {
+    const MAX_STEPS: usize = 64;
+    const MAX_CHARS: usize = 256;
+    let mut truncated = items.len() > MAX_STEPS;
+    let steps: Vec<_> = items
+        .iter()
+        .take(MAX_STEPS)
+        .map(|item| {
+            let mut step = item[text].clone();
+            if let Value::String(text) = &mut step
+                && let Some((end, _)) = text.char_indices().nth(MAX_CHARS)
+            {
+                text.truncate(end);
+                truncated = true;
+            }
+            let status = &item["status"];
+            let status = if status == "in_progress" {
+                json!("inProgress")
+            } else {
+                status.clone()
+            };
+            json!({"step": step, "status": status})
+        })
+        .collect();
+    json!({"steps": steps, "truncated": truncated})
+}
+
 // ACP exposes live window usage, but no provider-side prompt history.
 // Only aggregate visible bytes observed in this Run, never the ACP payloads.
 pub(super) struct AcpContext {

@@ -3340,6 +3340,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.CodexLiveProgress]: isFeatureEnabled(
+        FeatureSwitchKey.CodexLiveProgress,
+        args.featureSwitchContext,
+      ),
     },
   };
   return {
