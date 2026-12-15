@@ -457,9 +457,18 @@ Below the page title, state the current workspace scope and that the tools
 use credits. The Web Search switch controls Okou's
 built-in search.
 Web search and image generation have their own groups, with
-same-category tools sharing a switch. Load catalog and member
-preferences independently. Keep stable known groups during refresh
-and use local read feedback in Data Tools while first loading.
+same-category tools sharing a switch.
+
+Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for Data Tools categories. Load the member's persisted tool and image model
+preferences independently. On entry, show fresh categories immediately and
+refresh silently. If the catalog expires while Built-in tools stays open,
+keep the rows and show refresh progress in Data Tools on foreground return.
+If the user leaves and reopens the page with an expired catalog, show
+[first-read feedback](../shared/state-and-feedback.md#content-reads) in Data
+Tools only. Keep the other groups stable. If the catalog request returns
+401 or 403, clear the rows and the cached catalog.
+
 Retain known applicable switches, or wait for the member value before
 enabling an initially unknown one. Each write changes only its tool
 setting for future work, using the shared optimistic and failure rules.
@@ -743,6 +752,14 @@ installed catalog.
   Verify the tool descriptions and icons in light and dark themes and at
   320dp and 200% font scale. When Built-in tools is unavailable, verify
   that the group is absent.
+- Load Data Tools categories, then hold subsequent catalog responses.
+  Reopen Built-in tools after two minutes and verify the rows appear
+  without a progress bar. Background the app and resume the same page
+  ten minutes after the successful read. Verify the rows remain with a
+  refresh bar. Go back to Settings and reopen Built-in tools. Verify
+  Data Tools shows the first-read skeleton after 250ms. In a separate
+  refresh with cached rows, return 401 or 403 and verify the rows
+  disappear and stay absent on reentry until a new read succeeds.
 - Open the Web actions for Model accounts, Credits, Account and security, and
   Build commit. Verify Custom Tabs and the original destination. If Android
   cannot launch the link, show the shared error in the current Settings
