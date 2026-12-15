@@ -902,6 +902,60 @@ struct PendingNotice {
     failure: Option<PromptFailure>,
 }
 
+/// A quoted block can contain many plausible HTTP headers. Locate the last
+/// terminator for each multiline format once, instead of searching the rest
+/// of the answer from every header.
+#[derive(Default)]
+struct NoticeBoundaries {
+    fence: usize,
+    genai: usize,
+    high_traffic: usize,
+}
+
+impl NoticeBoundaries {
+    fn scan(text: &str) -> Self {
+        let mut boundaries = Self::default();
+        let mut offset = 0;
+        for line in text
+            .strip_suffix('\n')
+            .unwrap_or(text)
+            .split_inclusive('\n')
+        {
+            if line.trim_start().starts_with("```") {
+                boundaries.fence = offset;
+            }
+            if let Some(line) = line.strip_suffix('\n') {
+                if is_genai_status_details_trailer(line) {
+                    boundaries.genai = offset;
+                }
+                if line.ends_with(')') {
+                    boundaries.high_traffic = offset;
+                }
+            }
+            offset += line.len();
+        }
+        boundaries
+    }
+
+    fn allows(&self, index: usize, prefix: &str) -> bool {
+        if index < self.fence || !is_recognized_prompt_error_prefix(prefix) {
+            return false;
+        }
+        let cause = executor_cause(prefix);
+        let mut http = EXECUTOR_LEAF_PREFIXES
+            .iter()
+            .find_map(|leaf| cause.strip_prefix(leaf))
+            .unwrap_or(cause);
+        if let Some(inner) = http.strip_prefix(HIGH_TRAFFIC_PREFIX) {
+            if index < self.high_traffic {
+                return false;
+            }
+            http = inner.strip_prefix(" (").unwrap_or(inner);
+        }
+        index >= self.genai || !http.starts_with("Error ")
+    }
+}
+
 impl PendingNotice {
     fn is_framed(&self) -> bool {
         self.text.starts_with("\n⚠")
@@ -910,6 +964,7 @@ impl PendingNotice {
     fn split(text: &str) -> (&str, Self) {
         let mut start = text.len();
         let mut failure = None;
+        let mut boundaries = None;
         for (index, _) in text.match_indices('\n') {
             let suffix = &text[index..];
             if TERMINAL_NOTICE_START.starts_with(suffix) {
@@ -919,9 +974,11 @@ impl PendingNotice {
             let Some(body) = suffix.strip_prefix(TERMINAL_NOTICE_START) else {
                 continue;
             };
-            // Reject unrelated warning lines before scanning the remaining message.
-            if let Some(next) = body.find(TERMINAL_NOTICE_START)
-                && !is_recognized_prompt_error_prefix(&body[..next + TERMINAL_NOTICE_START.len()])
+            // Only HTTP errors can span three warning lines.
+            if let Some((next, marker)) = body.match_indices(TERMINAL_NOTICE_START).nth(1)
+                && !boundaries
+                    .get_or_insert_with(|| NoticeBoundaries::scan(text))
+                    .allows(index, &body[..next + marker.len()])
             {
                 continue;
             }
@@ -985,10 +1042,13 @@ fn unwrap_executor_wrappers(mut text: &str) -> (&str, bool) {
     (text, unwrapped)
 }
 
+fn is_hook_detail(line: &str) -> bool {
+    !line.contains('\n') && !matches!(line.trim(), "" | "```")
+}
+
 fn is_recognized_prompt_error(detail: &str) -> bool {
     if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
-        let rest = rest.strip_prefix('\n').unwrap_or(rest);
-        return !rest.trim().is_empty() && !rest.contains('\n');
+        return is_hook_detail(rest.strip_prefix('\n').unwrap_or(rest));
     }
     let (inner, unwrapped) = unwrap_executor_wrappers(detail);
     if unwrapped && is_valid_executor_error_body(inner) {
@@ -1025,8 +1085,7 @@ fn is_valid_executor_error_body(body: &str) -> bool {
                 && (second
                     .strip_prefix(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
                     .is_some_and(|rest| !rest.trim().is_empty())
-                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
-                        && !second.trim().is_empty()))
+                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX) && is_hook_detail(second)))
         }
     }
 }
@@ -1500,14 +1559,17 @@ fn starts_with_notice_phrase(value: &str, prefix: &str) -> bool {
     })
 }
 
-fn classify_executor_error(detail: &str) -> PromptFailure {
+fn executor_cause(detail: &str) -> &str {
     let (cause, _) = unwrap_executor_wrappers(detail);
-    let cause = cause
+    cause
         .strip_prefix("failed to ")
         .and_then(|after_failed| after_failed.split_once(": "))
         .filter(|(action, _)| is_valid_failed_to_action(action))
-        .map_or(cause, |(_, rest)| rest);
+        .map_or(cause, |(_, rest)| rest)
+}
 
+fn classify_executor_error(detail: &str) -> PromptFailure {
+    let cause = executor_cause(detail);
     if let Some(inner) = parse_high_traffic_error(cause) {
         if let Some(http) = inner.and_then(extract_http_error)
             && http.status == 429

@@ -948,6 +948,16 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_message: "Google requires account verification in Antigravity",
         },
         PromptErrorCase {
+            chunks: &[
+                "Example:\n```\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```\n⚠ Verification Required\n",
+            ],
+            expected_partial: Some(
+                "Example:\n```\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```",
+            ),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
+        },
+        PromptErrorCase {
             chunks: &["\n⚠ failed to build toolbox: Verification Required\n"],
             expected_partial: None,
             expected_reason: None,
@@ -1063,6 +1073,14 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "\nThis is only an example.\n",
         ],
         &["For example:\n⚠ A pre-invocation hook stopped the run:   \n"],
+        &[
+            "Example:\n```\n⚠ A pre-invocation hook stopped the run:\n",
+            "```\n",
+        ],
+        &[
+            "Example:\n⚠ Error 403, Message: first\n⚠ Error 403, Message: second\n⚠ Error 403, Message: third\n",
+            "end, Status: PERMISSION_DENIED, Details: []\nMore prose.\n",
+        ],
         &["For example:\n⚠ agent executor error:   \n"],
         &["For example:\n⚠ failed to construct executor:   \n"],
         &["For example:\n⚠ Error 500, Message:   \n"],
@@ -2358,6 +2376,18 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
                 "Access denied, Status: PERMISSION_DENIED, Details: []\n",
             ],
             expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Example:\n⚠ Error 400, Message: example, Status: INVALID_ARGUMENT, Details: []",
+                "\n⚠ Error 403, Message: private-provider-detail\n⚠ first\n⚠ Verification Required\n",
+                "Access denied, Status: PERMISSION_DENIED, Details: []\n",
+            ],
+            expected_partial: Some(
+                "Example:\n⚠ Error 400, Message: example, Status: INVALID_ARGUMENT, Details: []",
+            ),
             expected_reason: None,
             expected_message: "Antigravity reported an execution error",
         },
