@@ -94,12 +94,13 @@ async function savedWorkflowConversation(enabled = true) {
       return [
         chat.inputPrompt("Save this workflow", { seqId: 1, id: promptId }),
         chat.outputMessage("Preparing the definition", { seqId: 2 }),
-        chat.outputMessage(formatWorkflowRecap(card), { seqId: 3, id: cardId }),
+        chat.outputMessage(formatWorkflowRecap(card), { seqId: 3 }),
+        chat.outputMessage(formatWorkflowRecap(card), { seqId: 4, id: cardId }),
         chat.outputMessage("Saved as a private workflow", {
-          seqId: 4,
+          seqId: 5,
           id: confirmationId,
         }),
-        chat.runCompleted({ seqId: 5 }),
+        chat.runCompleted({ seqId: 6 }),
       ];
     },
   });
@@ -112,7 +113,7 @@ async function savedWorkflowConversation(enabled = true) {
   return { promptId, cardId, confirmationId, confirmation, shared };
 }
 
-test("workflow-recap-004 keeps the card and confirmation together after work history", async () => {
+test("workflow-recap-004 keeps only the latest save with the confirmation and shares it after expanding history", async () => {
   const { promptId, cardId, confirmationId, confirmation, shared } =
     await savedWorkflowConversation();
   const title = screen.getByText("Review requests");
@@ -135,6 +136,42 @@ test("workflow-recap-004 keeps the card and confirmation together after work his
     cardId,
     confirmationId,
   ]);
+});
+
+test("workflow-recap-010 keeps the latest card per workflow across steering and preserves earlier runs", async () => {
+  const chat = createMarkdownChatFixture(context);
+  const original = formatWorkflowRecap(card);
+  const other = formatWorkflowRecap({
+    ...card,
+    workflowId: crypto.randomUUID(),
+    name: "triage-requests",
+    displayName: "Triage requests",
+  });
+  const updated = formatWorkflowRecap({ ...card, displayName: "Daily review" });
+  chat.install({
+    rows: () => {
+      return [
+        chat.inputPrompt("Create a workflow", { seqId: 1, runId: "first" }),
+        chat.outputMessage(original, { seqId: 2, runId: "first" }),
+        chat.runCompleted({ seqId: 3, runId: "first" }),
+        chat.inputPrompt("Update and add triage", { seqId: 4 }),
+        chat.outputMessage(original, { seqId: 5 }),
+        chat.outputMessage(other, { seqId: 6 }),
+        chat.inputPrompt("Also rename the review", { seqId: 7 }),
+        chat.outputMessage(updated, { seqId: 8 }),
+        chat.runCompleted({ seqId: 9 }),
+      ];
+    },
+  });
+  await setupPage({
+    context,
+    path: chat.path,
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
+  });
+  const latest = await screen.findByText("Daily review");
+  const triage = screen.getByText("Triage requests");
+  expect(screen.getByText("Review requests")).toAppearBefore(triage);
+  expect(triage).toAppearBefore(latest);
 });
 
 test("workflow-recap-005 selecting only the card omits both the prompt and the confirmation", async () => {
