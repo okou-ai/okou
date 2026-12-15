@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -143,6 +144,7 @@ internal fun LocalFileViewer(
     file: File?,
     listPaneWidth: Dp?,
     onBack: () -> Unit,
+    loading: Boolean = false,
     unavailable: Boolean = false,
     scopeTitle: String? = null,
     canAccess: () -> Boolean = { true },
@@ -155,11 +157,13 @@ internal fun LocalFileViewer(
         localReadable =
             file != null && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
     }
-    val effectiveUnavailable = unavailable || file == null || !localReadable
-    val readableFile = file.takeUnless { effectiveUnavailable }
+    val effectiveUnavailable = !loading && (unavailable || file == null || !localReadable)
+    val readableFile = file.takeUnless { loading || effectiveUnavailable }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentAccessKey by rememberUpdatedState(accessKey)
     val currentCanAccess by rememberUpdatedState(canAccess)
+    fun canExport(key: String): Boolean = currentAccessKey == key && currentCanAccess()
     var expanded by rememberImageViewerExpanded()
     var writing by remember { mutableStateOf(false) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
@@ -186,14 +190,14 @@ internal fun LocalFileViewer(
                     try {
                         val outcome =
                             when {
-                                !currentCanAccess() -> ArtifactSaveResult.Denied
+                                !canExport(key) -> ArtifactSaveResult.Denied
                                 targetFile == null -> ArtifactSaveResult.Failed
                                 else ->
                                     copyDraftFile(targetFile) {
                                         context.contentResolver.openOutputStream(uri, "wt")
                                     }
                             }
-                        if (outcome != ArtifactSaveResult.Saved || currentCanAccess()) {
+                        if (outcome != ArtifactSaveResult.Saved || canExport(key)) {
                             result = key to outcome
                         }
                     } finally {
@@ -266,12 +270,16 @@ internal fun LocalFileViewer(
                                                 safeFilename,
                                                 mediaType,
                                             ) { copy ->
-                                                val copied =
-                                                    copyDraftFile(targetFile) {
-                                                        copy.outputStream()
-                                                    }
-                                                if (currentCanAccess()) copied
-                                                else ArtifactSaveResult.Denied
+                                                if (!canExport(shareKey)) {
+                                                    ArtifactSaveResult.Denied
+                                                } else {
+                                                    val copied =
+                                                        copyDraftFile(targetFile) {
+                                                            copy.outputStream()
+                                                        }
+                                                    if (canExport(shareKey)) copied
+                                                    else ArtifactSaveResult.Denied
+                                                }
                                             }
                                         if (shared != ArtifactSaveResult.Saved) {
                                             result = shareKey to shared
@@ -326,6 +334,7 @@ internal fun LocalFileViewer(
                         modifier = modifier,
                         active = true,
                         localFile = readableFile,
+                        loadingLocal = loading,
                         unavailableLocal = effectiveUnavailable,
                         saveResult = activeSaveResult,
                         shareSnackbar = snackbar,
@@ -352,6 +361,7 @@ internal fun LocalFileViewer(
                         mediaType = mediaType,
                         size = size,
                         file = readableFile,
+                        loading = loading,
                         unavailable = effectiveUnavailable,
                         wideDetail = wideDetail,
                         saveResult = activeSaveResult,
@@ -365,6 +375,7 @@ internal fun LocalFileViewer(
                         mediaType = mediaType,
                         size = size,
                         file = readableFile,
+                        loading = loading,
                         unavailable = effectiveUnavailable,
                         wideDetail = wideDetail,
                         saveResult = activeSaveResult,
@@ -452,6 +463,7 @@ private fun LocalAudioPreviewPage(
     mediaType: String,
     size: Long?,
     file: File?,
+    loading: Boolean,
     unavailable: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
@@ -462,7 +474,8 @@ private fun LocalAudioPreviewPage(
     val opened = rememberArtifactMediaOpened()
     val position = rememberArtifactMediaPosition()
     var playbackFailed by remember(file, unavailable) { mutableStateOf(false) }
-    val showUnavailable = unavailable || file == null || playbackFailed
+    val showUnavailable = !loading && (unavailable || file == null || playbackFailed)
+    val showLoading = rememberPreparationSkeleton(loading)
     LocalReadingPreviewFrame(
         icon = R.drawable.ic_audio_file,
         filename = filename,
@@ -474,18 +487,23 @@ private fun LocalAudioPreviewPage(
         modifier = modifier,
     ) {
         Box(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) {
-            if (showUnavailable) {
-                LocalPreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
-            } else {
-                AudioArtifactPreview(
-                    content = null,
-                    active = true,
-                    playerOpened = opened,
-                    playbackPosition = position,
-                    failed = playbackFailed,
-                    onPlaybackFailure = { playbackFailed = true },
-                    localFile = file,
-                )
+            when {
+                loading ->
+                    if (showLoading) {
+                        PreviewLoading(Modifier.fillMaxWidth().height(AudioPreviewHeight))
+                    }
+                showUnavailable ->
+                    LocalPreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
+                else ->
+                    AudioArtifactPreview(
+                        content = null,
+                        active = true,
+                        playerOpened = opened,
+                        playbackPosition = position,
+                        failed = playbackFailed,
+                        onPlaybackFailure = { playbackFailed = true },
+                        localFile = file,
+                    )
             }
         }
     }
@@ -540,6 +558,7 @@ private fun LocalDocumentPreviewPage(
     mediaType: String,
     size: Long?,
     file: File?,
+    loading: Boolean,
     unavailable: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
@@ -549,13 +568,20 @@ private fun LocalDocumentPreviewPage(
 ) {
     val context = LocalContext.current
     var loadState by
-        remember(file, unavailable) {
+        remember(file, unavailable, loading) {
             mutableStateOf<LocalDocumentLoadState>(
-                if (unavailable || file == null) LocalDocumentLoadState.Unavailable
-                else LocalDocumentLoadState.Loading,
+                when {
+                    loading -> LocalDocumentLoadState.Loading
+                    unavailable || file == null -> LocalDocumentLoadState.Unavailable
+                    else -> LocalDocumentLoadState.Loading
+                },
             )
         }
-    LaunchedWhenInteractive(file, mediaType, filename, unavailable) {
+    LaunchedWhenInteractive(file, mediaType, filename, unavailable, loading) {
+        if (loading) {
+            loadState = LocalDocumentLoadState.Loading
+            return@LaunchedWhenInteractive
+        }
         if (unavailable || file == null) {
             loadState = LocalDocumentLoadState.Unavailable
             return@LaunchedWhenInteractive

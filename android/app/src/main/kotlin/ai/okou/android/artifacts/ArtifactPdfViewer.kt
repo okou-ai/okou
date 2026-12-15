@@ -266,6 +266,7 @@ internal fun PdfViewerPage(
     active: Boolean = true,
     animationScale: Float = rememberSystemAnimationScale(),
     localFile: File? = null,
+    loadingLocal: Boolean = false,
     unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
@@ -413,7 +414,7 @@ internal fun PdfViewerPage(
                 R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
-            preview == null && model == null && activeFile == null ->
+            preview == null && model == null && activeFile == null && !loadingLocal ->
                 R.string.artifact_pdf_unavailable
             loadState is PdfDocumentLoadState.PasswordUnsupported ->
                 R.string.artifact_pdf_password_unsupported

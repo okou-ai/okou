@@ -1581,8 +1581,16 @@ Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
 Distinguish loading from failure.
-Open attachments with the native preview and an explicit viewer handoff
-when applicable. Use the same media type in the attachment row and preview.
+Open previewable attachments (images, PDFs, video, audio, and UTF-8 text,
+Markdown, JSON, CSV, TSV, and log files up to `256 KiB` within the attachment
+size limit) in the shared full-screen local viewer above the review modal on
+all window sizes, keeping the full-screen container stable across download
+loading and failure and offering toolbar `Save` and `Share` actions once the
+temporary file is ready. Keep unpreviewable or over-limit attachments
+(`> 256 KiB` text, `> 512 MiB` attachments, HTML, archives, and other binary
+files) in the `SettingsSheet` file preview with `Save` and `Open with`
+handoff, and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
+media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
@@ -2221,10 +2229,15 @@ when retrying the same input.
   Hold mail reconnect verification, stop the app, and verify automatic
   retries resume in the foreground with the same receipt.
 - Replace a Gmail draft attachment with the same name and size. Verify that
-  an open preview reloads. Repeat the replacement just before tapping Send
-  and verify the panel shows the changed draft for review before sending.
-  Open a PNG attachment served as `application/octet-stream` and verify
-  that the review shows an inline image.
+  an open preview reloads in place without stale content. Repeat the
+  replacement just before tapping Send and verify the panel shows the changed
+  draft for review before sending. Open a PNG attachment served as
+  `application/octet-stream` and verify that it opens in the full-screen
+  zoomable image viewer with image Save/Share actions, and verify PDF, video,
+  audio, and Markdown/text mail attachments open in their shared full-screen
+  local viewers while unpreviewable or over-limit attachments (such as `.zip`
+  or `> 256 KiB` text) stay in `SettingsSheet` and a single Back returns to
+  `MailReviewPanel`.
 - Open a styled email with a document head, a link, a list, a quote, a CID
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct

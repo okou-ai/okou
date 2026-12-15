@@ -1206,9 +1206,13 @@ internal fun MailReviewPanel(
         if (attachment != null && previewAttachment == null) attachment = null
     }
     if (id != null && draft != null && previewAttachment != null) {
-        key(draft.gmailMessageId) {
-            MailPartPreview(model, id, previewAttachment) { attachment = null }
-        }
+        MailPartPreview(
+            model = model,
+            id = id,
+            part = previewAttachment,
+            close = { attachment = null },
+            revision = draft.gmailMessageId,
+        )
     }
 }
 

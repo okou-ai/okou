@@ -6,7 +6,11 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.FakePdfDocumentHandle
+import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
+import ai.okou.android.artifacts.PdfDocumentOpener
+import ai.okou.android.artifacts.attachRobolectricDisplay
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -533,6 +537,102 @@ internal class LocalFileViewerTest {
         )
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun localFileViewerLoadingStateTransitionsCleanlyToReadyAndUnavailable() {
+        val pdfFile = File(temporary.root, "deck.pdf").apply { writeText("%PDF-1.7") }
+        val audioFile = File(temporary.root, "clip.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val docFile = File(temporary.root, "notes.txt").apply { writeText("Loaded local text") }
+        val pdfHandle = FakePdfDocumentHandle()
+        val opener = PdfDocumentOpener { _, _, _ -> pdfHandle.document }
+        val kindState = mutableStateOf(LocalFilePreviewKind.Pdf)
+        val fileState = mutableStateOf<File?>(null)
+        val loadingState = mutableStateOf(true)
+        val unavailableState = mutableStateOf(false)
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalPdfDocumentOpener provides opener,
+            ) {
+                OkouTheme {
+                    val kind = kindState.value
+                    val (filename, contentType) =
+                        when (kind) {
+                            LocalFilePreviewKind.Pdf -> "deck.pdf" to "application/pdf"
+                            LocalFilePreviewKind.Audio -> "clip.m4a" to "audio/mp4"
+                            else -> "notes.txt" to "text/plain"
+                        }
+                    LocalFileViewer(
+                        accessKey = "load-${kind.name}",
+                        kind = kind,
+                        filename = filename,
+                        contentType = contentType,
+                        size = 64L,
+                        file = fileState.value,
+                        listPaneWidth = null,
+                        onBack = {},
+                        loading = loadingState.value,
+                        unavailable = unavailableState.value,
+                    )
+                }
+            }
+        }
+
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val pdfUnavailable = compose.activity.getString(R.string.artifact_pdf_unavailable)
+        val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+
+        // PDF: loading suppresses unavailable error and hides export actions, then renders ready.
+        compose.waitForIdle()
+        compose.onNodeWithText(pdfUnavailable).assertDoesNotExist()
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        compose.runOnIdle {
+            fileState.value = pdfFile
+            loadingState.value = false
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+
+        // Audio: loading keeps header without unavailable error, then renders ready.
+        compose.runOnIdle {
+            kindState.value = LocalFilePreviewKind.Audio
+            fileState.value = null
+            loadingState.value = true
+            unavailableState.value = false
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 5_000)
+        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        compose.runOnIdle {
+            fileState.value = audioFile
+            loadingState.value = false
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 5_000)
+        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+
+        // Document: loading -> ready -> failed transitions cleanly.
+        compose.runOnIdle {
+            kindState.value = LocalFilePreviewKind.Document
+            fileState.value = null
+            loadingState.value = true
+            unavailableState.value = false
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 5_000)
+        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        compose.runOnIdle {
+            fileState.value = docFile
+            loadingState.value = false
+        }
+        compose.waitUntilExactlyOneExists(hasText("Loaded local text"), 5_000)
+        compose.runOnIdle {
+            fileState.value = null
+            unavailableState.value = true
+        }
+        compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
     }
 
     private fun withDraftHost(

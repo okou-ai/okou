@@ -430,12 +430,19 @@ private fun MailInlineImage(
     )
 }
 
+private data class MailPartRequest(
+    val model: MailDraftModel,
+    val id: String,
+    val part: MailDraftAttachment,
+    val revision: String?,
+)
+
 private sealed interface MailPartFile {
     data object Loading : MailPartFile
 
-    data object Failed : MailPartFile
+    data class Failed(val request: MailPartRequest) : MailPartFile
 
-    data class Ready(val file: File) : MailPartFile
+    data class Ready(val request: MailPartRequest, val file: File) : MailPartFile
 }
 
 internal fun MailDraftAttachment.resolvedContentType(): String =
@@ -447,15 +454,23 @@ internal fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     close: () -> Unit,
+    revision: String? = null,
 ) {
     val context = LocalContext.current
     val resumed by rememberUpdatedState(rememberDestinationResumed())
     val tooLarge = part.size > MaxChatAttachmentBytes
-    val preview by
-        produceState<MailPartFile>(MailPartFile.Loading, model, id, part) {
+    val resolvedType = part.resolvedContentType()
+    val size = part.size.takeIf { it >= 0L }
+    val previewKind =
+        if (tooLarge || part.partId == null) null
+        else localFilePreviewKind(resolvedType, part.filename, size)
+    val request = remember(model, id, part, revision) { MailPartRequest(model, id, part, revision) }
+    val rawPreview by
+        produceState<MailPartFile>(MailPartFile.Loading, request) {
+            value = MailPartFile.Loading
             val partId = part.partId
             if (tooLarge || partId == null) {
-                value = MailPartFile.Failed
+                value = MailPartFile.Failed(request)
                 return@produceState
             }
             snapshotFlow { resumed }.first { it }
@@ -466,21 +481,44 @@ internal fun MailPartPreview(
                         createMailPreviewFile(context.cacheDir).also { file = it }
                     }
                 model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
-                value = MailPartFile.Ready(target)
+                value = MailPartFile.Ready(request, target)
                 awaitCancellation()
             } catch (_: ApiFailure) {
-                value = MailPartFile.Failed
+                value = MailPartFile.Failed(request)
             } catch (_: IOException) {
-                value = MailPartFile.Failed
+                value = MailPartFile.Failed(request)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
             }
         }
+    val preview =
+        when (val current = rawPreview) {
+            MailPartFile.Loading -> MailPartFile.Loading
+            is MailPartFile.Failed ->
+                if (current.request == request) current else MailPartFile.Loading
+            is MailPartFile.Ready ->
+                if (current.request == request) current else MailPartFile.Loading
+        }
     val file = (preview as? MailPartFile.Ready)?.file
-    if (file != null) {
+    if (previewKind != null) {
+        val currentFile by rememberUpdatedState(file)
+        LocalFileViewer(
+            accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
+            kind = previewKind,
+            filename = part.filename,
+            contentType = resolvedType,
+            size = size,
+            file = file,
+            listPaneWidth = null,
+            onBack = close,
+            loading = preview == MailPartFile.Loading,
+            unavailable = preview is MailPartFile.Failed,
+            canAccess = { currentFile != null },
+        )
+    } else if (file != null) {
         ChatAttachmentFilePreview(
             part.filename,
-            part.resolvedContentType(),
+            resolvedType,
             part.size,
             file,
             cached = true,
@@ -494,7 +532,7 @@ internal fun MailPartPreview(
         ) {
             when {
                 tooLarge -> Text(stringResource(R.string.chat_attachment_too_large))
-                preview == MailPartFile.Failed ->
+                preview is MailPartFile.Failed ->
                     Text(stringResource(R.string.chat_attachment_preview_unavailable))
                 else -> ConversationActionSkeleton(part.partId ?: id, "mail-part-skeleton")
             }
