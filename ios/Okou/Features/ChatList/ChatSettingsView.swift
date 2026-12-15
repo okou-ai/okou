@@ -37,6 +37,7 @@ struct ChatSettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.aiDataSharingConsent) private var aiDataSharingConsent
   @AppStorage(OkouAppearancePreference.storageKey) private var appearance =
     OkouAppearancePreference.system.rawValue
   @State private var signingOut = false
@@ -110,6 +111,9 @@ struct ChatSettingsView: View {
             "Notifications tell you when a chat finishes. Choose connectors under + in the message composer."
           )
           .okouSectionNote()
+        }
+        if let aiDataSharingConsent {
+          SettingsAIDataSharingSection(consent: aiDataSharingConsent)
         }
         SettingsConnectorsSection(open: openConnectors)
         StoreProvider(store.settingsResources.store) {
@@ -300,6 +304,37 @@ struct ChatSettingsView: View {
     OkouRowLabel(title, okouSymbol: icon)
   }
 
+}
+
+/// Turns the account's AI data sharing off, or back on, outside the composer's question.
+private struct SettingsAIDataSharingSection: View {
+  let consent: AIDataSharingConsent
+  /// Nil until the saved answer is read.
+  @State private var granted: Bool?
+
+  var body: some View {
+    Section {
+      Toggle(
+        isOn: Binding(
+          get: { granted ?? false },
+          set: { allowed in
+            granted = allowed
+            if allowed { consent.grant() } else { consent.withdraw() }
+          })
+      ) { OkouRowLabel("Share with AI services", okouSymbol: "share-2") }
+      .tint(OkouColor.primary400)
+      .disabled(granted == nil)
+      .accessibilityIdentifier("ai-data-sharing")
+      .task { granted = await consent.isGranted() }
+    } header: {
+      Text("Privacy").okouSectionHeader()
+    } footer: {
+      Text(
+        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. If you turn this off, Okou asks again before sending anything."
+      )
+      .okouSectionNote()
+    }
+  }
 }
 
 private struct SettingsModelsSection: View {

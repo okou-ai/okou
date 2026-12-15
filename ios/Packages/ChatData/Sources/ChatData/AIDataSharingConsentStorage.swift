@@ -9,9 +9,9 @@ public enum AIDataSharingConsentError: Error {
 }
 
 /// One account's device-owned acceptance of sharing its content with third-party AI services.
-/// Only accepted disclosure versions are stored; declining leaves nothing behind.
-/// Mutable connection state is confined to `queue`, so accepted writes, close, and a
-/// replacement reader run in order.
+/// Only accepted disclosure versions are stored; declining leaves nothing behind, and
+/// withdrawing removes them. Mutable connection state is confined to `queue`, so writes,
+/// close, and a replacement reader run in order.
 public final class AIDataSharingConsentStorage: @unchecked Sendable {
   private static let queue = DispatchQueue(
     label: "ai.okou.ai-data-sharing-consent", qos: .userInitiated)
@@ -44,6 +44,13 @@ public final class AIDataSharingConsentStorage: @unchecked Sendable {
         "INSERT OR IGNORE INTO accepted_disclosures (version) VALUES (?)")
       try write.bind(version, at: 1)
       try write.run()
+    }
+  }
+
+  /// Forgets every accepted version, so the account is asked again.
+  public func withdraw() -> Task<Void, Error> {
+    submit { owner in
+      try owner.database().execute("DELETE FROM accepted_disclosures")
     }
   }
 

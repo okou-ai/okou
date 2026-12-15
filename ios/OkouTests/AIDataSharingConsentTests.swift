@@ -7,12 +7,7 @@ import XCTest
 @MainActor
 final class AIDataSharingConsentTests: XCTestCase {
   func testOnlyTheAccountThatAllowedSharingKeepsItAfterReopening() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    addTeardownBlock {
-      if FileManager.default.fileExists(atPath: directory.path) {
-        try FileManager.default.removeItem(at: directory)
-      }
-    }
+    let directory = temporaryDirectory()
     let first = consent(user: "user-a", directory: directory)
     let initiallyGranted = await first.isGranted()
     XCTAssertFalse(initiallyGranted)
@@ -24,6 +19,34 @@ final class AIDataSharingConsentTests: XCTestCase {
     XCTAssertTrue(reopened)
     let otherAccount = await consent(user: "user-b", directory: directory).isGranted()
     XCTAssertFalse(otherAccount)
+  }
+
+  func testTurningSharingOffAsksAgainAfterReopening() async throws {
+    let directory = temporaryDirectory()
+    let allowed = consent(user: "user-a", directory: directory)
+    allowed.grant()
+    await allowed.close().value
+
+    let settings = consent(user: "user-a", directory: directory)
+    let restored = await settings.isGranted()
+    XCTAssertTrue(restored)
+    settings.withdraw()
+    let afterTurningOff = await settings.isGranted()
+    XCTAssertFalse(afterTurningOff)
+    await settings.close().value
+
+    let reopened = await consent(user: "user-a", directory: directory).isGranted()
+    XCTAssertFalse(reopened)
+  }
+
+  private func temporaryDirectory() -> URL {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    addTeardownBlock {
+      if FileManager.default.fileExists(atPath: directory.path) {
+        try FileManager.default.removeItem(at: directory)
+      }
+    }
+    return directory
   }
 
   private func consent(user: String, directory: URL) -> AIDataSharingConsent {

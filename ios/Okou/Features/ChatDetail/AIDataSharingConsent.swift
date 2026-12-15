@@ -5,14 +5,16 @@ import SwiftUI
 
 /// The account's one-time permission for Okou to send what the reader submits to third-party AI
 /// services. Only acceptance is kept: declining sends nothing, and the next attempt asks again.
+/// Turning it off in Settings forgets it.
 @MainActor
 final class AIDataSharingConsent {
   /// Raise this when the disclosed data or services change, so every account is asked again.
   static let disclosureVersion = 1
   private let storage: AIDataSharingConsentStorage
   private var restored: Task<Bool, Never>?
-  private var accepted = false
-  private var acceptance: Task<Void, Never>?
+  /// This session's answer, once the saved answer, Allow or Settings decided it.
+  private var granted: Bool?
+  private var saving: Task<Void, Never>?
 
   init(storage: AIDataSharingConsentStorage) {
     self.storage = storage
@@ -20,11 +22,13 @@ final class AIDataSharingConsent {
 
   /// Whether the account has allowed sharing. The saved answer is read on the first attempt.
   func isGranted() async -> Bool {
-    if accepted { return true }
+    if let granted { return granted }
     let restore = restored ?? restoreAcceptance()
     restored = restore
-    if await restore.value { accepted = true }
-    return accepted
+    let saved = await restore.value
+    // An answer given while the saved one was read wins over it.
+    if granted == nil { granted = saved }
+    return granted ?? saved
   }
 
   private func restoreAcceptance() -> Task<Bool, Never> {
@@ -45,13 +49,22 @@ final class AIDataSharingConsent {
   }
 
   func grant() {
-    accepted = true
-    let write = storage.accept(version: Self.disclosureVersion)
+    granted = true
+    save(storage.accept(version: Self.disclosureVersion))
+  }
+
+  /// Settings turns sharing off; the next send or voice action asks again.
+  func withdraw() {
+    granted = false
+    save(storage.withdraw())
+  }
+
+  private func save(_ write: Task<Void, Error>) {
     // The queue keeps an earlier write; only its waiter is replaced.
-    acceptance?.cancel()
-    acceptance = Task {
+    saving?.cancel()
+    saving = Task {
       do { try await write.value } catch {
-        // This session keeps the answer; an unsaved one is asked again after relaunch.
+        // This session keeps the answer; after relaunch the saved one applies again.
         Logger(subsystem: "ai.okou.ios", category: "AIDataSharing").error(
           "event=ai_data_sharing.consent.save.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code)"
         )
@@ -59,13 +72,13 @@ final class AIDataSharingConsent {
     }
   }
 
-  /// The storage queue finishes an accepted write before it closes.
+  /// The storage queue finishes a pending write before it closes.
   func close() -> Task<Void, Never> {
-    let acceptance = acceptance
-    self.acceptance = nil
+    let saving = saving
+    self.saving = nil
     let closing = storage.close()
     return Task {
-      await acceptance?.value
+      await saving?.value
       await closing.value
     }
   }
