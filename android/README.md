@@ -146,11 +146,17 @@ are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
 or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
-integration. The private chat cache also stores the last confirmed unread map
-for each workspace and account, with its authorization scope. After authorized
-startup, the unread dots, filter, and collapsed Project counts can use that
-snapshot for up to two minutes from confirmation. A successful indicators read
-replaces it. Running indicators and run controls still use live responses.
+integration.
+
+At startup, the app restores the last confirmed unread snapshot from the
+private chat cache only if the account, workspace and authorization scope
+match. Even offline, it immediately uses a snapshot of any age for unread
+dots, the Unread filter and counts on collapsed Projects. A confirmed empty
+snapshot is valid. Without a snapshot, the Unread filter waits for a result
+before showing an empty state. A successful indicators read replaces the snapshot.
+Running indicators and run controls still require live responses. See the
+[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
 journal described above.
