@@ -669,7 +669,13 @@
       "tryAgain": "Tentar novamente",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Log de auditoria de segurança"
+    "title": "Log de auditoria de segurança",
+    "upgrade": {
+      "action": "Fazer upgrade para o Team",
+      "description": "Seu plano mostra apenas os 3 eventos mais recentes.",
+      "memberHint": "Peça a um administrador do espaço de trabalho para fazer upgrade para o Team.",
+      "title": "Ver o registro de auditoria completo"
+    }
   },
   "auth": {
     "documentTitles": {

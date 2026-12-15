@@ -669,7 +669,13 @@
       "tryAgain": "Riprova",
       "viewConnectors": "Visualizza connettori"
     },
-    "title": "Registro di audit della sicurezza"
+    "title": "Registro di audit della sicurezza",
+    "upgrade": {
+      "action": "Passa a Team",
+      "description": "Il tuo piano mostra solo gli ultimi 3 eventi.",
+      "memberHint": "Chiedi a un amministratore dello spazio di lavoro di passare a Team.",
+      "title": "Visualizza il registro di controllo completo"
+    }
   },
   "auth": {
     "documentTitles": {

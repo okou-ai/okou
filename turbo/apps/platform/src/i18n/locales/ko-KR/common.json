@@ -664,7 +664,13 @@
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
     },
-    "title": "보안 감사 로그"
+    "title": "보안 감사 로그",
+    "upgrade": {
+      "action": "Team으로 업그레이드",
+      "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
+      "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
+      "title": "전체 감사 로그 보기"
+    }
   },
   "auth": {
     "documentTitles": {

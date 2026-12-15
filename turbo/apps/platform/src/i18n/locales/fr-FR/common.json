@@ -669,7 +669,13 @@
       "tryAgain": "Réessayer",
       "viewConnectors": "Voir les connecteurs"
     },
-    "title": "Journal d’audit de sécurité"
+    "title": "Journal d’audit de sécurité",
+    "upgrade": {
+      "action": "Passer à Team",
+      "description": "Votre forfait affiche uniquement les 3 derniers événements.",
+      "memberHint": "Demandez à un administrateur de l’espace de travail de passer à Team.",
+      "title": "Voir le journal d’audit complet"
+    }
   },
   "auth": {
     "documentTitles": {
