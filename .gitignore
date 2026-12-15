@@ -201,7 +201,7 @@ __pycache__/
 debug-*.png
 
 .claude/scheduled_tasks.lock
-# Session scratch notes. Keep .claude/settings.json tracked.
+# Session scratch notes.
 .claude/notes/
 tmp/
 
