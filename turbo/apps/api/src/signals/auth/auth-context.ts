@@ -1,7 +1,7 @@
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 
-import { providerUnavailable } from "../../lib/error";
+import { providerUnavailable, resourceUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import {
   clerkRateLimit,
@@ -106,9 +106,6 @@ function oauthAccessAllowed(
   auth: Extract<AuthContext, { tokenType: "oauth" }>,
   options: AuthOptions,
 ): boolean {
-  if (options.debugMcpOAuth) {
-    return auth.scopes.includes("okou:debug:read");
-  }
   if (options.orgAdminOAuth) {
     return (
       auth.orgRole === "admin" &&
@@ -302,7 +299,10 @@ const sandboxTokenAuth$ = command(
 );
 
 const debugMcpAuth$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<AuthContext | null> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
     const bearer = get(authorization$)?.match(/^Bearer (\S+)$/)?.[1];
     if (!bearer || !isClerkOAuthAccessToken(bearer)) {
@@ -316,6 +316,10 @@ const debugMcpAuth$ = command(
     if (!principal || !isStaffOrg(principal.orgId)) {
       return null;
     }
+    // A grant without read access must not depend on Clerk membership availability.
+    if (!principal.scopes.includes("okou:debug:read")) {
+      return resourceUnavailable("Insufficient scope");
+    }
     return await readLiveOAuthContext(get(clerk$), principal, signal);
   },
 );
@@ -326,10 +330,6 @@ const resolvedAuthContext$ = command(
     options: AuthOptions,
     signal: AbortSignal,
   ): Promise<AuthContext | null> => {
-    if (options.debugMcpOAuth) {
-      return await set(debugMcpAuth$, signal);
-    }
-
     const authHeader = get(authorization$);
     if (!authHeader?.startsWith("Bearer ")) {
       if (!get(cookie$)) {
@@ -468,7 +468,9 @@ export const requiredAuthContext$ = command(
   ): Promise<AuthContext | AuthErrorResponse> => {
     const authHeader = get(authorization$);
     const resolved = await settle(
-      set(resolvedAuthContext$, options, signal),
+      options.debugMcpOAuth
+        ? set(debugMcpAuth$, signal)
+        : set(resolvedAuthContext$, options, signal),
       signal,
     );
     if (!resolved.ok) {
@@ -509,21 +511,19 @@ export const requiredAuthContext$ = command(
 
     const authContext = resolved.value;
     if (authContext) {
+      if ("status" in authContext) {
+        return authContext;
+      }
       if (
         authContext.tokenType === "oauth" &&
+        !options.debugMcpOAuth &&
         !oauthAccessAllowed(authContext, options)
       ) {
-        return {
-          status: 403,
-          body: {
-            error: {
-              message: options.orgAdminOAuth
-                ? "Admin access required"
-                : "Insufficient scope",
-              code: "FORBIDDEN",
-            },
-          },
-        };
+        return resourceUnavailable(
+          options.orgAdminOAuth
+            ? "Admin access required"
+            : "Insufficient scope",
+        );
       }
       if (options.requireOrganization && !authContext.orgId) {
         return missingOrganizationError(

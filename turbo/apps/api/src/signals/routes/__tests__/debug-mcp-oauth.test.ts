@@ -120,10 +120,14 @@ describe("Debug MCP Staff identity", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("debug-mcp-006 reports a rate-limited membership check as retryable", async () => {
+  it("debug-mcp-006 reports membership throttling only for grants with Debug access", async () => {
     const { headers } = await member();
     context.mocks.clerk.organizations.getOrganizationMembershipList.mockRejectedValue(
       Object.assign(new ClerkTransportTestError(429, []), { retryAfter: 7 }),
+    );
+    await accept(
+      client.debugMcp({ headers: headers({ scope: "openid" }) }),
+      [403],
     );
     const response = await accept(
       client.debugMcp({ headers: headers() }),
