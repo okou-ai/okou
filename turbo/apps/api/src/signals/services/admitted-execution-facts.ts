@@ -34,6 +34,7 @@ export interface AdmittedExecutionFacts {
   /** First accepted non-secret Connector environment, before source precedence. */
   readonly connectorEnvironment: Environment;
   readonly integration: string | undefined;
+  readonly runContext?: string;
   readonly captureNetworkBodies: boolean;
   readonly debugRun: boolean;
   readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;

@@ -417,12 +417,12 @@ describe("project reference admission through chat send", () => {
       const promotedExecution = await runs.nextReceivedExecution(runnerGroup);
       cleanup.track(promotedExecution.runId, promotedExecution.sandboxToken);
 
-      expect(promotedExecution.appendSystemPrompt).toContain(
+      expect(promotedExecution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Current Project: "Bound at pick" (PROJECT_ID=${projects.bound.id})`,
       );
-      expect(promotedExecution.appendSystemPrompt ?? "").not.toContain(
-        "# Mentioned Projects",
-      );
+      expect(
+        promotedExecution.platformEnvironment.OKOU_RUN_CONTEXT ?? "",
+      ).not.toContain("# Mentioned Projects");
       expect(promotedExecution.prompt).toContain(
         `current name="Linked at pick"`,
       );
@@ -470,7 +470,7 @@ describe("project reference admission through chat send", () => {
       cleanup.track(execution.runId, execution.sandboxToken);
 
       expect(execution.prompt).toBe("No project references");
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Current Project: "The conversation's Project" (PROJECT_ID=${project.id})`,
       );
     },

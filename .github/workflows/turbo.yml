@@ -540,6 +540,9 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
       - uses: ./.github/actions/toolchain-init
+      - name: Check appended system prompt budget
+        working-directory: turbo/apps/api
+        run: pnpm run check:prompt-budget
       - name: Lint API
         working-directory: turbo
         run: pnpm --filter api run lint

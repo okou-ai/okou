@@ -1045,22 +1045,20 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";
 
+      expect(prompt).toContain("Honor explicit format and templates");
       expect(prompt).toContain(
-        "Honor the user's explicitly requested delivery format.",
+        "Default to Markdown for text, HTML for interaction",
       );
-      expect(prompt).toContain(
-        "Markdown for linear reading or editing and HTML for visual comparisons",
-      );
-      expect(prompt).toContain("export Markdown to DOCX or PDF");
       expect(prompt.includes("Inline visuals in web chat:")).toBe(htmlEnabled);
+      expect(
+        launched.execution.platformEnvironment.OKOU_RUN_CONTEXT?.includes(
+          "responsive, self-contained static HTML",
+        ),
+      ).toBe(htmlEnabled);
       if (htmlEnabled) {
-        expect(prompt).toContain(
-          "Markdown reports support closed `html-preview` fenced blocks",
-        );
+        expect(prompt).toContain("Markdown: static html-preview blocks");
       } else {
-        expect(prompt).not.toContain(
-          "Markdown reports support closed `html-preview` fenced blocks",
-        );
+        expect(prompt).not.toContain("Markdown: static html-preview blocks");
       }
     },
   );

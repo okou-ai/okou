@@ -621,6 +621,7 @@ export function createRemoteCommand(): Command {
     .addHelpText(
       "after",
       `
+For a thread workspace, use --cwd with its folder. The command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
 Routes automatically by --connection-id (Desktop/Node over node tunnel).
 Wait for exit even when output is large. The device returns small text unchanged
 or a bounded excerpt with line numbers. Use grep on the reported device paths

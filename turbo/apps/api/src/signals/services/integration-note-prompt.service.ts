@@ -57,7 +57,7 @@ function integrationNoteLines(
     case "web":
     case "agent": {
       return [
-        "For Web files use `okou web upload-file -h`. Mermaid fences render as diagrams.",
+        "For Web files use `okou web download-file -h` or `okou web upload-file -h`. Mermaid fences render as diagrams.",
         "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
         ...(args.mailBatchSendEnabled
           ? [

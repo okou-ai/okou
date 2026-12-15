@@ -1764,7 +1764,7 @@ export function createThreadClaimRunObjects(
       const finalizedAt = performance.now();
       return {
         args,
-        integrationContext: runPrompt.systemPromptVariables.integrationContext,
+        integrationContext: runPrompt.titleContext,
         networkPolicyInputs: connector.networkPolicyInputs,
         timingDimensions: {
           run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
@@ -1794,6 +1794,7 @@ export function createThreadClaimRunObjects(
             modelProviderPermissions: runtime.providerPermissions,
             connectorEnvironment: connector.environment,
             userTimezone: runPrompt.userTimezone,
+            runContext: runPrompt.runContext,
           },
           apiStartTime,
           chatThreadId: args.chatThreadId,
@@ -3282,6 +3283,7 @@ interface ThreadRunnerFacts {
     | "modelProviderPermissions"
     | "connectorEnvironment"
     | "userTimezone"
+    | "runContext"
   >;
   readonly nativeContinuation: ChatThreadContinuation["executionSnapshot"]["nativeContinuation"];
   readonly realAgentInPreview?: boolean;

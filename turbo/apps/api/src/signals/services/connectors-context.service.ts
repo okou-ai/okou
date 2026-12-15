@@ -22,6 +22,9 @@ function connectorSkills(connectors: AuthorizedConnectors) {
   return { customConnectorSkills, builtinConnectorSkills };
 }
 
+export const MCP_INSTRUCTION =
+  "# MCP Connectors\nokou mcp --help and okou mcp list --json. Verify connectivity.";
+
 export function createConnectorsContext(
   authorizedConnectors$: Computed<Promise<AuthorizedConnectors>>,
 ) {
@@ -32,7 +35,7 @@ export function createConnectorsContext(
         connectors: connectors.some((connector) => {
           return connector.isMcp;
         })
-          ? "# MCP Connectors\nDiscover current availability with `okou mcp list --json`. Read `okou mcp --help` before choosing tools. Authorization alone does not establish connectivity."
+          ? MCP_INSTRUCTION
           : "",
       },
       userPromptVariables: {},
