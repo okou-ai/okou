@@ -298,7 +298,12 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
         return entry.withStatus(phase = Phase.Applied, followup = next)
     }
 
-    protected fun complete(id: String, entry: E, recheck: Boolean = false) {
+    protected fun complete(
+        id: String,
+        entry: E,
+        recheck: Boolean = false,
+        isStale: () -> Boolean = { false },
+    ) {
         val input = entry.followupPrompt
         if (input == null) {
             put(id, entry.withStatus(phase = Phase.Applied))
@@ -322,6 +327,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
                         cards.visible,
                         id,
                         recheck,
+                        isStale = isStale,
                     ) {
                         verified = verifyFollowup(verified)
                         verified.followup == FollowupState.Sending

@@ -235,11 +235,12 @@ internal class ChatActionContinuation(
         key: K,
         recheck: Boolean,
         sortEventId: String = actionId,
+        isStale: () -> Boolean = { false },
         stillAllowed: suspend () -> Boolean,
     ): FollowupDelivery =
         track(threadId, actionId) {
             retry(visible, key, recheck) { verify ->
-                submit(prompt, sortEventId, verify, stillAllowed) { key in visible.keys }
+                submit(prompt, sortEventId, verify, stillAllowed, isStale) { key in visible.keys }
             }
         }
 
@@ -320,6 +321,7 @@ internal class ChatActionContinuation(
         sortEventId: String,
         recheck: Boolean,
         stillAllowed: suspend () -> Boolean,
+        isStale: () -> Boolean = { false },
         visible: () -> Boolean = { true },
     ): Submission {
         if (recheck && !visible()) {
@@ -332,7 +334,8 @@ internal class ChatActionContinuation(
         var retriedUnauthorized = false
         while (true) {
             currentCoroutineContext().ensureActive()
-            val verify = recheck || retriedUnauthorized
+            // A timed grant can expire while the input receipt is being read.
+            val verify = recheck || retriedUnauthorized || isStale()
             val allowed =
                 try {
                     !verify || stillAllowed()

@@ -323,7 +323,12 @@ internal class ConnectorPolicyApprovalStore(
                     complete(
                         id,
                         if (applied.request.prompt == null) applied.withDuration(null) else applied,
-                    )
+                    ) {
+                        action is Permissions &&
+                            applied.permissions.withActiveGrants(clock.now()).any {
+                                it.allowed != action.allow
+                            }
+                    }
                 }
             } catch (error: ApiFailure) {
                 failAction(id, input, error)
