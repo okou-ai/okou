@@ -1347,3 +1347,176 @@ def test_ephemeral_capture_response_body_enforces_cumulative_and_control_frame_b
     assert requests[2]["responseBodyTruncated"] is True
     assert "responseBody" not in requests[3]
     assert requests[3]["responseBodyTruncated"] is True
+
+
+def test_ephemeral_admit_and_inflight_finish_stay_within_control_frame_limit(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    long_host = ".".join(["a" * 60, "b" * 60, "c" * 60, "d" * 60, "example"])
+    assert len(long_host) == 251
+    long_path = "/v1/usage/" + ("p" * 1014)
+    assert len(long_path) == 1024
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {
+            "rules": [
+                {
+                    "scheme": "https",
+                    "host": long_host,
+                    "methods": ["GET"],
+                    "pathPrefixes": ["/v1/usage"],
+                    "captureResponseBody": True,
+                }
+            ]
+        },
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        reg_resp = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+        assert reg_resp["type"] == "result"
+        entry = owner.lookup(CLIENT_IP)
+        assert entry is not None
+
+        # Finish two 15 KiB bodies (~30 KiB), then admit long-host/long-path
+        # concurrent in-flight requests until the 56 KiB projected frame budget
+        # truncates admission (well before runner_control's 64 KiB frame cap).
+        body_15k = "a" * (15 * 1024)
+        for _ in range(2):
+            ok, idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+            assert ok
+            assert idx is not None
+            owner.finish(CLIENT_IP, entry.registration, idx, 200, response_body=body_15k)
+
+        admitted_long_indices: list[int] = []
+        truncated_seen = False
+        for _ in range(30):
+            ok, idx = owner.admit(entry, long_host, "GET", long_path)
+            assert ok
+            if idx is None:
+                truncated_seen = True
+                break
+            admitted_long_indices.append(idx)
+
+        assert truncated_seen
+        assert admitted_long_indices
+        assert len(admitted_long_indices) < 30
+
+        # Once truncated, even a short path must stay truncated to keep chronological prefix order.
+        ok, short_idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+        assert ok
+        assert short_idx is None
+
+        # Finishing all in-flight slots with worst-case non-body fields must still fit
+        # inside runner_control's 64 KiB frame cap and succeed over the real control socket.
+        for idx in admitted_long_indices:
+            owner.finish(
+                CLIENT_IP,
+                entry.registration,
+                idx,
+                429,
+                retry_after_seconds=86400,
+                response_body_truncated=True,
+            )
+
+        unreg = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
+        )
+    assert unreg["type"] == "result"
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    assert egress["requestsTruncated"] is True
+    requests = egress["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 2 + len(admitted_long_indices)
+    assert requests[0]["responseBody"] == body_15k
+    assert requests[1]["responseBody"] == body_15k
+    for item in requests[2:]:
+        assert item["path"] == long_path
+        assert item["retryAfterSeconds"] == 86400
+        assert item["responseBodyTruncated"] is True
+
+
+def test_ephemeral_finish_reserves_inflight_overhead_before_attaching_body(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    long_host = ".".join(["a" * 60, "b" * 60, "c" * 60, "d" * 60, "example"])
+    long_path = "/v1/usage/" + ("q" * 1014)
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {
+            "rules": [
+                {
+                    "scheme": "https",
+                    "host": long_host,
+                    "methods": ["GET"],
+                    "pathPrefixes": ["/v1/usage"],
+                    "captureResponseBody": True,
+                }
+            ]
+        },
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        reg_resp = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+        assert reg_resp["type"] == "result"
+        entry = owner.lookup(CLIENT_IP)
+        assert entry is not None
+
+        # Admit 30 long in-flight requests (~42 KiB projected with 64 B finish reserve each),
+        # then finish one request with a 15 KiB body: raw serialized JSON would barely cross
+        # or stay near 56 KiB, but projected size with 29 pending slots exceeds 56 KiB so the
+        # body is marked truncated, preserving room for all pending slots' finish fields.
+        inflight: list[int] = []
+        for _ in range(30):
+            ok, idx = owner.admit(entry, long_host, "GET", long_path)
+            assert ok
+            assert idx is not None
+            inflight.append(idx)
+
+        ok, body_idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+        assert ok
+        assert body_idx is not None
+        owner.finish(
+            CLIENT_IP,
+            entry.registration,
+            body_idx,
+            200,
+            response_body="b" * (15 * 1024),
+        )
+
+        for idx in inflight:
+            owner.finish(
+                CLIENT_IP,
+                entry.registration,
+                idx,
+                503,
+                retry_after_seconds=86400,
+                response_body_truncated=True,
+            )
+
+        unreg = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
+        )
+    assert unreg["type"] == "result"
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    assert egress["requestsTruncated"] is False
+    requests = egress["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 31
+    assert "responseBody" not in requests[body_idx]
+    assert requests[body_idx]["responseBodyTruncated"] is True

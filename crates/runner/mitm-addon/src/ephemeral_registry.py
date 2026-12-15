@@ -33,6 +33,10 @@ _MAX_TOTAL_RESPONSE_BODY_JSON_BYTES = 32 * 1024
 # runner_control rejects control replies over 64 KiB; keep serialized requests
 # under 56 KiB so the JSON-RPC envelope always fits with margin.
 _MAX_REQUESTS_JSON_BYTES = 56 * 1024
+# Worst-case finish() growth for an in-flight slot (`status: null` -> int plus
+# optional `retryAfterSeconds <= 86400` [26 B] and `responseBodyTruncated: true`
+# [29 B] = 55 B). Reserving 64 B per pending slot keeps unregister() <= 56 KiB.
+_PENDING_FINISH_OVERHEAD_BYTES = 64
 _MAX_RETRY_AFTER_LENGTH = 128
 _MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 _TWO_DIGIT_YEAR_WINDOW = 50
@@ -320,6 +324,12 @@ class Entry:
         return self.rules if time.monotonic() < self.expires_at else None
 
 
+def _projected_requests_json_bytes(requests: list[Observation]) -> int:
+    serialized_len = len(json.dumps(requests, separators=(",", ":"), allow_nan=False).encode())
+    pending_slots = sum(1 for item in requests if item["status"] is None)
+    return serialized_len + pending_slots * _PENDING_FINISH_OVERHEAD_BYTES
+
+
 class EphemeralRegistry:
     def __init__(self) -> None:
         self._entries: dict[str, Entry] = {}
@@ -409,12 +419,21 @@ class EphemeralRegistry:
         with self._lock:
             if self.lookup(entry.client_ip) is not entry or entry.active_rules() is None:
                 return False, None
-            if len(entry.requests) >= _MAX_REQUESTS:
+            if entry.requests_truncated or len(entry.requests) >= _MAX_REQUESTS:
                 entry.requests_truncated = True
                 return True, None
-            index = len(entry.requests)
-            entry.requests.append({"host": host, "method": method, "path": path, "status": None})
-            return True, index
+            observation: Observation = {
+                "host": host,
+                "method": method,
+                "path": path,
+                "status": None,
+            }
+            entry.requests.append(observation)
+            if _projected_requests_json_bytes(entry.requests) > _MAX_REQUESTS_JSON_BYTES:
+                entry.requests.pop()
+                entry.requests_truncated = True
+                return True, None
+            return True, len(entry.requests) - 1
 
     def finish(
         self,
@@ -454,10 +473,7 @@ class EphemeralRegistry:
                 observation["responseBodyTruncated"] = True
                 return
             observation["responseBody"] = response_body
-            serialized_requests_len = len(
-                json.dumps(entry.requests, separators=(",", ":"), allow_nan=False).encode()
-            )
-            if serialized_requests_len > _MAX_REQUESTS_JSON_BYTES:
+            if _projected_requests_json_bytes(entry.requests) > _MAX_REQUESTS_JSON_BYTES:
                 del observation["responseBody"]
                 observation["responseBodyTruncated"] = True
                 return

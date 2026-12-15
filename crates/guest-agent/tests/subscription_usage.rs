@@ -346,6 +346,33 @@ fn resolve_python3_executable() -> TestResult<(PathBuf, Option<std::ffi::OsStrin
     Err("python3 executable not found for codex app-server test peer".into())
 }
 
+fn write_python3_executable_script(
+    dir: &Path,
+    script_name: &str,
+    py_filename: &str,
+    python_source: &str,
+) -> TestResult<PathBuf> {
+    let py_path = dir.join(py_filename);
+    fs::write(&py_path, python_source)?;
+
+    let (python3_path, ld_library_path) = resolve_python3_executable()?;
+    let mut wrapper = String::from("#!/bin/sh\n");
+    if let Some(ld_path) = ld_library_path.and_then(|v| v.into_string().ok())
+        && !ld_path.is_empty()
+    {
+        wrapper.push_str(&format!(
+            "export LD_LIBRARY_PATH={}\n",
+            shell_quote::quote_shell_arg(&ld_path)
+        ));
+    }
+    wrapper.push_str(&format!(
+        "exec {} -I -B -u {} \"$@\"\n",
+        shell_quote::quote_shell_arg(&python3_path.to_string_lossy()),
+        shell_quote::quote_shell_arg(&py_path.to_string_lossy()),
+    ));
+    write_executable_script(dir, script_name, &wrapper)
+}
+
 /// Writes a controlled Codex `app-server --listen stdio://` test peer that
 /// reads `$CODEX_HOME/config.toml` and `$CODEX_HOME/auth.json`, trusts
 /// `$SSL_CERT_FILE`, and makes real HTTPS requests to [`ControlledHttpsServer`].
@@ -355,9 +382,10 @@ fn resolve_python3_executable() -> TestResult<(PathBuf, Option<std::ffi::OsStrin
 /// `guest-agent` binary, workspace/auth/config generation, proxy CA env
 /// propagation, TLS handshake, JSON-RPC framing, and response mapping.
 fn write_codex_http_peer(dir: &Path) -> TestResult<PathBuf> {
-    let py_path = dir.join("codex_http_peer.py");
-    fs::write(
-        &py_path,
+    write_python3_executable_script(
+        dir,
+        "codex-http-peer",
+        "codex_http_peer.py",
         r#"import base64
 import datetime
 import json
@@ -593,24 +621,7 @@ def main():
 if __name__ == "__main__":
     main()
 "#,
-    )?;
-
-    let (python3_path, ld_library_path) = resolve_python3_executable()?;
-    let mut wrapper = String::from("#!/bin/sh\n");
-    if let Some(ld_path) = ld_library_path.and_then(|v| v.into_string().ok())
-        && !ld_path.is_empty()
-    {
-        wrapper.push_str(&format!(
-            "export LD_LIBRARY_PATH={}\n",
-            shell_quote::quote_shell_arg(&ld_path)
-        ));
-    }
-    wrapper.push_str(&format!(
-        "exec {} -I -B -u {} \"$@\"\n",
-        shell_quote::quote_shell_arg(&python3_path.to_string_lossy()),
-        shell_quote::quote_shell_arg(&py_path.to_string_lossy()),
-    ));
-    write_executable_script(dir, "codex-http-peer", &wrapper)
+    )
 }
 
 async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) -> TestResult {
@@ -1483,11 +1494,11 @@ async fn invalid_cli_arguments_return_exit_2_without_echoing_input() -> TestResu
 }
 
 fn write_fake_main_codex_app_server(dir: &Path) -> TestResult<PathBuf> {
-    write_executable_script(
+    write_python3_executable_script(
         dir,
         "fake-main-codex",
-        r#"#!/usr/bin/env python3
-import json
+        "fake_main_codex.py",
+        r#"import json
 import os
 import sys
 import time
@@ -1620,10 +1631,7 @@ fn spawn_running_sandbox_turn(
     let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
     command
         .env_clear()
-        .env(
-            "PATH",
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".to_string()),
-        )
+        .env("PATH", guest_contracts::runtime_environment::SYSTEM_PATH)
         .env("SHELL", "/bin/sh")
         .env("HOME", &home)
         .env(guest_contracts::env::RUN_ID_ENV, launch.run_id)
