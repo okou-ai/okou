@@ -625,7 +625,11 @@ changes.
 
 ## What to Test
 
-- **URL matching**: `match_service()` with various URLs, path boundaries
+- **URL matching**: Use `matching.match_base_url(url, base)` to test
+  [path boundaries](../../crates/runner/mitm-addon/tests/test_matching_base_url_static.py).
+  A base ending in `/v1` matches `/v1` and `/v1/items` but excludes `/v10`.
+- **Firewall decisions**: Use `matching.match_compiled_firewall_request` to test
+  [how permissions and network policies allow or block a request](../../crates/runner/mitm-addon/tests/test_compiled_firewall_permission_aggregation.py).
 - **Request routing**: correct handler called based on registry state
 - **Cache behavior**: token caching, expiry, invalidation on 401
 - **Registry loading**: valid JSON, missing file, cache refresh
