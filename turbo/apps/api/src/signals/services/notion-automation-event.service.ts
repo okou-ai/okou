@@ -77,9 +77,7 @@ import {
   workflowAutomationBoundConnectorEligibleSql,
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
-import type {
-  AutomationRow,
-} from "./workflow-automation-enqueue.service";
+import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { NotionAutomationSourceChangedError } from "./workflow-notion-queue.service";
 import {

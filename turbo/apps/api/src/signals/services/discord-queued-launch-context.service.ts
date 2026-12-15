@@ -17,9 +17,7 @@ import {
   projectUserMessage,
   requiredUserMessageForEvent,
 } from "./chat-user-message.service";
-import {
-  discordDeliveryTargetSchema,
-} from "./discord-chat-callback-payload";
+import { discordDeliveryTargetSchema } from "./discord-chat-callback-payload";
 import { loadDiscordChatRouteAccess$ } from "./discord-chat-route-access.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 
