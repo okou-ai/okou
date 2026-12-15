@@ -116,6 +116,9 @@ private struct ChatComposerContent: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.newChatActivation) private var newChatActivation
   @Environment(\.workspaceChatPresentation) private var presentation
+  @Environment(\.aiDataSharingConsent) private var aiDataSharingConsent
+  /// A send or voice action waiting for the reader to allow sharing with AI services.
+  @State private var pendingAIDataSharing: (@MainActor () -> Void)?
   private let actionSize = OkouControl.minimumTarget
 
   private var hasText: Bool {
@@ -305,7 +308,7 @@ private struct ChatComposerContent: View {
           if voiceActive, let voice = draftState.voice {
             ComposerVoiceInputTray(
               voice: voice, canSend: canSendRecording,
-              send: { await submit() })
+              send: { await submit() }, requireSharing: requireAIDataSharing)
           }
         }
         .chatFeedbackContentAnchor()
@@ -353,6 +356,10 @@ private struct ChatComposerContent: View {
     .sensoryFeedback(.impact(weight: .medium), trigger: stopFeedback)
     .sensoryFeedback(.selection, trigger: acceptFeedback)
     .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
+    .modifier(
+      AIDataSharingConsentAlert(
+        pendingAction: $pendingAIDataSharing, consent: aiDataSharingConsent)
+    )
     .onChange(of: connectorSelection.map(ObjectIdentifier.init), initial: true) { _, _ in
       showsConnectors = false
     }
@@ -485,8 +492,26 @@ private struct ChatComposerContent: View {
   }
 
   private func voiceInput(_ voice: ComposerVoiceInputStore) -> some View {
-    ComposerVoiceInputButton(voice: voice)
-      .disabled(isBusy || needsUpgrade || voiceActive || !current.canEditVoice)
+    ComposerVoiceInputButton(voice: voice) {
+      requireAIDataSharing { Task { await voice.start() } }
+    }
+    .disabled(isBusy || needsUpgrade || voiceActive || !current.canEditVoice)
+  }
+
+  /// Sent text and voice reach third-party AI services, so the account allows that once first.
+  /// Declining keeps the controls available and asks again on the next attempt.
+  private func requireAIDataSharing(_ action: @escaping @MainActor () -> Void) {
+    guard let consent = aiDataSharingConsent else {
+      pendingAIDataSharing = action
+      return
+    }
+    Task {
+      if await consent.isGranted() {
+        action()
+      } else {
+        pendingAIDataSharing = action
+      }
+    }
   }
 
   private func acceptFollowup(_ prompt: String) {
@@ -507,11 +532,16 @@ private struct ChatComposerContent: View {
     guard canPerformPrimaryAction else { return }
     let stopsRun = showsStop
     if !stopsRun, let sendLockedUntil, ContinuousClock.now < sendLockedUntil { return }
-    Task {
-      if stopsRun {
+    if stopsRun {
+      Task {
         stopFeedback += 1
         await stopRun()
-      } else if hasContent {
+      }
+      return
+    }
+    requireAIDataSharing {
+      Task {
+        guard hasContent else { return }
         sendFeedback += 1
         await submit()
       }
