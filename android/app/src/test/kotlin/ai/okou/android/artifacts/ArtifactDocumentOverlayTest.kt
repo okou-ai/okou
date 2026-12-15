@@ -108,7 +108,8 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
             }
             block(model, fixture)
         }
@@ -163,7 +164,9 @@ class ArtifactDocumentOverlayTest {
             compose.runOnUiThread {
                 val doc =
                     checkNotNull(
-                        (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown,
+                        (model.observePreview(fixture.summary.id).value?.content
+                                as? ArtifactContent.Text)
+                            ?.markdown,
                     )
                 val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
                 assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 42))
@@ -410,9 +413,10 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
             }
-            val preview = checkNotNull(model.state.value.preview)
+            val preview = checkNotNull(model.observePreview(fixture.summary.id).value)
             val markdown = checkNotNull((preview.content as? ArtifactContent.Text)?.markdown)
             var interactive by mutableStateOf(true)
             val anchorFocus = FocusRequester()
@@ -736,7 +740,6 @@ class ArtifactDocumentOverlayTest {
             compose.runOnUiThread { model.closeDocumentOverlay() }
             assertNull(model.documentOverlay)
             assertNull(model.saveResult.value)
-            assertNull(model.state.value.saveResult)
             assertTrue(
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
@@ -775,7 +778,6 @@ class ArtifactDocumentOverlayTest {
                 // replacement overlay or replace the root preview.
                 model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
                 assertEquals(second, model.documentOverlay)
-                assertEquals(fixture.summary.id, model.state.value.preview?.id)
                 assertTrue(
                     model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
                 )
@@ -785,9 +787,12 @@ class ArtifactDocumentOverlayTest {
                 model.selectForVisit(secondVisit, fixture.site.id, overlay = true)
                 assertNull(model.documentOverlay)
                 assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
-                assertEquals(fixture.summary.id, model.state.value.preview?.id)
                 assertTrue(
                     model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+                )
+                // Only the selected root document can open another overlay.
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstVisit),
                 )
             }
         }

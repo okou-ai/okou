@@ -501,9 +501,9 @@ internal class PdfEntrySurfacesTest {
                     // Polling StateFlow does not drain Android's main looper when viewModelScope
                     // resumes from MockWebServer/Dispatchers.IO under Robolectric's paused looper.
                     shadowOf(Looper.getMainLooper()).idle()
-                    model.state.value.preview?.content == ArtifactContent.LocalPdf
+                    model.observePreview(pdfEntry.source).value?.content == ArtifactContent.LocalPdf
                 }
-                assertNotNull(model.state.value.preview?.access?.save)
+                assertNotNull(model.observePreview(pdfEntry.source).value?.access?.save)
                 assertEquals(0, remoteDownloads.get())
                 assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
             } finally {
@@ -593,7 +593,9 @@ internal class PdfEntrySurfacesTest {
 
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
                 assertEquals(1, remoteDownloads.get())
-                assertTrue(model.state.value.preview?.content is ArtifactContent.Pdf)
+                assertTrue(
+                    model.observePreview(pdfEntry.source).value?.content is ArtifactContent.Pdf,
+                )
                 assertTrue(openedUris.any { it == localUri })
                 assertTrue(openedUris.any { it != localUri })
 
@@ -606,9 +608,12 @@ internal class PdfEntrySurfacesTest {
                     hasText(compose.activity.getString(R.string.artifact_access_denied)),
                     5_000,
                 )
-                assertEquals(ArtifactProblem.Denied, model.state.value.preview?.problem)
-                assertNull(model.state.value.preview?.content)
-                assertNull(model.state.value.preview?.access)
+                assertEquals(
+                    ArtifactProblem.Denied,
+                    model.observePreview(pdfEntry.source).value?.problem,
+                )
+                assertNull(model.observePreview(pdfEntry.source).value?.content)
+                assertNull(model.observePreview(pdfEntry.source).value?.access)
             } finally {
                 owners.clear()
             }
@@ -724,10 +729,11 @@ internal class PdfEntrySurfacesTest {
             model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", ArtifactKind.Pdf, null))
             val opener = PdfDocumentOpener { _, uri, _ -> FakePdfDocumentHandle(uri).document }
             val mounted = mutableStateOf(true)
+            val previewFlow = model.observePreview(pdfId)
             try {
                 attachRobolectricDisplay(compose.activity)
                 compose.setContent {
-                    val catalogState by model.state.collectAsStateWithLifecycle()
+                    val preview by previewFlow.collectAsStateWithLifecycle()
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides true,
                         LocalPdfDocumentOpener provides opener,
@@ -735,7 +741,7 @@ internal class PdfEntrySurfacesTest {
                         OkouTheme {
                             if (mounted.value) {
                                 PdfViewerPage(
-                                    preview = catalogState.preview,
+                                    preview = preview,
                                     model = model,
                                     description = "Rotate.pdf",
                                     modifier = Modifier.fillMaxSize(),

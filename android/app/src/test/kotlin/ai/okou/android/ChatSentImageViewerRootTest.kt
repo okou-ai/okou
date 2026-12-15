@@ -69,7 +69,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         scope.assertTextEquals("Message attachments")
         try {
             compose.waitUntil(10_000) {
-                val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+                val preview = compose.runOnIdle { selectedAttachment() }
                 preview?.item?.title == fixture.first &&
                     preview.access != null &&
                     preview.problem == null &&
@@ -78,7 +78,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             }
         } catch (failure: ComposeTimeoutException) {
             val previewSummary = runCatching {
-                val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+                val preview = compose.runOnIdle { selectedAttachment() }
                 "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
             }
                 .getOrElse { error ->
@@ -211,14 +211,20 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         compose.waitUntil(10_000) {
             compose.runOnIdle {
-                ready.chatArtifacts.state.value.preview?.content is ArtifactContent.OriginalImage
+                selectedAttachment()?.content is ArtifactContent.OriginalImage
             }
         }
-        compose.runOnIdle { assertNull(ready.chatArtifacts.state.value.preview?.access?.save) }
+        compose.runOnIdle { assertNull(selectedAttachment()?.access?.save) }
         awaitImage(fixture.first)
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
+
+    private fun selectedAttachment() =
+        ready.chatArtifacts.run {
+            val visit = checkNotNull(previewVisit)
+            observePreview(visit.entries[visit.selectedIndex].source).value
+        }
 
     private fun openConversation(): ChatImageGalleryFixture {
         val fixture = ChatImageGalleryFixture(app.fixture)

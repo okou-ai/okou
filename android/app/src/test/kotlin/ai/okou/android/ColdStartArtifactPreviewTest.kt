@@ -444,7 +444,8 @@ class ColdStartArtifactPreviewTest {
                 grantResponse.countDown()
                 compose.waitUntil(10_000) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    owner.state.value.preview?.content is ArtifactContent.HostedPresentation
+                    owner.observePreview(fixture.slides.id).value?.content is
+                        ArtifactContent.HostedPresentation
                 }
                 compose.mainClock.advanceTimeBy(32)
                 loading.assertIsDisplayed()

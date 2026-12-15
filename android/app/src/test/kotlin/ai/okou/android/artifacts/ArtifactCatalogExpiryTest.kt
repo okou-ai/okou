@@ -48,7 +48,7 @@ class ArtifactCatalogExpiryTest {
 
                 model.setActive(true, all)
                 val confirmedAll =
-                    model.state.first { it.query == all && it.page != null && it.reading == null }
+                    model.observeCatalog(all).first { it.page != null && it.reading == null }
                 assertEquals(listOf("all-1"), confirmedAll.page?.items?.map { it.id })
 
                 model.setActive(false)
@@ -70,8 +70,10 @@ class ArtifactCatalogExpiryTest {
                 try {
                     model.setActive(true, all)
                     assertEquals("ALL", started.receive())
+                    // Forwarding the same query must leave the original refresh in flight.
+                    model.query(all.copy(), debounce = false)
                     runCurrent()
-                    val held = model.state.value
+                    val held = model.observeCatalog(all).value
                     assertEquals(listOf("all-1"), held.page?.items?.map { it.id })
                     assertNull(held.initialReadRound)
                     assertEquals(ArtifactCatalogRead.Refreshing, held.reading)
@@ -80,7 +82,8 @@ class ArtifactCatalogExpiryTest {
                     api.commandResponse = { null }
                     started.close()
                 }
-                val refreshed = model.state.first { it.query == all && it.reading == null }
+                val refreshed = model.observeCatalog(all).first { it.reading == null }
+                assertNull(started.tryReceive().getOrNull())
                 assertEquals(listOf("all-2"), refreshed.page?.items?.map { it.id })
 
                 // Load Files, then return to All within 10 minutes: All is still reused.
@@ -93,7 +96,7 @@ class ArtifactCatalogExpiryTest {
                     } else null
                 }
                 model.query(files, debounce = false)
-                model.state.first { it.query == files && it.page != null && it.reading == null }
+                model.observeCatalog(files).first { it.page != null && it.reading == null }
 
                 val backStarted = Channel<Unit>(1)
                 val backRelease = CountDownLatch(1)
@@ -108,8 +111,11 @@ class ArtifactCatalogExpiryTest {
                     model.query(all, debounce = false)
                     backStarted.receive()
                     runCurrent()
-                    assertEquals(listOf("all-2"), model.state.value.page?.items?.map { it.id })
-                    assertNull(model.state.value.initialReadRound)
+                    assertEquals(
+                        listOf("all-2"),
+                        model.observeCatalog(all).value.page?.items?.map { it.id },
+                    )
+                    assertNull(model.observeCatalog(all).value.initialReadRound)
                 } finally {
                     backRelease.countDown()
                     backStarted.close()
@@ -128,7 +134,7 @@ class ArtifactCatalogExpiryTest {
                     } else null
                 }
                 model.setActive(true, all)
-                model.state.first { it.page != null && it.reading == null }
+                model.observeCatalog(all).first { it.page != null && it.reading == null }
 
                 model.setActive(false)
                 clock += 10.minutes
@@ -146,7 +152,7 @@ class ArtifactCatalogExpiryTest {
                     model.setActive(true, all)
                     started.receive()
                     runCurrent()
-                    val reentered = model.state.value
+                    val reentered = model.observeCatalog(all).value
                     assertNull(reentered.catalog)
                     assertNotNull(reentered.initialReadRound)
                     assertEquals(ArtifactCatalogRead.Refreshing, reentered.reading)
@@ -154,7 +160,8 @@ class ArtifactCatalogExpiryTest {
                     release.countDown()
                     started.close()
                 }
-                val reloaded = model.state.first { it.page != null && it.reading == null }
+                val reloaded =
+                    model.observeCatalog(all).first { it.page != null && it.reading == null }
                 assertEquals(listOf("all-fresh"), reloaded.page?.items?.map { it.id })
                 assertNull(reloaded.initialReadRound)
             }
@@ -176,9 +183,9 @@ class ArtifactCatalogExpiryTest {
                 }
                 model.setActive(true, all)
                 val loadedAll =
-                    model.state.first { it.query == all && it.page != null && it.reading == null }
+                    model.observeCatalog(all).first { it.page != null && it.reading == null }
                 model.query(files, debounce = false)
-                model.state.first { it.query == files && it.page != null && it.reading == null }
+                model.observeCatalog(files).first { it.page != null && it.reading == null }
 
                 // Pin All via an active preview visit while both entries age past 10 minutes.
                 val visit = loadedAll.page!!.items.artifactVisit("all-1", all, null)
@@ -211,10 +218,13 @@ class ArtifactCatalogExpiryTest {
                     model.query(all, debounce = false)
                     assertEquals("ALL", started.receive())
                     runCurrent()
-                    assertEquals(listOf("all-1"), model.state.value.page?.items?.map { it.id })
-                    assertNull(model.state.value.initialReadRound)
+                    assertEquals(
+                        listOf("all-1"),
+                        model.observeCatalog(all).value.page?.items?.map { it.id },
+                    )
+                    assertNull(model.observeCatalog(all).value.initialReadRound)
                     releaseAll.countDown()
-                    model.state.first { it.query == all && it.reading == null }
+                    model.observeCatalog(all).first { it.reading == null }
 
                     // Detouring with retainSourcePreview keeps All pinned across hub exit + 10m.
                     model.retainSourcePreview()
@@ -224,18 +234,21 @@ class ArtifactCatalogExpiryTest {
                     model.setActive(true, all)
                     assertEquals("ALL", started.receive())
                     runCurrent()
-                    assertEquals(listOf("all-2"), model.state.value.page?.items?.map { it.id })
-                    assertNull(model.state.value.initialReadRound)
+                    assertEquals(
+                        listOf("all-2"),
+                        model.observeCatalog(all).value.page?.items?.map { it.id },
+                    )
+                    assertNull(model.observeCatalog(all).value.initialReadRound)
                     releaseDetour.countDown()
-                    model.state.first { it.query == all && it.reading == null }
+                    model.observeCatalog(all).first { it.reading == null }
                     model.finishSourceDetour(restore = false)
 
                     // Switching back to unpinned expired Files evicts it and starts a first read.
                     model.query(files, debounce = false)
                     assertEquals("file", started.receive())
                     runCurrent()
-                    assertNull(model.state.value.catalog)
-                    assertNotNull(model.state.value.initialReadRound)
+                    assertNull(model.observeCatalog(files).value.catalog)
+                    assertNotNull(model.observeCatalog(files).value.initialReadRound)
                 } finally {
                     releaseAll.countDown()
                     releaseFiles.countDown()
@@ -256,7 +269,7 @@ class ArtifactCatalogExpiryTest {
                     } else null
                 }
                 model.setActive(true, all)
-                model.state.first { it.page != null && it.reading == null }
+                model.observeCatalog(all).first { it.page != null && it.reading == null }
 
                 model.pause()
                 clock += 12.minutes
@@ -274,7 +287,7 @@ class ArtifactCatalogExpiryTest {
                     model.resume()
                     started.receive()
                     runCurrent()
-                    val resumed = model.state.value
+                    val resumed = model.observeCatalog(all).value
                     assertEquals(listOf("all-1"), resumed.page?.items?.map { it.id })
                     assertNull(resumed.initialReadRound)
                     assertEquals(ArtifactCatalogRead.Refreshing, resumed.reading)
@@ -282,7 +295,7 @@ class ArtifactCatalogExpiryTest {
                     release.countDown()
                     started.close()
                 }
-                val confirmed = model.state.first { it.reading == null }
+                val confirmed = model.observeCatalog(all).first { it.reading == null }
                 assertEquals(listOf("all-resumed"), confirmed.page?.items?.map { it.id })
             }
         }
@@ -304,7 +317,7 @@ class ArtifactCatalogExpiryTest {
                     }
                 }
                 model.setActive(true, chatQuery)
-                model.state.first { it.page != null && it.reading == null }
+                model.observeCatalog(chatQuery).first { it.page != null && it.reading == null }
 
                 model.setActive(false)
                 clock += 15.minutes
@@ -329,7 +342,7 @@ class ArtifactCatalogExpiryTest {
                     model.setActive(true, chatQuery)
                     started.receive()
                     runCurrent()
-                    val held = model.state.value
+                    val held = model.observeCatalog(chatQuery).value
                     assertEquals(listOf("chat-art-1"), held.page?.items?.map { it.id })
                     assertNull(held.initialReadRound)
                     assertEquals(ArtifactCatalogRead.SyncingStale, held.reading)

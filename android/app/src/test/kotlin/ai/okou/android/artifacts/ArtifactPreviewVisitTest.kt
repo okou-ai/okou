@@ -158,7 +158,7 @@ class ArtifactPreviewVisitTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.state.value.preview?.takeIf { it.id == first.id }?.linkSource != null
+                model.observePreview(first.id).value?.linkSource != null
             }
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.waitUntil(5_000) {
