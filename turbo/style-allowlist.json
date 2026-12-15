@@ -593,7 +593,7 @@
       "file": "apps/platform/src/lib/markdown/html-preview.ts",
       "kind": "third-party-dom-adapter",
       "syntax": "html-style-markup",
-      "fingerprint": "8283b7a08a61abc10a76168a026d98cbdee0b52612e9b825709bb1fac22c68a5",
+      "fingerprint": "b09bb869c02e69546c7c8cc8e8b4d30199f70725a5d7dec453fdc995dbcfc3be",
       "preview": "`<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"${csp}\"><style>@la",
       "owner": "frontend-platform",
       "rationale": "Preserve sanitized report-author CSS inside isolated preview and export documents, never the application shell.",
