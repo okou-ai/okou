@@ -513,19 +513,16 @@ class ConnectorReadTest {
                     throw AssertionError(it)
                 }
             val slug = CONNECTOR_CALENDAR
-            val gate = CountDownLatch(1)
+            // StateFlow can skip startedAt when the response completes before collection resumes.
+            val overviewReply = CountDownLatch(1)
+            val firstAccountReply = CountDownLatch(1)
+            val firstPolicyReply = CountDownLatch(1)
             val secondPolicyReply = CountDownLatch(1)
-            fixture.policyReadReplyGate = gate
+            fixture.overviewReplyGate = overviewReply
+            fixture.accountsReplyGate = firstAccountReply
+            fixture.policyReadReplyGate = firstPolicyReply
             val accountRead = "/api/connector-accounts/connections" to slug
             val policyRead = "/api/connector-account-access/policies" to slug
-
-            suspend fun awaitDetails(predicate: (ChatConnectorDetails) -> Boolean) =
-                withTimeout(10.seconds) {
-                    options.state
-                        .first { it.details[slug]?.let(predicate) == true }
-                        .details
-                        .getValue(slug)
-                }
 
             try {
                 options.showOverview(opening = true)
@@ -534,44 +531,48 @@ class ConnectorReadTest {
                         options.state.first { it.overview.startedAt != null }
                     }
                 assertNull(pendingOverview.overview.data)
+                overviewReply.countDown()
                 withTimeout(10.seconds) { options.state.first { it.overview.data != null } }
                 assertNull(options.state.value.overview.startedAt)
                 options.showAccounts(slug, opening = true)
-                val pendingAccounts = awaitDetails { it.accounts.startedAt != null }
+                val pendingAccounts = options.awaitCalendar { it.accounts.startedAt != null }
                 assertNull(pendingAccounts.accounts.data)
-                val accountSnapshot = awaitDetails { it.accounts.data != null }.accounts
+                firstAccountReply.countDown()
+                val accountSnapshot = options.awaitCalendar { it.accounts.data != null }.accounts
                 assertNull(accountSnapshot.startedAt)
                 clock += 1.minutes
-                gate.countDown()
-                val policySnapshot = awaitDetails { it.policies.data != null }.policies
+                firstPolicyReply.countDown()
+                val policySnapshot = options.awaitCalendar { it.policies.data != null }.policies
 
                 clock += 9.minutes
                 assertEquals(accountSnapshot, options.state.value.details[slug]?.accounts)
                 options.showAccounts(slug, opening = true)
-                val refreshingAccounts = awaitDetails { it.accounts.data == null }
+                val refreshingAccounts = options.awaitCalendar { it.accounts.data == null }
                 assertEquals(policySnapshot, refreshingAccounts.policies)
-                val renewed = awaitDetails { it.accounts.data != null }
+                val renewed = options.awaitCalendar { it.accounts.data != null }
                 assertEquals(2, fixture.chatConnectorReads.count { it == accountRead })
                 assertEquals(1, fixture.chatConnectorReads.count { it == policyRead })
 
                 clock += 1.minutes
                 fixture.policyReadReplyGate = secondPolicyReply
                 options.showAccounts(slug, opening = true)
-                val refreshingPolicies = awaitDetails { it.policies.data == null }
+                val refreshingPolicies = options.awaitCalendar { it.policies.data == null }
                 assertEquals(renewed.accounts, refreshingPolicies.accounts)
 
                 clock += 9.minutes
                 options.showAccounts(slug, opening = true)
                 assertNull(options.state.value.details[slug]?.accounts?.data)
-                awaitDetails { it.accounts.data != null }
+                options.awaitCalendar { it.accounts.data != null }
                 secondPolicyReply.countDown()
-                val final = awaitDetails { it.policies.data != null }
+                val final = options.awaitCalendar { it.policies.data != null }
                 assertNotNull(final.policies.confirmedAt)
                 assertTrue(final.policies != policySnapshot)
                 assertEquals(3, fixture.chatConnectorReads.count { it == accountRead })
                 assertEquals(2, fixture.chatConnectorReads.count { it == policyRead })
             } finally {
-                gate.countDown()
+                overviewReply.countDown()
+                firstAccountReply.countDown()
+                firstPolicyReply.countDown()
                 secondPolicyReply.countDown()
                 owner.cancelAndJoin()
             }
