@@ -106,15 +106,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:
       "Open persistent local shells on computers you own or that are shared with you.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
