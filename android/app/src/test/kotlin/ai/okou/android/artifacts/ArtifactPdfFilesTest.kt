@@ -55,7 +55,7 @@ class ArtifactPdfFilesTest {
                 val first = server.url("/doc.pdf?X-Amz-Signature=sig1")
                 val rotated =
                     first.newBuilder().setQueryParameter("X-Amz-Signature", "sig2").build()
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
                         assertEquals(
                             "%PDF-1.7 first",
@@ -71,7 +71,7 @@ class ArtifactPdfFilesTest {
                 }
                 cache.shutdown()
                 cache = newCache()
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
                         assertEquals(
                             "%PDF-1.7 first",
@@ -106,7 +106,7 @@ class ArtifactPdfFilesTest {
             server.enqueue(MockResponse().setBody("%PDF-healthy"))
             val url = server.url("/doc.pdf")
             val version = imageVersion("pdf-corrupt", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(::testImageContext, transfers).use { files ->
                     files.withFile(url, version) { old ->
                         val pin = checkNotNull(old.pin())
@@ -140,7 +140,7 @@ class ArtifactPdfFilesTest {
             MockWebServer().use { server ->
                 server.enqueue(MockResponse().setBody("X".repeat(64)))
                 val url = server.url("/huge.pdf")
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactPdfFiles(
                             diskCache = { cache },
                             createReadFile = { File.createTempFile("read-", ".pdf", workingDir) },
@@ -172,7 +172,7 @@ class ArtifactPdfFilesTest {
             val url = server.url("/shared-workspace.pdf")
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
             server.enqueue(MockResponse().setBody("%PDF-workspace-1"))
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(::testImageContext, transfers).use { files ->
                     val abandoned =
                         async(start = CoroutineStart.UNDISPATCHED) {
@@ -212,7 +212,7 @@ class ArtifactPdfFilesTest {
                     }
                 }
             val url = server.url("/shared.pdf")
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(::testImageContext, transfers).use { files ->
                     try {
                         val first =
@@ -248,7 +248,7 @@ class ArtifactPdfFilesTest {
             val urlCached = server.url("/cached.pdf")
             val urlSlow = server.url("/slow.pdf")
             val cachedVersion = imageVersion("c1", urlCached)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val files = ArtifactPdfFiles(::testImageContext, transfers)
                 assertEquals(
                     "%PDF-cached",
@@ -299,7 +299,7 @@ class ArtifactPdfFilesTest {
             for (body in listOf("%PDF-complete", "%PDF-after-eviction", "%PDF-after-os-purge")) {
                 server.enqueue(MockResponse().setBody(body))
             }
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(::testImageContext, transfers).use { files ->
                     val v1 = imageVersion("p1", url)
                     try {
@@ -369,7 +369,7 @@ class ArtifactPdfFilesTest {
             server.enqueue(MockResponse().setBody("%PDF-recovered"))
             val url = server.url("/fallback.pdf")
             val version = imageVersion("fallback-v1", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(
                         diskCache = { brokenCache },
                         createReadFile = { File.createTempFile("read-", ".pdf", workingDir) },
@@ -406,7 +406,7 @@ class ArtifactPdfFilesTest {
             server.enqueue(MockResponse().setBody("%PDF-release"))
             val url = server.url("/release.pdf")
             val version = imageVersion("rel-1", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactPdfFiles(::testImageContext, transfers).use { files ->
                     var releaseCount = 0
                     lateinit var heldPin: java.io.Closeable

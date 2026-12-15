@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
@@ -802,7 +803,7 @@ class WorkspaceChromeAndSkeletonTest {
                 )
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {
@@ -1118,8 +1119,7 @@ class WorkspaceChromeAndSkeletonTest {
                             page = remember { ArtifactPageState() },
                             selectedId = "img-1",
                             fromAllSearch = false,
-                            openingIsImage = true,
-                            openingIsVideo = false,
+                            openingMode = ArtifactPreviewMode.Image,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),
@@ -1134,8 +1134,7 @@ class WorkspaceChromeAndSkeletonTest {
                             page = remember { ArtifactPageState() },
                             selectedId = "vid-1",
                             fromAllSearch = false,
-                            openingIsImage = false,
-                            openingIsVideo = true,
+                            openingMode = ArtifactPreviewMode.Video,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),
@@ -1150,8 +1149,7 @@ class WorkspaceChromeAndSkeletonTest {
                             page = remember { ArtifactPageState() },
                             selectedId = "doc-1",
                             fromAllSearch = false,
-                            openingIsImage = false,
-                            openingIsVideo = false,
+                            openingMode = ArtifactPreviewMode.Standard,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),

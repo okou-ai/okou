@@ -1,3 +1,6 @@
+import Stripe from "stripe";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -5,6 +8,7 @@ import {
   billingConcurrencyCheckoutContract,
   billingRestoreContract,
   billingStatusContract,
+  billingUsagePackCatalogContract,
   billingUsagePackCreditsContract,
   billingUsagePackManagementContract,
   billingUsagePackCheckoutContract,
@@ -122,9 +126,12 @@ function clerkMembers(...admins: readonly Admin[]) {
   );
 }
 
-async function readManagement(actor: Admin) {
+async function readManagement(actor: Admin, pricing?: "renewal") {
   signIn(actor);
-  const read = await accept(managementClient.get({ headers }), [200]);
+  const read = await accept(
+    managementClient.get({ headers, query: { pricing } }),
+    [200],
+  );
   return read.body;
 }
 
@@ -402,6 +409,136 @@ describe("member invitations", () => {
 });
 
 describe("usage pack subscription management", () => {
+  it("billing-usage-pack-subscriptions-060 shows a fully discounted plan without the attached slot price", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    stripeConcurrencyPrice();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+    });
+    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
+      currency: "usd",
+      amount_due: 5000,
+      total: 5000,
+      subtotal: 23_000,
+      total_discount_amounts: [
+        {
+          amount: 18_000,
+          discount: {
+            id: "di_org",
+            source: {
+              coupon: {
+                name: "Team benefit",
+                percent_off: 100,
+                duration: "forever",
+                duration_in_months: null,
+              },
+            },
+          },
+        },
+      ],
+      lines: {
+        has_more: false,
+        data: [
+          {
+            price: { id: planPrice("team") },
+            amount: 16_000,
+            discount_amounts: [{ amount: 16_000, discount: "di_org" }],
+          },
+          {
+            price: { id: PRICE_20 },
+            amount: 2000,
+            discount_amounts: [{ amount: 2000, discount: "di_org" }],
+          },
+          { price: { id: CONCURRENCY_PRICE }, amount: 5000 },
+        ],
+      },
+    });
+    const managed = await readManagement(owner, "renewal");
+    expect(managed.currentPricing).toMatchObject({
+      subtotalCents: 18_000,
+      renewal: {
+        subtotalCents: 23_000,
+        totalCents: 5000,
+        appliedDiscounts: [{ amountCents: 18_000, percentOff: 100 }],
+      },
+      currency: "usd",
+      monthlyAmountCents: 0,
+      appliedDiscounts: [
+        {
+          amountCents: 18_000,
+          name: "Team benefit",
+          duration: "forever",
+          percentOff: 100,
+        },
+      ],
+    });
+  });
+  it("billing-usage-pack-subscriptions-063 reports a Stripe outage only when renewal pricing is requested", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+    });
+    context.mocks.stripe.invoices.createPreview.mockRejectedValue(
+      new Error("Preview unavailable"),
+    );
+    signIn(owner);
+    const failed = await accept(
+      managementClient.get({ headers, query: { pricing: "renewal" } }),
+      [503],
+    );
+    expect(failed.body.error.code).toBe("PROVIDER_UNAVAILABLE");
+    const configuration = await readManagement(owner);
+    expect(configuration.tier).toBe("team");
+  });
+  it("billing-usage-pack-subscriptions-058 retains the subscribed Team fee after a price rotation", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    const original = planPrice("team");
+    const next = "price_new_team";
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_TEAM", `${next},${original}`);
+    const packs = context.mocks.stripe.prices.retrieve.getMockImplementation();
+    context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
+      if (id !== original && id !== next) {
+        if (!packs) {
+          throw new Error(`Unexpected price ${String(id)}`);
+        }
+        return packs(id);
+      }
+      return Promise.resolve({
+        id,
+        active: id === next,
+        currency: "usd",
+        type: "recurring",
+        recurring: { interval: "month", interval_count: 1 },
+        unit_amount: id === original ? 16_000 : 40_000,
+      });
+    });
+    const catalog = billingCheckoutApp(billingUsagePackCatalogContract);
+    signIn(owner);
+    const renewal = await accept(catalog.get({ headers }), [200]);
+    expect(renewal.body.teamBasePriceUsd).toBe(160);
+    signIn(admin());
+    const purchase = await accept(catalog.get({ headers }), [200]);
+    expect(purchase.body.teamBasePriceUsd).toBe(400);
+  });
+
   it("billing-usage-pack-subscriptions-011 keeps each workspace's allocations isolated across alternating reads", async () => {
     const proAdmin = admin();
     const teamAdmin = admin();
@@ -2474,6 +2611,243 @@ async function scheduledHundredPackDowngrade() {
 }
 
 describe("existing subscription changes", () => {
+  it.each([
+    "upgrade",
+    "downgrade",
+    "member",
+    "stale",
+    "invalid",
+    "declined",
+    "expires",
+    "existing",
+  ] as const)(
+    "billing-usage-pack-subscriptions-062 checks a promotion for a %s change",
+    async (mode) => {
+      const deferred = mode === "downgrade" || mode === "expires";
+      const plan = deferred
+        ? await teamPlanWithHundredPack("member")
+        : await proPlanWithMemberPack("2035-01-01T00:00:00.000Z");
+      await updateFeatureSwitchesForUser(context, plan.owner, {
+        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+      });
+      const stripe = context.mocks.stripe;
+      const sub = {
+        ...plan.subscription,
+        ...(mode === "existing" ? { discounts: ["di_existing"] } : {}),
+        default_payment_method: "pm_saved_card",
+      };
+      stripe.subscriptions.retrieve.mockResolvedValue(sub);
+      stripe.customers.retrieve.mockResolvedValue({
+        id: sub.customer,
+        discount: null,
+      });
+      stripe.promotionCodes.list.mockResolvedValue({
+        data:
+          mode === "invalid"
+            ? []
+            : [
+                {
+                  id: "promo_half",
+                  expires_at: mode === "expires" ? plan.period.end - 1 : null,
+                  code: "HALF",
+                  promotion: {
+                    coupon: {
+                      valid: true,
+                      percent_off: 50,
+                      duration: "forever",
+                      duration_in_months: null,
+                    },
+                  },
+                },
+              ],
+      });
+      const member = mode === "member";
+      const subtotal = deferred ? 2000 : member ? 5000 : 18_000;
+      const today = deferred ? 0 : member ? 750 : 4000;
+      let due = subtotal / 2;
+      stripe.invoices.createPreview.mockImplementation((input: unknown) => {
+        const params = previewParamsSchema.parse(input);
+        expect(params.discounts).toStrictEqual([
+          { promotion_code: "promo_half" },
+        ]);
+        const immediate =
+          params.subscription_details?.proration_date !== undefined;
+        return Promise.resolve({
+          currency: "usd",
+          amount_due: immediate ? today : due,
+          subtotal,
+          total_discount_amounts: immediate
+            ? []
+            : [{ amount: subtotal - due, discount: "di_half" }],
+          lines: { data: [], has_more: false },
+        });
+      });
+      const preview = await accept(
+        plan.management().previewSubscriptionChange({
+          headers,
+          body: {
+            targetTier: deferred || member ? "pro" : "team",
+            memberUsagePacks: [
+              { memberId: plan.owner.userId, usagePackUsd: 0 },
+              { memberId: plan.memberId, usagePackUsd: member ? 50 : 20 },
+            ],
+            supportsInAppPreview: true,
+            returnUrl: `${env("APP_URL")}/billing`,
+            promotionCode: "HALF",
+          },
+        }),
+        [200, 400],
+      );
+      if (["invalid", "expires", "existing"].includes(mode)) {
+        expect(preview.status).toBe(400);
+        return;
+      }
+      if (preview.status !== 200) {
+        throw new Error(preview.body.error.message);
+      }
+      expect(preview.body).toMatchObject({
+        promotionCodesEnabled: true,
+        promotion: {
+          code: "HALF",
+          discountCents: subtotal / 2,
+          subtotalCents: subtotal,
+        },
+        nextRecurringAmountCents: due,
+        immediateAmountCents: today,
+      });
+      if (mode === "stale") {
+        due++;
+      }
+      const scheduleId = "sub_sched_" + randomUUID();
+      stripe.subscriptionSchedules.create.mockResolvedValue({ id: scheduleId });
+      stripe.subscriptionSchedules.update.mockResolvedValue({ id: scheduleId });
+      stripe.subscriptions.update.mockResolvedValue({
+        ...sub,
+        latest_invoice: {
+          id: "in_" + randomUUID(),
+          status: "paid",
+          amount_due: today,
+          currency: "usd",
+          hosted_invoice_url: null,
+        },
+      });
+      if (mode === "declined") {
+        stripe.subscriptions.update.mockRejectedValueOnce(
+          new Stripe.errors.StripeCardError({
+            type: "card_error",
+            code: "card_declined",
+            message: "Declined",
+          }),
+        );
+      }
+      const confirmed = await accept(
+        plan.management().confirmSubscriptionChange({
+          headers,
+          body: {
+            changeId: preview.body.changeId,
+            paymentMethodPreviewToken: preview.body.paymentMethodPreviewToken,
+          },
+        }),
+        [200, 400, 409],
+      );
+      if (mode === "declined") {
+        expect(confirmed.status).toBe(400);
+        expect(stripe.subscriptions.update).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (mode === "stale") {
+        expect(confirmed.status).toBe(409);
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        return;
+      }
+      expect(confirmed.status).toBe(200);
+      if (deferred) {
+        expect(stripe.subscriptionSchedules.update).toHaveBeenCalledWith(
+          scheduleId,
+          expect.objectContaining({
+            phases: [
+              expect.not.objectContaining({ discounts: expect.anything() }),
+              expect.objectContaining({
+                discounts: [{ promotion_code: "promo_half" }],
+              }),
+            ],
+          }),
+          expect.anything(),
+        );
+      } else {
+        expect(stripe.subscriptions.update).toHaveBeenCalledWith(
+          sub.id,
+          expect.objectContaining({
+            default_payment_method: "pm_saved_card",
+            discounts: [{ promotion_code: "promo_half" }],
+            proration_date: Date.parse(preview.body.prorationDate) / 1000,
+            payment_behavior: "error_if_incomplete",
+          }),
+          expect.anything(),
+        );
+      }
+    },
+  );
+
+  it("billing-usage-pack-subscriptions-061 itemizes concurrency in the fully discounted renewal after a package change", async () => {
+    const plan = await teamPlanWithHundredPack("member");
+    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
+      currency: "usd",
+      amount_due: 0,
+      subtotal: 28_000,
+      total_discount_amounts: [
+        {
+          amount: 28_000,
+          discount: {
+            id: "di_all",
+            source: {
+              coupon: {
+                name: "100% Free Forever",
+                duration: "forever",
+                percent_off: 100,
+              },
+            },
+          },
+        },
+      ],
+      lines: {
+        has_more: false,
+        data: [
+          { price: { id: planPrice("team") }, amount: 16_000 },
+          { price: { id: CONCURRENCY_PRICE }, amount: 10_000 },
+          { price: { id: PRICE_20 }, amount: 2000 },
+        ],
+      },
+    });
+    const preview = await accept(
+      plan.management().previewSubscriptionChange({
+        headers,
+        body: {
+          targetTier: "team",
+          memberUsagePacks: [
+            { memberId: plan.owner.userId, usagePackUsd: 0 },
+            { memberId: plan.memberId, usagePackUsd: 20 },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      immediateAmountCents: 0,
+      nextRecurringAmountCents: 0,
+      concurrencySubtotalCents: 10_000,
+      subtotalCents: 28_000,
+      appliedDiscounts: [
+        {
+          name: "100% Free Forever",
+          duration: "forever",
+          percentOff: 100,
+          amountCents: 28_000,
+        },
+      ],
+    });
+  });
+
   it("billing-usage-pack-subscriptions-022 previews a mid-period pack upgrade with prorated credits and a fresh change each time", async () => {
     const plan = await proPlanWithMemberPack("2035-01-01T00:00:00.000Z");
     mockNow(Date.parse("2035-01-16T00:00:00.000Z"));

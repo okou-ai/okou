@@ -298,11 +298,12 @@ only after `Okou` is confirmed or explicitly selected. A draft choice
 takes precedence when the member default arrives.
 
 Keep the draft selection visible but disabled while the first send is
-pending. Once the server accepts it, the editor belongs to the new chat.
-If the chat list has not caught up, omit the model from the app bar and
-reserve the disabled Model row without showing the member default. Keep
-the next message editable. Show the chat's own selection when its list
-entry arrives.
+pending. Once the server accepts it, the editor belongs to the new chat and the
+new-chat override clears for future chats. If the chat list has not caught up,
+keep that submitted chat's known selection visible and disabled in the app bar
+and Chat Options without reverting an explicit override to the member default
+or guessing an unknown default. Keep the next message editable, and enable the
+chat's own confirmed selection when its list entry arrives.
 
 If the model list fails to load and no list is available, keep the Model
 row disabled and politely announce `Couldn’t load` in its supporting line.
@@ -478,15 +479,32 @@ Open the system Photo Picker for photo and video, the system camera (`Take photo
 Images show their full thumbnail and open the [image viewer](artifacts-and-sharing.md#image-viewer).
 Locally selected videos show an extracted frame in a 40dp leading thumbnail
 with 8dp corners in the existing file card. Use a video type icon if decoding
-fails or the local file is unavailable. Keep status, remove, upload progress
-and the existing explicit system playback action unchanged.
+fails or the local file is unavailable. Keep status, remove, and upload
+progress unchanged; tapping a staged local video opens the full-screen
+[video viewer](artifacts-and-sharing.md#video-and-audio-playback) directly from
+the local file (`ImageViewerSurface` + 64dp `ImageViewerToolbar` with 0dp stage
+padding, Save and Share actions, wide-pane expand/collapse, and card focus or
+keyboard restoration on dismiss).
 Locally staged PDFs keep the file card with a document icon and `PDF` type
 label and open the full-screen native [PDF viewer](artifacts-and-sharing.md#pdf-viewer)
 directly from the staged file (with Save and Share actions and return focus or
-keyboard restoration on dismiss). Restored server-only draft PDFs open through
-the uploaded artifact PDF preview.
-Other cards show file type, name and size and open appropriate preview or
-system video playback.
+keyboard restoration on dismiss).
+Locally staged audio files open the shared full-screen audio preview (centered
+up to 768dp with 20dp phone / 32dp wide-detail horizontal insets, type icon,
+filename, metadata, shared Material 3 playback controls, and Save and Share
+actions).
+Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
+open the shared full-screen document reader (centered up to 768dp with 20dp
+phone / 32dp wide-detail horizontal insets, rendered Markdown or selectable
+plain text, and Save and Share actions).
+Restored server-only draft attachments route through the uploaded artifact
+preview.
+Unpreviewable ephemeral local files (such as `.zip`, unknown binaries, text
+files above 256 KiB, or unavailable local files without an uploaded reference)
+remain in the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+with Save and `Open with` actions, matching the shared
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing)
+rules.
 
 ### Pasting, IME media, and dropping attachments
 
@@ -833,3 +851,13 @@ position throughout.
   Verify inline `@mention` highlighting, boundary snapping, single-Backspace
   deletion, `/` workflow suggestions, IME composition, and draft/selection
   restoration retain parity under `TextFieldState`.
+- Attach staged local PDF, video, audio, Markdown, plain text/JSON/CSV
+  (`<= 256 KiB`), over-limit text (`> 256 KiB`), and unpreviewable `.zip` files
+  in a composer draft. Verify PDF and video open full-screen with 0dp stage
+  padding below the 64dp toolbar; audio and text/Markdown/JSON/CSV open
+  full-screen in the centered 768dp column with 20dp phone / 32dp wide-detail
+  insets, Save/Share actions, wide expand/collapse, and card focus or keyboard
+  restoration on dismiss; removing a staged item while open displays the
+  unavailable state and releases active PDF/media handles; restored server-only
+  drafts open the uploaded artifact preview; and over-limit text or `.zip` files
+  remain in the adaptive panel with `Save` and `Open with`.

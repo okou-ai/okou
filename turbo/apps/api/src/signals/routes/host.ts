@@ -53,6 +53,64 @@ function internalError(message: string) {
   };
 }
 
+type HostServiceResult<T> =
+  | { readonly status: "ok"; readonly body: T }
+  | { readonly status: "suspended" }
+  | { readonly status: "rate_limited" }
+  | { readonly status: "forbidden" }
+  | { readonly status: "bad_request"; readonly message: string }
+  | { readonly status: "conflict"; readonly message: string }
+  | { readonly status: "not_found"; readonly message: string }
+  | { readonly status: "config_error"; readonly message: string };
+
+function hostServiceResponse<T>(
+  result: HostServiceResult<T>,
+  notFoundOverride?: string,
+) {
+  switch (result.status) {
+    case "ok": {
+      return { status: 200 as const, body: result.body };
+    }
+    case "suspended": {
+      return insufficientCredits();
+    }
+    case "rate_limited": {
+      return {
+        status: 429 as const,
+        body: {
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            message: "Too many publications. Try again later.",
+          },
+        },
+      };
+    }
+    case "forbidden": {
+      return artifactVisibilityUnavailable();
+    }
+    case "bad_request": {
+      return badRequestMessage(result.message);
+    }
+    case "conflict": {
+      return conflict(result.message);
+    }
+    case "not_found": {
+      return notFound(notFoundOverride ?? result.message);
+    }
+    case "config_error": {
+      return internalError(result.message);
+    }
+  }
+}
+
+function orgHostAuth(requiredCapability: "host:read" | "host:write") {
+  return {
+    requiredCapability,
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+  };
+}
+
 const prepareBody$ = bodyResultOf(hostContract.prepare);
 const prepareInner$ = command(
   async (
@@ -89,34 +147,7 @@ const prepareInner$ = command(
     );
     signal.throwIfAborted();
 
-    if (result.status === "suspended") {
-      return insufficientCredits();
-    }
-    if (result.status === "rate_limited") {
-      return {
-        status: 429 as const,
-        body: {
-          error: {
-            code: "RATE_LIMIT_EXCEEDED",
-            message: "Too many publications. Try again later.",
-          },
-        },
-      };
-    }
-    if (result.status === "forbidden") {
-      return artifactVisibilityUnavailable();
-    }
-    if (result.status === "bad_request") {
-      return badRequestMessage(result.message);
-    }
-    if (result.status === "conflict") {
-      return conflict(result.message);
-    }
-    if (result.status === "config_error") {
-      return internalError(result.message);
-    }
-
-    return { status: 200 as const, body: result.body };
+    return hostServiceResponse(result);
   },
 );
 
@@ -224,23 +255,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
 
-  if (result.status === "suspended") {
-    return insufficientCredits();
-  }
-  if (result.status === "bad_request") {
-    return badRequestMessage(result.message);
-  }
-  if (result.status === "conflict") {
-    return conflict(result.message);
-  }
-  if (result.status === "not_found") {
-    return notFound(result.message);
-  }
-  if (result.status === "config_error") {
-    return internalError(result.message);
-  }
-
-  return { status: 200 as const, body: result.body };
+  return hostServiceResponse(result);
 });
 
 const filesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -265,20 +280,7 @@ const filesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
 
-  if (result.status === "conflict") {
-    return conflict(result.message);
-  }
-  if (result.status === "bad_request") {
-    return badRequestMessage(result.message);
-  }
-  if (result.status === "not_found") {
-    return notFound(result.message);
-  }
-  if (result.status === "config_error") {
-    return internalError(result.message);
-  }
-
-  return { status: 200 as const, body: result.body };
+  return hostServiceResponse(result);
 });
 
 const deploymentsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -295,10 +297,7 @@ const deploymentsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
 
-  if (result.status === "not_found") {
-    return notFound(result.message);
-  }
-  return { status: 200 as const, body: result.body };
+  return hostServiceResponse(result);
 });
 
 const deleteSiteParams$ = pathParamsOf(hostContract.deleteSite);
@@ -316,13 +315,7 @@ const deleteSiteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
 
-  if (result.status === "not_found") {
-    return notFound(result.message);
-  }
-  if (result.status === "config_error") {
-    return internalError(result.message);
-  }
-  return { status: 200 as const, body: result.body };
+  return hostServiceResponse(result);
 });
 
 export const hostRoutes: readonly RouteEntry[] = [
@@ -337,11 +330,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.preparePrivate,
     handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
+      orgHostAuth("host:write"),
       command(({ set }, signal: AbortSignal) => {
         return set(prepareInner$, true, signal);
       }),
@@ -350,11 +339,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.prepare,
     handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
+      orgHostAuth("host:write"),
       command(({ set }, signal: AbortSignal) => {
         return set(prepareInner$, false, signal);
       }),
@@ -362,14 +347,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   },
   {
     route: hostContract.complete,
-    handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      completeInner$,
-    ),
+    handler: authRoute(orgHostAuth("host:write"), completeInner$),
   },
   {
     route: hostContract.publicFiles,
@@ -384,49 +362,19 @@ export const hostRoutes: readonly RouteEntry[] = [
         },
         signal,
       );
-      if (result.status === "bad_request") {
-        return badRequestMessage(result.message);
-      }
-      if (result.status === "conflict") {
-        return conflict(result.message);
-      }
-      if (result.status === "config_error") {
-        return internalError(result.message);
-      }
-      return result.status === "ok"
-        ? { status: 200 as const, body: result.body }
-        : notFound("Hosted site not found");
+      return hostServiceResponse(result, "Hosted site not found");
     }),
   },
   {
     route: hostContract.files,
-    handler: authRoute(
-      {
-        requiredCapability: "host:read",
-      },
-      filesInner$,
-    ),
+    handler: authRoute({ requiredCapability: "host:read" }, filesInner$),
   },
   {
     route: hostContract.deployments,
-    handler: authRoute(
-      {
-        requiredCapability: "host:read",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      deploymentsInner$,
-    ),
+    handler: authRoute(orgHostAuth("host:read"), deploymentsInner$),
   },
   {
     route: hostContract.deleteSite,
-    handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      deleteSiteInner$,
-    ),
+    handler: authRoute(orgHostAuth("host:write"), deleteSiteInner$),
   },
 ];

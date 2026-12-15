@@ -24,10 +24,13 @@ import {
   normalizeAgentPhoneHandle,
   storeOutboundAgentPhoneMessage$,
 } from "../services/agentphone.service";
-import { resolveAgentPhoneParticipantVisibilityRecipients$ } from "../services/agentphone-shared.service";
+import {
+  loadAgentPhoneUserLink$,
+  resolveAgentPhoneDirectAgent$,
+  resolveAgentPhoneParticipantVisibilityRecipients$,
+} from "../services/agentphone-shared.service";
 import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-access";
 import { settle } from "../utils";
-import { optionalEnv } from "../../lib/env";
 
 function routeError<Status extends 400 | 401 | 403 | 404 | 502>(
   status: Status,
@@ -48,6 +51,20 @@ function agentPhoneRouteError(error: unknown) {
   );
 }
 
+function mapAgentPhoneRosterFailure(
+  error: unknown,
+  onNotFound: () => ReturnType<typeof routeError>,
+) {
+  if (isAgentPhoneApiError(error) && error.status === 404) {
+    return onNotFound();
+  }
+  const response = agentPhoneRouteError(error);
+  if (response) {
+    return response;
+  }
+  throw error;
+}
+
 const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const bodyResult = await get(
@@ -59,19 +76,11 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const body = bodyResult.data;
-  const db = get(db$);
-  const [link] = await db
-    .select()
-    .from(agentphoneUserLinks)
-    .where(
-      and(
-        eq(agentphoneUserLinks.userId, auth.userId),
-        eq(agentphoneUserLinks.orgId, auth.orgId),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  const userLink = link ?? null;
+  const userLink = await set(
+    loadAgentPhoneUserLink$,
+    { userId: auth.userId, orgId: auth.orgId },
+    signal,
+  );
   if (!userLink) {
     return routeError(
       404,
@@ -81,31 +90,16 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const phoneHandle = userLink.phoneHandle;
   const userChannel = agentPhoneChannelForLinkedHandle(phoneHandle);
-
-  const agentRows = db
-    .select({ agentphoneAgentId: agentphoneMessages.agentphoneAgentId })
-    .from(agentphoneMessages)
-    .where(
-      and(
-        eq(agentphoneMessages.agentphoneUserLinkId, userLink.id),
-        body.agentphoneAgentId
-          ? eq(agentphoneMessages.agentphoneAgentId, body.agentphoneAgentId)
-          : undefined,
-        eq(
-          agentphoneMessages.phoneHandle,
-          normalizeAgentPhoneHandle(phoneHandle, userChannel),
-        ),
-      ),
-    )
-    .orderBy(desc(agentphoneMessages.createdAt))
-    .limit(1);
-  const [message] = await agentRows;
-  signal.throwIfAborted();
-  const agentphoneAgentId =
-    body.agentphoneAgentId &&
-    body.agentphoneAgentId === optionalEnv("AGENTPHONE_AGENT_ID")
-      ? body.agentphoneAgentId
-      : (message?.agentphoneAgentId ?? null);
+  const agentphoneAgentId = await set(
+    resolveAgentPhoneDirectAgent$,
+    {
+      userLinkId: userLink.id,
+      phoneHandle,
+      userChannel,
+      requestedAgentId: body.agentphoneAgentId,
+    },
+    signal,
+  );
   if (!agentphoneAgentId) {
     return routeError(404, "Phone agent not found", "NOT_FOUND");
   }
@@ -251,14 +245,7 @@ const sendReaction$ = command(async ({ get }, signal: AbortSignal) => {
       signal,
     );
     if (!roster.ok) {
-      if (isAgentPhoneApiError(roster.error) && roster.error.status === 404) {
-        return notFound();
-      }
-      const response = agentPhoneRouteError(roster.error);
-      if (response) {
-        return response;
-      }
-      throw roster.error;
+      return mapAgentPhoneRosterFailure(roster.error, notFound);
     }
     if (
       !roster.value.some((handle) => {
@@ -382,14 +369,7 @@ const sendGroupMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (!roster.ok) {
-    if (isAgentPhoneApiError(roster.error) && roster.error.status === 404) {
-      return groupNotFound();
-    }
-    const response = agentPhoneRouteError(roster.error);
-    if (response) {
-      return response;
-    }
-    throw roster.error;
+    return mapAgentPhoneRosterFailure(roster.error, groupNotFound);
   }
   const recipients = await set(
     resolveAgentPhoneParticipantVisibilityRecipients$,

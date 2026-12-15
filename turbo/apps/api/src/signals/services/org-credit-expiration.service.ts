@@ -3,7 +3,7 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { eq } from "drizzle-orm";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
-import { writeDb$ } from "../external/db";
+import { writeDb$, type Db } from "../external/db";
 import {
   orgCreditExpirationOutcome,
   orgCreditExpirationOutcomeRow,
@@ -11,6 +11,27 @@ import {
   pendingOrgCreditExpirationQuery,
   requireCompleteOrgCreditExpiration,
 } from "./org-credit-expiration";
+
+/** Run the atomic org-credit expiration clear/clamp and fresh remainder check inside an active wallet transaction. */
+export async function expireOrgCreditsInTx(
+  tx: Pick<Db, "execute" | "select">,
+  orgId: string,
+  at: Date,
+): Promise<void> {
+  const outcome = orgCreditExpirationOutcome(
+    parseRawRows(
+      orgCreditExpirationOutcomeRow,
+      await tx.execute(orgCreditExpirationSql(orgId, at)),
+    ),
+  );
+  // A fresh statement snapshot: concurrent completion or extension can
+  // leave no expired remainder even when not every selected lot cleared.
+  const [remaining] =
+    outcome.cleared === outcome.expected
+      ? []
+      : await tx.select().from(pendingOrgCreditExpirationQuery(orgId, at));
+  requireCompleteOrgCreditExpiration(orgId, outcome, remaining);
+}
 
 /** Business recovery for a wallet writer that found unfinished expiration. */
 export const expireOrgCredits$ = command(
@@ -40,21 +61,7 @@ export const expireOrgCreditsAt$ = command(
         .from(orgMetadata)
         .where(eq(orgMetadata.orgId, args.orgId))
         .for("update");
-      const outcome = orgCreditExpirationOutcome(
-        parseRawRows(
-          orgCreditExpirationOutcomeRow,
-          await tx.execute(orgCreditExpirationSql(args.orgId, args.at)),
-        ),
-      );
-      // A fresh statement snapshot: concurrent completion or extension can
-      // leave no expired remainder even when not every selected lot cleared.
-      const [remaining] =
-        outcome.cleared === outcome.expected
-          ? []
-          : await tx
-              .select()
-              .from(pendingOrgCreditExpirationQuery(args.orgId, args.at));
-      requireCompleteOrgCreditExpiration(args.orgId, outcome, remaining);
+      await expireOrgCreditsInTx(tx, args.orgId, args.at);
       signal.throwIfAborted();
     });
     signal.throwIfAborted();

@@ -27,6 +27,7 @@ const OPERATIONAL_ERROR_PATTERNS = [
   /invalid.*config/i,
   /rate limit/i,
   /concurrent run limit/i,
+  /all cloud computers are busy/i,
   /insufficient.*credit/i,
   /no model provider/i,
   /network error/i,

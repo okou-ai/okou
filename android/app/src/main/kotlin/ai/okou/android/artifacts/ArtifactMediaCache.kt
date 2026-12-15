@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.closeTransport
 import ai.okou.android.api.validateTransportUrl
 import android.content.Context
@@ -37,7 +38,7 @@ internal fun mediaHttpClient(): OkHttpClient =
         .readTimeout(30, TimeUnit.SECONDS)
         .addNetworkInterceptor { chain ->
             val request = chain.request()
-            validateTransportUrl(request.url)
+            validateTransportUrl(request.url, allowLoopbackCleartext = BuildConfig.DEBUG)
             val sanitized =
                 request
                     .newBuilder()

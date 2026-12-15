@@ -21,4 +21,10 @@ export const wechatCommand = new Command()
       .description("Read and send WeChat messages")
       .addCommand(historyCommand)
       .addCommand(sendCommand),
+  )
+  .addHelpText(
+    "after",
+    `\nNotes:
+  - For setup see okou wechat connect --help. Find the verified direct conversation via okou wechat channel list --help. Only recorded history is available through okou wechat message history --help.
+  - For delivery see okou wechat message send --help or okou wechat upload-file --help. Preserve partial receipts and the operation ID.`,
   );

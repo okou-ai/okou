@@ -13,7 +13,7 @@ import {
 import { loadFeishuInstallationConfig$ } from "./feishu-config";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   and,
   count,
@@ -38,7 +38,7 @@ import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-con
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { nowDate } from "../../lib/time";
-import { writeDb$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import {
   prepareCustomConnectorSkillBundle$,
   type PreparedCustomConnectorSkill,
@@ -62,10 +62,8 @@ import {
   customConnectorOAuthCreateSource,
 } from "./custom-connector.service";
 import {
-  connectorAccountResolutionReadPlan,
-  connectorAccountResolutionsFromRows,
   connectorAccountTargetKey,
-  type ConnectorAccountResolutionRequest,
+  readConnectorAccountResolutions,
 } from "./connector-account-resolution.service";
 
 const FEISHU_AUTHORIZATION_HEADER = "Authorization";
@@ -960,7 +958,7 @@ interface FeishuOAuthConnectionScope {
   readonly feishuOpenId?: string;
 }
 
-export function feishuOAuthMemberReadPlan(args: FeishuOAuthConnectionScope) {
+function feishuOAuthMemberReadPlan(args: FeishuOAuthConnectionScope) {
   return {
     from: feishuOrgConnections,
     needsRead: true,
@@ -975,7 +973,7 @@ export function feishuOAuthMemberReadPlan(args: FeishuOAuthConnectionScope) {
   };
 }
 
-export function feishuOAuthMemberFromRows(
+function feishuOAuthMemberFromRows(
   args: FeishuOAuthConnectionScope,
   connectionRows: readonly Pick<
     typeof feishuOrgConnections.$inferSelect,
@@ -1001,9 +999,7 @@ export function feishuOAuthMemberFromRows(
   };
 }
 
-export function feishuOAuthInstallationReadPlan(
-  args: FeishuOAuthConnectionScope,
-) {
+function feishuOAuthInstallationReadPlan(args: FeishuOAuthConnectionScope) {
   return {
     from: feishuOrgInstallations,
     columns: { customConnectorId: feishuAccountConnectorId(args.orgId) },
@@ -1011,49 +1007,7 @@ export function feishuOAuthInstallationReadPlan(
   };
 }
 
-export function feishuOAuthAccountReadPlan(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly customConnectorId: string;
-  readonly memberConnectorId: string;
-}) {
-  const scope = { orgId: args.orgId, userId: args.userId };
-  const request: ConnectorAccountResolutionRequest = {
-    target: {
-      kind: "custom",
-      customConnectorId: args.customConnectorId,
-    },
-    selection: { kind: "exact", sourceId: args.memberConnectorId },
-  };
-  const targetKey = connectorAccountTargetKey(request.target);
-  const plan = connectorAccountResolutionReadPlan({
-    ...scope,
-    requests: [request],
-  });
-  return { ...plan, targetKey };
-}
-
-export function feishuOAuthAccountFromRows(
-  plan: ReturnType<typeof feishuOAuthAccountReadPlan>,
-  rows: Omit<
-    Parameters<typeof connectorAccountResolutionsFromRows>[0],
-    "requests"
-  >,
-): string | null {
-  const resolution = connectorAccountResolutionsFromRows({
-    requests: plan.requests,
-    ...rows,
-  }).get(plan.targetKey);
-  if (!resolution) {
-    throw new Error("Expected one connector account resolution");
-  }
-  if (resolution.kind !== "resolved") {
-    return null;
-  }
-  return resolution.account.connectorId;
-}
-
-export function feishuOAuthCredentialReadPlan(args: {
+function feishuOAuthCredentialReadPlan(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly customConnectorId: string;
@@ -1082,4 +1036,68 @@ export function feishuOAuthCredentialReadPlan(args: {
       eq(connectors.externalId, args.feishuOpenId),
     ),
   };
+}
+
+export function feishuOAuthAccountId(scope: FeishuOAuthConnectionScope) {
+  return computed(async (get): Promise<string | null> => {
+    const db = get(db$);
+    const memberPlan = feishuOAuthMemberReadPlan(scope);
+    const memberRows = memberPlan.needsRead
+      ? await db
+          .select(memberPlan.columns)
+          .from(feishuOrgConnections)
+          .where(memberPlan.condition)
+          .limit(2)
+      : [];
+    const member = feishuOAuthMemberFromRows(scope, memberRows);
+    if (!member) {
+      return null;
+    }
+    const installationPlan = feishuOAuthInstallationReadPlan(scope);
+    const [installation] = await db
+      .select(installationPlan.columns)
+      .from(feishuOrgInstallations)
+      .where(installationPlan.condition)
+      .limit(1);
+    const customConnectorId = installation?.customConnectorId;
+    if (!customConnectorId) {
+      return null;
+    }
+    const accountScope = { ...scope, ...member, customConnectorId };
+    const target = {
+      kind: "custom" as const,
+      customConnectorId,
+    };
+    const accountResolution = (
+      await readConnectorAccountResolutions(db, {
+        orgId: accountScope.orgId,
+        userId: accountScope.userId,
+        requests: [
+          {
+            target,
+            selection: {
+              kind: "exact",
+              sourceId: accountScope.memberConnectorId,
+            },
+          },
+        ],
+      })
+    ).get(connectorAccountTargetKey(target));
+    if (accountResolution?.kind !== "resolved") {
+      return null;
+    }
+    const accountId = accountResolution.account.connectorId;
+    const credentialPlan = feishuOAuthCredentialReadPlan({
+      ...accountScope,
+      memberConnectorId: accountId,
+    });
+    const [matchedConnection] = await db
+      .select(credentialPlan.columns)
+      .from(connectors)
+      .innerJoin(orgCustomConnectors, credentialPlan.connectorJoin)
+      .innerJoin(secrets, credentialPlan.secretJoin)
+      .where(credentialPlan.condition)
+      .limit(1);
+    return matchedConnection?.id ?? null;
+  });
 }

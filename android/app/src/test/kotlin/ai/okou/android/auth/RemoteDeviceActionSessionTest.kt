@@ -74,6 +74,10 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             actions.activate(request)
             runCurrent()
 
+            assertEquals(Status.Allowed, actions.currentState(request).status)
+            actions.continueAccess(request)
+            runCurrent()
+
             assertEquals(Status.Continued, actions.currentState(request).status)
             assertEquals(listOf(request.deviceId), backend.grants)
             assertEquals(listOf(request.actionId, request.actionId), backend.sends)
@@ -81,7 +85,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun reauthorizationKeepsAnInterruptedGrantUnconfirmed() {
+    fun reauthorizationRecoversCanonicalGrantStateFromServer() {
         val grantResponse = CompletableDeferred<Unit>()
         val backend =
             DeviceBackend(request.deviceId).apply {
@@ -108,6 +112,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertTrue(resources.single().closed)
             grantResponse.complete(Unit)
+            backend.accessAllowed = true
             model.retry(model.uiState.value.generation)
             runCurrent()
 
@@ -115,9 +120,8 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             val recovered = requireNotNull(ready.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
             recovered.activate(request)
-            recovered.allow(request)
             runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, recovered.currentState(request).status)
+            assertEquals(Status.Allowed, recovered.currentState(request).status)
             assertEquals(listOf(request.deviceId), backend.grants)
             assertTrue(backend.sends.isEmpty())
         }

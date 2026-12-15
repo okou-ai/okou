@@ -4,8 +4,10 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  SubscriptionPromotionCodes = "subscriptionPromotionCodes",
   ChannelAppDownloads = "channelAppDownloads",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  ComposerSkipFolders = "composerSkipFolders",
   ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
@@ -47,8 +49,9 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  Computers = "computers",
   RemoteNodeSidebar = "remoteNodeSidebar",
-  NativeDesktop = "nativeDesktop",
+  NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",
 }

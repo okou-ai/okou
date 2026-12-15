@@ -134,9 +134,9 @@
     <string name="connector_access_policy">पहुँच नीति</string>
     <string name="connector_access_timed">अनुमति है · %1$s शेष</string>
     <string name="connector_access_deny">अस्वीकार करें</string>
-    <string name="connector_access_expired">पहुँच की अवधि समाप्त</string>
     <string name="connector_access_allow_always">हमेशा अनुमति दें</string>
     <string name="connector_access_allow_hour">1 घंटे के लिए अनुमति दें</string>
     <string name="connector_access_allow_day">24 घंटे के लिए अनुमति दें</string>
     <string name="connector_access_allow_week">7 दिनों के लिए अनुमति दें</string>
+    <string name="connector_field_configured">कॉन्फ़िगर किया गया</string>
 </resources>

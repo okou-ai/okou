@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -10,6 +11,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -36,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -58,6 +61,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -136,7 +140,7 @@ internal class ConversationCodeReading(
 }
 
 internal data class ConversationCodeActions(
-    val open: (ConversationCodeTarget, previewOffsetPx: Int) -> Unit,
+    val open: ((ConversationCodeTarget, previewOffsetPx: Int) -> Unit)?,
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
     val feedback: (CopyFeedbackNotice) -> Unit,
@@ -154,22 +158,31 @@ internal data class ConversationCodeBody(
 @Composable
 internal fun ConversationCodeCard(
     source: ConversationCodeSource,
-    reader: ConversationCodeActions,
-    target: ConversationCodeTarget,
+    body: ConversationCodeBody?,
+    path: String,
     modifier: Modifier = Modifier,
     artifacts: ChatArtifactActions? = null,
 ) {
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
+    val reader = body?.reader
+    val target = body?.let { ConversationCodeTarget(it.messageId, it.index, path) }
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
     val language =
         source.language?.let(::codeLanguageName)
             ?: stringResource(R.string.conversation_code_generic)
-    val copy = copyConversationCode(source.text, reader.feedback)
+    val copy: (() -> Unit)? = reader?.let {
+        val action = copyConversationCode(source.text, it.feedback)
+        ({ if (latestInteractive) action() })
+    }
     val focus = remember { FocusRequester() }
     val horizontal = rememberScrollState()
-    val returning = reader.returning?.takeIf { it.target == target }
-    val long = source.lineCount > ConversationCodePreviewLines
-    val renderer = reader.mermaid.takeIf { source.isMermaid && source.closed }
+    val openFullCode = reader?.open
+    val returning = reader?.returning?.takeIf { interactive && it.target == target }
+    val expandable = source.lineCount > ConversationCodePreviewLines && openFullCode != null
+    val closedDiagram = source.isMermaid && source.closed
+    val renderer = reader?.mermaid.takeIf { closedDiagram }
     val request = renderer?.let {
         MermaidRenderRequest(
             source.text,
@@ -181,40 +194,43 @@ internal fun ConversationCodeCard(
             colors.onSecondaryContainer.toArgb(),
         )
     }
-    var sourceExpansion by remember { mutableStateOf<Boolean?>(null) }
-    val sourceExpanded = sourceExpansion == true
+    val sourceExpansion = if (source.isMermaid) rememberMermaidSourceExpansion() else null
+    val sourceExpanded = sourceExpansion?.value == true
     var result by
         remember(renderer, request) {
             val cached = request?.let { renderer.cached(it) }
             // Keep a scrolled source in place until the effect can publish it with the chart.
             mutableStateOf(
                 cached?.takeUnless {
-                    it.bitmap != null && sourceExpansion == null && horizontal.value != 0
+                    it.bitmap != null && sourceExpansion?.value == null && horizontal.value != 0
                 },
             )
         }
     val diagram = result?.bitmap
     var animateSource by remember(request) { mutableStateOf(false) }
-    val beforeResize by rememberUpdatedState(reader.beforeDiagramResize)
+    val beforeResize by rememberUpdatedState(reader?.beforeDiagramResize)
     val diagramRestore = artifacts?.takeIf {
-        source.isMermaid &&
+        interactive &&
+            source.isMermaid &&
+            target != null &&
             it.restoreKey == mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     }
     if (renderer != null && request != null) {
-        LaunchedEffect(renderer, request) {
-            if (result != null) return@LaunchedEffect
+        LaunchedWhenInteractive(renderer, request) {
+            if (result != null) return@LaunchedWhenInteractive
             val rendered = renderer.cached(request) ?: renderer.render(request)
-            if (sourceExpansion == null && horizontal.value != 0) sourceExpansion = true
-            beforeResize()
+            if (sourceExpansion?.value == null && horizontal.value != 0)
+                sourceExpansion?.value = true
+            beforeResize?.invoke()
             result = rendered
         }
     }
     if (diagramRestore != null && result != null && diagram == null) {
-        LaunchedEffect(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
+        LaunchedWhenInteractive(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
     }
-    LaunchedEffect(returning, long) {
-        if (returning != null && long) {
-            if (source.isMermaid) sourceExpansion = true
+    LaunchedWhenInteractive(returning, expandable) {
+        if (reader != null && returning != null && expandable) {
+            sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
         }
@@ -233,7 +249,7 @@ internal fun ConversationCodeCard(
                     diagram,
                     checkNotNull(renderer),
                     checkNotNull(request),
-                    target,
+                    checkNotNull(target),
                     artifacts,
                 )
                 val label =
@@ -248,24 +264,28 @@ internal fun ConversationCodeCard(
                 ) {
                     TextButton(
                         onClick = {
-                            beforeResize()
+                            if (!latestInteractive) return@TextButton
+                            beforeResize?.invoke()
                             animateSource = true
-                            sourceExpansion = !sourceExpanded
+                            sourceExpansion?.value = !sourceExpanded
                         },
                         modifier =
-                            Modifier.updateFocusOutline(
-                                CircleShape,
-                                colors.onSurface,
-                                keyboardOnly = true,
-                            ),
+                            Modifier.focusProperties { canFocus = interactive }
+                                .updateFocusOutline(
+                                    CircleShape,
+                                    colors.onSurface,
+                                    keyboardOnly = true,
+                                ),
                     ) {
                         Text(stringResource(label))
                     }
                 }
             }
-            val retainSource = { if (source.isMermaid && diagram == null) sourceExpansion = true }
+            val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
-                if (source.isMermaid)
+                // Start measuring the animation with the diagram's source padding. Even
+                // snap() otherwise reuses the unpadded loading height for one frame.
+                if (diagram != null)
                     Modifier.animateContentSize(
                         animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
                     )
@@ -283,7 +303,7 @@ internal fun ConversationCodeCard(
                 }
                 if (diagram == null || sourceExpanded || returning != null) {
                     CodeText(
-                        source.preview,
+                        if (openFullCode == null) source.text else source.preview,
                         source.language,
                         background,
                         Modifier.fillMaxWidth()
@@ -293,13 +313,19 @@ internal fun ConversationCodeCard(
                                 end = 12.dp,
                                 bottom = 12.dp,
                             )
-                            .horizontalScroll(horizontal),
+                            .markdownHorizontalScroll(horizontal),
+                        enabled = interactive,
                         onFocus = retainSource,
                     )
-                    if (long) {
+                    if (
+                        openFullCode != null &&
+                            source.lineCount > ConversationCodePreviewLines &&
+                            target != null
+                    ) {
                         CodePreviewFooter(source.lineCount, focus, retainSource) {
-                            if (source.isMermaid) sourceExpansion = true
-                            reader.open(target, horizontal.value)
+                            if (!latestInteractive) return@CodePreviewFooter
+                            sourceExpansion?.value = true
+                            openFullCode(target, horizontal.value)
                         }
                     }
                 }
@@ -341,10 +367,12 @@ private fun CodePreviewFooter(
         val label: @Composable () -> Unit = {
             Text(count, style = type.bodySmall, color = colors.onSurfaceVariant)
         }
+        val interactive = LocalDestinationInteractive.current
         val button: @Composable () -> Unit = {
             TextButton(
                 open,
                 Modifier.focusRequester(focus)
+                    .focusProperties { canFocus = interactive }
                     .onFocusChanged { if (it.isFocused) onFocus() }
                     .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
             ) {
@@ -452,13 +480,36 @@ private fun ConversationFullCode(
     )
 }
 
+internal class FullCodePageState(val vertical: ScrollState, val horizontal: ScrollState) {
+    val selection = mutableStateOf(TextRange.Zero)
+    private var previous: TextRange? = null
+
+    fun beforeMove() {
+        previous = selection.value.takeUnless { it.collapsed }
+    }
+
+    fun afterMove() {
+        // Detaching the old focus node can clear selection during a pane or window move.
+        previous?.let { selection.value = it }
+        previous = null
+    }
+}
+
 @Composable
-private fun FullCodePage(
+internal fun rememberFullCodePageState(): FullCodePageState {
+    val vertical = rememberScrollState()
+    val horizontal = rememberScrollState()
+    return remember(vertical, horizontal) { FullCodePageState(vertical, horizontal) }
+}
+
+@Composable
+internal fun FullCodePage(
     source: ConversationCodeSource?,
     wide: Boolean,
     expanded: Boolean,
     back: () -> Unit,
     expand: () -> Unit,
+    state: FullCodePageState = rememberFullCodePageState(),
 ) {
     val colors = MaterialTheme.colorScheme
     val feedback = remember { SnackbarHostState() }
@@ -475,8 +526,6 @@ private fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    val selection = remember { mutableStateOf(TextRange.Zero) }
-    var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
     LaunchedWhenInteractive(backFocus) {
         if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
@@ -486,11 +535,7 @@ private fun FullCodePage(
             backFocus.requestFocus()
         }
     }
-    LaunchedEffect(expanded) {
-        // Moving the reader can clear the text field's selection when its focus node detaches.
-        selectionBeforeToggle?.let { selection.value = it }
-        selectionBeforeToggle = null
-    }
+    LaunchedEffect(expanded) { state.afterMove() }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
             WorkspaceDetailTopBar(
@@ -510,7 +555,7 @@ private fun FullCodePage(
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
                             {
-                                selectionBeforeToggle = selection.value.takeUnless { it.collapsed }
+                                state.beforeMove()
                                 expand()
                             },
                             Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
@@ -526,19 +571,17 @@ private fun FullCodePage(
                 },
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val vertical = rememberScrollState()
-                val horizontal = rememberScrollState()
                 if (source != null) {
                     Box(
-                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(vertical),
+                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(state.vertical),
                     ) {
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
-                            Modifier.fillMaxWidth().horizontalScroll(horizontal),
-                            vertical,
-                            selection = selection,
+                            Modifier.fillMaxWidth().horizontalScroll(state.horizontal),
+                            state.vertical,
+                            selection = state.selection,
                             onFocus = { expansionFocused = false },
                         )
                     }
@@ -562,6 +605,7 @@ private fun CodeText(
     modifier: Modifier,
     vertical: ScrollState? = null,
     selection: MutableState<TextRange> = remember { mutableStateOf(TextRange.Zero) },
+    enabled: Boolean = true,
     onFocus: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -609,6 +653,7 @@ private fun CodeText(
                             colors.onSurface,
                             keyboardOnly = true,
                         ),
+                enabled = enabled,
                 readOnly = true,
                 textStyle =
                     MaterialTheme.typography.bodyMedium.copy(
@@ -627,7 +672,7 @@ private fun CodeText(
 internal fun ConversationBlockHeader(
     label: String,
     @StringRes copyLabel: Int,
-    onCopy: () -> Unit,
+    onCopy: (() -> Unit)?,
     highlighted: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -642,7 +687,7 @@ internal fun ConversationBlockHeader(
             color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
-        CodeIconButton(R.drawable.ic_content_copy, copyLabel, onCopy)
+        if (onCopy != null) CodeIconButton(R.drawable.ic_content_copy, copyLabel, onCopy)
     }
 }
 
@@ -654,16 +699,28 @@ private fun CodeIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    IconButton(
-        onClick,
-        modifier.updateFocusOutline(
-            CircleShape,
-            MaterialTheme.colorScheme.onSurface,
-            keyboardOnly = true,
-        ),
-        enabled = enabled,
-    ) {
-        Icon(painterResource(icon), stringResource(description), Modifier.size(24.dp))
+    if (LocalDestinationInteractive.current) {
+        IconButton(
+            onClick,
+            modifier.updateFocusOutline(
+                CircleShape,
+                MaterialTheme.colorScheme.onSurface,
+                keyboardOnly = true,
+            ),
+            enabled = enabled,
+        ) {
+            Icon(painterResource(icon), stringResource(description), Modifier.size(24.dp))
+        }
+    } else {
+        // Keep the same 48dp button slot and icon visual on passive pages without exposing actions.
+        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f),
+            )
+        }
     }
 }
 

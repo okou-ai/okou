@@ -124,18 +124,14 @@ export function createArtifactSharingCommands(): Command[] {
           console.log(JSON.stringify(response.body));
           return;
         }
-        // New CLI -> old API during deployment/rollback. Remove with #55732
-        // once no serving or retained rollback API omits invitations or share roles.
-        const { shares, invitations = [] } = response.body;
+        const { shares, invitations } = response.body;
         if (shares.length + invitations.length === 0) {
           console.log(
             "No individual recipients. Use okou artifact invite <artifact> --email person@example.com.",
           );
         }
         for (const share of shares) {
-          console.log(
-            `${share.email}  ${share.role ?? "role unavailable"}  --user ${share.userId}`,
-          );
+          console.log(`${share.email}  ${share.role}  --user ${share.userId}`);
         }
         for (const pending of invitations) {
           console.log(

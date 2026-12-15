@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Attendi il completamento dell'esecuzione corrente prima di iniziarne una nuova.",
-          "title": "Limite di esecuzioni simultanee raggiunto"
+          "guidance": "Riprova appena si libera un computer cloud.",
+          "title": "Tutti i computer cloud sono occupati"
         },
         "paidPlanRequired": {
           "title": "È richiesto un piano a pagamento"
@@ -799,49 +799,49 @@
     },
     "concurrency": {
       "activeUntil": "Attivo fino al {{date}}",
-      "addSlots": "Aggiungi slot",
+      "addSlots": "Aggiungi computer cloud",
       "billedMonthly": "Fatturazione mensile",
       "buyAmount": "Acquista {{amount}}",
-      "buyButton": "Acquista concorrenza",
-      "buyTitle": "Acquista concorrenza",
-      "cancelDescription": "Ciò interrompe il rinnovo alla fine del periodo di fatturazione corrente. Gli slot esistenti rimarranno attivi fino ad allora.",
+      "buyButton": "Aggiungi computer cloud",
+      "buyTitle": "Aggiungi computer cloud",
+      "cancelDescription": "Ciò interrompe il rinnovo alla fine del periodo di fatturazione corrente. I computer cloud esistenti rimarranno attivi fino ad allora.",
       "cancelEntireOption": "Annulla l'intero abbonamento",
       "cancellationScheduled": "Cancellazione prevista",
       "changeButton": "Modifica",
       "changeQuantityOptionDescription": "Gli aumenti si applicano subito. Le riduzioni iniziano alla prossima data di fatturazione.",
-      "changeTitle": "Modifica concorrenza",
-      "concurrentRun_one": "{{value}} esecuzione simultanea",
-      "concurrentRun_many": "{{value}} esecuzioni simultanee",
-      "concurrentRun_other": "{{value}} esecuzioni simultanee",
-      "decreaseAria": "Diminuire la quantità di concorrenza aggiuntiva",
+      "changeTitle": "Gestisci computer cloud",
+      "concurrentRun_one": "{{value}} computer cloud",
+      "concurrentRun_many": "{{value}} computer cloud",
+      "concurrentRun_other": "{{value}} computer cloud",
+      "decreaseAria": "Riduci il numero di computer cloud",
       "dueNow": "Da pagare ora",
       "dueToday": "Da pagare oggi",
-      "emptyDescription": "Acquista ulteriori esecuzioni simultanee per questa area di lavoro.",
-      "emptyTitle": "Nessun abbonamento simultaneo",
+      "emptyDescription": "Aggiungi computer cloud a questo spazio di lavoro con fatturazione mensile.",
+      "emptyTitle": "Nessun abbonamento ai computer cloud",
       "includedWithPlan": "inclusi nel tuo piano",
-      "increaseAria": "Aumentare la quantità aggiuntiva di concorrenza",
+      "increaseAria": "Aumenta il numero di computer cloud",
       "monthlyTotal": "Totale mensile",
       "paidAddOn": "componente aggiuntivo a pagamento",
-      "payAndAddSlots": "Paga e aggiungi slot",
+      "payAndAddSlots": "Paga e aggiungi computer cloud",
       "payAndUpdate": "Paga e aggiorna",
-      "restoreConcurrency": "Ripristina concorrenza",
-      "restoreQuantityDescription": "Questo ripristina il rinnovo della concorrenza a pagamento ({{quantity}}). Il tuo piano non cambierà.",
+      "restoreConcurrency": "Ripristina computer cloud",
+      "restoreQuantityDescription": "Questo ripristina il rinnovo della sottoscrizione per i computer cloud ({{quantity}}). Il tuo piano non cambierà.",
       "restoreTeamPlan": "Ripristina il piano Team",
-      "restoreTitle": "Ripristinare la sottoscrizione di concorrenza?",
+      "restoreTitle": "Ripristinare la sottoscrizione di computer cloud?",
       "reviewChange": "Rivedi modifica",
       "reviewDescription": "Controlla l'importo da pagare ora e l'abbonamento mensile aggiornato.",
       "reviewPurchase": "Rivedi acquisto",
-      "reviewPurchaseTitle": "Rivedi acquisto della concorrenza",
-      "reviewTitle": "Rivedi modifica della concorrenza",
+      "reviewPurchaseTitle": "Rivedi acquisto dei computer cloud",
+      "reviewTitle": "Rivedi modifica dei computer cloud",
       "scheduleChange": "Pianifica modifica",
       "scheduledChange": "Passa a {{quantity}} il {{date}}",
-      "scheduledReviewDescription": "Gli slot attuali restano attivi per questo periodo di fatturazione. La quantità inferiore inizia al rinnovo, senza rimborso né credito sull'account.",
-      "slot_one": "{{value}} slot",
-      "slot_many": "{{value}} slot",
-      "slot_other": "{{value}} slot",
-      "slots": "Slot",
-      "title": "Concorrenza",
-      "updateSlots": "Aggiorna slot"
+      "scheduledReviewDescription": "I computer cloud attuali restano attivi per questo periodo di fatturazione. La quantità inferiore inizia al rinnovo, senza rimborso né credito sull'account.",
+      "slot_one": "{{value}} computer cloud",
+      "slot_many": "{{value}} computer cloud",
+      "slot_other": "{{value}} computer cloud",
+      "slots": "Computer cloud",
+      "title": "Computer cloud",
+      "updateSlots": "Aggiorna computer cloud"
     },
     "credits": {
       "amount": "Importo",
@@ -864,8 +864,8 @@
     "downgrade": {
       "cancelSubscription": "Annulla l'abbonamento",
       "chooseTarget": "Scegli a quale piano effettuare il downgrade.",
-      "concurrencyEndsDate": "La concorrenza a pagamento ({{quantity}}) rimarrà attiva fino al {{date}}, quindi terminerà insieme al tuo piano Team. Tutti gli slot aggiunti prima di allora termineranno nella stessa data.",
-      "concurrencyEndsPeriod": "La concorrenza a pagamento ({{quantity}}) rimarrà attiva fino alla fine del periodo di fatturazione, quindi terminerà insieme al tuo piano Team. Tutti gli slot aggiunti prima di allora termineranno nello stesso momento.",
+      "concurrencyEndsDate": "La sottoscrizione per i computer cloud ({{quantity}}) rimarrà attiva fino al {{date}}, quindi terminerà insieme al tuo piano Team. Tutti i computer cloud aggiunti prima di allora termineranno nella stessa data.",
+      "concurrencyEndsPeriod": "La sottoscrizione per i computer cloud ({{quantity}}) rimarrà attiva fino alla fine del periodo di fatturazione, quindi terminerà insieme al tuo piano Team. Tutti i computer cloud aggiunti prima di allora termineranno nello stesso momento.",
       "confirmProCancellation": "Sei sicuro di voler annullare il tuo piano Pro?",
       "confirmTarget": "Downgrade a {{plan}}?",
       "inProgress": "Declassamento...",
@@ -904,7 +904,7 @@
         "name": "Gratuito"
       },
       "highlights": {
-        "addOnConcurrency": "Aggiungi capacità",
+        "addOnConcurrency": "Aggiungi computer cloud",
         "advancedTools": "Decine di strumenti avanzati integrati",
         "appPermissions": "Accessi alle app mirati e temporanei",
         "browserAndComputer": "Uso del browser e del computer",
@@ -950,7 +950,7 @@
         "bonusCredits": "Crediti bonus",
         "bonusIncluded": "{{credits}} bonus inclusi",
         "choosePlan": "Scegli un piano",
-        "concurrentSlots": "Slot simultanei",
+        "concurrentSlots": "Computer cloud",
         "configurePackages": "Configura i pacchetti dei membri",
         "credits": "Crediti",
         "currentMember": "Membro attuale",
@@ -1005,6 +1005,26 @@
         "planChangeError": "Impossibile preparare la modifica dell’abbonamento.",
         "planStep": "Piano",
         "priceFrom": "da",
+        "promotion": {
+          "add": "Aggiungi codice promozionale",
+          "adjustments": "Imposte e rettifiche",
+          "apply": "Applica",
+          "code": "Codice promozionale",
+          "confirm": "Conferma {{amount}}",
+          "discount": "Sconto",
+          "estimate": "Costo mensile stimato",
+          "expired": "Il prezzo è cambiato o è scaduto. Riapplica o rimuovi il codice.",
+          "failed": "Impossibile aggiornare il prezzo. Riprova.",
+          "forever": "Lo sconto si applica ogni mese.",
+          "invalid": "Codice non valido o non applicabile a questo acquisto.",
+          "listPrice": "Prezzo mensile prima degli sconti",
+          "once": "Lo sconto si applica solo al primo pagamento.",
+          "percent": "Sconto del {{percent}}%",
+          "permanent": "Per sempre",
+          "remove": "Rimuovi codice promozionale",
+          "repeating": "Lo sconto si applica per {{months}} mesi.",
+          "subtotal": "Subtotale"
+        },
         "purchasedCredits": "Crediti acquistati",
         "selectPlan": "Inizia con {{plan}}",
         "selectUsage": "Utilizzo per {{name}}",
@@ -1017,13 +1037,13 @@
     "restore": {
       "cancellationDescription": "Questa operazione annullerà la cancellazione programmata del piano {{plan}}.",
       "cancellationDescriptionDate": "Questa operazione annullerà la cancellazione programmata del piano {{plan}}, che si rinnoverà il {{date}}.",
-      "concurrencyContinues": "La concorrenza a pagamento ({{quantity}}) rimarrà attiva e continuerà a rinnovarsi insieme al tuo piano.",
+      "concurrencyContinues": "La sottoscrizione per i computer cloud ({{quantity}}) rimarrà attiva e continuerà a rinnovarsi insieme al tuo piano.",
       "downgradeDescription": "Questa operazione annullerà il passaggio programmato a {{target}}. Il piano {{plan}} continuerà a rinnovarsi.",
       "inProgress": "Ripristino...",
       "title": "Ripristinare il piano {{plan}}?"
     },
     "sidebar": {
-      "description": "Più crediti e esecuzioni simultanee",
+      "description": "Più crediti e computer cloud",
       "getPlan": "Ottieni {{plan}}"
     },
     "toasts": {
@@ -1031,12 +1051,12 @@
       "cancellationScheduledDate": "Cancellazione prevista. Il tuo piano attuale rimane attivo fino al {{date}}.",
       "cancellationScheduledPeriod": "Cancellazione prevista. Il tuo piano attuale rimane attivo fino al termine del periodo di fatturazione.",
       "checkoutCompleted": "{{plan}} pagamento completato. I crediti verranno aggiunti dopo il pagamento della fattura.",
-      "concurrencyAdded": "Aggiunta la concorrenza. I tuoi nuovi slot saranno disponibili dopo che Stripe avrà confermato l'abbonamento.",
-      "concurrencyCanceled": "Sottoscrizione simultanea annullata.",
-      "concurrencyCanceledDate": "Sottoscrizione simultanea annullata. Gli slot rimangono attivi fino al {{date}}.",
-      "concurrencyChanged": "Modifica della concorrenza confermata. Il numero di slot verrà aggiornato dopo l'elaborazione della modifica da parte di Stripe.",
-      "concurrencyReduced": "La riduzione della concorrenza è programmata per la prossima data di fatturazione.",
-      "concurrencyRestored": "Sottoscrizione simultanea ripristinata.",
+      "concurrencyAdded": "Aggiunti i computer cloud. I tuoi nuovi computer cloud saranno disponibili dopo che Stripe avrà confermato l'abbonamento.",
+      "concurrencyCanceled": "Iscrizione ai computer cloud annullata.",
+      "concurrencyCanceledDate": "Iscrizione ai computer cloud annullata. I computer cloud rimangono attivi fino al {{date}}.",
+      "concurrencyChanged": "Modifica dei computer cloud confermata. Il numero di computer cloud verrà aggiornato dopo l'elaborazione della modifica da parte di Stripe.",
+      "concurrencyReduced": "La riduzione dei computer cloud è programmata per la prossima data di fatturazione.",
+      "concurrencyRestored": "Iscrizione ai computer cloud ripristinata.",
       "creditPurchaseConfirmed": "Pagamento confermato. I crediti appariranno dopo che Stripe avrà elaborato la fattura.",
       "creditsAdded": "Crediti aggiunti. Puoi continuare a chattare con {{assistantName}}.",
       "downgradeScheduledDate": "Downgrade programmato. Il tuo piano attuale rimane attivo fino al {{date}}.",
@@ -1274,6 +1294,7 @@
     "attachments": {
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
+      "foldersUnsupported": "Il caricamento di cartelle non è supportato. Carica i singoli file.",
       "googleDrivePicker": {
         "action": "Carica da Google Drive",
         "authorizationError": "Impossibile aprire Google Drive. Verifica che i popup siano consentiti, poi riprova.",
@@ -2686,6 +2707,10 @@
       "categoryLabel": "Scopo del sito",
       "empty": "Nessun esempio corrispondente",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crea un sito per un marchio di moda indipendente dove i visitatori scoprono le collezioni di stagione e la storia del brand e acquistano capi in edizione limitata.",
+          "title": "Moda indipendente"
+        },
         "black-slabs": {
           "prompt": "Crea un sito per un software gestionale con storie di clienti, prezzi e un modo per prenotare una demo.",
           "title": "Demo di software"
@@ -2698,9 +2723,29 @@
           "prompt": "Crea una pagina prodotto che spieghi le funzioni, confronti i piani e inviti a iniziare una prova gratuita.",
           "title": "Piani e prove gratuite"
         },
+        "consumer-ember": {
+          "prompt": "Crea un sito per un marchio di bevande frizzanti dove i clienti scoprono tre gusti, scelgono il formato della confezione e si abbonano a consegne periodiche.",
+          "title": "Shop di bevande"
+        },
+        "creative-orbit": {
+          "prompt": "Crea un portfolio per uno studio creativo con un globo interattivo dei progetti, case study dettagliati e un modo semplice per i clienti di avviare un progetto.",
+          "title": "Portfolio di studio"
+        },
+        "creator-signature": {
+          "prompt": "Crea un sito per un coach di leadership dove i visitatori scoprono il suo approccio, esplorano i percorsi individuali e prenotano una call conoscitiva.",
+          "title": "Coaching di leadership"
+        },
+        "culture-stickerbomb": {
+          "prompt": "Crea un sito per un museo della scienza interattivo che presenti le mostre e permetta ai visitatori di prenotare biglietti a orario.",
+          "title": "Biglietti del museo"
+        },
         "dot-matrix": {
           "prompt": "Crea il sito di uno studio di branding che presenti i nostri servizi e inviti i potenziali clienti a prenotare una consulenza.",
           "title": "Consulenze di branding"
+        },
+        "events-cobalt": {
+          "prompt": "Crea un sito per una conferenza business dove i partecipanti scoprono i relatori, pianificano il programma, confrontano i pass e si iscrivono online.",
+          "title": "Iscrizioni alla conferenza"
         },
         "frame-stack": {
           "prompt": "Crea un sito che illustri le funzioni principali del prodotto e inviti a provarlo gratis.",
@@ -2717,6 +2762,34 @@
         "glass-bloom": {
           "prompt": "Crea una pagina prodotto con le funzioni principali, i prezzi e le risposte alle domande frequenti.",
           "title": "Panoramica e FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crea un sito per uno studio dentistico boutique che racconti il suo approccio, presenti trattamenti e professionisti e raccolga richieste di appuntamento.",
+          "title": "Studio dentistico"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crea un sito per una casa vacanze di famiglia sul lago, dove gli ospiti scoprono le camere, conoscono i padroni di casa e prenotano direttamente il soggiorno.",
+          "title": "Casa vacanze"
+        },
+        "hotel-daylight": {
+          "prompt": "Crea un sito per sei appartamenti di design gestiti dall'host a Gand, dove gli ospiti scoprono le stanze, conoscono l'host e richiedono una prenotazione diretta.",
+          "title": "Appartamenti di design"
+        },
+        "professional-halftone": {
+          "prompt": "Crea un sito per una società di consulenza strategica dove i visitatori leggono un saggio interattivo, conoscono i partner e prenotano una prima consulenza.",
+          "title": "Consulenza strategica"
+        },
+        "realestate-axon": {
+          "prompt": "Crea un sito per un complesso residenziale sull'acqua dove gli acquirenti esplorano l'edificio piano per piano, confrontano gli appartamenti disponibili e richiedono una visita.",
+          "title": "Residenze sull'acqua"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crea un sito per un ristorante di famiglia di quartiere dove i clienti consultano i piatti del giorno, prenotano un tavolo e ordinano da asporto.",
+          "title": "Prenotazioni ristorante"
+        },
+        "saas-glassline": {
+          "prompt": "Crea un sito per un assistente di riunioni con IA per piccoli team che mostri come registra, trascrive e riassume le riunioni e inviti a iniziare una prova o prenotare una demo.",
+          "title": "Note di riunione con IA"
         },
         "serif-stack": {
           "prompt": "Crea una pagina prodotto con una selezione di progetti presentati come casi di studio e un link ai prezzi.",
@@ -2759,6 +2832,34 @@
       "updateDesktopToBrowse": "Aggiorna Okou Desktop per esplorare le cartelle.",
       "upOneLevel": "Cartella superiore"
     }
+  },
+  "computers": {
+    "active": "I miei computer Okou attivi",
+    "busy": "Tutti i computer Okou sono occupati",
+    "buy": "Aumenta limite · {{price}}/mese",
+    "connect": "Collega computer",
+    "empty": "Nessun computer Okou attivo",
+    "increase": "Aumenta limite",
+    "limit": "Limite di computer Okou attivi",
+    "manage": "Gestisci limite",
+    "members": "Vedi utilizzo",
+    "mine": "I miei computer",
+    "noneShared": "Nessun computer condiviso con te",
+    "okou": "Computer Okou",
+    "one": "Un computer attivo per attività",
+    "others": "Altri membri",
+    "plan": "Fino a {{slots}} computer Okou attivi",
+    "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",
+    "quantity_one": "{{count}} Computer Okou",
+    "quantity_many": "{{count}} Computer Okou",
+    "quantity_other": "{{count}} Computer Okou",
+    "queued": "L’attività è in coda e inizierà automaticamente appena si libera un computer.",
+    "team": "Computer del team",
+    "title": "Computer",
+    "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
+    "view": "Vedi computer",
+    "waiting": "In attesa di un computer Okou",
+    "you": "Tu"
   },
   "connectorChatAccess": {
     "accountAccess": "Accesso di {{account}}",
@@ -4908,39 +5009,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} esecuzione simultanea",
-    "concurrentRuns_many": "{{count}} esecuzioni simultanee",
-    "concurrentRuns_other": "{{count}} esecuzioni simultanee",
-    "description": "Visualizza quante esecuzioni simultanee sono in uso e aggiorna per saltare l'attesa.",
+    "concurrentRuns_one": "{{count}} computer cloud",
+    "concurrentRuns_many": "{{count}} computer cloud",
+    "concurrentRuns_other": "{{count}} computer cloud",
+    "description": "La tua attività è in coda e inizierà automaticamente appena si libererà un computer cloud.",
     "perMonth": "/mese",
     "pricePerMonth": "{{price}}/mese",
     "purchase": {
       "addOn": "Componente aggiuntivo",
       "addsToLimit": "Aggiunge al tuo limite attuale",
       "appliedAfterCheckout": "Applicato dopo il completamento del checkout",
-      "buy": "Acquista {{price}}/mese",
-      "decreaseQuantity": "Riduci il numero di esecuzioni simultanee",
-      "description": "Aggiungi esecuzioni simultanee dedicate a questa area di lavoro, fatturate mensilmente.",
-      "increaseQuantity": "Aumenta il numero di esecuzioni simultanee",
+      "buy": "Aggiungi · {{price}}/mese",
+      "decreaseQuantity": "Riduci il numero di computer cloud",
+      "description": "Aggiungi computer cloud a questo spazio di lavoro con fatturazione mensile.",
+      "increaseQuantity": "Aumenta il numero di computer cloud",
       "quantity": "Quantità",
-      "subscription_one": "{{count}} slot con abbonamento mensile",
-      "subscription_many": "{{count}} slot con abbonamento mensile",
-      "subscription_other": "{{count}} slot con abbonamento mensile",
-      "title": "Esecuzioni simultanee aggiuntive"
+      "subscription_one": "{{count}} computer cloud con fatturazione mensile",
+      "subscription_many": "{{count}} computer cloud con fatturazione mensile",
+      "subscription_other": "{{count}} computer cloud con fatturazione mensile",
+      "title": "Aggiungi computer cloud"
     },
     "redirecting": "Reindirizzamento...",
     "status": {
       "availableNow": "Disponibili ora",
-      "inUse_one": "{{active}} di {{limit}} slot in uso",
-      "inUse_many": "{{active}} di {{limit}} slot in uso",
-      "inUse_other": "{{active}} di {{limit}} slot in uso"
+      "inUse_one": "{{active}} su {{limit}} computer cloud in uso",
+      "inUse_many": "{{active}} su {{limit}} computer cloud in uso",
+      "inUse_other": "{{active}} su {{limit}} computer cloud in uso"
     },
     "tiers": {
       "free": "Gratuito",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "La tua richiesta è in coda",
+    "title": "Tutti i computer cloud sono occupati",
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {
@@ -4952,7 +5053,9 @@
       "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
       "teamDescription": "Esegui più attività in parallelo con Team."
-    }
+    },
+    "usageDescription": "Ogni computer cloud gestisce un’attività alla volta.",
+    "usageTitle": "Utilizzo dei computer cloud"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Come usare l’accesso remoto"
@@ -4965,7 +5068,6 @@
     "resourceUnavailable": "Questa configurazione non è disponibile o non hai più accesso."
   },
   "remoteDesktop": {
-    "connect": "Connetti",
     "connecting": "Connessione al desktop…",
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
@@ -4975,7 +5077,6 @@
     "disconnected": "Disconnesso. Verifica l’accesso prima di riconnetterti.",
     "download": "Download",
     "expired": "Sessione scaduta. Verifica l’accesso e riconnettiti.",
-    "failed": "Accesso non riuscito. Verifica nome utente e password.",
     "frames": "Aggiornamenti schermo",
     "fullscreen": "Attiva o disattiva schermo intero",
     "history": "Download · 60 s",
@@ -4984,22 +5085,15 @@
     "latency": "Andata e ritorno",
     "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
-    "password": "Password",
     "popout": "Apri in una nuova scheda",
-    "privacy": "Usa le credenziali del computer. Okou non salva la password.",
     "received": "Ricevuti",
     "release": "Rilascia",
     "retry": "Riconnetti",
     "sent": "Inviati",
-    "setupGuide": "Configurare VNC su macOS o Linux",
-    "signInTo": "Accedi a {{name}}",
     "stats": "Statistiche di connessione",
-    "title": "Desktop remoto",
-    "unavailable": "Verifica che la condivisione dello schermo sia attiva.",
+    "title": "Desktop",
     "unsupported": "Aggiorna Okou Desktop per usare il desktop remoto.",
     "upload": "Upload",
-    "username": "Nome utente",
-    "view": "Vedi desktop",
     "watching": "Sola lettura"
   },
   "remoteDevices": {
@@ -5029,6 +5123,7 @@
     "deleteDescription": "Il dispositivo e tutte le sue connessioni verranno eliminati definitivamente.",
     "deleteDevice": "Elimina dispositivo",
     "deleteTitle": "Eliminare {{device}}?",
+    "devicePermissions": "Autorizzazioni del dispositivo",
     "empty": "Nessun dispositivo remoto.",
     "fair": "Discreto",
     "fast": "Buono",
@@ -5075,7 +5170,7 @@
     "shared": "Condiviso",
     "shareDevice": "Condividi computer",
     "sharedWithMe": "Condiviso con me",
-    "sharingHelp": "I membri possono visualizzare e controllare il desktop tramite VNC. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
     "slow": "Latenza alta",
     "specificMembers": "Membri specifici",
     "title": "Dispositivi remoti",
@@ -5093,7 +5188,6 @@
       "unavailable": "Risorse non disponibili",
       "upload": "↑ Caricamento"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Intera organizzazione"
   },
   "runErrors": {

@@ -349,24 +349,17 @@ function useSubscriptionUsageWindowLabel() {
   };
 }
 
-function SubscriptionResetTimes({
-  windows,
-  windowLabel,
-}: {
-  readonly windows: readonly SubscriptionUsageDisplayWindow[];
-  readonly windowLabel: (item: SubscriptionUsageDisplayWindow) => string;
-}) {
-  return (
-    <TooltipContent side="right" sideOffset={10} className="text-sm">
-      <SubscriptionResetTimesContent
-        windows={windows}
-        windowLabel={windowLabel}
-      />
-    </TooltipContent>
-  );
+function resetHeadlineText(
+  reset: ReturnType<typeof formatSubscriptionUsageReset>,
+  unavailableText: string,
+): string {
+  if (reset === null) {
+    return unavailableText;
+  }
+  return "fallbackText" in reset ? reset.fallbackText : reset.tooltipTitle;
 }
 
-function SubscriptionResetTimesContent({
+function SubscriptionResetTimes({
   windows,
   windowLabel,
 }: {
@@ -376,45 +369,39 @@ function SubscriptionResetTimesContent({
   const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
+  const unavailableText = t(($) => {
+    return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
+  });
   return (
-    <div className="space-y-2">
-      {windows.length === 0
-        ? t(($) => {
-            return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
-          })
-        : windows.map((item) => {
-            const reset = formatSubscriptionUsageReset(
-              item.window.resetAt,
-              dateFormat,
-              numberFormat,
-            );
-            return (
-              <div
-                key={subscriptionUsageDisplayWindowKey(item)}
-                className="space-y-0.5"
-              >
-                <div className="flex justify-between gap-4">
-                  <span>{windowLabel(item)}</span>
-                  <span>
-                    {reset === null
-                      ? t(($) => {
-                          return $.settings.accountMenu.subscriptions
-                            .resetTimeUnavailable;
-                        })
-                      : "fallbackText" in reset
-                        ? reset.fallbackText
-                        : reset.tooltipTitle}
-                  </span>
+    <TooltipContent side="right" sideOffset={10} className="text-sm">
+      <div className="space-y-2">
+        {windows.length === 0
+          ? unavailableText
+          : windows.map((item) => {
+              const reset = formatSubscriptionUsageReset(
+                item.window.resetAt,
+                dateFormat,
+                numberFormat,
+              );
+              return (
+                <div
+                  key={subscriptionUsageDisplayWindowKey(item)}
+                  className="space-y-0.5"
+                >
+                  <div className="flex justify-between gap-4">
+                    <span>{windowLabel(item)}</span>
+                    <span>{resetHeadlineText(reset, unavailableText)}</span>
+                  </div>
+                  {reset !== null && !("fallbackText" in reset) && (
+                    <p className="text-xs text-on-filled/60">
+                      {reset.absoluteText}
+                    </p>
+                  )}
                 </div>
-                {reset !== null && !("fallbackText" in reset) && (
-                  <p className="text-xs text-on-filled/60">
-                    {reset.absoluteText}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-    </div>
+              );
+            })}
+      </div>
+    </TooltipContent>
   );
 }
 
@@ -525,14 +512,12 @@ function AccountMenuSubscriptionUsageBar({
       </span>
       {remainingPercent === 0 && (
         <span className="text-xs text-muted-foreground">
-          {reset === null
-            ? t(($) => {
-                return $.settings.accountMenu.subscriptions
-                  .resetTimeUnavailable;
-              })
-            : "fallbackText" in reset
-              ? reset.fallbackText
-              : reset.tooltipTitle}
+          {resetHeadlineText(
+            reset,
+            t(($) => {
+              return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
+            }),
+          )}
         </span>
       )}
     </div>

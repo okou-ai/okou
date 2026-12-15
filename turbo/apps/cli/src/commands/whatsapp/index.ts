@@ -99,4 +99,9 @@ export const whatsappCommand = new Command("whatsapp")
     new Command("message")
       .description("Send a WhatsApp message")
       .addCommand(sendCommand),
+  )
+  .addHelpText(
+    "after",
+    `\nNotes:
+  - Only the verified account can receive messages. For the 24-hour window and completed-task notifications see okou whatsapp message send --help. For files see okou whatsapp upload-file --help.`,
   );

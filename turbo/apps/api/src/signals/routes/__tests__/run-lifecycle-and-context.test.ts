@@ -677,7 +677,10 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(`\`${fixture.slug}\``);
+          expect(execution.appendSystemPrompt).toContain(
+            "okou mcp list --json",
+          );
+          expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_NONE_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_NONE_REFRESH_TOKEN).toBeUndefined();
           expect(mergedEnv.MCP_ACCESS_TOKEN).toBeUndefined();
@@ -860,7 +863,10 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(`\`${fixture.slug}\``);
+          expect(execution.appendSystemPrompt).toContain(
+            "okou mcp list --json",
+          );
+          expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_REFRESH_TOKEN).toBeUndefined();
           expect(mergedEnv.MCP_ACCESS_TOKEN).toBeUndefined();

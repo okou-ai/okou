@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
+    maintainer: "yuma@okou.ai",
+    description: "Accept promotion codes in saved-card subscription previews.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChannelAppDownloads]: {
     maintainer: "yuma@okou.ai",
     description: "Show the iOS and macOS app download entries in Channels.",
@@ -54,6 +60,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Review your connector and remote device audit history in the current workspace.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerSkipFolders]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Skip folders pasted or dropped into chat and explain that only files can be uploaded.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -77,6 +90,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
     enabled: false,
   },
+  [FeatureSwitchKey.Computers]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "View active Okou Computers and manage personal and shared computers in one place.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteNodeSidebar]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -84,11 +104,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.NativeDesktop]: {
+  [FeatureSwitchKey.NodeTrickleIce]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Stream your own computer’s desktop directly when enabled on the host.",
-    enabled: true,
+      "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",

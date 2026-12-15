@@ -1,8 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
@@ -20,7 +15,6 @@ import {
 } from "./integration-input-assets.service";
 import { isWechatOwnerMessage, wechatEventId } from "./wechat-message-identity";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
@@ -31,7 +25,6 @@ import {
   chatWechatContext,
   wechatMessages,
 } from "@okouai/db/schema/wechat";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { waitUntil } from "../context/wait-until";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
 import { monotonicNow, nowDate } from "../../lib/time";
@@ -39,14 +32,13 @@ import { recordWechatMessageReceived } from "./wechat-delivery-timing.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   integrationChatThreadValues,
-  integrationChatThreadInsertFromRouteSql,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
 } from "./integration-chat-thread-publication";
 import {
-  type ThreadModelReplacement,
-  resolveEnqueuedChatInputModel$,
-} from "./chat-input-model.service";
-import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
+  integrationModelReplacementSql,
+  publishCommittedChannelChatThread$,
+} from "./integration-chat-queue.service";
+import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import {
   createUserMessageDocument,
   projectUserMessage,
@@ -75,42 +67,9 @@ function activeBinding(connection: Connection) {
   );
 }
 
-/** Keep model replacement and its lifecycle records in the input's statement. */
-function modelReplacementCtes(replacement: ThreadModelReplacement | null) {
-  if (!replacement) {
-    return sql.empty();
-  }
-  const tierChanged =
-    replacement.codexServiceTier !== replacement.replacedCodexServiceTier;
-  const count = tierChanged ? 2 : 1;
-  const tierUpdate = tierChanged
-    ? sql`, codex_service_tier=${replacement.codexServiceTier}`
-    : sql.empty();
-  return sql`, replaced_model AS (
-    UPDATE chat_threads SET selected_model=${replacement.selectedModel},updated_at=timezone('UTC',now()) ${tierUpdate}
-    WHERE id=${replacement.chatThreadId}::uuid AND user_id=${replacement.userId}
-      AND selected_model=${replacement.replacedModel} AND EXISTS(SELECT 1 FROM inserted)
-    RETURNING id
-  ), replacement_positions AS (
-    INSERT INTO chat_thread_event_sequences(user_id,org_id,last_seq_id)
-    SELECT ${replacement.userId},${replacement.orgId},${count} FROM replaced_model
-    ON CONFLICT(user_id,org_id) DO UPDATE SET last_seq_id=chat_thread_event_sequences.last_seq_id+EXCLUDED.last_seq_id
-    RETURNING last_seq_id
-  ), replacement_events AS (
-    INSERT INTO chat_thread_events(user_id,org_id,seq_id,chat_thread_id,kind,selected_model,service_tier)
-    SELECT ${replacement.userId},${replacement.orgId},last_seq_id-${count}+ordinal,${replacement.chatThreadId}::uuid,
-      kind::chat_thread_event_kind,
-      CASE WHEN ordinal=1 THEN ${replacement.selectedModel} ELSE NULL END,
-      CASE WHEN ordinal=2 THEN ${chatThreadServiceTierFromCodex(replacement.codexServiceTier)} ELSE NULL END
-    FROM replacement_positions CROSS JOIN (VALUES (1,'model_selection_updated'),(2,'service_tier_updated')) AS changes(ordinal,kind)
-    WHERE ordinal<=${count}
-    RETURNING id
-  )`;
-}
-const ensureThread$ = command(
+const readActiveWechatRoute$ = command(
   async ({ set }, connection: Connection, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    const [existing] = await db
+    const [row] = await set(writeDb$)
       .select({ chatThreadId: wechatChatThreadRoutes.chatThreadId })
       .from(wechatConnections)
       .leftJoin(
@@ -120,12 +79,20 @@ const ensureThread$ = command(
       .where(activeBinding(connection))
       .limit(1);
     signal.throwIfAborted();
+    return row;
+  },
+);
+
+const ensureThread$ = command(
+  async ({ set }, connection: Connection, signal: AbortSignal) => {
+    const existing = await set(readActiveWechatRoute$, connection, signal);
     if (!existing) {
       return;
     }
     if (existing.chatThreadId) {
       return existing.chatThreadId;
     }
+    const db = set(writeDb$);
     const owner = { orgId: connection.orgId, userId: connection.userId };
     const initialModel = await set(
       resolveDefaultModelFirstPin$,
@@ -159,15 +126,16 @@ const ensureThread$ = command(
       )
       .onConflictDoNothing({ target: wechatChatThreadRoutes.connectionId })
       .returning({ chatThreadId: wechatChatThreadRoutes.chatThreadId });
-    const route = db.$with("wechat_route").as(routeInsert);
-    const threadInsert = sql`${integrationChatThreadInsertFromRouteSql(thread, route)} RETURNING ${chatThreads.id}`;
     const [inserted] = parseRawRows(
       object({ chatThreadId: uuid() }),
       await db.execute(
-        integrationThreadCreatedEventSql(connection.orgId, thread, {
-          cte: sql`wechat_route AS (${routeInsert.getSQL()}), wechat_thread AS (${threadInsert})`,
-          gate: sql`EXISTS(SELECT 1 FROM wechat_thread)`,
-          result: sql`SELECT chat_thread_id AS "chatThreadId" FROM wechat_route WHERE EXISTS(SELECT 1 FROM inserted)`,
+        integrationRouteAndThreadCreationSql({
+          orgId: connection.orgId,
+          thread,
+          routeCteName: "wechat_route",
+          threadCteName: "wechat_thread",
+          routeInsertSql: routeInsert.getSQL(),
+          resultSql: sql`SELECT chat_thread_id AS "chatThreadId" FROM wechat_route WHERE EXISTS(SELECT 1 FROM inserted)`,
         }),
       ),
     );
@@ -175,16 +143,7 @@ const ensureThread$ = command(
     if (inserted) {
       return inserted.chatThreadId;
     }
-    const [winner] = await db
-      .select({ chatThreadId: wechatChatThreadRoutes.chatThreadId })
-      .from(wechatConnections)
-      .leftJoin(
-        wechatChatThreadRoutes,
-        eq(wechatChatThreadRoutes.connectionId, wechatConnections.id),
-      )
-      .where(activeBinding(connection))
-      .limit(1);
-    signal.throwIfAborted();
+    const winner = await set(readActiveWechatRoute$, connection, signal);
     if (!winner) {
       return;
     }
@@ -397,14 +356,14 @@ export const receiveWechatMessage$ = command(
     const inserted = parseRawRows(
       object({ id: uuid() }),
       await db.execute(sql`WITH context_insert AS (${contextInsert}), ${canonicalChatEventAppendCtes([prepared.row], "id", sql`EXISTS(SELECT 1 FROM ${wechatConnections} WHERE ${activeBinding(connection)}) AND EXISTS(SELECT 1 FROM context_insert)`)}
- ${modelReplacementCtes(model.threadModelReplacement)}, archived AS (
+ , ${integrationModelReplacementSql(model.threadModelReplacement, currentTime)}, archived AS (
  INSERT INTO wechat_messages(id,connection_id,generation,provider_message_id,direction,status,content,quoted_text,attachments,media_ciphertext,created_at)
  SELECT ${id}::uuid,${connection.id}::uuid,${connection.generation}::uuid,${message.message_id},'inbound','received',${prompt},${context.quotedText},${sql.param(attachments, wechatMessages.attachments)},${mediaCiphertext},${sql.param(currentTime, wechatMessages.createdAt)} FROM inserted
  ON CONFLICT DO NOTHING RETURNING id
  ), enqueued AS (
  INSERT INTO queued_chat_threads (chat_thread_id,org_id,queued_at)
  SELECT ${threadId}::uuid,${connection.orgId},${sql.param(currentTime, queuedChatThreads.queuedAt)} FROM inserted
- WHERE EXISTS(SELECT 1 FROM archived) ${model.threadModelReplacement ? sql`AND (SELECT count(*) FROM replacement_events)>=0` : sql.empty()}
+ WHERE EXISTS(SELECT 1 FROM archived) AND (SELECT count(*) FROM model_events)>=0
  ON CONFLICT(chat_thread_id) DO UPDATE SET queued_at=greatest(EXCLUDED.queued_at,queued_chat_threads.queued_at+interval '1 millisecond') RETURNING chat_thread_id)
  SELECT id FROM inserted WHERE EXISTS(SELECT 1 FROM enqueued)`),
     );
@@ -429,8 +388,9 @@ export const receiveWechatMessage$ = command(
         ),
       );
       await set(
-        touchNativeChatThread$,
+        publishCommittedChannelChatThread$,
         {
+          ...owner,
           chatThreadId: threadId,
           createdAt: currentTime,
           eventId: id,
@@ -438,17 +398,6 @@ export const receiveWechatMessage$ = command(
         },
         signal,
       );
-      await publishThreadListChangedSafely(owner);
-      signal.throwIfAborted();
-      waitUntil(
-        set(projectCommittedChatThreadSearch$, { ...owner, threadId }, signal),
-      );
-      await set(
-        publishChatThreadMessageCreated$,
-        { ...owner, threadId },
-        signal,
-      );
-      signal.throwIfAborted();
     }
 
     await set(notifyRunningChatRunOfPendingInput$, threadId, signal);

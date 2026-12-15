@@ -4,13 +4,19 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Bundle
+import android.os.Parcelable
+import android.text.TextPaint
 import android.util.Size
 import android.util.SparseArray
 import android.view.Display
@@ -36,11 +42,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfPasswordException
 import androidx.pdf.RenderParams
 import androidx.pdf.view.PdfView
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.io.IOException
 import java.lang.reflect.Proxy
@@ -51,6 +59,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -773,10 +784,7 @@ internal class ArtifactPdfViewerTest {
                 ArtifactPreviewState(
                     id = item.id,
                     item = item,
-                    content =
-                        ArtifactContent.Text(
-                            androidx.compose.ui.text.AnnotatedString("Not a PDF"),
-                        ),
+                    content = ArtifactContent.Text("Not a PDF"),
                 )
         }
         compose.waitUntilExactlyOneExists(
@@ -935,6 +943,100 @@ internal class ArtifactPdfViewerTest {
         }
     }
 
+    @Test
+    fun material3PdfThemeResolvesFastScrollDrawablesAndTracksDarkModeWithoutClosingDocument() {
+        val pdfFile = temporary.newFile("themed.pdf").apply { writeText("%PDF-1.7") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
+        val darkMode = mutableStateOf(false)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
+                OkouTheme(dark = darkMode.value) {
+                    PdfViewerPage(
+                        preview = null,
+                        model = null,
+                        description = "Themed PDF",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        localFile = pdfFile,
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        val lightPdfView =
+            checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) })
+        val lightIndicatorBg =
+            lightPdfView.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
+        assertNotNull(lightIndicatorBg.color)
+        assertFalse(lightIndicatorBg.canApplyTheme())
+        assertFalse(lightPdfView.fastScrollVerticalThumbDrawable.canApplyTheme())
+        val lightIndicatorFill = checkNotNull(lightIndicatorBg.color).defaultColor
+        val lightTextColor =
+            checkNotNull(compose.runOnIdle { readFastScrollTextColor(lightPdfView) })
+
+        compose.runOnIdle { darkMode.value = true }
+        compose.waitForIdle()
+        assertFalse("Expected PdfDocument to stay open on theme toggle", handle.closed.get())
+        val darkPdfView =
+            checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) })
+        val darkIndicatorBg =
+            darkPdfView.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
+        assertNotNull(darkIndicatorBg.color)
+        assertFalse(darkIndicatorBg.canApplyTheme())
+        assertFalse(darkPdfView.fastScrollVerticalThumbDrawable.canApplyTheme())
+        val darkIndicatorFill = checkNotNull(darkIndicatorBg.color).defaultColor
+        val darkTextColor = checkNotNull(compose.runOnIdle { readFastScrollTextColor(darkPdfView) })
+
+        assertNotEquals(lightIndicatorFill, darkIndicatorFill)
+        assertNotEquals(lightTextColor, darkTextColor)
+        assertNotEquals(Color.BLACK, darkTextColor)
+    }
+
+    @Test
+    fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
+        val pdfFile = temporary.newFile("large.pdf").apply { writeText("%PDF-1.7") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile), pageCount = 2_500)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
+                OkouTheme {
+                    PdfViewerPage(
+                        preview = null,
+                        model = null,
+                        description = "Large PDF",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        localFile = pdfFile,
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        val pdfView =
+            checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) })
+        assertFalse(pdfView.isSaveEnabled)
+        assertFalse(pdfView.isSaveFromParentEnabled)
+
+        val savedState = Bundle()
+        compose.runOnIdle {
+            InstrumentationRegistry.getInstrumentation()
+                .callActivityOnSaveInstanceState(compose.activity, savedState)
+        }
+        SavedStatePolicy.verify(savedState)
+        val hierarchy = savedState.getBundle("android:viewHierarchyState")
+        val views = hierarchy?.let {
+            BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
+        }
+        assertNull(views?.get(pdfView.id))
+    }
+
     private fun findPdfView(view: View): PdfView? {
         if (view is PdfView) return view
         if (view is ViewGroup) {
@@ -954,5 +1056,20 @@ internal class ArtifactPdfViewerTest {
             } ?: return null
         field.isAccessible = true
         return field.get(view) as? PdfView.LinkClickListener
+    }
+
+    private fun readFastScrollTextColor(view: PdfView): Int? {
+        val scroller = view.fastScroller ?: return null
+        val drawer =
+            scroller.javaClass.declaredFields
+                .firstOrNull { it.name == "fastScrollDrawer" }
+                ?.apply { isAccessible = true }
+                ?.get(scroller) ?: return null
+        val paint =
+            drawer.javaClass.declaredFields
+                .firstOrNull { TextPaint::class.java.isAssignableFrom(it.type) }
+                ?.apply { isAccessible = true }
+                ?.get(drawer) as? TextPaint ?: return null
+        return paint.color
     }
 }

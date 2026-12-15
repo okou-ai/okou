@@ -2,8 +2,10 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
@@ -11,11 +13,12 @@ import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
-import ai.okou.android.state.rememberArtifactImageViewerState
 import ai.okou.android.updateFocusOutline
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -93,7 +96,6 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.ZoomImage
 import com.github.panpf.zoomimage.compose.ZoomState
-import com.github.panpf.zoomimage.compose.rememberZoomState
 import com.github.panpf.zoomimage.compose.zoom.ZoomableState
 import com.github.panpf.zoomimage.compose.zoom.keyZoom
 import com.github.panpf.zoomimage.subsampling.ImageSource
@@ -113,79 +115,6 @@ internal fun artifactPreviewTransition(direction: WorkspacePageDirection, openin
         direction,
         if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
     )
-
-@Composable
-internal fun ArtifactImageViewer(
-    preview: ArtifactPreviewState,
-    model: ArtifactCatalogModel,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-) {
-    val zoom = rememberZoomState()
-    val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
-    val animationScale = rememberSystemAnimationScale()
-    ImageViewerSurface(
-        wide,
-        viewer.expanded,
-        { viewer.expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled,
-                onSave,
-                onShare,
-                onSource,
-                links,
-                restoreSourceFocus,
-                onSourceFocusRestored,
-                scopeTitle = scopeTitle,
-                startupBackFocus = startupBackFocus,
-            )
-        },
-    ) { modifier ->
-        ImageViewerPage(
-            preview,
-            model,
-            preview.item?.title,
-            zoom,
-            viewer,
-            modifier,
-            animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
-            onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus &&
-                        preview.hasReadResult &&
-                        onSave == null &&
-                        onSource == null &&
-                        links == null
-                },
-            saveResult = saveResult,
-            shareSnackbar = shareSnackbar,
-            sharing = sharing,
-            startupLoading = startupLoading,
-        )
-    }
-}
 
 @Composable
 internal fun ImageViewerSurface(
@@ -208,16 +137,19 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
-    val interactive = LocalDestinationInteractive.current
-    if (overlayStart != null || fullWindow) {
-        if (!interactive) {
-            if (overlayStart == null) pane()
-            return
-        }
+    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val resumed = rememberDestinationResumed()
+    if (overlayStart != null) {
+        if (!interactive) return
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =
-                DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                DialogProperties(
+                    dismissOnBackPress = resumed,
+                    dismissOnClickOutside = false,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             val lightSystemBars = !LocalOkouDarkMode.current
@@ -231,7 +163,7 @@ internal fun ImageViewerSurface(
             }
             Box(
                 Modifier.fillMaxSize()
-                    .padding(start = overlayStart?.takeUnless { fullWindow } ?: 0.dp)
+                    .padding(start = overlayStart.takeUnless { fullWindow } ?: 0.dp)
                     .background(MaterialTheme.colorScheme.surface)
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
@@ -239,6 +171,17 @@ internal fun ImageViewerSurface(
             }
         }
     } else {
+        val expandHost = LocalWideDetailExpandHost.current
+        val expandInPlace = expandHost != null && interactive && fullWindow
+        DisposableEffect(expandHost, expandInPlace) {
+            if (expandInPlace) {
+                val token = expandHost.acquire()
+                onDispose { expandHost.release(token) }
+            } else {
+                onDispose {}
+            }
+        }
+        LiveDestinationBackHandler(enabled = fullWindow) { setExpanded(false) }
         pane()
     }
 }
@@ -288,8 +231,11 @@ internal fun ImageViewerPage(
                 rememberDecodedViewerImage(it, imageSize, sourceFile?.cacheKey)
             }
     val original = decoded as? AsyncImagePainter.State.Success
-    if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null)
-        LaunchedEffect(sourceFile) { model?.discardUnreadableImage(preview.id, sourceFile) }
+    if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null) {
+        LaunchedWhenInteractive(sourceFile) {
+            model?.discardUnreadableImage(preview.id, sourceFile)
+        }
+    }
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url) {
             preview?.let { model?.independentThumbnailUrl(it) }
@@ -473,9 +419,11 @@ internal fun ImageViewerToolbar(
     imageActions: Boolean = true,
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
+    onOpenInBrowser: (() -> Unit)? = null,
+    onActionsFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
-    val hasActions = onSave != null || onSource != null || links != null
+    val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
@@ -533,6 +481,14 @@ internal fun ImageViewerToolbar(
         }
         if (hasActions) {
             val previewItems = buildList {
+                if (onOpenInBrowser != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_open_website),
+                            R.drawable.ic_open_in_new,
+                            onClick = onOpenInBrowser,
+                        ),
+                    )
                 if (onShare != null)
                     add(
                         WorkspaceMenuItem(
@@ -574,6 +530,7 @@ internal fun ImageViewerToolbar(
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
+                onFocusChanged = onActionsFocusChanged,
             )
         } else {
             Spacer(Modifier.size(48.dp))

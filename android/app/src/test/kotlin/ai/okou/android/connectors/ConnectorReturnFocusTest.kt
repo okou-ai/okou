@@ -104,7 +104,7 @@ class ConnectorReturnFocusTest {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {

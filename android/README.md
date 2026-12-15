@@ -145,7 +145,7 @@ JSON decoding and Room work run off Main; canonical responses and signed archive
 are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
-or credentials. Room exports its schema under `app/schemas` through its Gradle/KSP
+or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
 integration. The private chat cache also stores the last confirmed unread map
 for each workspace and account, with its authorization scope. After authorized
 startup, the unread dots, filter, and collapsed Project counts can use that
@@ -389,12 +389,12 @@ runs to formatting, relevant script/policy checks, and targeted JVM tests or lin
 repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
-Run the app's local JVM tests through Android Gradle Plugin with the configured
-Android SDK; no emulator is needed:
+Run the app's local JVM tests (plus the `:core:api` contract/transport and
+`:core:auth` authentication suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -565,18 +565,28 @@ dialog, test results and exit status intact. Check the emulator log and failure
 captures alongside the original assertions. An incomplete log can omit the
 diagnosis.
 
-CI also runs three `build-test` shards on separate runners with two test JVMs
-each. All three run the same command with different shard indices. The `build`
-job runs format and policy checks, Android lint, and Debug APK assembly.
+Device shard 2 requests
+`:app:assembleDebug` alongside its managed tests to audit the merged authentication
+manifest and reuse the application APK that the tests already package.
+
+The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, and Android lint.
+CI also runs three `build-test` shards on separate runners with two test JVMs each.
+All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
 for case budgets and class boundaries.
 
-After running the full `:app:testDebugUnitTest` suite, check the JVM class size limit from
-`android/` with `python3 scripts/check-jvm-test-counts.py app/build/test-results/testDebugUnitTest`.
+After running the full JVM suites, check the JVM class size limit from
+`android/` with
+`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
+
+CI runs `bash android/scripts/test-release.sh --install-emulator` to install
+the emulator and API 35 Google APIs image in a temporary SDK while Gradle
+assembles the Release APK. The build and signing tools keep their original SDK.
+Both operations must succeed before the signed APK checks and emulator startup.
 
 The smoke test installs the R8-optimized APK signed with a disposable key. The
 shared publishing builder supplies the unsigned APK and R8 mapping. After
@@ -654,9 +664,10 @@ commits skip Android validation after release-context detection succeeds. The
 production release job independently builds, signs and verifies its exact-target
 APK; it does not consume validation artifacts. Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
-assets. Three jobs run the Debug JVM suite. The `build` job uploads the Debug
-APK for one day. Separate Linux/KVM jobs run the three Debug device shards and
-the Release smoke tests. The Release job
+assets. Three jobs run the Debug JVM suite. Separate Linux/KVM jobs run the
+three Debug device shards and the Release smoke tests. Device shard 2 retains
+the Debug application APK as `okou-android-debug-<revision>` for one day,
+including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.
 The final `ci-gate-android` check always reports an aggregate result. For
 non-release changes it requires successful change detection and every selected
@@ -678,9 +689,11 @@ releases or configure FCM credentials.
 Android CI, screenshots and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`. Android objects live under
-`android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
-additional dependencies online when build scripts change.
+`R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
+`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+and the bucket expires objects under `android-gradle-dependencies/` after 14
+days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
+online when build scripts change.
 
 Both APK workflows run `resolve-r2-cache-credentials` outside `production`
 to read the repository settings before the environment overrides them.
@@ -690,16 +703,27 @@ Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
 Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. It validates the archive with the same checks as
-readers before replacing the previous seed. A conditional upload protects a
-concurrent winner. Without a trusted checksum, only the writer probes R2
-for the ETag with a one-byte range request. After a successful upload, the
-job saves just the SHA-256 in GitHub Actions cache.
+Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
+files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
+validates the archive with the same checks as readers before uploading it under
+its SHA-256 key, so concurrent readers holding an earlier pointer never race
+with an in-place overwrite and a failed pointer save leaves the previous seed
+intact. After a successful upload, the job saves that SHA-256 in GitHub Actions
+cache (`android-gradle-r2-v2-...`). Without a trusted checksum, only the writer
+schedules a refresh without contacting R2.
 
-Readers verify that independent checksum before extracting anything from
-the shared bucket. If the checksum is missing, the archive fails validation
-or storage is unavailable, CI, screenshots and signed builds use normal
-Gradle downloads.
+Readers validate that independent SHA-256 before contacting R2 and verify the
+downloaded bytes before extracting anything from the shared bucket. When a
+verified seed is at least 7 days old (half of the 14-day lifecycle TTL) or its
+`LastModified` timestamp is unavailable, restore still unpacks the warm seed
+and schedules a refresh so active seeds renew before expiration. Restore and
+publish steps log numeric per-phase timing diagnostics (`helper_ms` on
+CI/screenshots, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
+`validate_ms`, `upload_ms`, `total_ms`, `bytes`, and `files`) without exposing
+object URLs, keys or credentials. If the checksum is missing, the archive fails
+validation or storage is unavailable, CI, screenshots and signed builds use
+normal Gradle downloads.
 
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
 repository account and keys and reject any bucket without the `-dev` suffix
@@ -1117,7 +1141,7 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-in `app/src/main/kotlin/ai/okou/android/api/generated`. The same route references
+in `core/api/src/main/kotlin/ai/okou/android/api/generated`. The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.
@@ -1174,8 +1198,10 @@ pnpm -F @okouai/api-contracts lint-android-api-consumption
 ```
 
 Generation/checking also owns test-only chat read fixtures under
-`app/src/test/kotlin/ai/okou/android/api/fixtures` and
-`app/src/test/resources/api-bindings`. They are derived from the real canonical
+`core/api/src/test/kotlin/ai/okou/android/api/fixtures` and
+`core/api/src/test/resources/api-bindings` (with `chat-history-semantics.json`
+retained in `app/src/test/resources/api-bindings` for `:app`'s
+`HistoryProjectionContractTest`). They are derived from the real canonical
 snapshot, lifecycle, indicator, Project and persisted-archive schemas.
 `ChatReadBindingsTest` compiles/decodes those generated types with the existing
 kotlinx.serialization and Retrofit/MockWebServer setup, including branch rejection,
@@ -1216,10 +1242,10 @@ These test-only fixtures prove compilation/decoding and do not register installe
 consumers. The native chat list uses the production bindings and route inventory
 selected in `bindings.ts`. `check:kotlin` and the focused generator tests detect
 fixture drift; consumption lint checks the production generated-client boundary.
-Run the reader proof from `android/`, with the SDK configured as above:
+Run the pure-JVM contract reader proof from `android/`:
 
 ```bash
-bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest
+bash scripts/gradle.sh :core:api:test --tests ai.okou.android.api.ChatReadBindingsTest
 ```
 
 Drift comparison ignores comments, whitespace and optional trailing commas;

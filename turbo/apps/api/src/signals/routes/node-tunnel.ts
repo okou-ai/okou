@@ -1,7 +1,7 @@
 import { registerRemotePipe$ } from "../services/remote-pipes";
 import {
-  nativeDesktopEnabled$,
   webTerminalEnabled$,
+  nodeTrickleIceEnabled$,
 } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -98,10 +98,10 @@ type NodeAccess =
       readonly managed: boolean;
       readonly services: readonly RemoteService[];
       readonly webRtc: boolean;
+      readonly trickle: boolean;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly browser: boolean;
-      readonly nativeDesktop?: boolean;
       readonly terminal: boolean;
       readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
@@ -141,7 +141,6 @@ const resolveNodeAccess$ = command(
           targetHostId: connectionId,
           terminal,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
-          remoteDesktop: services.includes("desktop"),
           services: services.length ? services : ["fs"],
         },
         signal,
@@ -169,10 +168,10 @@ const resolveNodeAccess$ = command(
             managed: access.managed,
             services: services.length ? services : ["fs"],
             webRtc: access.webRtc,
+            trickle: access.trickle,
             maxTtlSeconds: undefined,
             accessDeadline: undefined,
             browser: true,
-            nativeDesktop: access.nativeDesktop,
             terminal,
             ownerSession: access.ownerSession,
             runId: null,
@@ -307,9 +306,30 @@ const createTicketInner$ = command(
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
+    // Only a browser opening the resource monitor needs a wake with its ticket.
+    const pipe =
+      access.browser &&
+      body.data.services.length === 1 &&
+      body.data.services[0] === "svc:resources" &&
+      get(queryOf(nodeTunnelContract.createTicket)).wake === "resources"
+        ? await set(
+            wakePipe$,
+            access,
+            {
+              rtcSession: get(queryOf(nodeTunnelContract.createTicket))
+                .rtcSession,
+            },
+            signal,
+          )
+        : undefined;
+    signal.throwIfAborted();
+    if (pipe && pipe.status !== 200) {
+      return pipe;
+    }
     return {
       status: 200 as const,
       body: {
+        ...(pipe ? { grant: pipe.body } : {}),
         ticket,
         ticketExp,
         nodeId: access.hostId,
@@ -359,7 +379,12 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return deviceAccessRequired;
   }
 
-  return set(wakePipe$, access, undefined, signal);
+  return set(
+    wakePipe$,
+    access,
+    { rtcSession: get(queryOf(nodeTunnelContract.createPipe)).rtcSession },
+    signal,
+  );
 });
 
 const desktopBody$ = bodyResultOf(nodeTunnelContract.openDesktop);
@@ -389,34 +414,32 @@ function pairedService(terminal: boolean) {
     }
 
     const auth = get(organizationAuthContext$);
-    // Only an authenticated owner using a client that understands native
-    // capture may skip the OS VNC password. Shared devices retain VNC auth.
-    const native =
-      !terminal &&
-      access.browser &&
-      access.nativeDesktop &&
-      access.ownerId === auth.userId &&
-      get(queryOf(nodeTunnelContract.openDesktop)).screen === "native" &&
-      (await get(nativeDesktopEnabled$));
-    signal.throwIfAborted();
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
     const ticket = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
       userId: auth.userId,
-      scope: terminal
-        ? ["svc:terminal"]
-        : native
-          ? ["svc:screen"]
-          : ["svc:vnc"],
+      scope: terminal ? ["svc:terminal"] : ["svc:screen"],
       managedPort: managedPort(access),
-      ownerSession: native || access.ownerSession === true,
+      ownerSession: access.ownerSession === true,
       ticketId,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
-    const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
+    const { rtcSession } = get(
+      queryOf(
+        terminal
+          ? nodeTunnelContract.openTerminal
+          : nodeTunnelContract.openDesktop,
+      ),
+    );
+    const pipe = await set(
+      wakePipe$,
+      access,
+      { desktop: { ticketId, pairingKey }, rtcSession },
+      signal,
+    );
     signal.throwIfAborted();
     if (pipe.status !== 200) {
       return pipe;
@@ -430,7 +453,7 @@ function pairedService(terminal: boolean) {
           localPort: null,
         },
         grant: pipe.body,
-        ...(native ? { screen: "native" as const } : {}),
+        ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
       },
     };
@@ -466,7 +489,7 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (access.status !== "allowed") {
     return deviceAccessRequired;
   }
-  const pipe = await set(wakePipe$, access, undefined, signal, true);
+  const pipe = await set(wakePipe$, access, { delegated: true }, signal);
   signal.throwIfAborted();
   if (pipe.status !== 200) {
     return pipe;
@@ -514,13 +537,27 @@ function invalidGrant(
   );
 }
 
+function supportsTrickle(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  delegated?: boolean,
+) {
+  return access.browser && access.webRtc && access.trickle && !delegated;
+}
+
 const wakePipe$ = command(
   async (
     { get, set },
     access: Extract<NodeAccess, { status: "allowed" }>,
-    desktop: { ticketId: string; pairingKey: string } | undefined,
+    {
+      desktop,
+      delegated,
+      rtcSession,
+    }: {
+      desktop?: { ticketId: string; pairingKey: string };
+      delegated?: boolean;
+      rtcSession?: string;
+    },
     signal: AbortSignal,
-    delegated?: boolean,
   ) => {
     const auth = get(organizationAuthContext$);
     const grant = createPipeGrant({
@@ -557,8 +594,21 @@ const wakePipe$ = command(
         return deviceAccessRequired;
       }
     }
+    const realtime =
+      rtcSession &&
+      supportsTrickle(access, delegated) &&
+      (await get(nodeTrickleIceEnabled$))
+        ? {
+            hostId: access.hostId,
+            generation: access.connectionGeneration,
+            orgId: auth.orgId,
+            userId: auth.userId,
+            session: rtcSession,
+          }
+        : undefined;
+    signal.throwIfAborted();
     const rtc = access.webRtc
-      ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
+      ? await createNodeWebRtcTokens(grant.pipeId, grant.exp, realtime)
       : undefined;
     signal.throwIfAborted();
     const relayUrl = pipeRelayUrl();
@@ -575,7 +625,7 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         hostSig: grant.hostSig,
-        ...(rtc ? { webRtcToken: rtc.host } : {}),
+        ...(rtc ? { webRtcToken: rtc.host, rtcChannels: rtc.rtcChannels } : {}),
         ...(desktop ? { desktop } : {}),
         mode: "tunnel",
         relayUrl,
@@ -604,7 +654,9 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         clientSig: grant.clientSig,
-        ...(rtc ? { webRtcToken: rtc.client } : {}),
+        ...(rtc
+          ? { webRtcToken: rtc.client, rtcChannels: rtc.rtcChannels }
+          : {}),
         relayUrl,
       },
     };

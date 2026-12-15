@@ -47,7 +47,6 @@ import { safeJsonParse, tapError, safeUrlParse } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 
 import { googleFormsAccountProjectionStatement } from "./google-forms-automation-account.service";
-import { readWorkflowAutomationConnectorAccount$ } from "./workflow-automation-account.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 
 const GOOGLE_FORMS_API_BASE = "https://forms.googleapis.com/v1/forms";
@@ -302,33 +301,6 @@ export const hasEnabledGoogleFormsConsumer$ = command(
   },
 );
 
-async function createGoogleFormsWatch(
-  args: {
-    readonly accessToken: string;
-    readonly formId: string;
-    readonly topicName: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleFormsFetchResult<zInfer<typeof googleFormsWatchSchema>>> {
-  return await googleFormsFetchJson(
-    {
-      schema: googleFormsWatchSchema,
-      accessToken: args.accessToken,
-      url: formApiUrl(args.formId, "/watches"),
-      init: {
-        method: "POST",
-        body: JSON.stringify({
-          watch: {
-            target: { topic: { topicName: args.topicName } },
-            eventType: "RESPONSES",
-          },
-        }),
-      },
-    },
-    signal,
-  );
-}
-
 async function listGoogleFormsWatches(
   args: {
     readonly accessToken: string;
@@ -355,13 +327,30 @@ async function createOrAdoptGoogleFormsWatch(
   },
   signal: AbortSignal,
 ): Promise<GoogleFormsFetchResult<zInfer<typeof googleFormsWatchSchema>>> {
-  const created = await createGoogleFormsWatch(args, signal);
+  const created = await googleFormsFetchJson(
+    {
+      schema: googleFormsWatchSchema,
+      accessToken: args.accessToken,
+      url: formApiUrl(args.formId, "/watches"),
+      init: {
+        method: "POST",
+        body: JSON.stringify({
+          watch: {
+            target: { topic: { topicName: args.topicName } },
+            eventType: "RESPONSES",
+          },
+        }),
+      },
+    },
+    signal,
+  );
   if (created.kind === "ok") {
     return created;
   }
-  const duplicate =
-    created.status === 400 && created.googleStatus === "FAILED_PRECONDITION";
-  if (!duplicate) {
+  if (
+    created.status !== 400 ||
+    created.googleStatus !== "FAILED_PRECONDITION"
+  ) {
     return created;
   }
   const listed = await listGoogleFormsWatches(args, signal);
@@ -448,40 +437,22 @@ function watchExpireTime(watch: zInfer<typeof googleFormsWatchSchema>): Date {
   return value;
 }
 
-const prepareGoogleFormsWatch$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly formId: string;
-      readonly topicName: string;
-      readonly accessToken: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = get(db$);
-    const [existing] = await db
-      .select({ needsRewatch: googleFormsWatchStates.needsRewatch })
-      .from(googleFormsWatchStates)
-      .where(
-        and(
-          eq(googleFormsWatchStates.formId, args.formId),
-          eq(googleFormsWatchStates.connectorId, args.connectorId),
-          eq(googleFormsWatchStates.orgId, args.orgId),
-          eq(googleFormsWatchStates.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return existing && !existing.needsRewatch
-      ? null
-      : await createOrAdoptGoogleFormsWatch(args, signal);
-  },
-);
+interface GoogleFormsActivation {
+  readonly automationSnapshot: WorkflowAutomationSnapshot;
+  readonly automationId: string;
+  readonly workflowId: string;
+  readonly eventConfig: GoogleFormsResponseSubmittedEventConfig;
+  readonly nextRunAt: Date | null;
+  readonly inheritedAutonomyBudget?: number;
+}
 
-async function prepareGoogleFormsCursor(
+const GOOGLE_FORMS_AUTOMATION_CHANGED = {
+  kind: "superseded",
+  message:
+    "Google Forms automation changed during watch setup; retry the request",
+} as const;
+
+async function resolveGoogleFormsSeedCursor(
   args: {
     readonly accessToken: string;
     readonly formId: string;
@@ -498,30 +469,9 @@ async function prepareGoogleFormsCursor(
     : { kind: "ok", value: args.seedCursor };
 }
 
-function missingGoogleFormsConsumer(
-  automationId: string | undefined,
-): EnsureGoogleFormsWatchResult {
-  return automationId === undefined
-    ? { kind: "ok", watchStateId: null }
-    : {
-        kind: "superseded",
-        message:
-          "Google Forms automation changed during watch setup; retry the request",
-      };
-}
-
-interface GoogleFormsActivation {
-  readonly automationSnapshot: WorkflowAutomationSnapshot;
-  readonly automationId: string;
-  readonly workflowId: string;
-  readonly eventConfig: GoogleFormsResponseSubmittedEventConfig;
-  readonly nextRunAt: Date | null;
-  readonly inheritedAutonomyBudget?: number;
-}
-
 export const ensureGoogleFormsWatchForUser$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -544,17 +494,23 @@ export const ensureGoogleFormsWatchForUser$ = command(
     }
     const hasConsumer = await set(hasEnabledGoogleFormsConsumer$, args, signal);
     if (!hasConsumer && args.activation === undefined) {
-      return missingGoogleFormsConsumer(args.resetAutomationId);
+      return args.resetAutomationId === undefined
+        ? { kind: "ok", watchStateId: null }
+        : GOOGLE_FORMS_AUTOMATION_CHANGED;
     }
-    const prepared = await set(
-      prepareGoogleFormsWatch$,
-      {
-        ...args,
-        topicName,
-        accessToken: access.access.accessToken,
-      },
-      signal,
-    );
+    const [existing] = await get(db$)
+      .select({ needsRewatch: googleFormsWatchStates.needsRewatch })
+      .from(googleFormsWatchStates)
+      .where(googleFormsWatchIdentityCondition(args))
+      .limit(1);
+    signal.throwIfAborted();
+    const prepared =
+      existing && !existing.needsRewatch
+        ? null
+        : await createOrAdoptGoogleFormsWatch(
+            { ...args, topicName, accessToken: access.access.accessToken },
+            signal,
+          );
     if (prepared?.kind === "error") {
       return {
         kind: "bad_request",
@@ -564,11 +520,8 @@ export const ensureGoogleFormsWatchForUser$ = command(
       };
     }
     // Cursor seeding can paginate remote responses. Finish it before publication.
-    const cursor = await prepareGoogleFormsCursor(
-      {
-        ...args,
-        accessToken: access.access.accessToken,
-      },
+    const cursor = await resolveGoogleFormsSeedCursor(
+      { ...args, accessToken: access.access.accessToken },
       signal,
     );
     signal.throwIfAborted();
@@ -584,11 +537,23 @@ export const ensureGoogleFormsWatchForUser$ = command(
       watch: prepared?.kind === "ok" ? prepared.value : null,
       cursor: cursor?.kind === "ok" ? cursor.value : null,
     };
+    const state = await set(
+      upsertPreparedGoogleFormsWatchState$,
+      publication,
+      signal,
+    );
+    if (!state) {
+      return GOOGLE_FORMS_WATCH_CHANGED;
+    }
     return args.activation === undefined
-      ? await set(publishGoogleFormsWatch$, publication, signal)
+      ? await set(
+          publishGoogleFormsWatchCursor$,
+          { ...publication, state },
+          signal,
+        )
       : await set(
           publishGoogleFormsActivation$,
-          { ...publication, activation: args.activation },
+          { ...publication, state, activation: args.activation },
           signal,
         );
   },
@@ -683,19 +648,17 @@ const upsertPreparedGoogleFormsWatchState$ = command(
   },
 );
 
-const publishGoogleFormsWatch$ = command(
+const publishGoogleFormsWatchCursor$ = command(
   async (
     { set },
-    args: GoogleFormsWatchPublication,
+    args: GoogleFormsWatchPublication & {
+      readonly state: GoogleFormsWatchStateRow;
+    },
     signal: AbortSignal,
   ): Promise<EnsureGoogleFormsWatchResult> => {
     const db = set(writeDb$);
-    const state = await set(upsertPreparedGoogleFormsWatchState$, args, signal);
-    if (!state) {
-      return GOOGLE_FORMS_WATCH_CHANGED;
-    }
     if (args.resetAutomationId === undefined || args.cursor === null) {
-      return { kind: "ok", watchStateId: state.id };
+      return { kind: "ok", watchStateId: args.state.id };
     }
     const timestamp = sql`${nowDate().toISOString()}::timestamp`;
     // Existing progress belongs to delivered responses, not watch preparation.
@@ -705,7 +668,7 @@ const publishGoogleFormsWatch$ = command(
       await db.execute(sql`INSERT INTO ${googleFormsAutomationCursors} (
         automation_id, watch_state_id, last_seen_submitted_time, created_at, updated_at
       )
-      SELECT ${args.resetAutomationId}::uuid, ${state.id}::uuid, ${args.cursor},
+      SELECT ${args.resetAutomationId}::uuid, ${args.state.id}::uuid, ${args.cursor},
         ${timestamp}, ${timestamp}
       WHERE EXISTS (
         SELECT 1 FROM ${workflowAutomations}
@@ -721,16 +684,12 @@ const publishGoogleFormsWatch$ = command(
     ).rowCount;
     signal.throwIfAborted();
     return seeded === 0
-      ? {
-          kind: "superseded",
-          message:
-            "Google Forms automation changed during watch setup; retry the request",
-        }
-      : { kind: "ok", watchStateId: state.id };
+      ? GOOGLE_FORMS_AUTOMATION_CHANGED
+      : { kind: "ok", watchStateId: args.state.id };
   },
 );
 
-function googleFormsWatchIdentityCondition(args: GoogleFormsWatchPublication) {
+function googleFormsWatchIdentityCondition(args: GoogleFormsWatchOwner) {
   return and(
     eq(googleFormsWatchStates.connectorId, args.connectorId),
     eq(googleFormsWatchStates.formId, args.formId),
@@ -743,19 +702,16 @@ const publishGoogleFormsActivation$ = command(
   async (
     { set },
     args: GoogleFormsWatchPublication & {
+      readonly state: GoogleFormsWatchStateRow;
       readonly activation: GoogleFormsActivation;
     },
     signal: AbortSignal,
   ): Promise<EnsureGoogleFormsWatchResult> => {
     const db = set(writeDb$);
-    const { activation } = args;
+    const { activation, state } = args;
     const cursor = args.cursor;
     if (cursor === null) {
       throw new Error("Google Forms activation requires its baseline");
-    }
-    const state = await set(upsertPreparedGoogleFormsWatchState$, args, signal);
-    if (!state) {
-      return GOOGLE_FORMS_WATCH_CHANGED;
     }
     const currentTime = nowDate();
     const columns = workflowAutomationColumns();
@@ -840,11 +796,7 @@ const publishGoogleFormsActivation$ = command(
     signal.throwIfAborted();
     return enabledAutomation
       ? { kind: "ok", watchStateId: state.id, enabledAutomation }
-      : {
-          kind: "superseded",
-          message:
-            "Google Forms automation changed during watch setup; retry the request",
-        };
+      : GOOGLE_FORMS_AUTOMATION_CHANGED;
   },
 );
 
@@ -1259,10 +1211,6 @@ const googleFormSchema = object({
     .optional(),
 });
 
-function canonicalFormUrl(formId: string): string {
-  return `https://docs.google.com/forms/d/${formId}/edit`;
-}
-
 function googleFormIdFromUrl(
   value: string,
 ):
@@ -1273,49 +1221,17 @@ function googleFormIdFromUrl(
     return { kind: "ok", formId: trimmed };
   }
   const parsed = safeUrlParse(trimmed);
-  if (!parsed) {
-    return { kind: "bad_request", message: FORM_EDIT_LINK_GUIDANCE };
-  }
   if (
-    parsed.hostname === "forms.gle" ||
-    parsed.hostname !== "docs.google.com"
+    !parsed ||
+    parsed.hostname !== "docs.google.com" ||
+    parsed.pathname.startsWith("/forms/d/e/")
   ) {
-    return { kind: "bad_request", message: FORM_EDIT_LINK_GUIDANCE };
-  }
-  if (parsed.pathname.startsWith("/forms/d/e/")) {
     return { kind: "bad_request", message: FORM_EDIT_LINK_GUIDANCE };
   }
   const match = /^\/forms\/d\/([A-Za-z0-9_-]+)(?:\/|$)/.exec(parsed.pathname);
   return match?.[1]
     ? { kind: "ok", formId: match[1] }
     : { kind: "bad_request", message: FORM_EDIT_LINK_GUIDANCE };
-}
-
-async function fetchGoogleForm(
-  args: {
-    readonly accessToken: string;
-    readonly formId: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleFormsFetchResult<zInfer<typeof googleFormSchema>>> {
-  return await googleFormsFetchJson(
-    {
-      schema: googleFormSchema,
-      accessToken: args.accessToken,
-      url: formApiUrl(args.formId),
-      init: { method: "GET" },
-    },
-    signal,
-  );
-}
-
-function formIsNotAcceptingResponses(
-  form: zInfer<typeof googleFormSchema>,
-): boolean {
-  return (
-    form.publishSettings?.publishState?.isPublished !== true ||
-    form.publishSettings?.publishState?.isAcceptingResponses !== true
-  );
 }
 
 export const prepareGoogleFormsResponseEventConfigForPersist$ = command(
@@ -1357,10 +1273,12 @@ export const prepareGoogleFormsResponseEventConfigForPersist$ = command(
     if (access.kind !== "ok") {
       return { kind: "bad-request", message: access.message };
     }
-    const form = await fetchGoogleForm(
+    const form = await googleFormsFetchJson(
       {
+        schema: googleFormSchema,
         accessToken: access.access.accessToken,
-        formId: parsedId.formId,
+        url: formApiUrl(parsedId.formId),
+        init: { method: "GET" },
       },
       signal,
     );
@@ -1388,6 +1306,7 @@ export const prepareGoogleFormsResponseEventConfigForPersist$ = command(
         message: "Unable to read responses for that Google Form",
       };
     }
+    const publishState = form.value.publishSettings?.publishState;
     return {
       kind: "ok",
       eventConfig: {
@@ -1397,32 +1316,15 @@ export const prepareGoogleFormsResponseEventConfigForPersist$ = command(
         form: {
           id: form.value.formId,
           title: form.value.info.title,
-          url: canonicalFormUrl(form.value.formId),
+          url: `https://docs.google.com/forms/d/${form.value.formId}/edit`,
         },
       },
       seedCursor: cursor.value,
-      ...(formIsNotAcceptingResponses(form.value)
-        ? { warning: UNPUBLISHED_FORM_WARNING }
-        : {}),
+      ...(publishState?.isPublished === true &&
+      publishState.isAcceptingResponses === true
+        ? {}
+        : { warning: UNPUBLISHED_FORM_WARNING }),
     };
-  },
-);
-
-export const readGoogleFormsActivationAccount$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    return await set(
-      readWorkflowAutomationConnectorAccount$,
-      { ...args, connectorSlug: "google-forms" },
-      signal,
-    );
   },
 );
 

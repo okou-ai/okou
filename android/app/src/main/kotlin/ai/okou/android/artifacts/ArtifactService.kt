@@ -27,13 +27,14 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.chatTime
+import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import androidx.compose.ui.text.AnnotatedString
 import coil3.memory.MemoryCache
+import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +48,43 @@ enum class ArtifactKind {
     Website,
     Image,
     Presentation,
+    PresentationFile,
     Video,
     Audio,
     Avatar,
     SharedConversation,
 }
+
+internal enum class ArtifactPreviewMode {
+    Standard,
+    Image,
+    Video,
+    Pdf,
+    Presentation;
+
+    val isFullScreenMedia: Boolean
+        get() = this == Image || this == Video || this == Pdf
+
+    val isFullViewport: Boolean
+        get() = isFullScreenMedia || this == Presentation
+}
+
+internal fun ArtifactKind.previewMode(): ArtifactPreviewMode =
+    when (this) {
+        ArtifactKind.Image -> ArtifactPreviewMode.Image
+        ArtifactKind.Video,
+        ArtifactKind.Avatar -> ArtifactPreviewMode.Video
+        ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
+        ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
+        ArtifactKind.File,
+        ArtifactKind.Website,
+        ArtifactKind.PresentationFile,
+        ArtifactKind.Audio,
+        ArtifactKind.SharedConversation -> ArtifactPreviewMode.Standard
+    }
+
+internal val ArtifactKind.isVideoKind: Boolean
+    get() = this == ArtifactKind.Video || this == ArtifactKind.Avatar
 
 internal enum class ArtifactFilter(val kind: ArtifactCatalogQueryKind?) {
     All(null),
@@ -151,7 +184,7 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val rendered: AnnotatedString, val markdown: ArtifactMarkdownDocument? = null) :
+    data class Text(val text: String, val markdown: ArtifactMarkdownDocument? = null) :
         ArtifactContent
 
     data class Image(val bitmap: Bitmap, val memoryKey: MemoryCache.Key? = null) : ArtifactContent
@@ -207,6 +240,9 @@ internal data class ArtifactAccess(
     val linkSource: ArtifactLinkSource.File? = null,
     val fileId: String? = null,
     val version: String? = if (fileId != null && url != null) imageVersion(fileId, url) else null,
+    // Set only for immutable /api/web/file-url uploads; live /artifacts references follow edits
+    // while keeping the original target.id.
+    val uploadedImageCacheKey: String? = null,
 ) {
     fun pointsToSameImage(previous: ArtifactAccess?): Boolean {
         if (url == null || previous?.url == null) return false
@@ -229,11 +265,13 @@ internal constructor(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
-    imageContext: () -> Context,
+    private val context: () -> Context,
 ) {
     internal val links = ArtifactLinkAccess(api)
-    internal val images = ArtifactImageFiles(imageContext, transfers)
-    internal val pdfs = ArtifactPdfFiles(imageContext, transfers)
+    internal val images = ArtifactImageFiles(context, transfers)
+    internal val pdfs = ArtifactPdfFiles(context, transfers)
+    // Only visuals uploaded in this session may render before server authorization confirms access.
+    private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
@@ -348,6 +386,7 @@ internal constructor(
                     file.filename,
                     save = ArtifactSave(id, file.filename, saveType),
                     fileId = file.id,
+                    uploadedImageCacheKey = uploadedAttachmentImageKey(file.id),
                 )
             return ArtifactInfo(
                 ArtifactItem(id, file.filename, kind, null),
@@ -435,6 +474,7 @@ internal constructor(
                             filename,
                             save = ArtifactSave(artifact.canonicalLink, displayName, contentType),
                             fileId = artifact.fileId,
+                            uploadedImageCacheKey = uploadedAttachmentImageKey(artifact.fileId),
                         )
                     ArtifactInfo(
                         ArtifactItem(id, displayName, kind, null),
@@ -499,11 +539,86 @@ internal constructor(
                 else ArtifactSave(reference, resolved.filename, saveType),
             previewOnly = resolved.downloadAllowed == false,
             linkSource =
-                if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
-                    ArtifactLinkSource.File(resolved.artifactId)
+                if (resolved.sharedThreadSnapshot == null)
+                    resolved.artifactId?.let(ArtifactLinkSource::File)
                 else null,
             fileId = resolved.target.id,
         )
+    }
+
+    private fun rememberSessionUploadedVisual(fileId: String, cacheKey: String) {
+        val evicted =
+            synchronized(sessionUploadedVisuals) {
+                sessionUploadedVisuals.remove(fileId)
+                sessionUploadedVisuals[fileId] = cacheKey
+                if (sessionUploadedVisuals.size > MAX_SESSION_UPLOADED_VISUALS) {
+                    sessionUploadedVisuals.remove(sessionUploadedVisuals.keys.first())
+                } else null
+            }
+        if (evicted != null) images.removeMemoryPreview(evicted)
+    }
+
+    internal suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
+        val cacheKey =
+            when (fileArtifactKind(reference.contentType, reference.filename)) {
+                ArtifactKind.Image -> {
+                    val key = uploadedAttachmentImageKey(reference.id)
+                    val retained = images.retainLocalFile(key, file)
+                    key.takeIf {
+                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                    }
+                }
+                ArtifactKind.Video -> {
+                    val key = uploadedAttachmentVideoPosterKey(reference.id)
+                    val retained = images.retainLocalVideoPoster(key, file)
+                    key.takeIf {
+                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                    }
+                }
+                else -> null
+            } ?: return
+        rememberSessionUploadedVisual(reference.id, cacheKey)
+    }
+
+    private fun sessionUploadedVisualKey(source: String): String? {
+        val file = chatAttachment(source) ?: return null
+        return synchronized(sessionUploadedVisuals) { sessionUploadedVisuals[file.id] }
+    }
+
+    internal fun uploadedPreviewMemoryKey(source: String): MemoryCache.Key? =
+        sessionUploadedVisualKey(source)?.let(images::uploadedPreviewKey)
+
+    internal fun forgetUploadedVisual(source: String): String? {
+        val fileId =
+            chatAttachment(source)?.id
+                ?: (parseArtifact(source) as? MessageArtifact.AuthenticatedFile)?.fileId
+                ?: return null
+        val removed =
+            synchronized(sessionUploadedVisuals) { sessionUploadedVisuals.remove(fileId) }
+                ?: return null
+        images.removeMemoryPreview(removed)
+        return removed
+    }
+
+    internal fun clearUploadedVisuals(): Set<String> {
+        val keys =
+            synchronized(sessionUploadedVisuals) {
+                if (sessionUploadedVisuals.isEmpty()) return emptySet()
+                val values = sessionUploadedVisuals.values.toSet()
+                sessionUploadedVisuals.clear()
+                values
+            }
+        keys.forEach(images::removeMemoryPreview)
+        return keys
+    }
+
+    internal suspend fun readCachedUploadedVisual(
+        source: String,
+        width: Int,
+        onCached: (MemoryCache.Key) -> Unit,
+    ): Bitmap? {
+        val cacheKey = sessionUploadedVisualKey(source) ?: return null
+        return images.cachedBitmapFromDisk(cacheKey, cacheKey, width, onCached)
     }
 
     internal suspend fun fileContent(
@@ -515,6 +630,7 @@ internal constructor(
         val type = artifactFileType(access.type, extension)
         val mediaKey = access.version ?: imageVersion("url", url)
         val poster = file.cover?.takeUnless { isOriginal(it, file.url, url) }
+        val uploadedImageKey = access.uploadedImageCacheKey
         return when {
             type == "image/svg+xml" -> {
                 val coverImage = poster?.let {
@@ -528,28 +644,30 @@ internal constructor(
                     }
                 }
                 coverImage
-                    ?: readImage(ImageDelivery(url, access.version), 1440)
+                    ?: readImage(ImageDelivery(url, access.version, uploadedImageKey), 1440)
                     ?: ArtifactContent.Unsupported
             }
             type.startsWith("image/") ->
-                readImage(ImageDelivery(url, access.version), 1440) ?: ArtifactContent.Unsupported
+                readImage(ImageDelivery(url, access.version, uploadedImageKey), 1440)
+                    ?: ArtifactContent.Unsupported
             type.startsWith("video/") ->
                 ArtifactContent.Media(url, video = true, cacheKey = mediaKey, posterUrl = poster)
             type.startsWith("audio/") ->
                 ArtifactContent.Media(url, video = false, cacheKey = mediaKey)
-            type in documentTypes ||
-                (type == "application/octet-stream" && extension in documentExtensions) -> {
+            isPreviewableDocument(type, access.name) -> {
                 val text =
                     transfers
                         .download(url, MAX_TEXT_BYTES)
                         .toString(Charsets.UTF_8)
                         .removePrefix("\uFEFF")
-                val markdown = type == "text/markdown" || extension in setOf("md", "markdown")
+                val markdown = isMarkdownDocument(type, access.name)
                 val document =
                     if (markdown)
-                        withContext(Dispatchers.Default) { ArtifactMarkdownDocument.parse(text) }
+                        withContext(Dispatchers.Default) {
+                            ArtifactMarkdownDocument(text) { markdownTimeFormat(context()) }
+                        }
                     else null
-                ArtifactContent.Text(document?.text ?: AnnotatedString(text), document)
+                ArtifactContent.Text(text, document)
             }
             else -> thumbnail(file.cover, 1440)?.image ?: ArtifactContent.Unsupported
         }
@@ -614,7 +732,14 @@ internal constructor(
     ): ArtifactContent.Image? {
         var key: MemoryCache.Key? = null
         return images
-            .bitmap(delivery.url, delivery.version, edge) { key = it }
+            .bitmap(
+                delivery.url,
+                delivery.version,
+                edge,
+                fallbackCacheKey = delivery.fallbackCacheKey,
+            ) {
+                key = it
+            }
             ?.let { ArtifactContent.Image(it, key) }
     }
 
@@ -633,7 +758,11 @@ internal constructor(
         return artifactHttpsUrl(candidate)?.withoutImageSignature() == url.withoutImageSignature()
     }
 
-    private data class ImageDelivery(val url: HttpUrl, val version: String?)
+    private data class ImageDelivery(
+        val url: HttpUrl,
+        val version: String?,
+        val fallbackCacheKey: String? = null,
+    )
 
     /** A dedicated cover can itself be a private artifact. Read the bytes granted for that file. */
     private suspend fun resolveCover(
@@ -663,7 +792,7 @@ internal constructor(
         if (source.startsWith(ExternalImagePreviewPrefix)) {
             val info = externalImageInfo(source)
             val url = checkNotNull(info.resolvedAccess?.url)
-            if (info.item.kind == ArtifactKind.Video) {
+            if (info.item.kind.isVideoKind) {
                 onAuthorized(
                     InlineImageGrant(
                         source,
@@ -680,7 +809,7 @@ internal constructor(
                     if (resized != null) "$it/thumb/$width" else it
                 }
             val bitmap =
-                images.bitmap(resized ?: url, deliveryVersion, width, onCached)
+                images.bitmap(resized ?: url, deliveryVersion, width, onCached = onCached)
                     ?: throw ApiFailure.IncompatibleResponse()
             onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
             return bitmap
@@ -742,11 +871,14 @@ internal constructor(
         val posterVersion = cover?.version?.substringAfterLast('/')
         val grant =
             posterVersion?.let { originalGrant.copy(version = "$version/$it") } ?: originalGrant
+        val uploadedFileId = attachment?.id ?: authenticatedFile?.fileId
+        val uploadedImageKey = uploadedFileId?.let(::uploadedAttachmentImageKey)
+        val uploadedVideoPosterKey = uploadedFileId?.let(::uploadedAttachmentVideoPosterKey)
         return AuthorizedInlineImage(grant) { width, onCached ->
             if (cover != null) {
                 val bitmap =
                     try {
-                        images.bitmap(cover.url, cover.version, width, onCached)
+                        images.bitmap(cover.url, cover.version, width, onCached = onCached)
                     } catch (error: SignedTransferHttpException) {
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
@@ -754,12 +886,29 @@ internal constructor(
                 if (bitmap != null || (attachment == null && authenticatedFile == null) || isVideo)
                     return@AuthorizedInlineImage bitmap
             }
-            if (isVideo) return@AuthorizedInlineImage null
+            if (isVideo) {
+                return@AuthorizedInlineImage uploadedVideoPosterKey?.let { posterKey ->
+                    images.cachedBitmapFromDisk(posterKey, version, width, onCached)
+                }
+            }
             val resized = original.inlineThumbnail(width, access.type)
             when {
-                resized != null -> images.bitmap(resized, "$version/thumb/$width", width, onCached)
+                resized != null ->
+                    images.bitmap(
+                        resized,
+                        "$version/thumb/$width",
+                        width,
+                        fallbackCacheKey = uploadedImageKey,
+                        onCached = onCached,
+                    )
                 attachment != null || authenticatedFile != null ->
-                    images.bitmap(original, version, width, onCached)
+                    images.bitmap(
+                        original,
+                        version,
+                        width,
+                        fallbackCacheKey = uploadedImageKey,
+                        onCached = onCached,
+                    )
                 else -> null
             }
         }
@@ -962,6 +1111,7 @@ private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): 
     )
 
 internal const val MAX_IMAGE_BYTES = 16L * 1024 * 1024
+private const val MAX_SESSION_UPLOADED_VISUALS = 256
 private val artifactDeliveryHosts = setOf("a.okou.io", "files.sites.vm7.io")
 private val artifactResizeHosts =
     artifactDeliveryHosts +
@@ -977,16 +1127,31 @@ private val thumbnailImageTypes =
         "image/svg+xml",
         "image/webp",
     )
-private const val MAX_TEXT_BYTES = 256L * 1024
+internal const val MAX_TEXT_BYTES = 256L * 1024
 private val documentTypes =
     setOf(
         "text/plain",
         "text/markdown",
         "text/csv",
+        "text/comma-separated-values",
         "text/tab-separated-values",
         "application/json",
     )
 private val documentExtensions = setOf("txt", "md", "markdown", "csv", "tsv", "json", "log")
+private val markdownExtensions = setOf("md", "markdown")
+
+internal fun isPreviewableDocument(contentType: String, filename: String): Boolean {
+    val extension = filename.fileExtension()
+    val type = artifactFileType(contentType, extension)
+    return type in documentTypes ||
+        ((type == "application/octet-stream" || type.isEmpty()) && extension in documentExtensions)
+}
+
+internal fun isMarkdownDocument(contentType: String, filename: String): Boolean {
+    val extension = filename.fileExtension()
+    val type = artifactFileType(contentType, extension)
+    return type == "text/markdown" || extension in markdownExtensions
+}
 
 internal fun artifactHttpsUrl(value: String): HttpUrl? =
     TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { it.isHttps }
@@ -1057,7 +1222,7 @@ internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKi
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
-        extension == "pptx" -> ArtifactKind.Presentation
+        extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }
 }
@@ -1166,6 +1331,8 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.previewImageUrl,
                     file.id,
                 ),
+                thumbnail = thumbnail?.url,
+                updated = updatedAt,
             )
         is ArtifactDetailVariant4 ->
             site(

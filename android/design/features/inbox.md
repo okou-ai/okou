@@ -85,8 +85,13 @@ together.
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
 row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
-16/24sp text with full accessible title. Weight is 400, rising to 600 only
-where an unread dot is visible. Use the selected theme treatment for the
+16/24sp text with full accessible title, falling back to `New chat` (localized
+`composer_new`) when untitled or provisional. Weight is 400, rising to 600 only
+where an unread dot is visible. When a mounted row's title changes in place
+(initial generated title or rename), run the
+[200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+keyed by chat ID so initial display, scroll reuse, resizing, and reduced motion
+update directly without animating. Use the selected theme treatment for the
 current two-pane chat independently of its placement or state.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                             |

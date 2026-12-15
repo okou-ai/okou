@@ -151,31 +151,13 @@ export function discordChatThreadRouteWhere(key: DiscordChatThreadRouteKey) {
   );
 }
 
-export const findDiscordChatThreadRoute$ = command(
+export const syncDiscordDmRouteDestination$ = command(
   async (
     { set },
-    key: DiscordChatThreadRouteKey,
+    route: DiscordChatThreadRouteBinding,
+    channelId: string,
     signal: AbortSignal,
-  ): Promise<DiscordChatThreadRouteBinding | undefined> => {
-    const db = set(writeDb$);
-    const [route] = await db
-      .select({
-        id: discordChatThreadRoutes.id,
-        connectionId: discordChatThreadRoutes.connectionId,
-        channelId: discordChatThreadRoutes.channelId,
-        sessionKey: discordChatThreadRoutes.sessionKey,
-        userId: discordChatThreadRoutes.userId,
-        chatThreadId: discordChatThreadRoutes.chatThreadId,
-        destinationChannelId: discordChatThreadRoutes.destinationChannelId,
-      })
-      .from(discordChatThreadRoutes)
-      .where(discordChatThreadRouteWhere(key))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!route) {
-      return undefined;
-    }
-    const channelId = key.channelId;
+  ): Promise<DiscordChatThreadRouteBinding> => {
     if (
       route.sessionKey !== INTEGRATION_DM_SESSION_KEY ||
       (route.channelId === channelId &&
@@ -184,7 +166,7 @@ export const findDiscordChatThreadRoute$ = command(
     ) {
       return route;
     }
-    const [updated] = await db
+    const [updated] = await set(writeDb$)
       .update(discordChatThreadRoutes)
       .set({ channelId, destinationChannelId: channelId })
       .where(
@@ -202,6 +184,38 @@ export const findDiscordChatThreadRoute$ = command(
       throw new Error("Failed to update Discord DM route destination");
     }
     return { ...route, ...updated };
+  },
+);
+
+export const findDiscordChatThreadRoute$ = command(
+  async (
+    { set },
+    key: DiscordChatThreadRouteKey,
+    signal: AbortSignal,
+  ): Promise<DiscordChatThreadRouteBinding | undefined> => {
+    const [route] = await set(writeDb$)
+      .select({
+        id: discordChatThreadRoutes.id,
+        connectionId: discordChatThreadRoutes.connectionId,
+        channelId: discordChatThreadRoutes.channelId,
+        sessionKey: discordChatThreadRoutes.sessionKey,
+        userId: discordChatThreadRoutes.userId,
+        chatThreadId: discordChatThreadRoutes.chatThreadId,
+        destinationChannelId: discordChatThreadRoutes.destinationChannelId,
+      })
+      .from(discordChatThreadRoutes)
+      .where(discordChatThreadRouteWhere(key))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!route) {
+      return undefined;
+    }
+    return await set(
+      syncDiscordDmRouteDestination$,
+      route,
+      key.channelId,
+      signal,
+    );
   },
 );
 

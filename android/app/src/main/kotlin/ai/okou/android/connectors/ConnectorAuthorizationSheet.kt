@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.ContentReadFeedback
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLabel
@@ -222,7 +223,7 @@ internal fun ConnectorAuthorizationSheet(
     val browserOpened = action?.browserOpened == true
     val canContinue = idle && action?.reconciling != true
     if (step is ConnectorAuthorization.Browser) {
-        LaunchedEffect(step, canContinue, browserOpened, action?.problem) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
         }
     }
@@ -468,7 +469,7 @@ internal fun ConnectorAuthorizationSheet(
 }
 
 @Composable
-private fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
+internal fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
     val colors = MaterialTheme.colorScheme
     val color =
         when (problem) {
@@ -550,8 +551,8 @@ private fun ConnectorMethodFields(
     onChooseOption: (String, String) -> Unit,
     googleSecurityWarning: Boolean,
 ) {
-    if (!method.description.isNullOrBlank())
-        Text(method.description, style = connectorFeedbackType())
+    val description = method.description
+    if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
     when (method.grantKind) {
         ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -605,7 +606,7 @@ private fun ConnectorMethodFields(
 }
 
 @Composable
-private fun ConnectorAuthorizationAccount(label: String?) {
+internal fun ConnectorAuthorizationAccount(label: String?) {
     if (label != null)
         Text(
             label,
@@ -615,7 +616,7 @@ private fun ConnectorAuthorizationAccount(label: String?) {
 }
 
 @Composable
-private fun ConnectorInput(
+internal fun ConnectorInput(
     label: String,
     state: TextFieldState,
     readOnly: Boolean,

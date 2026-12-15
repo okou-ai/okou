@@ -130,9 +130,9 @@
     <string name="connector_access_policy">访问策略</string>
     <string name="connector_access_timed">允许 · 剩余 %1$s</string>
     <string name="connector_access_deny">拒绝</string>
-    <string name="connector_access_expired">访问已到期</string>
     <string name="connector_access_allow_always">始终允许</string>
     <string name="connector_access_allow_hour">允许 1 小时</string>
     <string name="connector_access_allow_day">允许 24 小时</string>
     <string name="connector_access_allow_week">允许 7 天</string>
+    <string name="connector_field_configured">已配置</string>
 </resources>

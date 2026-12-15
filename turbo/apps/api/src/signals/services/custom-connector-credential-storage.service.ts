@@ -7,22 +7,17 @@ import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
 import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  getTableColumns,
-  inArray,
-  ne,
-  SQL,
-  sql,
-  type Column,
-} from "drizzle-orm";
+import { and, asc, eq, exists, inArray, ne, SQL, sql } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import {
+  tokenPublicationChainedDeletionClauses,
+  tokenPublicationConditionalInsert,
+  tokenPublicationConflictTargetSql,
+  tokenPublicationDefaultFirstAccountClauses,
+  tokenPublicationUpdateSet,
+} from "./builtin-token-connection-metadata";
+import {
   connectorConnectionMetadataWritePlan,
-  connectorConnectionMetadataWriteResult,
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import { secrets } from "@okouai/db/schema/secret";
@@ -135,53 +130,6 @@ function customConnectorValueCredentialWrite(
       };
 }
 
-function customValuePublicationFields(
-  table: typeof connectors | typeof secrets | typeof variables,
-  values: Readonly<Record<string, unknown>>,
-) {
-  const columns: Readonly<Record<string, Column>> = getTableColumns(table);
-  return Object.entries(values).flatMap(([key, value]) => {
-    if (value === undefined) {
-      return [];
-    }
-    const column = columns[key];
-    if (!column) {
-      throw new Error(
-        "Custom connector publication contains an unknown column",
-      );
-    }
-    return [
-      {
-        key,
-        column,
-        value: value instanceof SQL ? value : sql.param(value, column),
-      },
-    ];
-  });
-}
-
-function customValueConditionalInsert(
-  table: typeof connectors | typeof secrets | typeof variables,
-  values: Readonly<Record<string, unknown>>,
-  condition: SQL,
-  conflict: SQL,
-): SQL {
-  const fields = customValuePublicationFields(table, values);
-  return sql`INSERT INTO ${table} (${sql.join(
-    fields.map(({ column }) => {
-      return column instanceof SQL
-        ? sql`(${column})`
-        : sql.identifier(column.name);
-    }),
-    sql`, `,
-  )}) SELECT ${sql.join(
-    fields.map(({ value }) => {
-      return value;
-    }),
-    sql`, `,
-  )} WHERE ${condition} ${conflict} RETURNING id ${table === connectors ? sql`, ${connectorAccountAuditSql("account.connected")} AS audit_event_id` : sql.empty()}`;
-}
-
 /** Publish one prepared account and its canonical credentials as one SQL unit. */
 interface CustomConnectorValuePublicationArgs {
   readonly metadata: ConnectorConnectionWriteArgs;
@@ -199,23 +147,20 @@ function customValueCredentialClauses(
   const dialect = new PgDialect();
   let previous: string | undefined;
   if (!args.preservesStoredValues) {
-    const deletions = [
-      { table: secrets, parent: secrets.connectorId },
-      { table: variables, parent: variables.connectorId },
-      {
-        table: builtinConnectorAccountOauthBindings,
-        parent: builtinConnectorAccountOauthBindings.connectorAccountId,
-      },
-    ];
-    for (const [index, deletion] of deletions.entries()) {
-      const name = "value_removed_" + index;
-      const after = previous
-        ? sql`AND (SELECT count(*) FROM ${sql.identifier(previous)}) >= 0`
-        : sql.empty();
-      clauses.push(sql`${sql.identifier(name)} AS (DELETE FROM ${deletion.table}
-        WHERE ${deletion.parent} IN (SELECT id FROM value_connection) ${after} RETURNING 1)`);
-      previous = name;
-    }
+    const removed = tokenPublicationChainedDeletionClauses({
+      prefix: "value_removed",
+      connectionCteName: "value_connection",
+      deletions: [
+        { table: secrets, parent: secrets.connectorId },
+        { table: variables, parent: variables.connectorId },
+        {
+          table: builtinConnectorAccountOauthBindings,
+          parent: builtinConnectorAccountOauthBindings.connectorAccountId,
+        },
+      ],
+    });
+    clauses.push(...removed.clauses);
+    previous = removed.lastName;
   }
   for (const [index, credential] of [
     ...customConnectorCredentialWrites(args.credentials, args.accountId),
@@ -227,28 +172,19 @@ function customValueCredentialClauses(
     const conflict = credential.conflict;
     const update = dialect.buildUpdateSet(
       credential.table,
-      Object.fromEntries(
-        customValuePublicationFields(credential.table, conflict.set).map(
-          ({ key, value }) => {
-            return [key, value];
-          },
-        ),
-      ),
+      tokenPublicationUpdateSet(credential.table, conflict.set),
     );
-    const onConflict = sql`ON CONFLICT (${sql.join(
-      conflict.target.map((column) => {
-        return column instanceof SQL
-          ? sql`(${column})`
-          : sql.identifier(column.name);
-      }),
-      sql`, `,
-    )}) WHERE ${conflict.targetWhere} DO UPDATE SET ${update}`;
+    const onConflict = sql`ON CONFLICT ${tokenPublicationConflictTargetSql({
+      target: conflict.target,
+      where: conflict.targetWhere,
+    })} DO UPDATE SET ${update}`;
     clauses.push(
-      sql`${sql.identifier(name)} AS (${customValueConditionalInsert(
+      sql`${sql.identifier(name)} AS (${tokenPublicationConditionalInsert(
         credential.table,
         credential.values,
         sql`EXISTS (SELECT 1 FROM value_connection) ${after}`,
         onConflict,
+        sql`id`,
       )})`,
     );
     previous = name;
@@ -294,13 +230,7 @@ export function customConnectorValuesPublicationSql(
     }
     const update = dialect.buildUpdateQuery({
       table: connectors,
-      set: Object.fromEntries(
-        customValuePublicationFields(connectors, write.values).map(
-          ({ key, value }) => {
-            return [key, value];
-          },
-        ),
-      ),
+      set: tokenPublicationUpdateSet(connectors, write.values),
       joins: [],
       where: and(
         write.where,
@@ -320,36 +250,15 @@ export function customConnectorValuesPublicationSql(
     });
     clauses.push(sql`value_connection AS (${update})`);
   } else {
-    const sibling = connectorConnectionMetadataWriteResult(write, undefined);
-    if (
-      !write.conflict ||
-      sibling.kind !== "write" ||
-      sibling.write.kind !== "insert" ||
-      sibling.write.phase !== "sibling" ||
-      write.values.id !== args.accountId ||
-      sibling.write.values.id !== args.accountId
-    ) {
-      throw new Error(
-        "Custom value add requires one prepared default-first account identity",
-      );
-    }
-    const conflict = sql`ON CONFLICT (${sql.join(
-      write.conflict.target.map((column) => {
-        return column instanceof SQL
-          ? sql`(${column})`
-          : sql.identifier(column.name);
-      }),
-      sql`, `,
-    )}) WHERE ${write.conflict.where} DO NOTHING`;
     clauses.push(
-      sql`value_default AS (${customValueConditionalInsert(connectors, write.values, admitted, conflict)})`,
-      sql`value_sibling AS (${customValueConditionalInsert(
-        connectors,
-        sibling.write.values,
-        sql`${admitted} AND NOT EXISTS (SELECT 1 FROM value_default)`,
-        sql.empty(),
-      )})`,
-      sql`value_connection AS (SELECT id FROM value_default UNION ALL SELECT id FROM value_sibling)`,
+      ...tokenPublicationDefaultFirstAccountClauses({
+        prefix: "value",
+        write,
+        admitted,
+        requireAccountId: args.accountId,
+        errorMessage:
+          "Custom value add requires one prepared default-first account identity",
+      }),
     );
   }
   clauses.push(...customValueCredentialClauses(args));

@@ -32,6 +32,7 @@ Examples:
   Download a file:  okou discord download-file <attachment-id> --channel <id> --message <id> --out report.pdf
 
 Notes:
+  - For shared channels see okou discord channel list --help and okou discord message history --help. A reply reference alone does not identify a native thread. For delivery see okou discord message send --help or okou discord upload-file --help.
   - Use okou discord connect to open App Works, sign in, and start official Discord consent in your browser.
   - Read, send, and file commands require a verified binding resolved from the current organization. Their optional --guild-id selects a server where you and the bot have access.
   - Attachment URLs are not returned; use download-file with the attachment ID.

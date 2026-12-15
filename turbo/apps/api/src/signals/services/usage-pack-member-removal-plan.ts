@@ -6,16 +6,7 @@ import {
 } from "@okouai/db/schema/usage-pack-subscription";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { usagePackCreditRefunds } from "@okouai/db/schema/usage-pack-credit-refund";
-import {
-  and,
-  eq,
-  inArray,
-  isNotNull,
-  notInArray,
-  desc,
-  ne,
-  getTableColumns,
-} from "drizzle-orm";
+import { and, eq, inArray, desc, ne, getTableColumns } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object } from "zod";
 import { usagePackOverdraftTransferSql } from "@okouai/db/operations/usage-pack-overdraft-transfer";
@@ -46,6 +37,11 @@ import {
   usagePackSqlUpdate,
   type UsagePackRetainedFinancialPlan as FinancialPlan,
 } from "./usage-pack-retained-sql";
+import {
+  activeAllocationForMember,
+  activeOrgUsagePackSubscriptionWhere,
+  OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES,
+} from "./usage-pack-shared";
 
 type UsagePackCreditGrantRow = typeof usagePackCreditGrants.$inferSelect;
 type UsagePackCreditRefundRow = typeof usagePackCreditRefunds.$inferSelect;
@@ -58,36 +54,6 @@ interface UsagePackChangeContext {
   readonly changes: readonly UsagePackAllocationChangeRow[];
 }
 const CREDITS_PER_CENT = 10;
-const OPEN_CHANGE_STATUSES = [
-  "previewed",
-  "applying",
-  "pending_payment",
-  "scheduled",
-  "applied",
-] as const;
-const TERMINAL_SUBSCRIPTION_STATUSES = [
-  "canceled",
-  "incomplete_expired",
-  "invalid",
-] as const;
-
-function activeMemberAllocations(
-  context: UsagePackChangeContext,
-): readonly UsagePackAllocationRow[] {
-  return context.allocations.filter((allocation) => {
-    return allocation.userId !== null && allocation.status === "active";
-  });
-}
-function activeAllocationForMember(
-  context: UsagePackChangeContext,
-  userId: string,
-): UsagePackAllocationRow | null {
-  return (
-    activeMemberAllocations(context).find((allocation) => {
-      return allocation.userId === userId;
-    }) ?? null
-  );
-}
 
 function* memberRemovalContextPlan(
   usagePackSubscriptionId: string,
@@ -112,7 +78,9 @@ function* memberRemovalContextPlan(
           usagePackAllocationChanges.usagePackSubscriptionId,
           usagePackSubscriptionId,
         ),
-        inArray(usagePackAllocationChanges.status, [...OPEN_CHANGE_STATUSES]),
+        inArray(usagePackAllocationChanges.status, [
+          ...OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES,
+        ]),
       ),
     );
   const [row] = yield* usagePackSqlRows(
@@ -141,15 +109,7 @@ function* loadUsagePackChangeContextForOrgPlan(
     new QueryBuilder()
       .select(usagePackSqlSelection(getTableColumns(usagePackSubscriptions)))
       .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, orgId),
-          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            ...TERMINAL_SUBSCRIPTION_STATUSES,
-          ]),
-        ),
-      )
+      .where(activeOrgUsagePackSubscriptionWhere(orgId))
       .orderBy(desc(usagePackSubscriptions.updatedAt))
       .limit(1)
       .getSQL(),
@@ -300,18 +260,25 @@ function* prepareUsagePackMemberCreditRefundsPlan(args: {
   return prepared;
 }
 
-function* loadRefundSourcePlan(
-  grant: UsagePackCreditGrantRow,
-): FinancialPlan<UsagePackCreditRefundRow | null> {
-  const [existing] = yield* usagePackSqlRows(
+function* readRefundSourceByGrantIdPlan(
+  creditGrantId: string,
+): FinancialPlan<UsagePackCreditRefundRow | undefined> {
+  const [row] = yield* usagePackSqlRows(
     new QueryBuilder()
       .select(usagePackSqlSelection(getTableColumns(usagePackCreditRefunds)))
       .from(usagePackCreditRefunds)
-      .where(eq(usagePackCreditRefunds.creditGrantId, grant.id))
+      .where(eq(usagePackCreditRefunds.creditGrantId, creditGrantId))
       .limit(1)
       .getSQL(),
     usagePackSqlRow(getTableColumns(usagePackCreditRefunds)),
   );
+  return row;
+}
+
+function* loadRefundSourcePlan(
+  grant: UsagePackCreditGrantRow,
+): FinancialPlan<UsagePackCreditRefundRow | null> {
+  const existing = yield* readRefundSourceByGrantIdPlan(grant.id);
   if (existing) {
     return existing;
   }
@@ -325,15 +292,7 @@ function* loadRefundSourcePlan(
     userId: grant.userId,
     source,
   });
-  const [created] = yield* usagePackSqlRows(
-    new QueryBuilder()
-      .select(usagePackSqlSelection(getTableColumns(usagePackCreditRefunds)))
-      .from(usagePackCreditRefunds)
-      .where(eq(usagePackCreditRefunds.creditGrantId, grant.id))
-      .limit(1)
-      .getSQL(),
-    usagePackSqlRow(getTableColumns(usagePackCreditRefunds)),
-  );
+  const created = yield* readRefundSourceByGrantIdPlan(grant.id);
   if (!created) {
     throw new Error(`Usage pack grant ${grant.id} refund source was not saved`);
   }
@@ -428,15 +387,7 @@ function* ensureUsagePackCreditRefundSourcePlan(args: {
   if (inserted) {
     return;
   }
-  const [existing] = yield* usagePackSqlRows(
-    new QueryBuilder()
-      .select(usagePackSqlSelection(getTableColumns(usagePackCreditRefunds)))
-      .from(usagePackCreditRefunds)
-      .where(eq(usagePackCreditRefunds.creditGrantId, args.creditGrantId))
-      .limit(1)
-      .getSQL(),
-    usagePackSqlRow(getTableColumns(usagePackCreditRefunds)),
-  );
+  const existing = yield* readRefundSourceByGrantIdPlan(args.creditGrantId);
   if (!existing || !refundSourceMatches(existing, source, args)) {
     throw new Error("Usage pack credit refund source conflict");
   }
@@ -465,7 +416,7 @@ export function* prepareUsagePackMemberRemovalPlan(
   if (!context) {
     return null;
   }
-  const source = activeAllocationForMember(context, args.userId);
+  const source = activeAllocationForMember(context.allocations, args.userId);
   if (!source) {
     return null;
   }

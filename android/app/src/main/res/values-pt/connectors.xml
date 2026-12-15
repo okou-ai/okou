@@ -138,9 +138,9 @@
     <string name="connector_access_policy">Política de acesso</string>
     <string name="connector_access_timed">Permitido · tempo restante %1$s</string>
     <string name="connector_access_deny">Negar</string>
-    <string name="connector_access_expired">Acesso expirado</string>
     <string name="connector_access_allow_always">Permitir sempre</string>
     <string name="connector_access_allow_hour">Permitir por 1 hora</string>
     <string name="connector_access_allow_day">Permitir por 24 horas</string>
     <string name="connector_access_allow_week">Permitir por 7 dias</string>
+    <string name="connector_field_configured">Configurado</string>
 </resources>

@@ -1207,6 +1207,7 @@ export function createThreadClaimRunObjects(
             orgId: args.orgId,
             threadId: args.threadId,
             prompt: runPrompt.titlePrompt,
+            incompleteRequests: runPrompt.incompleteRequests,
             voiceClipFileIds,
             triggerSource,
             channel,

@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "请等当前运行结束后再发起新的运行。",
-          "title": "已达并发运行上限"
+          "guidance": "请等云电脑空闲后再试。",
+          "title": "所有云电脑都在忙"
         },
         "paidPlanRequired": {
           "title": "需要付费套餐"
@@ -786,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加名额",
+      "addSlots": "增加云电脑",
       "billedMonthly": "按月计费",
       "buyAmount": "购买 {{amount}}",
-      "buyButton": "购买并发",
-      "buyTitle": "购买并发",
-      "cancelDescription": "这会在当前账单周期结束时停止续订，已有名额在那之前仍然有效。",
+      "buyButton": "增加云电脑",
+      "buyTitle": "增加云电脑",
+      "cancelDescription": "这会在当前账单周期结束时停止续订，已有云电脑在那之前仍然有效。",
       "cancelEntireOption": "取消整个订阅",
       "cancellationScheduled": "已安排取消",
       "changeButton": "变更",
       "changeQuantityOptionDescription": "增加立即生效，减少从下个账单日开始。",
-      "changeTitle": "变更并发",
-      "concurrentRun_one": "{{value}} 个并发运行",
-      "concurrentRun_other": "{{value}} 个并发运行",
-      "decreaseAria": "减少额外并发数量",
+      "changeTitle": "管理云电脑",
+      "concurrentRun_one": "{{value}} 台云电脑",
+      "concurrentRun_other": "{{value}} 台云电脑",
+      "decreaseAria": "减少云电脑数量",
       "dueNow": "现在应付",
       "dueToday": "今日应付",
-      "emptyDescription": "为这个工作区购买额外的并发运行。",
-      "emptyTitle": "暂无并发订阅",
+      "emptyDescription": "为工作区增加云电脑，按月计费。",
+      "emptyTitle": "暂无云电脑订阅",
       "includedWithPlan": "套餐已包含",
-      "increaseAria": "增加额外并发数量",
+      "increaseAria": "增加云电脑数量",
       "monthlyTotal": "每月合计",
       "paidAddOn": "付费加购",
-      "payAndAddSlots": "支付并增加名额",
+      "payAndAddSlots": "支付并增加云电脑",
       "payAndUpdate": "支付并更新",
-      "restoreConcurrency": "恢复并发",
-      "restoreQuantityDescription": "这会恢复你已付费并发（{{quantity}}）的续订，套餐不会变化。",
+      "restoreConcurrency": "恢复云电脑",
+      "restoreQuantityDescription": "这会恢复你已付费云电脑订阅（{{quantity}}）的续订，套餐不会变化。",
       "restoreTeamPlan": "恢复 Team 套餐",
-      "restoreTitle": "恢复并发订阅？",
+      "restoreTitle": "恢复云电脑订阅？",
       "reviewChange": "确认变更",
       "reviewDescription": "确认现在应付的金额和更新后的月度订阅。",
       "reviewPurchase": "确认购买",
-      "reviewPurchaseTitle": "确认并发购买",
-      "reviewTitle": "确认并发变更",
+      "reviewPurchaseTitle": "确认云电脑购买",
+      "reviewTitle": "确认云电脑变更",
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
-      "scheduledReviewDescription": "你当前的名额在本账单周期内仍然有效。较少的数量从续订时开始生效，不退款，也不返还账户余额。",
-      "slot_one": "{{value}} 个名额",
-      "slot_other": "{{value}} 个名额",
-      "slots": "名额",
-      "title": "并发",
-      "updateSlots": "更新名额"
+      "scheduledReviewDescription": "你当前的云电脑在本账单周期内仍然有效。较少的数量从续订时开始生效，不退款，也不返还账户余额。",
+      "slot_one": "{{value}} 台云电脑",
+      "slot_other": "{{value}} 台云电脑",
+      "slots": "云电脑",
+      "title": "云电脑",
+      "updateSlots": "更新云电脑"
     },
     "credits": {
       "amount": "金额",
@@ -849,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "取消订阅",
       "chooseTarget": "选择要降级到的套餐。",
-      "concurrencyEndsDate": "你已付费的并发（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一天结束。",
-      "concurrencyEndsPeriod": "你已付费的并发（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一时间结束。",
+      "concurrencyEndsDate": "你已付费的云电脑订阅（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一天结束。",
+      "concurrencyEndsPeriod": "你已付费的云电脑订阅（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一时间结束。",
       "confirmProCancellation": "确定要取消 Pro 套餐吗？",
       "confirmTarget": "降级到{{plan}}？",
       "inProgress": "降级中…",
@@ -889,7 +889,7 @@
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "随时扩充任务容量",
+        "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
@@ -935,7 +935,7 @@
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
         "choosePlan": "选择套餐",
-        "concurrentSlots": "并发名额",
+        "concurrentSlots": "云电脑",
         "configurePackages": "配置成员套包",
         "credits": "积分",
         "currentMember": "当前成员",
@@ -990,25 +990,45 @@
         "planChangeError": "无法准备这次订阅变更。",
         "planStep": "套餐",
         "priceFrom": "起价",
+        "promotion": {
+          "add": "添加优惠码",
+          "adjustments": "税费及调整",
+          "apply": "应用",
+          "code": "优惠码",
+          "confirm": "确认支付 {{amount}}",
+          "discount": "优惠",
+          "estimate": "预估月费",
+          "expired": "价格已变动或预览已失效，请重新应用或移除优惠码。",
+          "failed": "无法更新价格，请重试。",
+          "forever": "优惠每月生效。",
+          "invalid": "优惠码无效或不适用于本次购买。",
+          "listPrice": "优惠前月费",
+          "once": "优惠仅适用于首笔付款。",
+          "percent": "减免 {{percent}}%",
+          "permanent": "永久有效",
+          "remove": "移除优惠码",
+          "repeating": "优惠持续 {{months}} 个月。",
+          "subtotal": "小计"
+        },
         "purchasedCredits": "已购积分",
         "selectPlan": "从{{plan}}开始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多云电脑支持并行运行。",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多云电脑同时处理多项任务。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },
     "restore": {
       "cancellationDescription": "这会撤销你{{plan}}套餐已安排的取消。",
       "cancellationDescriptionDate": "这会撤销你{{plan}}套餐已安排的取消，套餐将于{{date}}续订。",
-      "concurrencyContinues": "你已付费的并发（{{quantity}}）会继续有效，并随套餐一起续订。",
+      "concurrencyContinues": "你已付费的云电脑订阅（{{quantity}}）会继续有效，并随套餐一起续订。",
       "downgradeDescription": "这会取消降级到{{target}}的安排，你的{{plan}}套餐会继续续订。",
       "inProgress": "恢复中…",
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多积分和并发运行",
+      "description": "更多积分和云电脑",
       "getPlan": "获取{{plan}}"
     },
     "toasts": {
@@ -1016,12 +1036,12 @@
       "cancellationScheduledDate": "已安排取消。你当前的套餐在{{date}}前仍然有效。",
       "cancellationScheduledPeriod": "已安排取消。你当前的套餐在本账单周期结束前仍然有效。",
       "checkoutCompleted": "{{plan}}结算完成。账单支付后会添加积分。",
-      "concurrencyAdded": "并发已添加。Stripe 确认订阅后，新名额即可使用。",
-      "concurrencyCanceled": "并发订阅已取消。",
-      "concurrencyCanceledDate": "并发订阅已取消。名额在 {{date}} 前仍然有效。",
-      "concurrencyChanged": "并发调整已确认。Stripe 处理完成后，名额数量会随之更新。",
-      "concurrencyReduced": "并发缩减将在下个账单日生效。",
-      "concurrencyRestored": "并发订阅已恢复。",
+      "concurrencyAdded": "云电脑已添加。Stripe 确认订阅后，新云电脑即可使用。",
+      "concurrencyCanceled": "云电脑订阅已取消。",
+      "concurrencyCanceledDate": "云电脑订阅已取消。云电脑在 {{date}} 前仍然有效。",
+      "concurrencyChanged": "云电脑调整已确认。Stripe 处理完成后，云电脑数量会随之更新。",
+      "concurrencyReduced": "云电脑数量将在下个账单日减少。",
+      "concurrencyRestored": "云电脑订阅已恢复。",
       "creditPurchaseConfirmed": "付款已确认。Stripe 处理账单后，积分就会到账。",
       "creditsAdded": "积分已到账，你可以继续和 {{assistantName}} 对话。",
       "downgradeScheduledDate": "降级已安排。当前套餐在 {{date}} 前仍然有效。",
@@ -1258,6 +1278,7 @@
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
+      "foldersUnsupported": "暂不支持上传文件夹，请选择文件上传。",
       "googleDrivePicker": {
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请确认浏览器允许弹出窗口，然后重试。",
@@ -2619,6 +2640,10 @@
       "categoryLabel": "网站用途",
       "empty": "没有找到匹配的示例",
       "items": {
+        "beauty-riot": {
+          "prompt": "帮我做一个独立时装品牌网站，展示当季系列和品牌故事，让顾客购买限量单品。",
+          "title": "独立时装品牌"
+        },
         "black-slabs": {
           "prompt": "帮我做一个介绍企业运营软件的产品网站，展示客户案例和价格，并提供预约演示入口。",
           "title": "企业软件演示预约"
@@ -2631,9 +2656,29 @@
           "prompt": "帮我做一个产品落地页，介绍功能、对比套餐，并引导访客开始免费试用。",
           "title": "套餐对比与免费试用"
         },
+        "consumer-ember": {
+          "prompt": "帮我做一个气泡饮料品牌网站，展示三种口味，让顾客选择箱装规格并订阅定期配送。",
+          "title": "气泡饮料商店"
+        },
+        "creative-orbit": {
+          "prompt": "帮我做一个创意工作室作品集网站，用可互动的项目地球展示作品，附详细案例，让客户方便地发起合作。",
+          "title": "创意工作室作品集"
+        },
+        "creator-signature": {
+          "prompt": "帮我做一个领导力教练网站，介绍教练理念和一对一项目，让访客预约初次通话。",
+          "title": "领导力教练"
+        },
+        "culture-stickerbomb": {
+          "prompt": "帮我做一个互动科学博物馆网站，介绍展览，让观众按时段预约门票。",
+          "title": "博物馆门票预约"
+        },
         "dot-matrix": {
           "prompt": "帮我做一个品牌工作室网站，介绍品牌策略和设计服务，让潜在客户预约咨询。",
           "title": "品牌工作室咨询"
+        },
+        "events-cobalt": {
+          "prompt": "帮我做一个商业大会网站，介绍讲者，让参会者规划日程、比较票种并在线报名。",
+          "title": "大会报名"
         },
         "frame-stack": {
           "prompt": "帮我做一个产品网站，逐步介绍核心功能，并引导访客免费试用。",
@@ -2650,6 +2695,34 @@
         "glass-bloom": {
           "prompt": "帮我做一个产品落地页，展示功能亮点、价格和常见问题解答。",
           "title": "产品介绍与常见问题"
+        },
+        "health-monochrome": {
+          "prompt": "帮我做一个精品牙科诊所网站，讲清诊疗理念，介绍治疗项目和医生，让患者在线申请预约。",
+          "title": "精品牙科诊所"
+        },
+        "hotel-cumulus": {
+          "prompt": "帮我做一个湖边家庭度假屋网站，介绍房间和主人，让客人直接预订入住。",
+          "title": "度假屋预订"
+        },
+        "hotel-daylight": {
+          "prompt": "帮我做一个根特的设计公寓网站，房东亲自打理六套公寓，介绍房间和房东，让客人直接申请预订。",
+          "title": "设计公寓预订"
+        },
+        "professional-halftone": {
+          "prompt": "帮我做一个战略咨询公司网站，用一篇互动长文讲观点，介绍合伙人，让客户预约首次咨询。",
+          "title": "战略咨询公司"
+        },
+        "realestate-axon": {
+          "prompt": "帮我做一个滨水公寓楼盘网站，让购房者逐层查看楼栋、对比在售房源并预约看房。",
+          "title": "滨水公寓楼盘"
+        },
+        "restaurant-roundel": {
+          "prompt": "帮我做一个社区家庭餐厅网站，展示每日特价菜，让客人订位和点外带。",
+          "title": "餐厅订位"
+        },
+        "saas-glassline": {
+          "prompt": "帮我做一个面向小团队的 AI 会议助手网站，展示录音、转写和总结会议的过程，引导访客开始试用或预约演示。",
+          "title": "AI 会议纪要"
         },
         "serif-stack": {
           "prompt": "帮我做一个产品案例页，展示精选项目的成果，并提供查看价格的入口。",
@@ -2692,6 +2765,32 @@
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
       "upOneLevel": "上一级文件夹"
     }
+  },
+  "computers": {
+    "active": "我正在使用的 Okou 电脑",
+    "busy": "所有 Okou 电脑都在忙",
+    "buy": "提高活跃上限 · {{price}}/月",
+    "connect": "连接电脑",
+    "empty": "暂无活跃的 Okou 电脑",
+    "increase": "提高活跃上限",
+    "limit": "Okou 电脑活跃上限",
+    "manage": "管理活跃上限",
+    "members": "查看用量",
+    "mine": "我的电脑",
+    "noneShared": "还没有人向你共享电脑",
+    "okou": "Okou 电脑",
+    "one": "每项任务占用一台电脑",
+    "others": "其他成员",
+    "plan": "最多可同时使用 {{slots}} 台 Okou 电脑",
+    "purchase": "提高工作区可同时运行的任务数，按月计费。",
+    "quantity_other": "{{count}} 台 Okou 电脑",
+    "queued": "任务已排队，有空闲电脑时会自动开始。",
+    "team": "团队电脑",
+    "title": "电脑",
+    "usage": "工作区已用 {{active}} / {{limit}} 台",
+    "view": "查看电脑",
+    "waiting": "正在等待可用的 Okou 电脑",
+    "you": "我"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
@@ -4822,36 +4921,36 @@
     "untitledThread": "未命名聊天"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 个并发运行",
-    "concurrentRuns_other": "{{count}} 个并发运行",
-    "description": "查看正在使用的并发运行数，升级即可免去等待。",
+    "concurrentRuns_one": "{{count}} 台云电脑",
+    "concurrentRuns_other": "{{count}} 台云电脑",
+    "description": "你的任务已排队，云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "购买 {{price}}/月",
-      "decreaseQuantity": "减少并发数量",
-      "description": "为该工作区增加专属并发运行，按月计费。",
-      "increaseQuantity": "增加并发数量",
+      "buy": "增加云电脑 · {{price}}/月",
+      "decreaseQuantity": "减少云电脑数量",
+      "description": "为工作区增加云电脑，按月计费。",
+      "increaseQuantity": "增加云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 个名额的月度订阅",
-      "subscription_other": "{{count}} 个名额月度订阅",
-      "title": "增加并发数"
+      "subscription_one": "{{count}} 台云电脑，按月计费",
+      "subscription_other": "{{count}} 台云电脑，按月计费",
+      "title": "增加云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
       "availableNow": "当前可用",
-      "inUse_one": "{{limit}} 个名额中已使用 {{active}} 个",
-      "inUse_other": "{{limit}} 个名额中已使用 {{active}} 个"
+      "inUse_one": "共 {{limit}} 台云电脑，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台云电脑，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "你的请求正在排队",
+    "title": "所有云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -4863,7 +4962,9 @@
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
-    }
+    },
+    "usageDescription": "每台云电脑一次可以处理一个任务。",
+    "usageTitle": "云电脑使用情况"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"
@@ -4876,7 +4977,6 @@
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "connect": "连接",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
@@ -4886,7 +4986,6 @@
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
-    "failed": "登录失败。请检查用户名和密码。",
     "frames": "画面更新",
     "fullscreen": "切换全屏",
     "history": "下行速率 · 60 秒",
@@ -4895,22 +4994,15 @@
     "latency": "往返延迟",
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
-    "password": "密码",
     "popout": "在新标签页打开",
-    "privacy": "使用电脑的登录凭据。Okou 不会保存你的密码。",
     "received": "已接收",
     "release": "停止控制",
     "retry": "重新连接",
     "sent": "已发送",
-    "setupGuide": "如何在 macOS 或 Linux 上开启 VNC",
-    "signInTo": "登录 {{name}}",
     "stats": "连接统计",
-    "title": "远程桌面",
-    "unavailable": "无法连接桌面。请确认已开启屏幕共享。",
+    "title": "桌面",
     "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
     "upload": "上行速率",
-    "username": "用户名",
-    "view": "查看桌面",
     "watching": "只读"
   },
   "remoteDevices": {
@@ -4940,6 +5032,7 @@
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
+    "devicePermissions": "设备权限",
     "empty": "暂无远程设备。",
     "fair": "一般",
     "fast": "流畅",
@@ -4986,7 +5079,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可通过 VNC 查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",
@@ -5004,7 +5097,6 @@
       "unavailable": "暂时无法获取资源信息",
       "upload": "↑ 上行"
     },
-    "vnc": "VNC",
     "wholeOrganization": "整个组织"
   },
   "runErrors": {

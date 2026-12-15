@@ -41,30 +41,28 @@ internal fun BrowserAuthorizationCard(
     val readyToAllow = entry.approval == ApprovalState.Ready
     val readyToContinue =
         entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
-    val checkingApproval = entry.approval == ApprovalState.CheckingApproval
     val status =
         when (entry.approval) {
             ApprovalState.Authorized ->
-                when (entry.followup) {
-                    FollowupState.Idle,
-                    FollowupState.Ready -> R.string.conversation_browser_allowed
-                    FollowupState.Sending -> R.string.chat_remote_sending_followup
-                    FollowupState.Unconfirmed -> R.string.chat_remote_followup_unconfirmed
-                    FollowupState.Sent -> R.string.chat_remote_followup_sent
-                    FollowupState.Refused,
-                    FollowupState.Rejected -> R.string.chat_followup_rejected
-                    FollowupState.Revoked -> R.string.chat_followup_revoked
-                    else -> null
-                }
-            ApprovalState.ReadFailed -> R.string.conversation_browser_read_failed
-            ApprovalState.Applying,
-            ApprovalState.CheckingApproval -> R.string.conversation_browser_approving
-            ApprovalState.RetryApply,
-            ApprovalState.ApprovalUnconfirmed -> R.string.conversation_browser_unconfirmed
-            ApprovalState.Canceled -> R.string.chat_remote_cancelled
+                followupStatusCopy(
+                    entry.followup,
+                    sendingRes = R.string.conversation_action_access_sending_followup,
+                    unconfirmedRes = R.string.conversation_action_access_followup_unconfirmed,
+                )
+                    ?: when (entry.followup) {
+                        FollowupState.Idle,
+                        FollowupState.Ready ->
+                            ActionStatusNote(R.string.conversation_browser_allowed)
+                        else -> null
+                    }
+            ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
+            ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
+            ApprovalState.RetryApply ->
+                ActionStatusNote(R.string.conversation_browser_unconfirmed, error = true)
+            ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
             else -> null
         }
-    FailureFeedbackCard(
+    ConversationActionCard(
         R.string.conversation_browser_title,
         modifier,
         R.string.conversation_browser_description.takeIf { readyToAllow },
@@ -73,27 +71,12 @@ internal fun BrowserAuthorizationCard(
         if (entry.approval == ApprovalState.Reading) {
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
-        status?.let {
-            RecoveryNote(
-                stringResource(it),
-                error =
-                    entry.approval == ApprovalState.RetryApply ||
-                        it == R.string.chat_followup_rejected ||
-                        it == R.string.chat_followup_revoked,
-                announced = true,
-            )
-        }
-        if (checkingApproval || entry.approval == ApprovalState.ApprovalUnconfirmed) {
-            ConversationActionButtons {
-                Button(onClick = { model.checkApproval(request) }, enabled = !checkingApproval) {
-                    Text(stringResource(R.string.conversation_browser_check_status))
-                }
-            }
-        } else if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
+        status?.let { ConversationActionNote(it) }
+        if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     val label =
-                        if (readyToContinue) R.string.recovery_continue
+                        if (readyToContinue) R.string.conversation_action_continue
                         else R.string.conversation_browser_allow
                     Text(stringResource(label))
                 }

@@ -1,4 +1,5 @@
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps } from "react";
 import {
@@ -229,6 +230,7 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
 }
 
 export function AddNodeDialog() {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   return (
     <Dialog>
@@ -244,7 +246,7 @@ export function AddNodeDialog() {
       >
         <Plus size={16} aria-hidden />
         {t(($) => {
-          return $.remoteDevices.addNode;
+          return computers ? $.computers.connect : $.remoteDevices.addNode;
         })}
       </DialogTrigger>
       <DialogContent maxWidth={560}>
@@ -267,7 +269,7 @@ export function ComputerUseDownloadDialog({
   downloadUrl: string;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) {
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

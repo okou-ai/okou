@@ -35,6 +35,7 @@ import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -213,8 +214,9 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             detailReadAnnouncements.retainWorkflowReads(
                 state.detailFailure,
                 state.connectionsFailure,
@@ -562,9 +564,9 @@ internal fun WorkflowCatalogBody(
 ) {
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
-    val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             announced.retainWorkflowReads(
                 state.catalogFailure,
                 state.rulesFailure,

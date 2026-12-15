@@ -33,6 +33,7 @@ export const ROUTES = {
   browserAuthorize: "/browser/authorize/:requestToken",
   ideas: "/ideas",
   connectors: "/connectors",
+  computers: "/computers",
   audit: "/audit",
   connectorPermissions: CONNECTOR_PERMISSION_PATHS.single,
   connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,

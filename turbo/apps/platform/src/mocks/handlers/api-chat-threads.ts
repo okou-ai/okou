@@ -142,7 +142,7 @@ export const chatThreadHandlers = [
   }),
 
   mockApi(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares: [] });
+    return respond(200, { shares: [], invitations: [] });
   }),
 
   mockApi(artifactDownloadsContract.publicFiles, ({ respond }) =>

@@ -7,6 +7,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.ArtifactCollection
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
@@ -20,8 +21,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
     alias(libs.plugins.sentry.android)
 }
 
@@ -149,10 +148,6 @@ android {
         buildConfig = false
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
-    sourceSets["test"]
-        .resources
-        .directories
-        .add("../../turbo/packages/api-contracts/src/validators/fixtures")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     screenshotScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
@@ -224,8 +219,6 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-room { schemaDirectory("$projectDir/schemas") }
-
 // Stable variant configuration lets compilation outputs be reused across Git revisions.
 @CacheableTask
 abstract class GenerateAppBuildConfig : DefaultTask() {
@@ -274,6 +267,7 @@ abstract class GenerateBuildCommitSha : DefaultTask() {
     }
 }
 
+@CacheableTask
 abstract class PrepareBrandFonts : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -369,12 +363,15 @@ fun Project.mavenLicenseMetadata(
     val dependencyHandler = dependencies
     val configurationContainer = configurations
     return root.zip(artifacts.resolvedArtifacts) { component, resolved ->
-        val archives = resolved.groupBy { artifact ->
-            artifact.id.componentIdentifier as? ModuleComponentIdentifier
-                ?: throw GradleException(
-                    "No Maven license metadata for runtime artifact ${artifact.id}",
-                )
-        }
+        val archives =
+            resolved
+                .filterNot { it.id.componentIdentifier is ProjectComponentIdentifier }
+                .groupBy { artifact ->
+                    artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                        ?: throw GradleException(
+                            "No Maven license metadata for runtime artifact ${artifact.id}",
+                        )
+                }
         val components = resolveLicenseComponents(component, archives.keys)
         val query =
             dependencyHandler
@@ -530,7 +527,8 @@ androidComponents.onVariants { variant ->
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
-    val licenseArtifacts = runtime.artifactView {}.artifacts
+    val licenseArtifacts =
+        runtime.artifactView { componentFilter { it !is ProjectComponentIdentifier } }.artifacts
     val licenseMetadata =
         mavenLicenseMetadata(runtime.resolutionResult.rootComponent, licenseArtifacts)
     val generateOpenSourceLicenses =
@@ -624,10 +622,10 @@ dependencies {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
-    implementation(libs.room.runtime)
+    implementation(project(":core:api"))
+    implementation(project(":core:auth"))
+    implementation(project(":core:database"))
     implementation(libs.datastore.preferences.core)
-    implementation(libs.sqlite.bundled)
-    ksp(libs.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

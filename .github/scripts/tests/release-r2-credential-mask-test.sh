@@ -8,6 +8,7 @@ python3 - <<'PY'
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -111,8 +112,11 @@ sys.exit('An error occurred (NoSuchKey) when calling the GetObject operation')
         restore, = (s for s in definition[job]['steps'] if s.get('id') == 'gradle-r2')
         bindings = resolve(definition, tmp)
         lines, outputs = run(restore, bindings, tmp)
-        assert lines == masks + ['Android dependencies: no R2 seed']
-        assert outputs == {'refresh': 'missing'}
+        assert lines[:len(masks)] == masks and len(lines) == len(masks) + 1
+        assert re.fullmatch(r'Android dependencies: no R2 seed \(transfer_ms=\d+ total_ms=\d+\)', lines[-1]), lines[-1]
+        for sensitive in ('dependencies-dev', '1' * 32, 'r2.cloudflarestorage.com', 'android-gradle-dependencies'):
+            assert sensitive not in lines[-1]
+        assert outputs == {'refresh': 'true', 'inputs': 'fixture'}
         run(restore, bindings | {'secrets.GRAFANA_CLOUD_API_KEY': ''}, tmp, fail=True)
 PY
 

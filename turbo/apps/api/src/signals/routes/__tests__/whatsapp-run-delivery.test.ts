@@ -194,8 +194,8 @@ async function whatsappTask() {
     const prompt = [execution.prompt, execution.appendSystemPrompt].join("\n");
     expect(prompt).toContain("# WhatsApp Message Context");
     expect(prompt).toContain("currently running inside: WhatsApp");
-    expect(prompt).toContain("okou whatsapp upload-file");
-    expect(prompt).toContain("okou whatsapp message send --help");
+    expect(prompt).toContain(", whatsapp");
+    expect(prompt).toContain("okou <channel> --help");
     expect(prompt).toContain("/help");
     expect(prompt).not.toContain("The meeting is on Tuesday.");
     expect(prompt).not.toContain("Private SMS history");

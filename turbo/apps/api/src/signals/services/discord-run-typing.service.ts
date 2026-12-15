@@ -3,6 +3,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
 
+import {
+  liveExpiringEntry,
+  setBoundedExpiringEntry,
+  type ExpiringEntry,
+} from "../../lib/bounded-expiring-map";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
@@ -35,10 +40,6 @@ interface TypingContext {
   readonly ingressId?: string;
   readonly admittedAt?: number;
   readonly runId?: string;
-}
-
-interface ExpiringEntry {
-  readonly until: number;
 }
 
 interface TypingHold extends ExpiringEntry {
@@ -100,27 +101,12 @@ const globalTypingHold = singleton(() => {
   return { until: 0 };
 });
 
-function liveEntry<T extends ExpiringEntry>(
-  table: Map<string, T>,
-  key: string,
-): T | undefined {
-  const entry = table.get(key);
-  if (entry === undefined) {
-    return undefined;
-  }
-  if (entry.until > now()) {
-    return entry;
-  }
-  table.delete(key);
-  return undefined;
-}
-
 function typingHeld(channelId: string, context: TypingContext): boolean {
   const global = globalTypingHold();
   if (global.until <= now()) {
     global.until = 0;
   }
-  const hold = liveEntry(typingHoldTable(), channelId);
+  const hold = liveExpiringEntry(typingHoldTable(), channelId);
   const reason =
     global.until > 0
       ? "global_rate_limit"
@@ -137,39 +123,20 @@ function typingHeld(channelId: string, context: TypingContext): boolean {
   return true;
 }
 
-function setBoundedEntry<T extends ExpiringEntry>(
-  table: Map<string, T>,
-  key: string,
-  entry: T,
-): void {
-  if ((table.get(key)?.until ?? 0) >= entry.until) {
-    return;
-  }
-  table.delete(key);
-  if (table.size >= MAX_TYPING_ENTRIES) {
-    const current = now();
-    for (const [heldKey, held] of table) {
-      if (held.until <= current) {
-        table.delete(heldKey);
-      }
-    }
-    const oldest = table.keys().next();
-    if (table.size >= MAX_TYPING_ENTRIES && !oldest.done) {
-      table.delete(oldest.value);
-    }
-  }
-  table.set(key, entry);
-}
-
 function holdTyping(
   channelId: string,
   durationMs: number,
   reason: TypingHold["reason"],
 ): void {
-  setBoundedEntry(typingHoldTable(), channelId, {
-    until: now() + durationMs,
-    reason,
-  });
+  setBoundedExpiringEntry(
+    typingHoldTable(),
+    channelId,
+    {
+      until: now() + durationMs,
+      reason,
+    },
+    MAX_TYPING_ENTRIES,
+  );
 }
 
 /** Any rate limit typing sees pauses all typing; status must yield first. */
@@ -335,16 +302,12 @@ const currentTypingAccess$ = command(
     readonly accessKey: string;
     readonly channelId: string;
   } | null> => {
-    const db = get(db$);
-    const route = await (async () => {
-      const plan = discordChatRouteReadPlan(args);
-      const [route] = await db
-        .select(plan.columns)
-        .from(discordChatThreadRoutes)
-        .where(plan.condition)
-        .limit(plan.limit);
-      return route;
-    })();
+    const plan = discordChatRouteReadPlan(args);
+    const [route] = await get(db$)
+      .select(plan.columns)
+      .from(discordChatThreadRoutes)
+      .where(plan.condition)
+      .limit(plan.limit);
     signal.throwIfAborted();
     if (!route) {
       recordTypingOutcome({ phase: "refresh", runId: args.runId }, "skipped", {
@@ -391,7 +354,7 @@ const currentTypingAccess$ = command(
       args.target.guildId,
       channelId,
     ].join(":");
-    if (liveEntry(typingAccessTable(), accessKey)) {
+    if (liveExpiringEntry(typingAccessTable(), accessKey)) {
       return { botToken: current.botToken, accessKey, channelId };
     }
     const access = await resolveDiscordProviderAccess(
@@ -411,16 +374,45 @@ const currentTypingAccess$ = command(
         reason: "provider_access_unavailable",
       });
     }
-    setBoundedEntry(typingAccessTable(), accessKey, {
-      until: now() + TYPING_ACCESS_REUSE_MS,
-    });
+    setBoundedExpiringEntry(
+      typingAccessTable(),
+      accessKey,
+      { until: now() + TYPING_ACCESS_REUSE_MS },
+      MAX_TYPING_ENTRIES,
+    );
     return { botToken: current.botToken, accessKey, channelId };
+  },
+);
+
+const loadActiveDiscordRun$ = command(
+  async (
+    { get },
+    args: { readonly runId: string; readonly chatThreadId: string },
+    signal: AbortSignal,
+  ) => {
+    const [run] = await get(db$)
+      .select({
+        orgId: activeAgentRuns.orgId,
+        userId: activeAgentRuns.userId,
+      })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+          eq(activeAgentRuns.triggerSource, "discord"),
+          inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return run;
   },
 );
 
 const refreshDiscordRunTyping$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly runId: string;
       readonly chatThreadId: string;
@@ -428,30 +420,11 @@ const refreshDiscordRunTyping$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
     const context = { phase: "refresh", runId: args.runId } as const;
     if (typingHeld(args.target.channelId, context)) {
       return;
     }
-    const run = await (async () => {
-      const [run] = await db
-        .select({
-          orgId: activeAgentRuns.orgId,
-          userId: activeAgentRuns.userId,
-        })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.chatThreadId, args.chatThreadId),
-            eq(activeAgentRuns.triggerSource, "discord"),
-            inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
-          ),
-        )
-        .limit(1);
-      return run;
-    })();
-    signal.throwIfAborted();
+    const run = await set(loadActiveDiscordRun$, args, signal);
     if (!run) {
       recordTypingOutcome(context, "skipped", {
         reason: "inactive_run",
@@ -467,25 +440,7 @@ const refreshDiscordRunTyping$ = command(
       return;
     }
     // Provider checks take time; a reply may have been delivered meanwhile.
-    const stillActive = await (async () => {
-      const [run] = await db
-        .select({
-          orgId: activeAgentRuns.orgId,
-          userId: activeAgentRuns.userId,
-        })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.chatThreadId, args.chatThreadId),
-            eq(activeAgentRuns.triggerSource, "discord"),
-            inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
-          ),
-        )
-        .limit(1);
-      return run;
-    })();
-    signal.throwIfAborted();
+    const stillActive = await set(loadActiveDiscordRun$, args, signal);
     if (!stillActive) {
       recordTypingOutcome(context, "skipped", {
         reason: "inactive_run",

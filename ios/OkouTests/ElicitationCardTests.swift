@@ -1,0 +1,397 @@
+import CCState
+import ChatData
+import ChatDataTestSupport
+import ChatDomain
+import Foundation
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class ElicitationCardTests: XCTestCase {
+  private let thread = "6184a033-9250-4c99-83b0-88ba02fce1a2"
+  private let id = "09b9dff6-5539-44a8-bc04-0f35c1e8887d"
+  private let web = URL(string: "https://app.okou.ai")!
+
+  private func link(options: Int = 2) -> String {
+    let values = (1...options).map { "\"choice-\($0)\"" }.joined(separator: ",")
+    return link(
+      id,
+      schema: """
+        {"type":"object","properties":{"decision":{"type":"string","enum":[\(values)]}},
+         "required":["decision"]}
+        """)
+  }
+
+  private func link(_ requestID: String, schema: String) -> String {
+    let payload = """
+      {"v":1,"source":"Example","message":"Review","requestedSchema":\(schema)}
+      """
+    let encoded = Data(payload.utf8).base64EncodedString()
+      .replacingOccurrences(of: "=", with: "")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "+", with: "-")
+    return "\(web)/elicitation/\(requestID)?payload=\(encoded)&threadId=\(thread)"
+  }
+
+  func testAssistantMarkdownPromotesOnlyEligibleFormsAndKeepsSurroundingText() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let url = link()
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
+    XCTAssertEqual(form.inlineChoice?.id, "decision")
+    let longer = try XCTUnwrap(
+      ChatElicitation(value: link(options: 6), webURL: web, threadID: thread))
+    XCTAssertNil(longer.inlineChoice)
+    for source in ["Before \(url) after", "Before [Review](\(url)) after"] {
+      let content = await cache.content(for: source)
+      let blocks = MessageActionBody.blocks(
+        content, webURL: web, threadID: thread, permissionMember: nil)
+      XCTAssertEqual(blocks.count, 3)
+      XCTAssertTrue(blocks.contains(.elicitation(form)))
+      let wrongThread = MessageActionBody.blocks(
+        content, webURL: web, threadID: id, permissionMember: nil)
+      XCTAssertTrue(wrongThread.contains(.elicitation(nil)))
+      let partial = MessageActionBody.blocks(
+        content, webURL: web, threadID: thread, permissionMember: nil, isStreaming: true)
+      XCTAssertFalse(partial.contains(.elicitation(form)))
+    }
+    for source in [
+      "`\(url)`", "```\n\(url)\n```",
+      url.replacingOccurrences(of: "app.okou.ai", with: "example.org")
+    ] {
+      let blocks = MessageActionBody.blocks(
+        await cache.content(for: source), webURL: web, threadID: thread, permissionMember: nil)
+      for block in blocks {
+        guard case .markdown = block else { return XCTFail("Unexpected action") }
+      }
+    }
+  }
+
+  func testEditingNeverSendsAndRepeatedCardsSubmitOneEventWithBothRequestIDs() async throws {
+    let scope = try setup()
+    let card = scope.card
+    let pending = try await card.graph.get(card.receipt).value
+    XCTAssertFalse(pending)
+    await card.respond(.accept)
+    XCTAssertEqual(card.current.issues["decision"], .required)
+    let field = try XCTUnwrap(card.form.inlineChoice)
+    card.edit(field, value: .string("choice-2"))
+    XCTAssertTrue(scope.registry.elicitation(card.form) === card)
+    let conflicting = try XCTUnwrap(
+      ChatElicitation(value: link(options: 6), webURL: web, threadID: thread))
+    XCTAssertNil(scope.registry.elicitation(conflicting))
+    scope.registry.deactivate()
+    await card.respond(.cancel)
+    scope.registry.activate()
+    XCTAssertEqual(card.current.values[field.id], .string("choice-2"))
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+    await card.respond(.accept)
+    await card.respond(.decline)
+    let prompts = scope.server.state.withLock { $0.prompts }
+    XCTAssertTrue(card.current.submitted)
+    XCTAssertFalse(scope.registry.isBusy)
+    XCTAssertEqual(prompts.count, 1)
+    XCTAssertTrue(try XCTUnwrap(prompts.first).contains(#""decision":"choice-2""#))
+  }
+
+  func testDraftIsSharedOnlyByLinksWithTheSamePayload() throws {
+    let schema = #"{"type":"object","properties":{"Caf\u00e9":{"type":"string","title":"File"}}}"#
+    let scope = try setup(schema: schema)
+    let field = try XCTUnwrap(scope.card.form.fields.first)
+    scope.card.edit(field, value: .string("report.pdf"))
+
+    let path = String(link(id, schema: schema).dropFirst(web.absoluteString.count))
+    let repeated = try XCTUnwrap(ChatElicitation(value: path, webURL: web, threadID: thread))
+    XCTAssertTrue(scope.registry.elicitation(repeated) === scope.card)
+
+    // The labels look identical, but the provider expects a different wire key.
+    let other = schema.replacingOccurrences(of: #"Caf\u00e9"#, with: #"Cafe\u0301"#)
+    let conflict = try XCTUnwrap(
+      ChatElicitation(value: link(id, schema: other), webURL: web, threadID: thread))
+    XCTAssertNil(scope.registry.elicitation(conflict))
+    XCTAssertEqual(scope.card.current.values[field.id], .string("report.pdf"))
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testBareFormStopsAtProseButPreservesTheEntireAuthoredDestination() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let path = String(link().dropFirst(web.absoluteString.count))
+    let form = try XCTUnwrap(ChatElicitation(value: path, webURL: web, threadID: thread))
+    for (before, after) in [("请确认：", "，然后继续。"), ("（", "）"), ("Review (", ").")] {
+      let content = await cache.content(for: before + path + after)
+      let blocks = MessageActionBody.blocks(
+        content, webURL: web, threadID: thread, permissionMember: nil)
+      XCTAssertTrue(blocks.contains(.elicitation(form)))
+      let surrounding = blocks.compactMap { block -> String? in
+        guard case .markdown(let part) = block else { return nil }
+        return String(part.characters)
+      }
+      XCTAssertEqual(surrounding, [before, after])
+    }
+    for source in ["[Review](\(path)。)", "\(path)&unexpected=1。", "https://other.invalid\(path)"] {
+      let blocks = MessageActionBody.blocks(
+        await cache.content(for: source), webURL: web, threadID: thread, permissionMember: nil)
+      XCTAssertFalse(blocks.contains(.elicitation(form)))
+    }
+  }
+
+  func testLastEditUsesExactScalarsWhenTextLooksLikeTheDefault() async throws {
+    let schema = #"""
+      {"type":"object","properties":{"name":{
+        "type":"string","default":"Caf\u00e9","maxLength":4}},"required":["name"]}
+      """#
+    let scope = try setup(schema: schema)
+    let card = scope.card
+    let field = try XCTUnwrap(card.form.fields.first)
+    card.edit(field, value: .string("Cafe\u{301}"))
+    scope.registry.deactivate()
+    scope.registry.activate()
+    await card.respond(.accept)
+    XCTAssertEqual(card.current.issues["name"], .tooLong(4))
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+    card.edit(field, value: .string("Café"))
+    XCTAssertTrue(card.current.issues.isEmpty)
+    XCTAssertFalse(scope.registry.isBusy)
+  }
+
+  func testDraftsSurviveRowRecyclingAndProtectTheConversationUntilReset() throws {
+    let scope = try setup()
+    let schema = """
+      {"type":"object","properties":{"decision":{
+        "type":"string","enum":["choice-1","choice-2"],"default":"choice-1"}},
+       "required":["decision"]}
+      """
+    // Exceed the read cache without keeping any of the edited card stores alive here.
+    let forms = try (0..<80).map { _ in
+      try XCTUnwrap(
+        ChatElicitation(
+          value: link(UUID().uuidString.lowercased(), schema: schema), webURL: web, threadID: thread
+        ))
+    }
+    for form in forms {
+      let card = try XCTUnwrap(scope.registry.elicitation(form))
+      card.edit(try XCTUnwrap(form.inlineChoice), value: .string("choice-2"))
+    }
+    scope.registry.deactivate()
+    XCTAssertTrue(scope.registry.isBusy)
+    scope.registry.activate()
+    for form in forms {
+      let card = try XCTUnwrap(scope.registry.elicitation(form))
+      let field = try XCTUnwrap(form.inlineChoice)
+      XCTAssertEqual(card.current.values[field.id], .string("choice-2"))
+      card.edit(field, value: .string("choice-1"))
+    }
+    XCTAssertFalse(scope.registry.isBusy)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testClearingBlankInputsReleasesTheDraftButClearingDefaultsPreservesTheEdit() throws {
+    let scope = try setup()
+    let schema = """
+      {"type":"object","properties":{
+        "note":{"type":"string"},"count":{"type":"number"},
+        "subject":{"type":"string","default":"Example"},
+        "answer":{"type":"string","minLength":0}},"required":["answer"]}
+      """
+    let url = link(UUID().uuidString.lowercased(), schema: schema)
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
+    let card = try XCTUnwrap(scope.registry.elicitation(form))
+    for key in ["note", "count"] {
+      let field = try XCTUnwrap(form.fields.first { $0.id == key })
+      card.edit(field, value: .string("7"))
+      card.edit(field, value: .string(""))
+    }
+    XCTAssertEqual(card.current.values, form.initialValues)
+    XCTAssertFalse(scope.registry.isBusy)
+    for key in ["subject", "answer"] {
+      let field = try XCTUnwrap(form.fields.first { $0.id == key })
+      card.edit(field, value: .string(""))
+    }
+    scope.registry.deactivate()
+    XCTAssertTrue(scope.registry.isBusy)
+    scope.registry.activate()
+    XCTAssertEqual(card.current.values, ["subject": .string(""), "answer": .string("")])
+    XCTAssertTrue(form.validate(card.current.values).issues.isEmpty)
+  }
+
+  func testFeatureAndHistoryBlockFurtherRequests() async throws {
+    let scope = try setup()
+    try scope.card.graph.set(
+      scope.flags,
+      WorkspaceFeatureSwitches.Confirmed(switches: SidebarFeatureSwitches(), revision: 2))
+    await scope.card.respond(.cancel)
+    XCTAssertFalse(scope.card.current.enabled)
+    try scope.card.graph.set(
+      scope.flags,
+      WorkspaceFeatureSwitches.Confirmed(
+        switches: SidebarFeatureSwitches(enabled: ["mcpFormElicitation"]), revision: 3))
+    scope.card.edit(try XCTUnwrap(scope.card.form.inlineChoice), value: .string("choice-2"))
+    scope.registry.deactivate()
+    try scope.card.graph.set(scope.events, [id])
+    scope.registry.reconcileElicitationDrafts()
+    scope.registry.activate()
+    XCTAssertTrue(scope.card.current.submitted)
+    XCTAssertTrue(scope.card.current.values.isEmpty)
+    XCTAssertFalse(scope.registry.isBusy)
+    await scope.card.respond(.decline)
+    XCTAssertEqual(scope.server.state.withLock { $0.reads }, 0)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testRemoteAnswerBeforeSubmissionPreventsASecondPost() async throws {
+    let scope = try setup()
+    let pending = try await scope.card.graph.get(scope.card.receipt).value
+    XCTAssertFalse(pending)
+    scope.server.state.withLock { $0.answered = true }
+    await scope.card.respond(.cancel)
+    XCTAssertTrue(scope.card.current.submitted)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testInFlightPreflightCannotOutliveFeatureAdmissionOrAcceptADuplicateTap() async throws {
+    let started = expectation(description: "Receipt check started")
+    let gate = HTTPResponseGate()
+    let scope = try setup {
+      started.fulfill()
+      await gate.wait()
+    }
+    let first = Task { await scope.card.respond(.decline) }
+    addTeardownBlock { @MainActor in
+      first.cancel()
+      gate.open()
+      await first.value
+    }
+    await fulfillment(of: [started], timeout: 3)
+    XCTAssertTrue(scope.card.isWorking)
+    await scope.card.respond(.cancel)
+    try scope.card.graph.set(
+      scope.flags,
+      WorkspaceFeatureSwitches.Confirmed(switches: SidebarFeatureSwitches(), revision: 2))
+    gate.open()
+    await first.value
+    XCTAssertEqual(scope.server.state.withLock { $0.reads }, 1)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testClosingConversationCancelsAnUnobservedReceiptAndRejectsLateResponses() async throws {
+    let started = expectation(description: "Receipt request started")
+    let cancelled = expectation(description: "Underlying receipt request cancelled")
+    let gate = HTTPResponseGate()
+    let scope = try setup { await gate.wait(started: started, cancelled: cancelled) }
+    let pending = try scope.card.graph.get(scope.card.receipt)
+    addTeardownBlock {
+      gate.open()
+      _ = await pending.result
+    }
+    await fulfillment(of: [started], timeout: 3)
+    scope.registry.close()
+    await fulfillment(of: [cancelled], timeout: 3)
+    gate.open()
+    _ = await pending.result
+    await scope.card.respond(.cancel)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testLostWriteResponseReconcilesAndNeverAutomaticallyRetries() async throws {
+    for accepted in [false, true] {
+      let scope = try setup()
+      scope.server.state.withLock {
+        $0.loseResponse = true
+        $0.accept = accepted
+      }
+      await scope.card.respond(.decline)
+      XCTAssertEqual(scope.card.current.submitted, accepted)
+      XCTAssertEqual(scope.card.current.unconfirmed, !accepted)
+      XCTAssertEqual(scope.registry.isBusy, !accepted)
+      await scope.card.respond(.cancel)
+      let prompts = scope.server.state.withLock { $0.prompts }
+      XCTAssertEqual(prompts.count, 1)
+      let prompt = try XCTUnwrap(prompts.first)
+      XCTAssertTrue(prompt.contains(#""action":"decline""#))
+      XCTAssertFalse(prompt.contains(#""content""#))
+    }
+  }
+
+  private struct Server {
+    var reads = 0
+    var prompts: [String] = []
+    var answered = false
+    var loseResponse = false
+    var accept = true
+  }
+
+  private final class Responses: Sendable {
+    let state = Mutex(Server())
+  }
+
+  private struct Scope {
+    let registry: ApprovalCardRegistry
+    let card: ElicitationStore
+    let server: Responses
+    let flags: CCState.State<WorkspaceFeatureSwitches.Confirmed>
+    let events: CCState.State<Set<String>>
+  }
+
+  private func setup(schema: String? = nil, beforeRead: @escaping @Sendable () async -> Void = {})
+    throws -> Scope
+  {
+    let thread = thread
+    let id = id
+    let server = Responses()
+    let fixture = ChatHTTPFixture.api { request in
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(thread)/inputs/\(id)/status")
+      {
+        server.state.withLock { $0.reads += 1 }
+        await beforeRead()
+        let sent = server.state.withLock { $0.answered }
+        let input =
+          sent ? #"{"eventId":"\#(id)","seqId":1,"createdAt":"2026-10-20T00:00:00Z"}"# : "null"
+        return ChatHTTPResponse(
+          body: """
+            {"threadId":"\(thread)","eventId":"\(id)","status":"\(sent ? "queued" : "unavailable")",
+             "input":\(input),"replacement":null,"runId":null,"terminal":null}
+            """)
+      }
+      try requireChatEventTarget(request, threadID: thread)
+      let event = try JSONDecoder().decode(
+        [String: MessageJSON].self, from: chatRequestBody(request))
+      XCTAssertEqual(event["clientEventId"], .string(id))
+      XCTAssertEqual(event["chatThreadSortEventId"], .string(id))
+      let prompt = try XCTUnwrap(event["prompt"]?.string)
+      let lost = server.state.withLock {
+        $0.prompts.append(prompt)
+        $0.answered = $0.accept
+        return $0.loseResponse
+      }
+      if lost { return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Busy"}}"#) }
+      return ChatHTTPResponse(body: #"{"threadId":"\#(thread)"}"#)
+    }
+    let graph = makeTestWorkspaceGraph()
+    let client = fixture.client
+    let sync = ChatSync(client: client)
+    let flags = CCState.State(
+      WorkspaceFeatureSwitches.Confirmed(
+        switches: SidebarFeatureSwitches(enabled: ["mcpFormElicitation"]), revision: 1))
+    let events = CCState.State(Set<String>())
+    let registry = ApprovalCardRegistry(
+      thread: ChatThread(id: thread, title: "Form", createdAt: .now, updatedAt: .now, sortAt: .now),
+      commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
+      featureSwitches: Computed { try $0(flags) }, persistedEventIDs: Computed { try $0(events) },
+      didFail: { error in
+        guard case ChatError.sendUncertain = error else { return XCTFail("\(error)") }
+      }, didContinue: {})
+    addTeardownBlock { @MainActor in
+      registry.close()
+      fixture.session.invalidateAndCancel()
+    }
+    registry.activate()
+    let url = schema.map { link(id, schema: $0) } ?? link()
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
+    let card = try XCTUnwrap(registry.elicitation(form))
+    return Scope(registry: registry, card: card, server: server, flags: flags, events: events)
+  }
+}

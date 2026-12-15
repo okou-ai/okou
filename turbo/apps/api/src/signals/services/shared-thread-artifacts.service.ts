@@ -30,7 +30,6 @@ import {
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
 import { db$, writeDb$ } from "../external/db";
-import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import {
   isS3NotFoundError,
   deleteArtifactSnapshotObjects,
@@ -41,7 +40,10 @@ import { settle } from "../utils";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { nowDate } from "../../lib/time";
 import { signHostedSiteFiles$ } from "./hosted-site-files.service";
-import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
+import {
+  checkHostedSiteAccess$,
+  isClerkOrgMember$,
+} from "./hosted-site-access.service";
 import { privateArtifactsBucket } from "./private-artifact-storage.service";
 import { createHostedPreviewGrant$ } from "./private-hosted-preview.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
@@ -69,19 +71,20 @@ interface SharedThreadHostedSnapshotArgs {
   >;
 }
 
-/** Match the delivery Worker's authority without reopening the owner's live resource. */
-export const authorizedSharedThreadHostedSnapshot$ = command(
+export const readStoredSharedThreadPolicy$ = command(
   async (
-    { get, set },
-    args: SharedThreadHostedSnapshotArgs,
+    { get },
+    args: {
+      readonly publicBrand: SharedThreadArtifactPolicy["publicBrand"];
+      readonly threadId: string;
+    },
     signal: AbortSignal,
   ) => {
-    const { record } = args;
     const stored = await settle(
       get(
         readArtifactSharePolicyObject(
           sharedThreadArtifactsBucket(),
-          sharedThreadArtifactPolicyKey(record.publicBrand, record.threadId),
+          sharedThreadArtifactPolicyKey(args.publicBrand, args.threadId),
           signal,
         ),
       ),
@@ -96,6 +99,56 @@ export const authorizedSharedThreadHostedSnapshot$ = command(
     const policy = sharedThreadArtifactPolicySchema.parse(
       JSON.parse(stored.value.buffer.toString("utf8")),
     );
+    signal.throwIfAborted();
+    return { policy, etag: stored.value.etag };
+  },
+);
+
+const writeSharedThreadPolicyStatus$ = command(
+  async (
+    { get },
+    args: {
+      readonly policy: SharedThreadArtifactPolicy;
+      readonly status: SharedThreadArtifactPolicy["status"];
+      readonly etag: string;
+      readonly linkLayoutSegment: string;
+      readonly threadId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    await get(
+      writeArtifactSharePolicyObject(
+        sharedThreadArtifactsBucket(),
+        sharedThreadArtifactPolicyKey(
+          storedLinkLayoutSegment(args.linkLayoutSegment),
+          args.threadId,
+        ),
+        JSON.stringify({ ...args.policy, status: args.status }),
+        args.etag,
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+  },
+);
+
+/** Match the delivery Worker's authority without reopening the owner's live resource. */
+export const authorizedSharedThreadHostedSnapshot$ = command(
+  async (
+    { set },
+    args: SharedThreadHostedSnapshotArgs,
+    signal: AbortSignal,
+  ) => {
+    const { record } = args;
+    const stored = await set(
+      readStoredSharedThreadPolicy$,
+      { publicBrand: record.publicBrand, threadId: record.threadId },
+      signal,
+    );
+    if (!stored) {
+      return null;
+    }
+    const { policy } = stored;
     if (
       policy.status !== "active" ||
       policy.threadId !== record.threadId ||
@@ -240,29 +293,19 @@ export const signSharedThreadHostedDownload$ = command(
 );
 
 export const readSharedThreadPolicy$ = command(
-  async ({ get }, identity: SnapshotIdentity, signal: AbortSignal) => {
-    const read = await settle(
-      get(
-        readArtifactSharePolicyObject(
-          sharedThreadArtifactsBucket(),
-          sharedThreadArtifactPolicyKey(
-            storedLinkLayoutSegment(identity.linkLayoutSegment),
-            identity.id,
-          ),
-          signal,
-        ),
-      ),
+  async ({ set }, identity: SnapshotIdentity, signal: AbortSignal) => {
+    const stored = await set(
+      readStoredSharedThreadPolicy$,
+      {
+        publicBrand: storedLinkLayoutSegment(identity.linkLayoutSegment),
+        threadId: identity.id,
+      },
       signal,
     );
-    if (!read.ok) {
-      if (isS3NotFoundError(read.error)) {
-        return null;
-      }
-      throw read.error;
+    if (!stored) {
+      return null;
     }
-    const policy = sharedThreadArtifactPolicySchema.parse(
-      JSON.parse(read.value.buffer.toString("utf8")),
-    );
+    const { policy } = stored;
     if (
       policy.threadId !== identity.id ||
       policy.ownerId !== identity.userId ||
@@ -271,8 +314,7 @@ export const readSharedThreadPolicy$ = command(
     ) {
       throw new Error("Conversation artifact policy does not match its owner");
     }
-    signal.throwIfAborted();
-    return { policy, etag: read.value.etag };
+    return stored;
   },
 );
 
@@ -379,28 +421,12 @@ const changeSharedThreadArtifactPhase$ = command(
       throw new Error("Conversation snapshot is no longer pending publication");
     }
     // Policy ETags fence publication against revocation without holding SQL locks.
-    const membership = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList(
-        {
-          organizationId: current.policy.orgId,
-          userId: [row.userId],
-          limit: 1,
-        },
-        undefined,
-        signal,
-      ),
-      signal,
-    );
-    if (!membership.ok) {
-      if (isClerkResourceNotFound(membership.error)) {
-        throw new SharedThreadArtifactUnavailable();
-      }
-      throw membership.error;
-    }
     if (
-      !membership.value.data.some((member) => {
-        return member.publicUserData?.userId === row.userId;
-      })
+      !(await set(
+        isClerkOrgMember$,
+        { orgId: current.policy.orgId, userId: row.userId },
+        signal,
+      ))
     ) {
       throw new SharedThreadArtifactUnavailable();
     }
@@ -409,19 +435,17 @@ const changeSharedThreadArtifactPhase$ = command(
       return;
     }
     signal.throwIfAborted();
-    await get(
-      writeArtifactSharePolicyObject(
-        sharedThreadArtifactsBucket(),
-        sharedThreadArtifactPolicyKey(
-          storedLinkLayoutSegment(row.linkLayoutSegment),
-          row.id,
-        ),
-        JSON.stringify({ ...current.policy, status: "active" }),
-        current.etag,
-        signal,
-      ),
+    await set(
+      writeSharedThreadPolicyStatus$,
+      {
+        policy: current.policy,
+        status: "active",
+        etag: current.etag,
+        linkLayoutSegment: row.linkLayoutSegment,
+        threadId: row.id,
+      },
+      signal,
     );
-    signal.throwIfAborted();
     // Catalog projection is recoverable, not the public grant. Only insert
     // while the snapshot still exists. Deleting its source chat only clears
     // the catalog association; the snapshot and global catalog entry survive.
@@ -479,7 +503,7 @@ export const publishSharedThreadArtifacts$ = command(
 );
 
 const revokePolicy$ = command(
-  async ({ get, set }, identity: SnapshotIdentity, signal: AbortSignal) => {
+  async ({ set }, identity: SnapshotIdentity, signal: AbortSignal) => {
     if (!identity.hasArtifactSnapshot) {
       return null;
     }
@@ -488,20 +512,18 @@ const revokePolicy$ = command(
       return null;
     }
     if (current.policy.status !== "revoked") {
-      await get(
-        writeArtifactSharePolicyObject(
-          sharedThreadArtifactsBucket(),
-          sharedThreadArtifactPolicyKey(
-            storedLinkLayoutSegment(identity.linkLayoutSegment),
-            identity.id,
-          ),
-          JSON.stringify({ ...current.policy, status: "revoked" }),
-          current.etag,
-          signal,
-        ),
+      await set(
+        writeSharedThreadPolicyStatus$,
+        {
+          policy: current.policy,
+          status: "revoked",
+          etag: current.etag,
+          linkLayoutSegment: identity.linkLayoutSegment,
+          threadId: identity.id,
+        },
+        signal,
       );
     }
-    signal.throwIfAborted();
     return current.policy;
   },
 );

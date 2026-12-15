@@ -17,6 +17,7 @@ import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
@@ -205,12 +206,6 @@ internal fun ConversationRoute(
             val state by
                 remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
-            val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
-            val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
-            val mailLinkPresentation =
-                remember(showMailCards, mailSwitches?.batchEnabled) {
-                    if (showMailCards) MailLinkPresentation(mailSwitches?.batchEnabled) else null
-                }
             var mailReview by
                 remember(threadId, mailModel, overlayDismissEpoch) {
                     mutableStateOf<ConversationMailVisit?>(null)
@@ -612,7 +607,7 @@ internal fun ConversationRoute(
                 ) {
                     if (usageStore == null || !usageAuthorized || shareVisit != null)
                         return@LaunchedWhileInteractive
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         val viewport = Any()
                         try {
                             snapshotFlow {
@@ -863,9 +858,10 @@ internal fun ConversationRoute(
                             }
                         }
                     }
+                val destinationResumed = rememberDestinationResumed()
                 val displayedConfirmation =
                     when {
-                        !interactive || shareVisit != null -> null
+                        !destinationResumed || shareVisit != null -> null
                         !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
                         state.confirmation != null -> state.confirmation
                         else ->
@@ -980,7 +976,7 @@ internal fun ConversationRoute(
                                         )
                                 } else onLink?.invoke(link, source)
                             },
-                            restoringLink.takeIf { interactive && readingReady },
+                            restoringLink.takeIf { destinationResumed && readingReady },
                             linkRestored,
                             canOpenTriggerLink,
                             isNativeMail = { nativeMail(it) != null },
@@ -1000,7 +996,7 @@ internal fun ConversationRoute(
                         ?: artifactCardFocusTurn(sourceFocus)
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
-                if (interactive && returnMessage != null && readingReady) {
+                if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
                             it is ConversationMessage && it.includes(returnMessage)
@@ -1020,10 +1016,15 @@ internal fun ConversationRoute(
                     }
                 }
                 val visibleArtifacts =
-                    if (!interactive || (returnMessage != null && !readingReady)) {
+                    if (!destinationResumed || (returnMessage != null && !readingReady)) {
                         artifactActions?.copy(restoreKey = null)
                     } else artifactActions
-                if (interactive && codeReading != null && returningCode != null && readingReady) {
+                if (
+                    destinationResumed &&
+                        codeReading != null &&
+                        returningCode != null &&
+                        readingReady
+                ) {
                     LaunchedEffect(returningCode, timeline) {
                         val index = timeline.indexOfFirst {
                             it is ConversationMessage && it.includes(returningCode.target.messageId)
@@ -1057,7 +1058,7 @@ internal fun ConversationRoute(
                             codeKeyboard?.hide()
                             reading.open(threadId, target, anchor, previewOffsetPx)
                         },
-                        returning = returningCode.takeIf { interactive && readingReady },
+                        returning = returningCode.takeIf { destinationResumed && readingReady },
                         restored = reading::restored,
                         feedback = copyActions.feedback,
                         mermaid = reading.mermaid,
@@ -1410,14 +1411,12 @@ internal fun ConversationRoute(
                                                         threadId,
                                                         actionOrgId,
                                                         actionUserId,
-                                                        mailLinkPresentation,
                                                         htmlPreviewEnabled,
                                                     ) {
                                                         ConversationActionContext(
                                                             threadId = threadId,
                                                             orgId = actionOrgId,
                                                             userId = actionUserId,
-                                                            mail = mailLinkPresentation,
                                                             htmlPreviewEnabled = htmlPreviewEnabled,
                                                         )
                                                     }
@@ -1635,7 +1634,8 @@ internal fun ConversationRoute(
                         mailReview = null
                         mailLinkRestore = source.key
                     }
-                    val enabled = mailSwitches?.batchEnabled
+                    val enabled =
+                        mailModel.switches.collectAsStateWithLifecycle().value.batchEnabled
                     if (review is MailReviewLink.Batch && enabled == false) {
                         LaunchedWhenInteractive(visit) {
                             dismiss()

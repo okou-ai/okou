@@ -336,7 +336,7 @@ function PeopleList({
             </span>
             {roles && (
               <ShareRoleSelect
-                value={share.role ?? "viewer"}
+                value={share.role}
                 label={share.email}
                 disabled={busy}
                 className="-mr-1.5"

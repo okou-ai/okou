@@ -377,6 +377,9 @@ describe("okou generate presentation command", () => {
       });
 
       expect(helpOutput).toContain("--format <format>");
+      expect(helpOutput).toContain(
+        "An existing HTML deck requires an explicit conversion request",
+      );
       expect(helpOutput).toContain('choices: "html", "pptx"');
       expect(helpOutput).toMatch(/default:\s+"html"/);
       expect(helpOutput).toContain("--template <id>");

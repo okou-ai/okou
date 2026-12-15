@@ -11,25 +11,23 @@ const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
 const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
-export const APPLICATION_LAZY_CHUNK = {
-  modulePattern: /[\\/]node_modules[\\/]katex[\\/]/u,
-  name: "katex",
-} as const;
+const LAZY_PACKAGES = ["katex", "@novnc/novnc", "ghostty-web"] as const;
 
-export const DESKTOP_LAZY_CHUNK = {
-  modulePattern: /[\\/]node_modules[\\/]@novnc[\\/]novnc[\\/]/u,
-  name: "novnc",
-} as const;
+function belongsToPackage(normalizedId: string, name: string): boolean {
+  return normalizedId.includes(`/node_modules/${name}/`);
+}
 
 const VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/]|[\\/]packages[\\/]mermaid-lite[\\/]dist[\\/]mermaid\.esm\.min\.mjs$)/u;
 
 export function isVendorModule(moduleId: string): boolean {
+  const normalized = normalizeModuleId(moduleId);
   return (
     (VENDOR_MODULE_PATTERN.test(moduleId) ||
       moduleId === "\u0000vite/preload-helper.js") &&
-    !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId) &&
-    !DESKTOP_LAZY_CHUNK.modulePattern.test(moduleId)
+    !LAZY_PACKAGES.some((name) => {
+      return belongsToPackage(normalized, name);
+    })
   );
 }
 
@@ -40,8 +38,7 @@ const FORBIDDEN_BUNDLED_PACKAGES = [
   "@coinbase",
   "@solana",
   "@wallet-standard",
-  APPLICATION_LAZY_CHUNK.name,
-  "@novnc/novnc",
+  ...LAZY_PACKAGES,
   "recharts",
   "rehype-katex",
   "remark-math",
@@ -119,7 +116,7 @@ function isVirtualModule(moduleId: string): boolean {
 function bundledPackage(moduleId: string): string | undefined {
   const normalized = normalizeModuleId(moduleId);
   return FORBIDDEN_BUNDLED_PACKAGES.find((packageName) => {
-    return normalized.includes(`/node_modules/${packageName}/`);
+    return belongsToPackage(normalized, packageName);
   });
 }
 
@@ -372,36 +369,29 @@ function eagerApplicationBundleViolations(
   });
   const lazyChunks = applicationChunks.filter(isLazyApplicationChunk);
   const appChunk = appChunks[0];
-  const vendorChunk = vendorChunks[0];
-  const lazyChunk = lazyChunks.find((chunk) => {
-    return chunk.moduleIds?.some((id) => {
-      return APPLICATION_LAZY_CHUNK.modulePattern.test(id);
+  const lazyByFile = new Map<string, { chunk: GeneratedChunk; name: string }>();
+  for (const name of LAZY_PACKAGES) {
+    const chunk = lazyChunks.find((item) => {
+      return item.moduleIds?.some((id) => {
+        return belongsToPackage(normalizeModuleId(id), name);
+      });
     });
-  });
-  const desktopChunk = lazyChunks.find((chunk) => {
-    return chunk.moduleIds?.some((id) => {
-      return DESKTOP_LAZY_CHUNK.modulePattern.test(id);
-    });
-  });
+    if (chunk) {
+      lazyByFile.set(chunk.fileName, { chunk, name });
+    }
+  }
   const runtimeChunk = runtimeChunks[0];
   const invalidLayout = [
-    javaScriptOutputs.length !== vendorChunkCount + 4,
+    javaScriptOutputs.length !== vendorChunkCount + 2 + LAZY_PACKAGES.length,
     appChunks.length !== 1,
     vendorChunks.length !== vendorChunkCount,
-    lazyChunks.length !== 2,
+    lazyChunks.length !== LAZY_PACKAGES.length,
+    lazyByFile.size !== LAZY_PACKAGES.length,
     runtimeChunks.length !== 1,
   ].some(Boolean);
-  if (
-    invalidLayout ||
-    !appChunk ||
-    !vendorChunk ||
-    !lazyChunk ||
-    !desktopChunk ||
-    lazyChunk === desktopChunk ||
-    !runtimeChunk
-  ) {
+  if (invalidLayout || !appChunk || !runtimeChunk) {
     return [
-      `Expected exactly one app entry, two lazy chunks, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
+      `Expected exactly one app entry, ${LAZY_PACKAGES.length} lazy chunks, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
     ];
   }
 
@@ -415,7 +405,7 @@ function eagerApplicationBundleViolations(
       appChunk,
       allowedEagerStaticImports,
       new Set(),
-      new Set([lazyChunk.fileName, desktopChunk.fileName]),
+      new Set(lazyByFile.keys()),
     ),
     ...vendorChunks.flatMap((chunk) => {
       return chunkViolations(
@@ -428,33 +418,25 @@ function eagerApplicationBundleViolations(
       );
     }),
     ...chunkViolations(runtimeChunk, new Set()),
-    ...chunkViolations(
-      lazyChunk,
-      allowedEagerStaticImports,
-      new Set([APPLICATION_LAZY_CHUNK.name]),
-    ),
-    ...chunkViolations(
-      desktopChunk,
-      allowedEagerStaticImports,
-      new Set(["@novnc/novnc"]),
-    ),
   ];
   if (
-    appChunk.dynamicImports?.length !== 2 ||
+    appChunk.dynamicImports?.length !== LAZY_PACKAGES.length ||
     !lazyChunks.every((chunk) => {
       return appChunk.dynamicImports?.includes(chunk.fileName);
     })
   ) {
     violations.push(
-      `${appChunk.fileName}: expected dynamic imports for ${lazyChunk.fileName} and ${desktopChunk.fileName}`,
+      `${appChunk.fileName}: expected dynamic imports for ${[...lazyByFile.keys()].join(", ")}`,
     );
   }
-  for (const [chunk, config] of [
-    [lazyChunk, APPLICATION_LAZY_CHUNK],
-    [desktopChunk, DESKTOP_LAZY_CHUNK],
-  ] as const) {
+  for (const { chunk, name } of lazyByFile.values()) {
+    violations.push(
+      ...chunkViolations(chunk, allowedEagerStaticImports, new Set([name])),
+    );
     const unrelated = (chunk.moduleIds ?? []).filter((id) => {
-      return !config.modulePattern.test(id) && !isVirtualModule(id);
+      return (
+        !belongsToPackage(normalizeModuleId(id), name) && !isVirtualModule(id)
+      );
     });
     if (unrelated.length > 0) {
       violations.push(

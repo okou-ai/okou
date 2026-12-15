@@ -176,9 +176,12 @@ export const removeSlackWorkspaceInstallation$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (installation?.orgId) {
-      const legacy = await db
-        .select()
-        .from(slackOrgConnections)
+      await db
+        .update(slackOrgConnections)
+        .set({
+          orgId: installation.orgId,
+          slackWorkspaceName: installation.slackWorkspaceName,
+        })
         .where(
           and(
             eq(slackOrgConnections.slackWorkspaceId, workspaceId),
@@ -186,21 +189,6 @@ export const removeSlackWorkspaceInstallation$ = command(
           ),
         );
       signal.throwIfAborted();
-      for (const connection of legacy) {
-        await db
-          .update(slackOrgConnections)
-          .set({
-            orgId: installation.orgId,
-            slackWorkspaceName: installation.slackWorkspaceName,
-          })
-          .where(
-            and(
-              eq(slackOrgConnections.id, connection.id),
-              isNull(slackOrgConnections.orgId),
-            ),
-          );
-        signal.throwIfAborted();
-      }
     }
     await db
       .delete(slackOrgConnections)

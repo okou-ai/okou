@@ -1,36 +1,17 @@
 import { command } from "ccstate";
 import { billingDowngradeContract } from "@okouai/api-contracts/contracts/billing";
 
-import { env, optionalEnv } from "../../lib/env";
+import { env } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
-import {
-  badRequestMessage,
-  conflict,
-  providerUnavailable,
-} from "../../lib/error";
+import { badRequestMessage, conflict } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { downgradeSubscription$ } from "../services/billing-downgrade.service";
 import type { RouteEntry } from "../route-entry";
-
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can manage billing",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+import { stripeBillingAdminRoute } from "./billing-clerk-rate-limit";
 
 const downgradeAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired;
-  }
-  signal.throwIfAborted();
-
   const bodyResult = await get(bodyResultOf(billingDowngradeContract.create));
   signal.throwIfAborted();
   if (!bodyResult.ok) {
@@ -75,23 +56,9 @@ const downgradeAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const downgrade$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(
-    authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      downgradeAuthed$,
-    ),
-    signal,
-  );
-});
-
 export const billingDowngradeRoutes: readonly RouteEntry[] = [
   {
     route: billingDowngradeContract.create,
-    handler: downgrade$,
+    handler: stripeBillingAdminRoute(downgradeAuthed$),
   },
 ];

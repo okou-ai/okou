@@ -11,10 +11,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -61,7 +64,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
     fun widePreviewKeepsALongFilenameAndSaveActionsClear() = withLargeText {
         checkSaveConfirmation(
             openAttachmentList = false,
-            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.txt",
+            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.html",
             previewText = (1..24).joinToString("\n") { "Project update $it" },
         )
     }
@@ -71,9 +74,45 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
     fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() = withLargeText {
         checkSaveConfirmation(
             openAttachmentList = false,
-            fileName = "notes.txt",
+            fileName = "notes.html",
             previewText = (1..24).joinToString("\n") { "Meeting note $it" },
         )
+    }
+
+    @Test
+    fun previewableDraftTextOpensFullScreenAndSavesFile() {
+        val fileName = "notes.txt"
+        val contents = (1..24).joinToString("\n") { "Meeting note $it" }
+        withStagedDraftFile(fileName, contents) { app, destination, written ->
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            val openLabel = app.getString(R.string.chat_attachment_open)
+            compose.onNodeWithText(openLabel).assertDoesNotExist()
+            val moreControl =
+                hasContentDescription(app.getString(R.string.artifact_more_actions)) and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+            compose.waitUntilExactlyOneExists(moreControl, 10_000)
+            compose.onNode(moreControl).performClick()
+            val saveLabel = app.getString(R.string.artifact_save)
+            compose.waitUntilExactlyOneExists(hasText(saveLabel) and isEnabled(), 10_000)
+            compose.onNodeWithText(saveLabel).performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+            compose.activityRule.scenario.onActivity { activity ->
+                assertTrue(
+                    activity.activityResultRegistry.dispatchResult(
+                        launch.requestCode,
+                        Activity.RESULT_OK,
+                        Intent().setData(destination),
+                    ),
+                )
+            }
+            compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        }
     }
 
     private fun withLargeText(check: () -> Unit) {
@@ -92,37 +131,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
         fileName: String = "archive.zip",
         previewText: String? = null,
     ) {
-        val app = compose.activity.application as ComposerRootApplication
-        val uploadStarted = CountDownLatch(1)
-        val releaseUpload = CountDownLatch(1)
-        val respond = app.fixture.chats.commandResponse
-        app.fixture.chats.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/uploads/prepare") {
-                uploadStarted.countDown()
-                check(releaseUpload.await(10, TimeUnit.SECONDS))
-                MockResponse().setResponseCode(400)
-            } else respond(request)
-        }
-        app.contextGate.countDown()
         val contents = previewText ?: "Archive bytes"
-        val authority = "${app.packageName}.chat-attachments"
-        checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
-        val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }
-        val file = File(directory, fileName).apply { writeText(contents) }
-        val source = FileProvider.getUriForFile(app, authority, file)
-        val destination = Uri.parse("content://save-fixture/$fileName")
-        val written = ByteArrayOutputStream()
-        val resolver = shadowOf(app.contentResolver)
-        resolver.registerOutputStream(destination, written)
-        try {
-            compose.onNode(hasText("New chat") and hasClickAction()).performClick()
-            captureOwners()
-            awaitConversation { editor?.uiState?.value?.journal != null }
-            val target = ComposerTarget()
-            compose.runOnIdle {
-                checkNotNull(editor).addAttachments(target.key, target.key, listOf(source))
-            }
-            awaitConversation { uploadStarted.count == 0L }
+        withStagedDraftFile(fileName, contents) { app, destination, written ->
             if (openAttachmentList) {
                 val count = app.getString(R.string.chat_attachment_count, 1)
                 compose.waitUntilExactlyOneExists(hasContentDescription(count), 10_000)
@@ -178,6 +188,45 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 "Save feedback $feedback covers a preview button $buttonBounds",
                 buttonBounds.none(feedback::overlaps),
             )
+        }
+    }
+
+    private fun withStagedDraftFile(
+        fileName: String,
+        contents: String,
+        check: (ComposerRootApplication, Uri, ByteArrayOutputStream) -> Unit,
+    ) {
+        val app = compose.activity.application as ComposerRootApplication
+        val uploadStarted = CountDownLatch(1)
+        val releaseUpload = CountDownLatch(1)
+        val respond = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/uploads/prepare") {
+                uploadStarted.countDown()
+                check(releaseUpload.await(10, TimeUnit.SECONDS))
+                MockResponse().setResponseCode(400)
+            } else respond(request)
+        }
+        app.contextGate.countDown()
+        val authority = "${app.packageName}.chat-attachments"
+        checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
+        val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }
+        val file = File(directory, fileName).apply { writeText(contents) }
+        val source = FileProvider.getUriForFile(app, authority, file)
+        val destination = Uri.parse("content://save-fixture/$fileName")
+        val written = ByteArrayOutputStream()
+        val resolver = shadowOf(app.contentResolver)
+        resolver.registerOutputStream(destination, written)
+        try {
+            compose.onNode(hasText("New chat") and hasClickAction()).performClick()
+            captureOwners()
+            awaitConversation { editor?.uiState?.value?.journal != null }
+            val target = ComposerTarget()
+            compose.runOnIdle {
+                checkNotNull(editor).addAttachments(target.key, target.key, listOf(source))
+            }
+            awaitConversation { uploadStarted.count == 0L }
+            check(app, destination, written)
         } finally {
             releaseUpload.countDown()
             file.delete()

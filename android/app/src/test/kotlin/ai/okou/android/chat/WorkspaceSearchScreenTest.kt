@@ -1430,7 +1430,7 @@ class WorkspaceSearchScreenTest {
     fun searchProgressKeepsItsPaletteColorsAndSemanticsWithReducedMotion() {
         val search = ChatSearchState("Launch")
         var dark by mutableStateOf(false)
-        compose.runOnIdle { animationScale.floatValue = 0f }
+        animationScale.floatValue = 0f
         compose.setContent {
             OkouTheme(
                 dark = dark,

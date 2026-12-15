@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +43,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -404,26 +404,30 @@ internal class WorkspacePageMotionTest {
         var innerTransitions = 0
         compose.setContent {
             val outer = parentDetail.value
-            WorkspacePageHost(
+            LivePageHost(
                 outer,
                 viewport.value,
                 Modifier.fillMaxSize(),
-                direction = { _, to ->
-                    if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                transition = { _, to ->
+                    WorkspacePageTransition(
+                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                    )
                 },
-            ) {
-                if (!outer) {
+            ) { entryOuter ->
+                if (!entryOuter) {
                     val inner = childDetail.value
-                    WorkspacePageHost(
+                    LivePageHost(
                         inner,
                         viewport.value,
                         Modifier.fillMaxSize(),
-                        direction = { _, to ->
+                        transition = { _, to ->
                             innerTransitions++
-                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                            WorkspacePageTransition(
+                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                            )
                         },
-                    ) {
-                        Text(if (inner) "Child B" else "Child A")
+                    ) { entryInner ->
+                        Text(if (entryInner) "Child B" else "Child A")
                     }
                 } else {
                     Text("Outer Detail")
@@ -453,7 +457,7 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
-    fun retainedPageKeepsStateAcrossTransitionsAndClosedPageDiscardsStateImmediately() {
+    fun retainedPageKeepsStateAcrossTransitionsAndClosedPageDiscardsStateOnDetach() {
         page.value = true
         val keepSaved = mutableStateOf(true)
         compose.setContent {
@@ -466,15 +470,17 @@ internal class WorkspacePageMotionTest {
                         page.value = !showing
                     },
                 )
-                WorkspacePageHost(
+                LivePageHost(
                     showing,
                     viewport.value,
                     Modifier.fillMaxSize(),
-                    direction = { _, to ->
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                    transition = { _, to ->
+                        WorkspacePageTransition(
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                        )
                     },
-                ) {
-                    if (showing) {
+                ) { entryShowing ->
+                    if (entryShowing) {
                         saved.Content("detail", retain = { keepSaved.value || page.value }) {
                             var value by rememberSaveable { mutableIntStateOf(0) }
                             Text("Count $value", Modifier.clickable { value++ })
@@ -487,7 +493,7 @@ internal class WorkspacePageMotionTest {
         compose.onNodeWithText("Count 0").performClick()
         compose.mainClock.autoAdvance = false
         try {
-            // Reversible navigation retains saved state across mid-flight return.
+            // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
             compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithText("Count 1").assertDoesNotExist()
@@ -495,12 +501,22 @@ internal class WorkspacePageMotionTest {
             compose.mainClock.advanceTimeBy(250)
             compose.onNodeWithText("Count 1").assertExists()
 
-            // Closing a page discards its saved state immediately on exit.
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            compose.onNodeWithText("Count 1").assertExists()
+
+            // Closing a page evicts its saved state once the exiting layer detaches.
             compose.runOnIdle { keepSaved.value = false }
             toggle.performClick()
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
             toggle.performClick()
-            compose.mainClock.advanceTimeBy(250)
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
             compose.onNodeWithText("Count 0").assertExists()
         } finally {
             compose.mainClock.autoAdvance = true
@@ -508,56 +524,54 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
-    fun exitingPageDisposesEffectsAndDialogsImmediatelyWhileSnapshotAnimatesOut() {
+    fun exitingPageDeactivatesInteractiveEffectsAndDialogsWhileAnimatingOut() {
         var disposed = false
         var lateEffectFired = false
-        var sideEffectCount = 0
+        var observedLifecycle: Lifecycle.State? = null
         val dialogVisible = mutableStateOf(true)
         val armed = mutableStateOf(false)
-        val sharedState = mutableStateOf("Source")
         compose.setContent {
             val detail = page.value
             Column {
-                WorkspacePageHost(
+                LivePageHost(
                     target = detail,
                     viewport = viewport.value,
                     modifier =
                         Modifier.size(320.dp, 240.dp)
                             .background(Color.White)
                             .testTag("motion viewport"),
-                    direction = { _, to ->
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                    transition = { _, to ->
+                        WorkspacePageTransition(
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                        )
                     },
-                ) {
-                    if (!detail) {
+                ) { entryDetail ->
+                    if (!entryDetail) {
+                        val lifecycle = LocalLifecycleOwner.current.lifecycle
                         DisposableEffect(Unit) { onDispose { disposed = true } }
-                        SideEffect { sideEffectCount++ }
-                        LaunchedEffect(armed.value) {
+                        SideEffect { observedLifecycle = lifecycle.currentState }
+                        LaunchedWhileInteractive(armed.value) {
                             if (armed.value) {
                                 delay(100)
                                 lateEffectFired = true
                             }
                         }
-                        BackHandler { backs += false }
-                        if (dialogVisible.value) {
+                        LiveDestinationBackHandler { backs += false }
+                        if (LocalDestinationInteractive.current && dialogVisible.value) {
                             Dialog(onDismissRequest = {}) { Text("Outgoing dialog") }
                         }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(12.dp).background(Color.Red))
-                            Text(sharedState.value)
                         }
                     } else {
-                        BackHandler { backs += true }
+                        LiveDestinationBackHandler { backs += true }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(12.dp).background(Color.Blue))
                         }
                     }
                 }
                 Box(
-                    Modifier.size(48.dp).testTag("change page").clickable {
-                        sharedState.value = "Mutated"
-                        page.value = !detail
-                    },
+                    Modifier.size(48.dp).testTag("change page").clickable { page.value = !detail },
                 )
             }
         }
@@ -570,30 +584,29 @@ internal class WorkspacePageMotionTest {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
             }
-            val countBeforeExit = sideEffectCount
             compose.onNodeWithTag("change page").performClick()
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            assertTrue(disposed)
-            assertEquals(countBeforeExit, sideEffectCount)
+            assertFalse(disposed)
+            assertEquals(Lifecycle.State.CREATED, observedLifecycle)
             compose.onNodeWithText("Outgoing dialog").assertDoesNotExist()
             compose.runOnIdle {
-                sharedState.value = "Mutated mid-flight"
                 compose.activity.onBackPressedDispatcher.onBackPressed()
                 assertEquals(listOf(true), backs)
             }
             val exiting = markerInMotion(detail = false, settled.center)
             assertTrue(exiting.center < settled.center)
             compose.mainClock.advanceTimeBy(250)
+            compose.waitForIdle()
+            assertTrue(disposed)
             assertFalse(lateEffectFired)
-            assertEquals(countBeforeExit, sideEffectCount)
         } finally {
             compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
-    fun disabledHostSkipsSnapshotsAndResumesAnimatingWhenEnabled() {
+    fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
         hostEnabled.value = false
         render()
         val center = checkNotNull(marker(detail = false)).center
@@ -666,7 +679,7 @@ internal class WorkspacePageMotionTest {
             val detail = page.value
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 Column {
-                    WorkspacePageHost(
+                    LivePageHost(
                         target = detail,
                         viewport = viewport.value,
                         modifier =
@@ -680,8 +693,8 @@ internal class WorkspacePageMotionTest {
                                 pageMotion,
                             )
                         },
-                    ) {
-                        Page(detail)
+                    ) { entryDetail ->
+                        Page(entryDetail)
                     }
                     Box(
                         Modifier.size(48.dp).testTag("change page").clickable {
@@ -695,8 +708,9 @@ internal class WorkspacePageMotionTest {
 
     @Composable
     private fun Page(detail: Boolean) {
-        BackHandler { backs += detail }
-        SideEffect { activeDetail = detail }
+        val interactive = LocalDestinationInteractive.current
+        LiveDestinationBackHandler { backs += detail }
+        SideEffect { if (interactive) activeDetail = detail }
         val input =
             if (detail) Modifier
             else Modifier.focusRequester(homeFocus).focusable().clickable { homeClicks++ }

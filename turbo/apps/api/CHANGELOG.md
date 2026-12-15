@@ -11,6 +11,142 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.45.2](https://github.com/okou-ai/okou/compare/api-v3.45.1...api-v3.45.2) (2026-12-15)
+
+
+### Refactoring
+
+* **api:** consolidate workflow automation and external trigger pipelines ([#56407](https://github.com/okou-ai/okou/issues/56407)) ([e61f13f](https://github.com/okou-ai/okou/commit/e61f13f9552dc60a352b4086e9fd9aad3657cde5))
+* **api:** deduplicate artifact delivery, sharing, hosting, and drive sync ([#56408](https://github.com/okou-ai/okou/issues/56408)) ([47f2d98](https://github.com/okou-ai/okou/commit/47f2d9827e59fe0f236de4a08637f36d7ad55727))
+* **api:** deduplicate billing, Stripe entitlement, and usage-pack lifecycle logic ([#56402](https://github.com/okou-ai/okou/issues/56402)) ([2067e65](https://github.com/okou-ai/okou/commit/2067e65dda92d707cd55185292733f0b46ff0916))
+* **api:** deduplicate channel ingress, oauth, and client orchestration ([#56403](https://github.com/okou-ai/okou/issues/56403)) ([3611537](https://github.com/okou-ai/okou/commit/3611537f0bfb6868ee434c34f8f4ad4bca009d24))
+* **api:** unify connector firewall auth and account publication ([#56406](https://github.com/okou-ai/okou/issues/56406)) ([e218606](https://github.com/okou-ai/okou/commit/e2186061fe2bf495e098492885cd513b5ea63e14))
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/db bumped to 3.22.3
+    * @okouai/pi-agent-runtime bumped to 1.55.27
+
+## [3.45.1](https://github.com/okou-ai/okou/compare/api-v3.45.0...api-v3.45.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* serve mac desktop downloads from the okou cdn ([#56373](https://github.com/okou-ai/okou/issues/56373)) ([24eb192](https://github.com/okou-ai/okou/commit/24eb192fbfe2b22a83810c736f18605d300d53c3))
+
+
+### Refactoring
+
+* **api:** unify integration ingress, billing, and template workflows ([#56347](https://github.com/okou-ai/okou/issues/56347)) ([e5182f4](https://github.com/okou-ai/okou/commit/e5182f411b49eef88be28e1930e69a93f8ad7add))
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.1
+    * @okouai/core bumped to 8.965.1
+    * @okouai/db bumped to 3.22.2
+    * @okouai/pi-agent-runtime bumped to 1.55.26
+
+## [3.45.0](https://github.com/okou-ai/okou/compare/api-v3.44.0...api-v3.45.0) (2026-12-14)
+
+
+### Features
+
+* bring active tasks and shared devices together behind the computers beta ([#56349](https://github.com/okou-ai/okou/issues/56349)) ([9fda1d3](https://github.com/okou-ai/okou/commit/9fda1d33c5f3765d739eb0f35998324187cd3c2f))
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+
+### Refactoring
+
+* move run instructions into decision-specific cli help ([#56356](https://github.com/okou-ai/okou/issues/56356)) ([6eba6ef](https://github.com/okou-ai/okou/commit/6eba6ef9361ade8b8082a936d7da6cc8bb5b5487))
+
+
+### Performance Improvements
+
+* **api:** skip catalog probes for verified snapshot misses ([#56354](https://github.com/okou-ai/okou/issues/56354)) ([7bb5d8f](https://github.com/okou-ai/okou/commit/7bb5d8f1c19bfdc0340cbe51382781686280d4ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/db bumped to 3.22.1
+    * @okouai/pi-agent-runtime bumped to 1.55.25
+
+## [3.44.0](https://github.com/okou-ai/okou/compare/api-v3.43.0...api-v3.44.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **api:** acknowledge failed gmail pushes without requesting redelivery ([#56336](https://github.com/okou-ai/okou/issues/56336)) ([92e6902](https://github.com/okou-ai/okou/commit/92e6902fa1371491180393a7dfb4e33a621c067e))
+* **api:** estimate image credits by model and calibrate the per-run base ([#56341](https://github.com/okou-ai/okou/issues/56341)) ([9e11165](https://github.com/okou-ai/okou/commit/9e11165d5d4153552ad5af2f22bfe5e2c96aaca8))
+* **api:** restore run estimates for resumed artifact requests ([#56333](https://github.com/okou-ai/okou/issues/56333)) ([f906ebb](https://github.com/okou-ai/okou/commit/f906ebb89bd8d124b43582100b30d8b778f75616))
+
+
+### Refactoring
+
+* **api:** unify connector OAuth callbacks, auth sessions, and SQL credential publication ([#56328](https://github.com/okou-ai/okou/issues/56328)) ([c1e01f6](https://github.com/okou-ai/okou/commit/c1e01f611a359c4b8fe09e6831256107baed5116))
+
+
+### Performance Improvements
+
+* **api:** sign content bundle urls without an sdk seed request ([#56285](https://github.com/okou-ai/okou/issues/56285)) ([f44e4ff](https://github.com/okou-ai/okou/commit/f44e4ff45e4a0fadd5bb1919bbeea6f6d8ce48dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/db bumped to 3.22.0
+    * @okouai/pi-agent-runtime bumped to 1.55.24
+
+## [3.43.0](https://github.com/okou-ai/okou/compare/api-v3.42.1...api-v3.43.0) (2026-12-14)
+
+
+### Features
+
+* **billing:** price team from stripe and preserve existing subscription fees ([#56314](https://github.com/okou-ai/okou/issues/56314)) ([1e59f6d](https://github.com/okou-ai/okou/commit/1e59f6d989d50d45f4950d847efcb4f6d138700e))
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+
+### Bug Fixes
+
+* **billing:** settle same-tier grant checkouts before the stripe webhook arrives ([#56312](https://github.com/okou-ai/okou/issues/56312)) ([10876ce](https://github.com/okou-ai/okou/commit/10876ce2363682c71d6fd37ea6306a16160d4b6c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/db bumped to 3.21.2
+    * @okouai/pi-agent-runtime bumped to 1.55.23
+
 ## [3.42.1](https://github.com/okou-ai/okou/compare/api-v3.42.0...api-v3.42.1) (2026-12-14)
 
 

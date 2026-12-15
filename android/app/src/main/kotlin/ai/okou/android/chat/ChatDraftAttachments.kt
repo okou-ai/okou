@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -8,6 +9,8 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -112,9 +115,10 @@ internal fun ChatDraftAttachments(
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
-    openLocalPdf: ((String) -> Unit)? = null,
+    openLocalFile: ((DraftChatAttachment, LocalFilePreviewKind) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
     var openFileKey by rememberDraftAttachmentPreview()
     LaunchedEffect(dismissToken) {
@@ -122,7 +126,7 @@ internal fun ChatDraftAttachments(
     }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
-        if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
+        if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
@@ -144,7 +148,7 @@ internal fun ChatDraftAttachments(
                     remoteImages,
                     threadId,
                     open = { requestedKey = attachment.key },
-                    restoreFocus = interactive && restoreImage == attachment.key,
+                    restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
                         if (
@@ -160,32 +164,40 @@ internal fun ChatDraftAttachments(
             }
         }
     }
-    if (!interactive) return
+    if (!interactive || !rememberDestinationActivated()) return
     val request = requestedKey
     val previewKey = request ?: openFileKey ?: return
     val preview = attachments.firstOrNull { it.key == previewKey } ?: return
     key(preview.key) {
         val file = model.attachmentFile(preview.key)
         var cached by remember(file) { mutableStateOf<Boolean?>(null) }
-        LaunchedEffect(file, preview) {
+        LaunchedWhenInteractive(file, preview) {
             val images =
                 if (request != null && preview.staged && preview.contentType.isAttachmentImage)
                     model.readableDraftImages(attachments)
                 else null
             val start = images?.indexOf(preview.key) ?: -1
-            val available =
-                if (images != null) start >= 0
-                else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
-            if (request != requestedKey) return@LaunchedEffect
+            val localFileSize =
+                if (images != null || !preview.staged) null
+                else
+                    withContext(Dispatchers.IO) {
+                        if (file.isFile && file.canRead()) file.length() else null
+                    }
+            val available = if (images != null) start >= 0 else localFileSize != null
+            val previewKind =
+                if (request != null && images == null && available) {
+                    localFilePreviewKind(
+                        contentType = preview.resolvedContentType(),
+                        filename = preview.filename,
+                        fileSizeBytes = localFileSize,
+                    )
+                } else null
+            if (request != requestedKey) return@LaunchedWhenInteractive
             requestedKey = null
             val reference = preview.reference
             when {
                 images != null && available -> openLocalImages(images, start)
-                request != null &&
-                    preview.staged &&
-                    preview.isAttachmentPdf &&
-                    available &&
-                    openLocalPdf != null -> openLocalPdf(preview.key)
+                previewKind != null && openLocalFile != null -> openLocalFile(preview, previewKind)
                 request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
                 else -> {
@@ -348,21 +360,23 @@ private fun ChatDraftAttachmentCard(
                 contentAlignment = Alignment.Center,
             ) {
                 val reference = attachment.reference
-                if (reference != null && remoteImages != null)
+                var localFailed by remember(local) { mutableStateOf(false) }
+                if (local != null && !localFailed)
+                    AsyncImage(
+                        model = local,
+                        contentDescription = null,
+                        modifier = Modifier.matchParentSize().testTag("chat-draft-local-image"),
+                        contentScale = ContentScale.Fit,
+                        onError = { localFailed = true },
+                    )
+                else if (reference != null && remoteImages != null)
                     ChatAttachmentImage(
                         reference,
                         remoteImages,
                         threadId,
-                        local,
+                        localFile = null,
                         Modifier.matchParentSize(),
                         describe = false,
-                    )
-                else if (local != null)
-                    AsyncImage(
-                        model = local,
-                        contentDescription = null,
-                        modifier = Modifier.matchParentSize(),
-                        contentScale = ContentScale.Fit,
                     )
                 else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)

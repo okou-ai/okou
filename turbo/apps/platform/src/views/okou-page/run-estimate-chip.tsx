@@ -13,9 +13,7 @@ export function RunEstimateChip({
   numberFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
-  // Keep half minutes for images. The display band does not change the stored
-  // prediction or the threshold for a long-running task.
-  const { low, high } = runEstimateMinuteRange(estimate);
+  const { low, high } = runEstimateMinuteRange(estimate.estimatedSeconds);
   const range =
     low === 0
       ? `≤${numberFormat.format(high)}`

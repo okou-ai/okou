@@ -15,7 +15,7 @@ import {
 } from "../external/s3";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
 import { privateArtifactRecord$ } from "./private-artifact-storage.service";
-import { hostedPreviewArtifactIds } from "./hosted-preview.service";
+import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 
 export interface ArtifactChannelPreview extends ArtifactLinkPreview {
   readonly description: string;
@@ -126,27 +126,24 @@ const siteChannelPreview$ = command(
           )
         : null;
     const metadata = html ? artifactHtmlMetadata(html.toString("utf8")) : null;
-    let image: ArtifactChannelPreview["image"] = null;
-    if (deployment.manifest.preview) {
-      for (const id of hostedPreviewArtifactIds(
-        deployment.id,
-        deployment.manifest.preview,
-      )) {
-        const file = await set(privateArtifactRecord$, id, signal);
-        if (!file || !file.isReady) {
-          continue;
+    const cover = await set(
+      resolveHostedPreviewCover$,
+      {
+        deploymentId: deployment.id,
+        preview: deployment.manifest.preview,
+        userId: resource.userId,
+        orgId: resource.orgId,
+        mismatchMessage: "Channel artifact preview owner mismatch",
+      },
+      signal,
+    );
+    const image: ArtifactChannelPreview["image"] = cover
+      ? {
+          bucket: cover.bucket,
+          key: cover.key,
+          contentType: cover.contentType,
         }
-        if (file.userId !== resource.userId || file.orgId !== resource.orgId) {
-          throw new Error("Channel artifact preview owner mismatch");
-        }
-        image = {
-          bucket: file.bucket,
-          key: file.key,
-          contentType: file.contentType,
-        };
-        break;
-      }
-    }
+      : null;
     return {
       title: metadata?.title || row.site.publicSlug,
       image,

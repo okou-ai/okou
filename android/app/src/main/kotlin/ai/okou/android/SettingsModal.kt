@@ -93,7 +93,8 @@ internal fun SettingsModal(
     handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
+    val resumed = rememberDestinationResumed()
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -101,7 +102,7 @@ internal fun SettingsModal(
             onDismissRequest = { if (confirmDismiss?.invoke() != false) onDismiss() },
             properties =
                 DialogProperties(
-                    dismissOnBackPress = dismissible,
+                    dismissOnBackPress = dismissible && resumed,
                     dismissOnClickOutside = dismissible && !fullScreen,
                     usePlatformDefaultWidth = false,
                     decorFitsSystemWindows = !fullScreen,
@@ -206,7 +207,7 @@ internal fun SettingsModal(
             properties =
                 ModalBottomSheetProperties(
                     shouldDismissOnBackPress =
-                        dismissible && confirmDismiss == null && onBack == null,
+                        dismissible && resumed && confirmDismiss == null && onBack == null,
                     shouldDismissOnClickOutside = dismissible,
                     securePolicy = securePolicy,
                 ),
@@ -266,6 +267,7 @@ internal fun rememberSettingsModalBack(
 
 @Composable
 private fun SettingsDialogBackHandler(onBack: () -> Unit) {
+    if (!rememberDestinationResumed()) return
     val owner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
     if (owner == null) BackHandler(onBack = onBack)
     else
@@ -281,7 +283,7 @@ internal fun SettingsModalSnackbar(
     above: Boolean,
     bodyBottom: Int? = null,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val state = feedback.state
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return

@@ -11,6 +11,7 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceFeedbackHost
@@ -33,6 +34,8 @@ import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
@@ -77,6 +80,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -117,7 +121,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
@@ -183,11 +186,7 @@ internal fun ForYouScreen(
     WorkspaceFeedbackTimeout(snackbar)
     val inset = if (wide) 32.dp else 20.dp
     val cardWidth = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
-    val resumed =
-        LocalLifecycleOwner.current.lifecycle
-            .currentStateAsState()
-            .value
-            .isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = rememberDestinationResumed()
     val sourceIds =
         remember(card) {
             if (card is ForYouCard.Suggestion)
@@ -293,7 +292,7 @@ private fun ForYouCardPages(
     val index = ids.indexOf(selected.id)
     val pager = rememberPagerState(initialPage = index) { ids.size }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = rememberDestinationResumed()
     val locked = state.pagingLocked
 
     LaunchedEffect(pager, ids, selected.id, locked, resumed) {
@@ -332,13 +331,21 @@ private fun ForYouCardPages(
         val card = cards[page]
         val selectedPage = card.id == selected.id
         val active = selectedPage && LocalDestinationInteractive.current
+        val maxLifecycle = if (selectedPage) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
         val semantics =
             if (active) Modifier
             else
                 Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     .focusProperties { canFocus = false }
-        Box(Modifier.fillMaxSize().then(semantics), contentAlignment = Alignment.TopCenter) {
-            content(card, selectedPage, active)
+        ScopedEntryLifecycleOwner(maxLifecycle) {
+            CompositionLocalProvider(LocalDestinationInteractive provides active) {
+                Box(
+                    Modifier.fillMaxSize().then(semantics),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    content(card, selectedPage, active)
+                }
+            }
         }
     }
 }
@@ -684,10 +691,7 @@ private fun ForYouDirectionEditor(
     val entry = composerState.entry(target)
     val pending = entry.pending != null
     val destinationName =
-        if (direction.chat == null) stringResource(R.string.composer_new)
-        else
-            direction.chat.title?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.chat_untitled)
+        direction.chat?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val horizontalInset = composerHorizontalInset(currentWindowSizeDp())
     val closeSize = 48.dp
     // The floating destination uses this row and the composer's top inset.
@@ -888,7 +892,8 @@ private fun ForYouFeedbackMessage(
     host: SnackbarHostState,
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
-    if (receipt == null) return
+    val active = LocalDestinationInteractive.current && rememberDestinationActivated()
+    if (receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
         host.showSnackbar(message, duration = SnackbarDuration.Indefinite)

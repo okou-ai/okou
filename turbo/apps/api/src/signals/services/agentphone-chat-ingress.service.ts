@@ -13,13 +13,8 @@ import { object, string, uuid } from "zod";
 
 import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
-import { randomUUID } from "node:crypto";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import {
-  integrationChatThreadInsertFromRouteSql,
-  integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  createEnsureIntegrationChatThreadRoute,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 
@@ -27,10 +22,6 @@ interface AgentPhoneChatThreadRouteKey {
   readonly agentphoneUserLinkId: string;
   readonly channel?: AgentPhoneChannel;
   readonly rootMessageId: string;
-}
-
-interface AgentPhoneChatThreadBinding {
-  readonly chatThreadId: string;
 }
 
 interface AgentPhoneChatThreadCreateArgs extends IntegrationChatThreadCreation {
@@ -149,26 +140,12 @@ const routeRowSchema = object({
   chatThreadId: uuid(),
 });
 
-/**
- * The unique route and its new thread/event commit in this command alone.
- * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
- * reads the committed winner once. The thread row is inserted by the same
- * statement only when the route insert wins.
- */
-export const ensureAgentPhoneChatThreadRoute$ = command(
-  async (
-    { set },
-    args: AgentPhoneChatThreadRouteKey & AgentPhoneChatThreadCreateArgs,
-    signal: AbortSignal,
-  ): Promise<AgentPhoneChatThreadBinding> => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    const candidateId = randomUUID();
-    const db = set(writeDb$);
-    const [existing] = await db
+type AgentPhoneRouteArgs = AgentPhoneChatThreadRouteKey &
+  AgentPhoneChatThreadCreateArgs;
+
+const readAgentPhoneRoute$ = command(
+  async ({ set }, args: AgentPhoneRouteArgs, signal: AbortSignal) => {
+    const [route] = await set(writeDb$)
       .select(ROUTE_COLUMNS)
       .from(agentphoneChatThreadRoutes)
       .innerJoin(
@@ -178,18 +155,13 @@ export const ensureAgentPhoneChatThreadRoute$ = command(
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (existing) {
-      if (existing.conversationId !== args.conversationId) {
-        await db
-          .update(agentphoneChatThreadRoutes)
-          .set({ conversationId: args.conversationId })
-          .where(eq(agentphoneChatThreadRoutes.id, existing.id));
-      }
-      signal.throwIfAborted();
-      return existing;
-    }
-    const thread = integrationChatThreadValues(args, candidateId, defaults);
-    const insertRoute = db
+    return route;
+  },
+);
+
+const insertAgentPhoneRouteSql$ = command(
+  ({ set }, args: AgentPhoneRouteArgs, chatThreadId: string) => {
+    return set(writeDb$)
       .insert(agentphoneChatThreadRoutes)
       .values({
         agentphoneUserLinkId:
@@ -198,7 +170,7 @@ export const ensureAgentPhoneChatThreadRoute$ = command(
           args.channel === "whatsapp" ? args.agentphoneUserLinkId : null,
         rootMessageId: args.rootMessageId,
         conversationId: args.conversationId,
-        chatThreadId: thread.id,
+        chatThreadId,
         createdAt: args.currentTime,
       })
       .onConflictDoNothing({
@@ -207,60 +179,51 @@ export const ensureAgentPhoneChatThreadRoute$ = command(
           agentphoneChatThreadRoutes.rootMessageId,
         ],
       })
-      .returning(ROUTE_COLUMNS);
-    const insertedRoute = db.$with("inserted_agentphone_route").as(insertRoute);
-    const insertThread = sql`${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)}
-      RETURNING ${chatThreads.id}`;
-    // Thread RETURNING gates the existing lifecycle sequence reservation. The
-    // final result depends on event publication, not a base-table snapshot.
-    const [route] = parseRawRows(
-      routeRowSchema,
-      await db.execute(
-        integrationThreadCreatedEventSql(args.orgId, thread, {
-          cte: sql`inserted_agentphone_route AS (${insertRoute.getSQL()}),
-            inserted_agentphone_thread AS (${insertThread})`,
-          gate: sql`EXISTS (SELECT 1 FROM inserted_agentphone_thread)`,
-
-          result: sql`SELECT id, conversation_id AS "conversationId",
-            chat_thread_id AS "chatThreadId" FROM inserted_agentphone_route
-            WHERE EXISTS (SELECT 1 FROM inserted)`,
-        }),
-      ),
-    );
-    if (route) {
-      // A successful statement has committed before cancellation propagates.
-      signal.throwIfAborted();
-      return route;
-    }
-    // ON CONFLICT waited for the winner's commit. A new statement sees it;
-    // the losing statement's original snapshot cannot resolve that winner.
-    const [winner] = await db
-      .select(ROUTE_COLUMNS)
-      .from(agentphoneChatThreadRoutes)
-      .innerJoin(
-        chatThreads,
-        eq(chatThreads.id, agentphoneChatThreadRoutes.chatThreadId),
-      )
-      .where(routeWhere(args))
-      .limit(1);
-    if (signal.aborted) {
-      // A missing winner retains its original error ahead of cancellation.
-      if (winner) {
-        signal.throwIfAborted();
-      }
-    }
-    if (!winner) {
-      throw new Error(
-        "Failed to resolve AgentPhone chat thread route after conflict",
-      );
-    }
-    if (winner.conversationId !== args.conversationId) {
-      await db
-        .update(agentphoneChatThreadRoutes)
-        .set({ conversationId: args.conversationId })
-        .where(eq(agentphoneChatThreadRoutes.id, winner.id));
-    }
-    signal.throwIfAborted();
-    return winner;
+      .returning(ROUTE_COLUMNS)
+      .getSQL();
   },
 );
+
+const syncAgentPhoneRouteConversation$ = command(
+  async (
+    { set },
+    route: {
+      readonly id: string;
+      readonly conversationId: string | null;
+      readonly chatThreadId: string;
+    },
+    args: AgentPhoneRouteArgs,
+    signal: AbortSignal,
+  ) => {
+    if (route.conversationId !== args.conversationId) {
+      await set(writeDb$)
+        .update(agentphoneChatThreadRoutes)
+        .set({ conversationId: args.conversationId })
+        .where(eq(agentphoneChatThreadRoutes.id, route.id));
+    }
+    signal.throwIfAborted();
+    return route;
+  },
+);
+
+export const ensureAgentPhoneChatThreadRoute$ =
+  createEnsureIntegrationChatThreadRoute<
+    AgentPhoneRouteArgs,
+    {
+      readonly id: string;
+      readonly conversationId: string | null;
+      readonly chatThreadId: string;
+    }
+  >({
+    routeCteName: "inserted_agentphone_route",
+    threadCteName: "inserted_agentphone_thread",
+    resultSql: sql`SELECT id, conversation_id AS "conversationId",
+      chat_thread_id AS "chatThreadId" FROM inserted_agentphone_route
+      WHERE EXISTS (SELECT 1 FROM inserted)`,
+    schema: routeRowSchema,
+    conflictErrorMessage:
+      "Failed to resolve AgentPhone chat thread route after conflict",
+    readRoute$: readAgentPhoneRoute$,
+    routeInsertSql$: insertAgentPhoneRouteSql$,
+    syncRoute$: syncAgentPhoneRouteConversation$,
+  });

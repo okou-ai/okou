@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 // The provider exposes channel registrations, and the queue API exposes the
 // resulting read. The drawer confirms that the returned capacity reached the user.
 export async function verifyOrganizationQueueUpdate({ page, boundary }) {
-  const drawer = page.getByRole("dialog", { name: "Your request is queued" });
-  await drawer.getByText("6 of 7 slots in use").waitFor({ timeout: 65_000 });
+  const drawer = page.getByRole("dialog", { name: "Cloud computer usage" });
+  await drawer
+    .getByText("6 of 7 cloud computers in use")
+    .waitFor({ timeout: 65_000 });
   const topic = "runQueueChanged";
   const subscriptions = (await boundary.events()).filter((event) => {
     return event.op === "subscribe" && event.topic === topic;
@@ -21,10 +23,13 @@ export async function verifyOrganizationQueueUpdate({ page, boundary }) {
   );
   await boundary.setCapacity(4);
   await boundary.publish("user:test-user-123", topic);
-  assert.equal(await drawer.getByText("6 of 7 slots in use").isVisible(), true);
+  assert.equal(
+    await drawer.getByText("6 of 7 cloud computers in use").isVisible(),
+    true,
+  );
   const before = (await boundary.events()).length;
   await boundary.publish(organization.name, topic);
-  await drawer.getByText("4 of 7 slots in use").waitFor();
+  await drawer.getByText("4 of 7 cloud computers in use").waitFor();
   const after = (await boundary.events()).slice(before);
   assert.equal(
     after.filter((event) => {

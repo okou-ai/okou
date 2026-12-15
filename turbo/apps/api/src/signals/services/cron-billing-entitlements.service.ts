@@ -19,12 +19,14 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import {
   getStripeClient,
   isStripeResourceMissingError,
@@ -38,7 +40,10 @@ import {
 import { settle } from "../utils";
 import {
   CONCURRENCY_SUBSCRIPTION_PAYMENT_FAILED_STATUSES,
-  isConcurrencyPriceId,
+  concurrencySubscriptionPeriodEnd,
+  concurrencySubscriptionRowVersionWhere,
+  concurrencySubscriptionSlots,
+  findConcurrencySubscriptionItem,
 } from "./org-concurrency-entitlements.service";
 import {
   orgPlanEntitlementValues,
@@ -46,9 +51,14 @@ import {
   type UpsertOrgPlanEntitlementArgs,
 } from "./org-plan-entitlements.service";
 import {
+  knownBillingPlanPeriodEnd,
   knownBillingPlanPriceItem,
   tierForKnownPlanPrice,
 } from "./billing-checkout.service";
+import {
+  stripeSubscriptionCancelAt,
+  stripeSubscriptionWillEnd,
+} from "./stripe-billing-helpers";
 import {
   MANAGED_USAGE_PACK_ALLOCATION_STATUSES,
   reconcileUsagePackSubscriptions$,
@@ -197,14 +207,7 @@ interface StripeSubscriptionSweepResult {
   readonly downgraded: readonly DowngradedSubscription[];
 }
 
-interface UndeliveredPaidInvoiceSweepResult {
-  readonly discovered: number;
-  readonly replayed: number;
-  readonly failed: number;
-  readonly orgIds: readonly string[];
-}
-
-interface UndeliveredPaidCheckoutSweepResult {
+interface UndeliveredPaidSweepResult {
   readonly discovered: number;
   readonly replayed: number;
   readonly failed: number;
@@ -469,155 +472,107 @@ function paidInvoiceBelongsToCurrentEnvironment(
   });
 }
 
+async function replayUndeliveredStripeEvents<T>(
+  events: readonly T[],
+  signal: AbortSignal,
+  replay: (event: T) => Promise<readonly string[]>,
+  onFailure: (event: T, error: unknown) => void,
+): Promise<UndeliveredPaidSweepResult> {
+  const orgIds = new Set<string>();
+  let replayed = 0;
+  let failed = 0;
+  for (const event of events) {
+    const result = await settle(replay(event), signal);
+    if (!result.ok) {
+      failed += 1;
+      onFailure(event, result.error);
+      continue;
+    }
+    replayed += 1;
+    for (const orgId of result.value) {
+      orgIds.add(orgId);
+    }
+  }
+  return {
+    discovered: events.length,
+    replayed,
+    failed,
+    orgIds: [...orgIds],
+  };
+}
+
 export const reconcileUndeliveredStripePaidCheckoutSessions$ = command(
-  async (
-    { set },
-    signal: AbortSignal,
-  ): Promise<UndeliveredPaidCheckoutSweepResult> => {
+  async ({ set }, signal: AbortSignal): Promise<UndeliveredPaidSweepResult> => {
     const events = await listUndeliveredStripePaidCheckoutSessions(signal);
-    const orgIds = new Set<string>();
-    let replayed = 0;
-    let failed = 0;
-    for (const event of events) {
-      const result = await settle(
-        set(
+    const summary = await replayUndeliveredStripeEvents(
+      events,
+      signal,
+      (event) => {
+        return set(
           reconcilePaidStripeCheckoutSession$,
           {
             session: event.session,
             paidAt: new Date(event.created * 1000),
           },
           signal,
-        ),
-        signal,
-      );
-      if (!result.ok) {
-        failed += 1;
+        );
+      },
+      (event, error) => {
         L.warn("undelivered Stripe paid Checkout reconciliation failed", {
           eventId: event.eventId,
           eventType: event.eventType,
           sessionId: event.session.id,
-          error: result.error,
+          error,
         });
-        continue;
-      }
-      replayed += 1;
-      for (const orgId of result.value) {
-        orgIds.add(orgId);
-      }
-    }
+      },
+    );
     if (events.length > 0) {
       L.warn("undelivered Stripe paid Checkouts reconciled", {
-        discovered: events.length,
-        replayed,
-        failed,
-        orgs: orgIds.size,
+        discovered: summary.discovered,
+        replayed: summary.replayed,
+        failed: summary.failed,
+        orgs: summary.orgIds.length,
       });
     }
-    return {
-      discovered: events.length,
-      replayed,
-      failed,
-      orgIds: [...orgIds],
-    };
+    return summary;
   },
 );
 
 export const reconcileUndeliveredStripePaidInvoices$ = command(
-  async (
-    { set },
-    signal: AbortSignal,
-  ): Promise<UndeliveredPaidInvoiceSweepResult> => {
+  async ({ set }, signal: AbortSignal): Promise<UndeliveredPaidSweepResult> => {
     const events = await listUndeliveredStripePaidInvoices(signal);
-    const orgIds = new Set<string>();
-    let replayed = 0;
-    let failed = 0;
-    for (const event of events) {
-      if (!paidInvoiceBelongsToCurrentEnvironment(event.invoice)) {
-        continue;
-      }
-      const result = await settle(
-        set(reconcilePaidStripeInvoice$, event.invoice, signal),
-        signal,
-      );
-      if (!result.ok) {
-        failed += 1;
+    const eligible = events.filter((event) => {
+      return paidInvoiceBelongsToCurrentEnvironment(event.invoice);
+    });
+    const summary = await replayUndeliveredStripeEvents(
+      eligible,
+      signal,
+      async (event) => {
+        const orgId = await set(
+          reconcilePaidStripeInvoice$,
+          event.invoice,
+          signal,
+        );
+        return orgId ? [orgId] : [];
+      },
+      (event, error) => {
         L.warn("undelivered Stripe paid invoice reconciliation failed", {
           eventId: event.eventId,
           invoiceId: event.invoice.id,
-          error: result.error,
+          error,
         });
-        continue;
-      }
-      replayed += 1;
-      if (result.value) {
-        orgIds.add(result.value);
-      }
-    }
-    return {
-      discovered: events.length,
-      replayed,
-      failed,
-      orgIds: [...orgIds],
-    };
+      },
+    );
+    return { ...summary, discovered: events.length };
   },
 );
-
-function subscriptionPeriodEnd(subscription: SubscriptionInput): Date | null {
-  const periodEndUnix = knownBillingPlanPriceItem(
-    subscription.items.data,
-  )?.current_period_end;
-  return typeof periodEndUnix === "number"
-    ? new Date(periodEndUnix * 1000)
-    : null;
-}
-
-function concurrencySubscriptionItem(subscription: SubscriptionInput):
-  | {
-      readonly price: { readonly id: string };
-      readonly quantity?: number | null;
-      readonly current_period_end?: number | null;
-    }
-  | undefined {
-  return subscription.items.data.find((item) => {
-    return isConcurrencyPriceId(item.price.id);
-  });
-}
-
-function concurrencySubscriptionPeriodEnd(
-  subscription: SubscriptionInput,
-): Date | null {
-  const periodEndUnix =
-    concurrencySubscriptionItem(subscription)?.current_period_end;
-  return typeof periodEndUnix === "number"
-    ? new Date(periodEndUnix * 1000)
-    : null;
-}
-
-function concurrencySubscriptionSlots(
-  subscription: SubscriptionInput,
-): number | null {
-  const quantity = concurrencySubscriptionItem(subscription)?.quantity;
-  return typeof quantity === "number" && quantity > 0 ? quantity : null;
-}
-
-function subscriptionCancelAt(subscription: SubscriptionInput): Date | null {
-  return typeof subscription.cancel_at === "number"
-    ? new Date(subscription.cancel_at * 1000)
-    : null;
-}
-
-function subscriptionWillCancel(subscription: SubscriptionInput): boolean {
-  return (
-    subscription.cancel_at_period_end ||
-    subscriptionCancelAt(subscription) !== null
-  );
-}
 
 function subscriptionScheduledEnd(
   subscription: SubscriptionInput,
 ): Date | null {
   return (
-    subscriptionCancelAt(subscription) ?? subscriptionPeriodEnd(subscription)
+    stripeSubscriptionCancelAt(subscription) ??
+    knownBillingPlanPeriodEnd(subscription.items.data)
   );
 }
 
@@ -649,7 +604,7 @@ function stripeSubscriptionPlanSnapshotArgs(
   readonly stripeSubscriptionId: string | null;
 } {
   const scheduledEnd = subscriptionScheduledEnd(args.subscription);
-  const cancelAt = subscriptionWillCancel(args.subscription)
+  const cancelAt = stripeSubscriptionWillEnd(args.subscription)
     ? scheduledEnd
     : null;
   return {
@@ -667,20 +622,100 @@ function stripeSubscriptionPlanSnapshotArgs(
   };
 }
 
-function planSnapshotAllocationCondition(args: {
-  readonly orgId: string;
-  readonly stripeSubscriptionId: string;
-}) {
-  return and(
-    eq(usagePackSubscriptions.orgId, args.orgId),
-    eq(usagePackSubscriptions.stripeSubscriptionId, args.stripeSubscriptionId),
-    notInArray(usagePackSubscriptions.subscriptionStatus, [
-      ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-    ]),
-    inArray(usagePackAllocations.status, [
-      ...MANAGED_USAGE_PACK_ALLOCATION_STATUSES,
-    ]),
+function showUsagePackForPlanSnapshot(
+  db: Db,
+  tier: OrgTier,
+  candidate: StripeBillingCandidate,
+) {
+  if (tier !== "pro" && tier !== "team") {
+    return sql`false`;
+  }
+  return exists(
+    db
+      .select({ id: usagePackAllocations.id })
+      .from(usagePackSubscriptions)
+      .innerJoin(
+        usagePackAllocations,
+        eq(
+          usagePackAllocations.usagePackSubscriptionId,
+          usagePackSubscriptions.id,
+        ),
+      )
+      .where(
+        and(
+          eq(usagePackSubscriptions.orgId, candidate.orgId),
+          eq(
+            usagePackSubscriptions.stripeSubscriptionId,
+            candidate.stripeSubscriptionId,
+          ),
+          notInArray(usagePackSubscriptions.subscriptionStatus, [
+            ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
+          ]),
+          inArray(usagePackAllocations.status, [
+            ...MANAGED_USAGE_PACK_ALLOCATION_STATUSES,
+          ]),
+        ),
+      )
+      .limit(1),
   );
+}
+
+function stripePlanSnapshotProjectionCte(
+  db: Db,
+  args: {
+    readonly cteName: string;
+    readonly parentOrgIds: SQL;
+    readonly candidate: StripeBillingCandidate;
+    readonly tier: OrgTier;
+    readonly subscription: SubscriptionInput;
+    readonly stripePriceId?: string | null;
+    readonly status?: string;
+    readonly includeShowUsagePack?: boolean;
+    readonly at?: Date;
+  },
+) {
+  const entitlementArgs = stripeSubscriptionPlanSnapshotArgs(
+    {
+      orgId: args.candidate.orgId,
+      tier: args.tier,
+      subscription: args.subscription,
+      stripeSubscriptionId: args.candidate.stripeSubscriptionId,
+      stripePriceId: args.stripePriceId,
+      status: args.status,
+    },
+    false,
+  );
+  const values = orgPlanEntitlementValues(
+    entitlementArgs,
+    resolveStripeSubscriptionSnapshot(entitlementArgs),
+    args.at,
+  );
+  return db
+    .$with(args.cteName, {})
+    .as(
+      stripePlanEntitlementInsertSql(
+        args.parentOrgIds,
+        values,
+        args.includeShowUsagePack
+          ? showUsagePackForPlanSnapshot(db, args.tier, args.candidate)
+          : undefined,
+      ),
+    );
+}
+
+function canceledPlanSnapshotProjectionCte(
+  db: Db,
+  cteName: string,
+  parentOrgIds: SQL,
+  entitlementArgs: UpsertOrgPlanEntitlementArgs,
+) {
+  const values = orgPlanEntitlementValues(
+    entitlementArgs,
+    resolveStripeSubscriptionSnapshot(entitlementArgs),
+  );
+  return db
+    .$with(cteName, {})
+    .as(canceledPlanEntitlementInsertSql(parentOrgIds, values));
 }
 
 interface SyncedBillingFields {
@@ -711,16 +746,6 @@ const reconcileCanceledBillingCandidate$ = command(
   ): Promise<DowngradedSubscription[]> {
     const { now } = context;
     const db = set(writeDb$);
-    const entitlementArgs: UpsertOrgPlanEntitlementArgs = {
-      orgId: candidate.orgId,
-      tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
-      source: "stripe_subscription",
-      sourceMetadata: subscription.metadata ?? {},
-    };
-    const values = orgPlanEntitlementValues(
-      entitlementArgs,
-      resolveStripeSubscriptionSnapshot(entitlementArgs),
-    );
     const changed = db.$with("reconciled_canceled_organization").as(
       db
         .update(orgMetadata)
@@ -740,14 +765,17 @@ const reconcileCanceledBillingCandidate$ = command(
     );
     // A stale candidate returns no identity, so it cannot change entitlements.
     // The capability upsert and organization transition commit or fail together.
-    const projected = db
-      .$with("reconciled_canceled_plan", {})
-      .as(
-        canceledPlanEntitlementInsertSql(
-          db.select({ orgId: changed.orgId }).from(changed).getSQL(),
-          values,
-        ),
-      );
+    const projected = canceledPlanSnapshotProjectionCte(
+      db,
+      "reconciled_canceled_plan",
+      db.select({ orgId: changed.orgId }).from(changed).getSQL(),
+      {
+        orgId: candidate.orgId,
+        tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
+        source: "stripe_subscription",
+        sourceMetadata: subscription.metadata ?? {},
+      },
+    );
     const rows = await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
 
@@ -789,52 +817,16 @@ const refreshRecoveredBillingCandidate$ = command(
       signal.throwIfAborted();
       return;
     }
-    const entitlementArgs = stripeSubscriptionPlanSnapshotArgs(
-      {
-        orgId: candidate.orgId,
-        tier,
-        subscription,
-        stripeSubscriptionId: candidate.stripeSubscriptionId,
-        stripePriceId: priceId,
-        status: subscription.status,
-      },
-      false,
-    );
-    const showUsagePack =
-      tier === "pro" || tier === "team"
-        ? exists(
-            db
-              .select({ id: usagePackAllocations.id })
-              .from(usagePackSubscriptions)
-              .innerJoin(
-                usagePackAllocations,
-                eq(
-                  usagePackAllocations.usagePackSubscriptionId,
-                  usagePackSubscriptions.id,
-                ),
-              )
-              .where(
-                planSnapshotAllocationCondition({
-                  orgId: candidate.orgId,
-                  stripeSubscriptionId: candidate.stripeSubscriptionId,
-                }),
-              )
-              .limit(1),
-          )
-        : sql`false`;
-    const values = orgPlanEntitlementValues(
-      entitlementArgs,
-      resolveStripeSubscriptionSnapshot(entitlementArgs),
-    );
-    const projected = db
-      .$with("refreshed_recovered_plan", {})
-      .as(
-        stripePlanEntitlementInsertSql(
-          db.select({ orgId: changed.orgId }).from(changed).getSQL(),
-          values,
-          showUsagePack,
-        ),
-      );
+    const projected = stripePlanSnapshotProjectionCte(db, {
+      cteName: "refreshed_recovered_plan",
+      parentOrgIds: db.select({ orgId: changed.orgId }).from(changed).getSQL(),
+      candidate,
+      tier,
+      subscription,
+      stripePriceId: priceId,
+      status: subscription.status,
+      includeShowUsagePack: true,
+    });
     await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
   },
@@ -863,52 +855,21 @@ const refreshPaymentFailedPaidThroughCandidate$ = command(
       knownBillingPlanPriceItem(subscription.items.data)?.price.id ?? null;
     const at = nowDate();
     const projections = PAID_TIERS.map((tier) => {
-      const entitlementArgs = stripeSubscriptionPlanSnapshotArgs(
-        {
-          orgId: candidate.orgId,
-          tier,
-          subscription,
-          stripeSubscriptionId: candidate.stripeSubscriptionId,
-          stripePriceId: priceId,
-          status: subscription.status,
-        },
-        false,
-      );
-      const showUsagePack =
-        tier === "pro" || tier === "team"
-          ? exists(
-              db
-                .select({ id: usagePackAllocations.id })
-                .from(usagePackSubscriptions)
-                .innerJoin(
-                  usagePackAllocations,
-                  eq(
-                    usagePackAllocations.usagePackSubscriptionId,
-                    usagePackSubscriptions.id,
-                  ),
-                )
-                .where(planSnapshotAllocationCondition(candidate))
-                .limit(1),
-            )
-          : sql`false`;
-      const values = orgPlanEntitlementValues(
-        entitlementArgs,
-        resolveStripeSubscriptionSnapshot(entitlementArgs),
+      return stripePlanSnapshotProjectionCte(db, {
+        cteName: `refreshed_payment_failed_${tier}_plan`,
+        parentOrgIds: db
+          .select({ orgId: changed.orgId })
+          .from(changed)
+          .where(eq(changed.tier, tier))
+          .getSQL(),
+        candidate,
+        tier,
+        subscription,
+        stripePriceId: priceId,
+        status: subscription.status,
+        includeShowUsagePack: true,
         at,
-      );
-      return db
-        .$with(`refreshed_payment_failed_${tier}_plan`, {})
-        .as(
-          stripePlanEntitlementInsertSql(
-            db
-              .select({ orgId: changed.orgId })
-              .from(changed)
-              .where(eq(changed.tier, tier))
-              .getSQL(),
-            values,
-            showUsagePack,
-          ),
-        );
+      });
     });
     // The UPDATE returns at most one paid tier: exactly one projection can write.
     // Stale candidates return no identity; all writes share one snapshot/commit.
@@ -929,21 +890,6 @@ const downgradePaymentFailedBillingCandidate$ = command(
     signal: AbortSignal,
   ): Promise<DowngradedSubscription[]> {
     const db = set(writeDb$);
-    const entitlementArgs = stripeSubscriptionPlanSnapshotArgs(
-      {
-        orgId: candidate.orgId,
-        tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
-        subscription,
-        stripeSubscriptionId: candidate.stripeSubscriptionId,
-        stripePriceId:
-          knownBillingPlanPriceItem(subscription.items.data)?.price.id ?? null,
-      },
-      false,
-    );
-    const values = orgPlanEntitlementValues(
-      entitlementArgs,
-      resolveStripeSubscriptionSnapshot(entitlementArgs),
-    );
     const changed = db.$with("downgraded_payment_failed_organization").as(
       db
         .update(orgMetadata)
@@ -960,14 +906,15 @@ const downgradePaymentFailedBillingCandidate$ = command(
     );
     // A stale candidate cannot publish capabilities. Both writes share one
     // snapshot and commit, including the subscription's duplicate-owner decision.
-    const projected = db
-      .$with("downgraded_payment_failed_plan", {})
-      .as(
-        stripePlanEntitlementInsertSql(
-          db.select({ orgId: changed.orgId }).from(changed).getSQL(),
-          values,
-        ),
-      );
+    const projected = stripePlanSnapshotProjectionCte(db, {
+      cteName: "downgraded_payment_failed_plan",
+      parentOrgIds: db.select({ orgId: changed.orgId }).from(changed).getSQL(),
+      candidate,
+      tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
+      subscription,
+      stripePriceId:
+        knownBillingPlanPriceItem(subscription.items.data)?.price.id ?? null,
+    });
     const rows = await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
     return rows;
@@ -998,11 +945,11 @@ const reconcileBillingCandidate$ = command(
     if (!archivedSubscriptionHasSurvivingPlan(subscription)) {
       return [];
     }
-    const stripePeriodEnd = subscriptionPeriodEnd(subscription);
+    const stripePeriodEnd = knownBillingPlanPeriodEnd(subscription.items.data);
     const scheduledEnd = subscriptionScheduledEnd(subscription);
     const syncedFields = {
       subscriptionStatus: subscription.status,
-      cancelAtPeriodEnd: subscriptionWillCancel(subscription),
+      cancelAtPeriodEnd: stripeSubscriptionWillEnd(subscription),
       updatedAt: now,
       ...(scheduledEnd ? { currentPeriodEnd: scheduledEnd } : {}),
     };
@@ -1110,15 +1057,6 @@ const reconcileAtomGrantCandidate$ = command(
   ): Promise<DowngradedSubscription[]> {
     const { now } = context;
     const db = set(writeDb$);
-    const entitlementArgs: UpsertOrgPlanEntitlementArgs = {
-      orgId: candidate.orgId,
-      tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
-      source: "stripe_invoice_grant",
-    };
-    const values = orgPlanEntitlementValues(
-      entitlementArgs,
-      resolveStripeSubscriptionSnapshot(entitlementArgs),
-    );
     const changed = db.$with("reconciled_expired_atom_organization").as(
       db
         .update(orgMetadata)
@@ -1151,14 +1089,16 @@ const reconcileAtomGrantCandidate$ = command(
         }),
     );
     // Only the actual expired organization can publish free capabilities.
-    const projected = db
-      .$with("reconciled_expired_atom_plan", {})
-      .as(
-        canceledPlanEntitlementInsertSql(
-          db.select({ orgId: changed.orgId }).from(changed).getSQL(),
-          values,
-        ),
-      );
+    const projected = canceledPlanSnapshotProjectionCte(
+      db,
+      "reconciled_expired_atom_plan",
+      db.select({ orgId: changed.orgId }).from(changed).getSQL(),
+      {
+        orgId: candidate.orgId,
+        tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
+        source: "stripe_invoice_grant",
+      },
+    );
     const rows = await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
     return rows;
@@ -1180,9 +1120,9 @@ const reconcileConcurrencyCandidate$ = command(
     signal.throwIfAborted();
 
     // This candidate is already bound to a genuine live concurrency component.
-    const item = concurrencySubscriptionItem(subscription);
-    const periodEnd = concurrencySubscriptionPeriodEnd(subscription);
-    const slots = concurrencySubscriptionSlots(subscription);
+    const item = findConcurrencySubscriptionItem(subscription.items.data);
+    const periodEnd = concurrencySubscriptionPeriodEnd(subscription.items.data);
+    const slots = concurrencySubscriptionSlots(subscription.items.data);
     const isPaymentFailed = subscriptionIsPaymentFailed(subscription);
     const syncedFields = {
       subscriptionStatus: subscription.status,
@@ -1197,27 +1137,13 @@ const reconcileConcurrencyCandidate$ = command(
       ...(item ? { stripePriceId: item.price.id } : {}),
       ...(slots ? { slots } : {}),
     };
-    const currentCandidate = and(
-      eq(
-        orgConcurrencySubscriptions.stripeSubscriptionId,
-        candidate.stripeSubscriptionId,
-      ),
-      eq(
-        orgConcurrencySubscriptions.updatedAt,
-        sql`${candidate.updatedAtText}::timestamp`,
-      ),
-      sql`${orgConcurrencySubscriptions}.xmin::text = ${candidate.rowVersion}`,
-    );
-
-    if (subscription.status === "canceled") {
+    const currentCandidate = concurrencySubscriptionRowVersionWhere(candidate);
+    const updateCandidate = async (
+      fields: PgUpdateSetSource<typeof orgConcurrencySubscriptions>,
+    ) => {
       const rows = await db
         .update(orgConcurrencySubscriptions)
-        .set({
-          subscriptionStatus: "canceled",
-          cancelAtPeriodEnd: false,
-          currentPeriodEnd: now,
-          updatedAt: concurrencySubscriptionUpdatedAt(now),
-        })
+        .set(fields)
         .where(currentCandidate)
         .returning({
           orgId: orgConcurrencySubscriptions.orgId,
@@ -1226,6 +1152,15 @@ const reconcileConcurrencyCandidate$ = command(
         });
       signal.throwIfAborted();
       return rows;
+    };
+
+    if (subscription.status === "canceled") {
+      return await updateCandidate({
+        subscriptionStatus: "canceled",
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: now,
+        updatedAt: concurrencySubscriptionUpdatedAt(now),
+      });
     }
 
     if (!isPaymentFailed) {
@@ -1241,10 +1176,7 @@ const reconcileConcurrencyCandidate$ = command(
         return [];
       }
 
-      await db
-        .update(orgConcurrencySubscriptions)
-        .set(syncedFields)
-        .where(currentCandidate);
+      await updateCandidate(syncedFields);
       signal.throwIfAborted();
       return [];
     }
@@ -1259,28 +1191,15 @@ const reconcileConcurrencyCandidate$ = command(
         },
       );
     } else if (periodEnd > staleBefore) {
-      await db
-        .update(orgConcurrencySubscriptions)
-        .set(syncedFields)
-        .where(currentCandidate);
+      await updateCandidate(syncedFields);
       signal.throwIfAborted();
       return [];
     }
 
-    const rows = await db
-      .update(orgConcurrencySubscriptions)
-      .set({
-        ...syncedFields,
-        subscriptionStatus: subscription.status,
-      })
-      .where(currentCandidate)
-      .returning({
-        orgId: orgConcurrencySubscriptions.orgId,
-        subscriptionId: orgConcurrencySubscriptions.stripeSubscriptionId,
-        status: orgConcurrencySubscriptions.subscriptionStatus,
-      });
-    signal.throwIfAborted();
-    return rows;
+    return await updateCandidate({
+      ...syncedFields,
+      subscriptionStatus: subscription.status,
+    });
   },
 );
 

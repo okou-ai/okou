@@ -82,16 +82,26 @@ export const initializeDirectedConnectAccounts$ = command(
   },
 );
 
+function parseDirectedSlug<T>(
+  params: Partial<Record<string, string | string[]>> | null | undefined,
+  schema: {
+    safeParse: (
+      value: unknown,
+    ) => { success: true; data: T } | { success: false };
+  },
+): T | null {
+  const connectorSlug = params?.connectorSlug;
+  const parsed = schema.safeParse(
+    typeof connectorSlug === "string" ? connectorSlug.toLowerCase() : null,
+  );
+  return parsed.success ? parsed.data : null;
+}
+
 /**
  * Connector slug extracted from `/connectors/:connectorSlug/connect` route params.
  */
 export const directedConnectSlug$ = computed((get): ConnectorSlug | null => {
-  const params = get(pathParams$);
-  const connectorSlug = params?.connectorSlug;
-  const parsed = connectorSlugSchema.safeParse(
-    typeof connectorSlug === "string" ? connectorSlug.toLowerCase() : null,
-  );
-  return parsed.success ? parsed.data : null;
+  return parseDirectedSlug(get(pathParams$), connectorSlugSchema);
 });
 
 /** The catalog entry of the connector the page is directed at. */
@@ -100,12 +110,7 @@ export const directedConnectCatalogItem$ =
 
 export const directedConnectCustomSlug$ = computed(
   (get): CustomConnectorSlug | null => {
-    const params = get(pathParams$);
-    const connectorSlug = params?.connectorSlug;
-    const parsed = customConnectorSlugSchema.safeParse(
-      typeof connectorSlug === "string" ? connectorSlug.toLowerCase() : null,
-    );
-    return parsed.success ? parsed.data : null;
+    return parseDirectedSlug(get(pathParams$), customConnectorSlugSchema);
   },
 );
 
@@ -207,10 +212,6 @@ interface DirectedConnectCustomTarget {
   readonly connectorSlug: CustomConnectorSlug;
 }
 
-type DirectedConnectManualGrantDialogKey = DirectedConnectTarget & {
-  readonly signal: AbortSignal;
-};
-
 type DirectedConnectModalKey = DirectedConnectTarget & {
   readonly signal: AbortSignal;
 };
@@ -219,30 +220,17 @@ type DirectedConnectCustomDialogKey = DirectedConnectCustomTarget & {
   readonly signal: AbortSignal;
 };
 
-const internalManualGrantDialogKey$ =
-  state<DirectedConnectManualGrantDialogKey | null>(null);
 const internalDirectedConnectModalKey$ = state<DirectedConnectModalKey | null>(
   null,
 );
 const internalDirectedConnectCustomDialogKey$ =
   state<DirectedConnectCustomDialogKey | null>(null);
-export const manualGrantDialogKey$ = computed((get) => {
-  return get(internalManualGrantDialogKey$);
-});
 export const directedConnectModalKey$ = computed((get) => {
   return get(internalDirectedConnectModalKey$);
 });
 export const directedConnectCustomDialogKey$ = computed((get) => {
   return get(internalDirectedConnectCustomDialogKey$);
 });
-export const setManualGrantDialogKey$ = command(
-  ({ set }, key: DirectedConnectTarget | null, signal: AbortSignal) => {
-    if (key) {
-      set(resetBuiltinManualGrantForm$, key.connectorSlug);
-    }
-    set(internalManualGrantDialogKey$, key ? { ...key, signal } : null);
-  },
-);
 export const setDirectedConnectModalKey$ = command(
   ({ set }, key: DirectedConnectTarget | null, signal: AbortSignal) => {
     if (key) {
@@ -270,16 +258,8 @@ export const connectDirectedConnector$ = command(
   ): Promise<void> => {
     const callback = get(routeChatActionCallback$);
     const direct = getBuiltinConnectorStatusDirectConnectMethod(item);
-    const key = { connectorSlug: item.slug };
     if (!direct) {
-      if (
-        item.authMethods.length === 1 &&
-        item.authMethods[0]?.grantKind === "manual"
-      ) {
-        set(setManualGrantDialogKey$, key, signal);
-      } else {
-        set(setDirectedConnectModalKey$, key, signal);
-      }
+      set(setDirectedConnectModalKey$, { connectorSlug: item.slug }, signal);
       return;
     }
     const options = {

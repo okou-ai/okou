@@ -107,20 +107,24 @@ jobs:
           RELEASE_TARGET: ${{ steps.source.outputs.sha }}
         run: |
           set -euo pipefail
-          actual_target="$(gh release view "$OKOU_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)"
-          [[ "$actual_target" == "$RELEASE_TARGET" ]] || { echo "::error::Desktop release target mismatch"; exit 1; }
-          release_assets="$(gh release view "$OKOU_RELEASE_TAG" \
-            --repo "${{ github.repository }}" \
-            --json assets \
-            --jq '.assets[].name')"
-
+          cd "$RUNNER_TEMP"
+          mkdir desktop-assets
+          cd desktop-assets
+          base="Okou-darwin-arm64-$DESKTOP_VERSION"
+          gh release view "$OKOU_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets > release.json
+          jq -e --arg sha "$RELEASE_TARGET" '.targetCommitish == $sha' release.json >/dev/null || {
+            echo "::error::Desktop release target mismatch"
+            exit 1
+          }
+          gh release download "$OKOU_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$base.zip" --pattern "$base.dmg"
           for extension in zip dmg; do
-            asset_name="Okou-darwin-arm64-$DESKTOP_VERSION.$extension"
-            if ! printf '%s\n' "$release_assets" | grep -qx "$asset_name"; then
-              echo "::error::Missing Desktop release asset: $asset_name"
-              printf '%s\n' "$release_assets"
-              exit 1
-            fi
+            file="$base.$extension"
+            digest="$(jq -er --arg name "$file" '
+              .assets[] | select(.name == $name) | .digest |
+              select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")
+            ' release.json)"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check
           done
 
       - name: Publish Desktop update manifest to R2
@@ -136,9 +140,33 @@ jobs:
           : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID variable is required}"
           : "${R2_BUCKET_NAME:?R2_STATIC_BUCKET_NAME variable is required}"
           mkdir -p "$RUNNER_TEMP/desktop-update-manifest"
-          zip_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$OKOU_RELEASE_TAG/Okou-darwin-arm64-$DESKTOP_VERSION.zip"
+          prefix="desktop-updates/okou/releases"
+          base="Okou-darwin-arm64-$DESKTOP_VERSION"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          export AWS_MAX_ATTEMPTS=1 AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
+          for extension in zip dmg; do
+            file="$base.$extension"
+            local_file="$RUNNER_TEMP/desktop-assets/$file"
+            key="$prefix/$file"
+            options=(--endpoint-url "$endpoint" --bucket "$R2_BUCKET_NAME" --key "$key")
+            content_type=application/zip
+            if [[ "$extension" == dmg ]]; then content_type=application/x-apple-diskimage; fi
+            # A retry or lost PUT response is safe only for identical bytes.
+            if ! aws s3api put-object "${options[@]}" --body "$local_file" --if-none-match '*' \
+              --content-type "$content_type" --cache-control 'public, max-age=31536000, immutable'; then
+              aws s3api get-object "${options[@]}" "$local_file.origin"
+              cmp "$local_file" "$local_file.origin"
+            fi
+            # Check the public URL itself without following redirects back to GitHub.
+            status="$(curl -fsS --max-time 60 -o "$local_file.cdn" -w '%{http_code}' "https://static.okou.io/$key")"
+            if [[ "$status" != 200 ]] || ! cmp "$local_file" "$local_file.cdn"; then
+              echo "::error::Desktop CDN verification failed for $file (HTTP $status)"
+              exit 1
+            fi
+          done
+          zip_url="https://static.okou.io/$prefix/$base.zip"
           bash .github/scripts/release/publish-desktop-manifest-r2.sh \
-            "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            "$endpoint" \
             "$R2_BUCKET_NAME" \
             "$RUNNER_TEMP/desktop-update-manifest/ai-okou-desktop-update-manifest.json" \
             "$PUBLICATION_SHA" \

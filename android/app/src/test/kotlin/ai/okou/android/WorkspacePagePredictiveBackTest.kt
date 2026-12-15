@@ -172,15 +172,9 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun poppingToAnUncapturedPageKeepsItsCapturedAncestor() {
-        render(capture = { it != 1 })
-        navigate(1)
-        navigate(2)
-
-        drag()
-        assertBackdrop()
-        compose.runOnIdle { back.backCompleted() }
-        compose.onNodeWithTag("page-1").assertIsDisplayed()
+    fun coldEntryRevealsTheLiveParentWithoutPriorVisit() {
+        page = 1
+        render()
         drag()
         assertRed(pixel(0.02f))
         compose.runOnIdle { back.backCompleted() }
@@ -188,36 +182,34 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun viewportPaletteChangesAndColdEntryUseTheThemedBackdrop() {
-        page = 1
-        render()
-        drag()
-        assertBackdrop()
-        compose.runOnIdle { back.backCancelled() }
-        navigate(0)
+    fun viewportAndThemeChangesUpdateTheLiveUnderlay() {
+        render(useThemeColor = true)
         navigate(1)
         compose.runOnIdle { viewport = IntSize(399, 320) }
         drag()
-        assertBackdrop()
+        val green = pixel(0.02f)
+        assertTrue(
+            "Expected green live underlay, saw $green",
+            green.green > 0.75f && green.red < 0.1f,
+        )
         compose.runOnIdle { back.backCancelled() }
-        navigate(0)
-        navigate(1)
+
         compose.runOnIdle { primary = Color.Yellow }
         drag()
-        assertBackdrop()
+        val yellow = pixel(0.02f)
+        assertTrue(
+            "Expected yellow live underlay, saw $yellow",
+            yellow.red > 0.75f && yellow.green > 0.75f && yellow.blue < 0.1f,
+        )
         compose.runOnIdle { back.backCancelled() }
     }
 
     @Test
-    fun fifthPushEvictsTheOldestPreview() {
+    fun deepNavigationStackKeepsRevealingTheLiveParent() {
         render(previous = { 0 })
-        for (index in 1..4) navigate(index)
+        for (index in 1..5) navigate(index)
         drag()
         assertRed(pixel(0.02f))
-        compose.runOnIdle { back.backCancelled() }
-        navigate(5)
-        drag()
-        assertBackdrop()
         compose.runOnIdle { back.backCompleted() }
         compose.onNodeWithTag("page-0").assertIsDisplayed()
     }
@@ -308,18 +300,20 @@ internal class WorkspacePagePredictiveBackTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
         allowPop: Boolean = true,
         fadeOnly: Boolean = false,
+        useThemeColor: Boolean = false,
         previous: (Int) -> Int = { it - 1 },
-        capture: (Int) -> Boolean = { true },
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MaterialTheme(
                     colorScheme = lightColorScheme(background = Color.White, primary = primary),
                 ) {
                     BackHandler { rootBacks++ }
-                    WorkspacePageHost(
+                    val resolvedMotion =
+                        if (fadeOnly) WorkspacePageMotion.FadeThrough else pageMotion
+                    LivePageHost(
                         target = page,
                         viewport = viewport,
                         modifier =
@@ -328,45 +322,44 @@ internal class WorkspacePagePredictiveBackTest {
                             WorkspacePageTransition(
                                 if (to > from) WorkspacePageDirection.Push
                                 else WorkspacePageDirection.Pop,
-                                pageMotion,
+                                resolvedMotion,
                             )
                         },
-                        retainBackPreviews = true,
-                        captureBackPreview = capture(page),
                         predictiveBack =
                             if (page > 0) {
                                 val parent = previous(page)
-                                WorkspacePredictiveBackSpec(
+                                LivePredictiveBackSpec(
                                     parent,
                                     onBack = { if (allowPop) page = parent },
-                                    fadeOnly = fadeOnly,
                                 )
                             } else null,
-                    ) {
+                    ) { entryPage ->
                         val text = remember { TextFieldState() }
                         val color =
-                            when (page) {
-                                0 -> Color.Red
+                            when (entryPage) {
+                                0 ->
+                                    if (useThemeColor) MaterialTheme.colorScheme.primary
+                                    else Color.Red
                                 1 -> Color.Blue
                                 else -> Color.Green
                             }
-                        Box(Modifier.fillMaxSize().background(color).testTag("page-$page")) {
+                        Box(
+                            Modifier.fillMaxSize().background(color).testTag("page-$entryPage"),
+                        ) {
                             BasicTextField(
                                 text,
-                                Modifier.align(Alignment.TopCenter).testTag("editor-$page"),
+                                Modifier.align(Alignment.TopCenter).testTag("editor-$entryPage"),
                             )
                         }
                     }
                 }
             }
         }
-        pixel(0.5f) // Draw the initial page before it can become a preview.
     }
 
     private fun navigate(to: Int) {
         compose.runOnIdle { page = to }
         compose.onNodeWithTag("page-$to").assertIsDisplayed()
-        pixel(0.5f) // Draw the destination before pushing it onto the preview stack.
     }
 
     private fun drag(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.9f) {
@@ -409,13 +402,5 @@ internal class WorkspacePagePredictiveBackTest {
         val color = pixel(x)
         assertTrue("Expected the transition at $x, saw $color", matches(color))
         return color
-    }
-
-    private fun assertBackdrop() {
-        val color = pixel(0.02f)
-        assertTrue(
-            "Expected the themed white backdrop, saw $color",
-            color.green > 0.8f && color.blue > 0.8f,
-        )
     }
 }

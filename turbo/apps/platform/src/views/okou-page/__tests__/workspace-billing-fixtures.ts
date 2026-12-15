@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockNow } from "../../../lib/time.ts";
 import {
   billingStatusContract,
@@ -43,6 +44,7 @@ export function setBilling(
 export function openWorkspace(
   context: TestContext,
   path = "/?settings=billing",
+  promotions = false,
 ) {
   context.mocks.data.org({
     id: "org_finance",
@@ -54,6 +56,9 @@ export function openWorkspace(
   return setupPage({
     context,
     path,
+    featureSwitches: {
+      [FeatureSwitchKey.SubscriptionPromotionCodes]: promotions,
+    },
     host: "app.okou.ai",
     auth: {
       user: { id: "alex", fullName: "Alex", email: "alex@example.org" },
@@ -83,6 +88,7 @@ export function action(name: string, scope?: ParentNode) {
 export function packages(
   context: TestContext,
   catalogReady: Promise<void> = Promise.resolve(),
+  teamBasePriceUsd = 160,
 ) {
   const option = (usagePackUsd: UsagePackUsd, bonusCredits: number) => {
     return {
@@ -98,6 +104,7 @@ export function packages(
     async ({ respond }) => {
       await catalogReady;
       return respond(200, {
+        teamBasePriceUsd,
         supportsFreeMembers: true,
         usagePacks: [
           option(20, 1234),

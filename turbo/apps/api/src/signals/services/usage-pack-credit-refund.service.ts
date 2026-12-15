@@ -4,7 +4,7 @@ import {
   type UsagePackCreditRefundSourceType,
 } from "@okouai/db/schema/usage-pack-credit-refund";
 import { command } from "ccstate";
-import { and, asc, eq, gt, inArray, like, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
@@ -16,9 +16,9 @@ import {
   type StripeCreditNote,
   type StripeCreditNoteParams,
   type StripeRefund,
-  type StripeRef,
 } from "../external/stripe-client";
 import { settle } from "../utils";
+import { stripeObjectId } from "./stripe-billing-helpers";
 
 const RECONCILIATION_LIMIT = 100;
 const MAX_REFUND_ATTEMPTS = 3;
@@ -150,7 +150,7 @@ function creditNoteRefundId(creditNote: StripeCreditNote): string | null {
 const markRefundSucceeded$ = command(async function markRefundSucceeded(
   { set },
   row: UsagePackCreditRefundRow,
-  stripeRefundId: string,
+  stripeRefundId: string | null,
   refundedAmountCents: number,
   stripeCreditNoteId: string | null = row.stripeCreditNoteId,
 ): Promise<void> {
@@ -163,26 +163,6 @@ const markRefundSucceeded$ = command(async function markRefundSucceeded(
       stripeCreditNoteId,
       stripeRefundId,
       refundedAmountCents,
-      failureReason: null,
-      refundedAt: at,
-      updatedAt: at,
-    })
-    .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-});
-
-const markRefundNotRequired$ = command(async function markRefundNotRequired(
-  { set },
-  row: UsagePackCreditRefundRow,
-): Promise<void> {
-  const db = set(writeDb$);
-  const at = nowDate();
-  await db
-    .update(usagePackCreditRefunds)
-    .set({
-      status: "succeeded",
-      stripeCreditNoteId: null,
-      stripeRefundId: null,
-      refundedAmountCents: 0,
       failureReason: null,
       refundedAt: at,
       updatedAt: at,
@@ -246,19 +226,6 @@ const applyStripeRefundState$ = command(async function applyStripeRefundState(
   refundedAmountCents?: number,
 ): Promise<StripeRefundState> {
   const db = set(writeDb$);
-  if (refund.status === "succeeded") {
-    await db
-      .update(usagePackCreditRefunds)
-      .set({
-        status: "processing",
-        stripeRefundId: refund.id,
-        ...(refundedAmountCents === undefined ? {} : { refundedAmountCents }),
-        failureReason: null,
-        updatedAt: nowDate(),
-      })
-      .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-    return "succeeded";
-  }
   if (refund.status === "failed" || refund.status === "canceled") {
     const failureReason = stripeRefundFailureReason(refund);
     const terminal = row.attempt >= MAX_REFUND_ATTEMPTS;
@@ -292,7 +259,7 @@ const applyStripeRefundState$ = command(async function applyStripeRefundState(
       updatedAt: nowDate(),
     })
     .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-  return "waiting";
+  return refund.status === "succeeded" ? "succeeded" : "waiting";
 });
 
 const processPaymentIntentRefund$ = command(
@@ -353,13 +320,13 @@ const loadInvoiceRefundAmount$ = command(async function loadInvoiceRefundAmount(
   const db = set(writeDb$);
   let refundAmountCents = row.refundedAmountCents;
   if (refundAmountCents === 0) {
-    await set(markRefundNotRequired$, row);
+    await set(markRefundSucceeded$, row, null, 0, null);
     return null;
   }
   if (refundAmountCents === null) {
     const preview = await stripe.creditNotes.preview(creditNoteParams(row));
     if (preview.pre_payment_amount === 0 && preview.post_payment_amount === 0) {
-      await set(markRefundNotRequired$, row);
+      await set(markRefundSucceeded$, row, null, 0, null);
       return null;
     }
     if (preview.pre_payment_amount !== 0 || preview.post_payment_amount <= 0) {
@@ -375,13 +342,6 @@ const loadInvoiceRefundAmount$ = command(async function loadInvoiceRefundAmount(
   }
   return refundAmountCents;
 });
-
-function stripeRefId(ref: StripeRef | undefined): string | null {
-  if (!ref) {
-    return null;
-  }
-  return typeof ref === "string" ? ref : ref.id;
-}
 
 const loadRefundableInvoicePaymentIntentId$ = command(
   async function loadRefundableInvoicePaymentIntentId(
@@ -400,7 +360,7 @@ const loadRefundableInvoicePaymentIntentId$ = command(
     });
     const refundablePaymentIntentIds = new Set(
       (invoice.payments?.data ?? []).flatMap((payment) => {
-        const paymentIntentId = stripeRefId(payment.payment.payment_intent);
+        const paymentIntentId = stripeObjectId(payment.payment.payment_intent);
         return payment.status === "paid" &&
           payment.payment.type === "payment_intent" &&
           paymentIntentId &&
@@ -427,11 +387,9 @@ const loadOrCreateInvoiceRefund$ = command(
     stripe: StripeClient,
     row: UsagePackCreditRefundRow,
     refundAmountCents: number,
-    fallbackRefundId?: string | null,
   ): Promise<StripeRefund | null> {
-    const stripeRefundId = row.stripeRefundId ?? fallbackRefundId;
-    if (stripeRefundId) {
-      return await stripe.refunds.retrieve(stripeRefundId);
+    if (row.stripeRefundId) {
+      return await stripe.refunds.retrieve(row.stripeRefundId);
     }
     const paymentIntentId = await set(
       loadRefundableInvoicePaymentIntentId$,
@@ -470,7 +428,7 @@ const reconcileAlreadyRefundedCharge$ = command(
         if (
           refund.status !== "succeeded" ||
           refund.amount !== amountCents ||
-          stripeRefId(refund.payment_intent) !== paymentIntentId ||
+          stripeObjectId(refund.payment_intent) !== paymentIntentId ||
           refund.metadata?.purpose !== "usage_pack_member_credit_refund" ||
           refund.metadata.creditGrantId !== row.creditGrantId ||
           refund.metadata.orgId !== row.orgId ||
@@ -593,29 +551,15 @@ const processInvoiceRefund$ = command(async function processInvoiceRefund(
   row: UsagePackCreditRefundRow,
 ): Promise<void> {
   const stripe = getStripeClient();
-  // The previous API could persist a failed or processing invoice refund after
-  // issuing its Credit Note. This is backend persisted-state compatibility for
-  // the documented ~102-minute rollout exposure. Remove with #28580 only after
-  // that API has drained and production has zero unresolved Credit-Note rows.
-  const existingCreditNote = row.stripeCreditNoteId
-    ? await stripe.creditNotes.retrieve(row.stripeCreditNoteId)
-    : null;
-  const refundAmountCents = existingCreditNote
-    ? requireIssuedRefundCreditNote(row, existingCreditNote)
-    : await set(loadInvoiceRefundAmount$, stripe, row);
+  const refundAmountCents = await set(loadInvoiceRefundAmount$, stripe, row);
   if (refundAmountCents === null) {
     return;
   }
-  const fallbackRefundId =
-    existingCreditNote && row.attempt === 1
-      ? creditNoteRefundId(existingCreditNote)
-      : null;
   const stripeRefund = await set(
     loadOrCreateInvoiceRefund$,
     stripe,
     row,
     refundAmountCents,
-    fallbackRefundId,
   );
   if (!stripeRefund) {
     return;
@@ -627,16 +571,6 @@ const processInvoiceRefund$ = command(async function processInvoiceRefund(
     refundAmountCents,
   );
   if (state !== "succeeded") {
-    return;
-  }
-  if (existingCreditNote) {
-    await set(
-      markRefundSucceeded$,
-      row,
-      stripeRefund.id,
-      refundAmountCents,
-      existingCreditNote.id,
-    );
     return;
   }
   const creditNote = await createLinkedCreditNote(
@@ -665,10 +599,7 @@ const processCreditRefund$ = command(async function processCreditRefund(
     .where(
       and(
         eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId),
-        or(
-          inArray(usagePackCreditRefunds.status, ["pending", "processing"]),
-          retryableFailedInvoiceRefundCondition(),
-        ),
+        inArray(usagePackCreditRefunds.status, ["pending", "processing"]),
       ),
     );
   if (row.sourceType === "payment_intent") {
@@ -677,20 +608,6 @@ const processCreditRefund$ = command(async function processCreditRefund(
   }
   await set(processInvoiceRefund$, row);
 });
-
-function retryableFailedInvoiceRefundCondition() {
-  // Keep the legacy failed rows described in processInvoiceRefund eligible
-  // until the bounded compatibility cleanup tracked by #28580.
-  return and(
-    eq(usagePackCreditRefunds.sourceType, "invoice"),
-    eq(usagePackCreditRefunds.status, "failed"),
-    lt(usagePackCreditRefunds.attempt, MAX_REFUND_ATTEMPTS),
-    or(
-      like(usagePackCreditRefunds.failureReason, "stripe_refund_failed%"),
-      like(usagePackCreditRefunds.failureReason, "stripe_refund_canceled%"),
-    ),
-  );
-}
 
 export const refundUsagePackMemberCredits$ = command(
   async function refundUsagePackMemberCredits(
@@ -730,14 +647,7 @@ export const reconcileUsagePackCreditRefunds$ = command(
     const refunds = await db
       .select()
       .from(usagePackCreditRefunds)
-      .where(
-        and(
-          or(
-            inArray(usagePackCreditRefunds.status, ["pending", "processing"]),
-            retryableFailedInvoiceRefundCondition(),
-          ),
-        ),
-      )
+      .where(inArray(usagePackCreditRefunds.status, ["pending", "processing"]))
       .orderBy(asc(usagePackCreditRefunds.updatedAt))
       .limit(RECONCILIATION_LIMIT);
     signal.throwIfAborted();

@@ -279,10 +279,9 @@ internal fun ObserveCommittedSearchInput(
     onComposingChange: (Boolean) -> Unit = {},
     onCommit: (String) -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
     val composingChange by rememberUpdatedState(onComposingChange)
     val commit by rememberUpdatedState(onCommit)
-    LaunchedEffect(input) {
+    LaunchedWhileInteractive(input) {
         snapshotFlow { input.committedSearchText() }
             .collect { text ->
                 composingChange(text == null)

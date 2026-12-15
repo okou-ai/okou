@@ -1,3 +1,4 @@
+import { ProjectComputer } from "../okou-page/remote-device-directory.tsx";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { FolderDeviceMenu } from "./folder-device-menu.tsx";
@@ -35,6 +36,7 @@ import {
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
+  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -110,27 +112,30 @@ function BoundLocation({
   const homes = useLastResolved(projectHomes$);
   const mount = useSet(mountRemoteDeviceDirectory$);
   const device = projectDevice(devices, connectionId);
-  const location = (
-    <ProjectLocation
-      path={formatDisplayPath(path, homes?.[connectionId])}
-      device={device?.displayName}
-    />
-  );
+  const monitor = useSet(mountRemoteHostStatus$);
+  const displayPath = formatDisplayPath(path, homes?.[connectionId]);
+  const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
-    <span className="flex min-w-0" ref={mount}>
-      {signals && device ? (
-        <FolderDeviceMenu
-          signals={signals.folderAccess}
-          threadId={signals.threadId}
-          connectionId={connectionId}
-          device={device}
-          compact
-        >
-          {location}
-          <ChevronDown size={12} className="shrink-0" aria-hidden />
-        </FolderDeviceMenu>
+    <span className={signals ? "flex shrink-0" : "flex min-w-0"} ref={mount}>
+      {signals ? (
+        <span ref={monitor} className="flex">
+          {device ? (
+            <FolderDeviceMenu
+              signals={signals.folderAccess}
+              threadId={signals.threadId}
+              connectionId={connectionId}
+              device={device}
+              path={displayPath}
+            >
+              <ProjectComputer connectionId={connectionId} title={label} />
+              <span className="sr-only">{label}</span>
+            </FolderDeviceMenu>
+          ) : (
+            <ProjectComputer connectionId={connectionId} title={label} />
+          )}
+        </span>
       ) : (
-        location
+        <ProjectLocation path={displayPath} device={device?.displayName} />
       )}
     </span>
   );
@@ -146,7 +151,7 @@ function ProjectSummary({
   const { connectionId, path } = project;
   return (
     <>
-      <Folder size={16} className="shrink-0" aria-hidden />
+      {!nameOnly && <Folder size={16} className="shrink-0" aria-hidden />}
       <span
         className={
           !nameOnly && connectionId && path
@@ -353,20 +358,17 @@ export function ComposerProjectRow({
   const sidebar = useLastResolved(nodeSidebarEnabled$);
   if (sidebar && project?.connectionId && project.path) {
     return (
-      <div className="flex h-8 min-w-0 items-center gap-2 text-sm">
-        <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-2">
-          {picker ? (
-            <ProjectPicker picker={picker} project={project} nameOnly />
-          ) : (
-            <ProjectSummary project={project} nameOnly />
-          )}
-        </span>
-        <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
+      <div className="flex h-8 min-w-0 items-center gap-1 text-sm">
         <BoundLocation
           connectionId={project.connectionId}
           path={project.path}
           signals={signals}
         />
+        {picker ? (
+          <ProjectPicker picker={picker} project={project} nameOnly />
+        ) : (
+          <ProjectSummary project={project} nameOnly />
+        )}
       </div>
     );
   }

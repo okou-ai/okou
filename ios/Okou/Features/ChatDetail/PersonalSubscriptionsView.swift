@@ -140,20 +140,23 @@ private struct PersonalSubscriptionsContent: View {
             .font(.okou(.body).weight(.medium))
           }
         }
-      } else if account.usageWindows.isEmpty {
-        VStack(alignment: .leading, spacing: OkouSpace.two) {
-          Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
-          if let reset = account.subscriptionNextResetAt, reset > .now {
-            Text(OkouUsageMeter.resetText(reset))
-              .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-          }
-        }
       } else {
-        ForEach(account.usageWindows) { usage in
-          if let remaining = usage.window.remaining {
-            OkouUsageMeter(
-              title: usage.id == "week" ? "Weekly limit" : "5-hour limit", remaining: remaining,
-              resetsAt: usage.window.resetAt)
+        let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
+        if meters.isEmpty {
+          VStack(alignment: .leading, spacing: OkouSpace.two) {
+            Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
+            if let reset = account.subscriptionNextResetAt, reset > .now {
+              Text(OkouUsageMeter.resetText(reset))
+                .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+            }
+          }
+        } else {
+          ForEach(meters) { usage in
+            if let remaining = usage.window.remaining {
+              OkouUsageMeter(
+                title: usageTitle(for: usage.kind), remaining: remaining,
+                resetsAt: usage.window.resetAt)
+            }
           }
         }
       }
@@ -191,6 +194,14 @@ private struct PersonalSubscriptionsContent: View {
       .okouSectionNote()
     }
     .listSectionSpacing(showsProvider ? .default : .compact)
+  }
+
+  private func usageTitle(for kind: PersonalSubscription.UsageWindowKind) -> LocalizedStringKey {
+    switch kind {
+    case .fiveHour: "5-hour limit"
+    case .weekly: "Weekly limit"
+    case .model(let label): "\(label) weekly limit"
+    }
   }
 
   /// Email, plan and state on one row; account actions live in its menu.

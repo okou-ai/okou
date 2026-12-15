@@ -35,6 +35,7 @@ type AuthCallback = NonNullable<AuthOptions["authCallback"]>;
 export function createAblyAuthCallback(
   createClient: () => RealtimeTokenClient,
   rootSignal: AbortSignal,
+  onSession?: (session: string | undefined) => void,
 ): AuthCallback {
   return (_params, callback) => {
     detach(
@@ -49,6 +50,7 @@ export function createAblyAuthCallback(
             rootSignal,
           );
           rootSignal.throwIfAborted();
+          onSession?.(res.body.rtcSession);
           callback(null, res.body.token);
         } catch (error) {
           throwIfAbort(error);

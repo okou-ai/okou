@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomInt, randomUUID } from "node:crypto";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 
@@ -941,9 +943,29 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         expect.objectContaining({
           channel: waiting.channel,
           thread_ts: waiting.ts,
-          text: expect.stringContaining(
-            "The workspace has reached its concurrent run limit",
-          ),
+          text: expect.stringContaining("All cloud computers are busy"),
+        }),
+      );
+      mockEnv("APP_URL", "https://app.okou.ai");
+      await createAuthDeviceSupportApi(context).updateFeatureSwitches(
+        inbox.owner.actor,
+        {
+          [FeatureSwitchKey.Computers]: true,
+        },
+      );
+      const next = inbox.mention(
+        "Queue after enabling Computers",
+        3,
+        "C_COMPUTERS",
+      );
+      await inbox.owner.run(() => {
+        return slackDelivery(inbox.home.teamId, next);
+      });
+      expect(outboundSlack()).toContainEqual(
+        expect.objectContaining({
+          channel: next.channel,
+          thread_ts: next.ts,
+          text: expect.stringContaining("https://app.okou.ai/computers"),
         }),
       );
       const events = await threadEvents(inbox.owner.actor);

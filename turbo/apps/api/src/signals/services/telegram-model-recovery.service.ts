@@ -1,5 +1,3 @@
-import { waitUntil } from "../context/wait-until";
-import { continueIntegrationRecovery$ } from "./integration-recovery-continuation.service";
 import { createHash } from "node:crypto";
 import { escapeHtml } from "../../lib/telegram-format";
 import { command } from "ccstate";
@@ -8,12 +6,11 @@ import {
   answerTelegramCallbackQuery,
   sendMessage,
 } from "../external/telegram-client";
-import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-access.service";
+import { MODEL_RECOVERY_STALE } from "./integration-model-recovery.service";
 import {
-  loadIntegrationModelChoices$,
-  MODEL_RECOVERY_STALE,
-  saveIntegrationModelChoice$,
-} from "./integration-model-recovery.service";
+  loadIntegrationModelRecoveryChoices$,
+  saveAndContinueIntegrationModelChoice$,
+} from "./integration-recovery-continuation.service";
 
 const callbackSchema = object({
   callback_query: object({
@@ -49,9 +46,9 @@ export const handleTelegramModelRecovery$ = command(
     }
     const query = parsed.data.callback_query;
     const [action, eventId, key] = query.data.split(":");
-    const identity = eventId
+    const recovery = eventId
       ? await set(
-          integrationModelRecoveryIdentity$,
+          loadIntegrationModelRecoveryChoices$,
           {
             channel: "telegram",
             eventId,
@@ -61,10 +58,7 @@ export const handleTelegramModelRecovery$ = command(
           signal,
         )
       : null;
-    const recovery = identity
-      ? await set(loadIntegrationModelChoices$, identity, signal)
-      : null;
-    if (!identity || !recovery) {
+    if (!recovery) {
       await answerTelegramCallbackQuery(
         botToken,
         query.id,
@@ -77,22 +71,14 @@ export const handleTelegramModelRecovery$ = command(
       const model = recovery.choices.find((choice) => {
         return modelKey(choice.value) === key;
       });
-      const saved = model
+      const message = model
         ? await set(
-            saveIntegrationModelChoice$,
-            { ...identity, model: model.value, expectedModelState: recovery },
+            saveAndContinueIntegrationModelChoice$,
+            { ...recovery, model: model.value, expectedModelState: recovery },
             signal,
           )
-        : { message: MODEL_RECOVERY_STALE, input: null };
-      if (saved.input) {
-        waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
-      }
-      await answerTelegramCallbackQuery(
-        botToken,
-        query.id,
-        saved.message,
-        signal,
-      );
+        : MODEL_RECOVERY_STALE;
+      await answerTelegramCallbackQuery(botToken, query.id, message, signal);
       return true;
     }
     await answerTelegramCallbackQuery(botToken, query.id, undefined, signal);

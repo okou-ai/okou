@@ -10,7 +10,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
@@ -73,87 +72,6 @@ import okhttp3.HttpUrl
 
 private val VideoControlsBarHeight = 72.dp
 
-@Composable
-internal fun ArtifactVideoViewer(
-    preview: ArtifactPreviewState,
-    model: ArtifactCatalogModel,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-) {
-    var expanded by rememberImageViewerExpanded()
-    val opened = rememberArtifactMediaOpened()
-    val position = rememberArtifactMediaPosition()
-    val animationScale = rememberSystemAnimationScale()
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled,
-                onSave,
-                onShare,
-                onSource,
-                links,
-                restoreSourceFocus,
-                onSourceFocusRestored,
-                scopeTitle = scopeTitle,
-                imageActions = false,
-                wideDetailInset = false,
-                startupBackFocus = startupBackFocus,
-            )
-        },
-    ) { modifier ->
-        VideoViewerPage(
-            preview = preview,
-            model = model,
-            description = preview.item?.title,
-            modifier = modifier,
-            active = true,
-            paging = false,
-            autoPlay = false,
-            animationScale = animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
-            onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus &&
-                        preview.hasReadResult &&
-                        onSave == null &&
-                        onSource == null &&
-                        links == null
-                },
-            playerOpened = opened,
-            playbackPosition = position,
-            saveResult = saveResult,
-            shareSnackbar = shareSnackbar,
-            sharing = sharing,
-            startupLoading = startupLoading,
-            onRenewMediaAccess = onRenewMediaAccess,
-        )
-    }
-}
-
 @OptIn(UnstableApi::class)
 @Composable
 internal fun VideoViewerPage(
@@ -166,6 +84,7 @@ internal fun VideoViewerPage(
     autoPlay: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
     localFile: File? = null,
+    unavailableLocal: Boolean = false,
     thumbnail: Bitmap? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
@@ -179,7 +98,7 @@ internal fun VideoViewerPage(
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val unavailable = preview?.problem.isImageUnavailable
+    val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
     val readableLocal = localFile?.takeIf { !unavailable && it.isFile && it.canRead() }
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
@@ -236,6 +155,7 @@ internal fun VideoViewerPage(
                 independentThumbnail,
                 preview?.info?.item,
                 preview?.access?.version,
+                cacheOnly = !active,
             )
         } else null
     val posterBitmap =
@@ -243,10 +163,13 @@ internal fun VideoViewerPage(
 
     val failureLabel =
         when {
-            unavailable -> preview?.problem?.videoProblemLabel()
+            unavailable ->
+                preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             !hasPlayableSource && preview?.problem != null -> preview.problem.videoProblemLabel()
+            !hasPlayableSource && localFile != null && preview == null && model == null ->
+                R.string.artifact_preview_unavailable
             else -> null
         }
 
@@ -270,8 +193,10 @@ internal fun VideoViewerPage(
     val pagingModifier =
         if (needsViewportFocus) {
             val focus = remember { FocusRequester() }
-            val label =
-                description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_video)
+            val fallbackLabel =
+                if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
+                else R.string.artifact_video
+            val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
             val focusOnEntry: (() -> Boolean)? =
                 if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
                 else ({ !preserveEntryFocus() })

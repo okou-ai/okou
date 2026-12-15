@@ -23,15 +23,14 @@ import {
   type ConnectorRuntimeTargetRegistration,
 } from "@okouai/api-contracts/contracts/runners";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
-import { connectors } from "@okouai/db/runtime/connector";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
 import {
   connectorAccountTargetKey,
-  connectorAccountResolutionReadPlan,
   connectorAccountResolutionsFromRows,
+  readConnectorAccountResolutions,
   resolvedConnectorAccountIdsByTarget,
   type ConnectorAccountResolutionRequest,
 } from "./connector-account-resolution.service";
@@ -568,36 +567,6 @@ function resolveBuiltinTarget(args: {
   };
 }
 
-const readRuntimeConnectorAccountResolutions$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly requests: readonly ConnectorAccountResolutionRequest[];
-    },
-  ): Promise<ReturnType<typeof connectorAccountResolutionsFromRows>> => {
-    const db = get(db$);
-    const plan = connectorAccountResolutionReadPlan(args);
-    if (plan.requests.length === 0) {
-      return new Map();
-    }
-    const [exactRows, defaultRows] = await Promise.all([
-      plan.exactWhere
-        ? db.select(plan.columns).from(connectors).where(plan.exactWhere)
-        : [],
-      plan.defaultWhere
-        ? db.select(plan.columns).from(connectors).where(plan.defaultWhere)
-        : [],
-    ]);
-    return connectorAccountResolutionsFromRows({
-      requests: plan.requests,
-      exactRows,
-      defaultRows,
-    });
-  },
-);
-
 interface ConnectorRuntimeTargetResolutionInput {
   readonly scope: ConnectorRuntimeScope;
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
@@ -786,7 +755,7 @@ const resolveBuiltinRuntimeRouting$ = command(
 
 const resolveConnectorRuntimeTargetStates$ = command(
   async (
-    { set },
+    { get, set },
     args: ConnectorRuntimeTargetResolutionInput,
   ): Promise<readonly ResolvedConnectorRuntimeTarget[]> => {
     const selected = await set(selectChatRuntimeAccounts$, args);
@@ -812,7 +781,7 @@ const resolveConnectorRuntimeTargetStates$ = command(
               memberRules,
             })
           : [],
-        set(readRuntimeConnectorAccountResolutions$, {
+        readConnectorAccountResolutions(get(db$), {
           orgId: args.scope.orgId,
           userId: args.scope.userId,
           requests: connectorAccountRequests(
@@ -994,19 +963,8 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
     return resolvedTargets.map((resolved): ConnectorRuntimeDiagnosticResult => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
-        if (result.state === "absent") {
-          return {
-            target: result.target,
-            state: result.state,
-            reason: result.reason,
-          };
-        }
-        if (result.state === "unresolved") {
-          return {
-            target: result.target,
-            state: result.state,
-            reason: result.reason,
-          };
+        if (result.state !== "available") {
+          return result;
         }
         return {
           target: result.target,
@@ -1023,19 +981,8 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         };
       }
       const { result } = resolved;
-      if (result.state === "absent") {
-        return {
-          target: result.target,
-          state: result.state,
-          reason: result.reason,
-        };
-      }
-      if (result.state === "unresolved") {
-        return {
-          target: result.target,
-          state: result.state,
-          reason: result.reason,
-        };
+      if (result.state !== "available") {
+        return result;
       }
       if (!resolved.customSnapshot) {
         throw new Error(

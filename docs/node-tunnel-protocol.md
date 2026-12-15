@@ -76,8 +76,8 @@ Interactive sessions have an empty grant set for both owners and sharing
 recipients. Revoking an agent permission leaves these pipes open. Removing
 the device, share or membership still revokes affected pipes.
 Managed nodes must advertise `node.resources.v1` before the API uses the
-user-session mask for files, resources and VNC. Older nodes retain legacy
-file and VNC masks without requiring an agent grant.
+user-session mask for files and resources. Native desktops and terminals
+always use the interactive mask for browser sessions.
 A removal, departure, deletion or service revocation selects affected unexpired
 pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
 with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
@@ -101,12 +101,37 @@ Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
 
 Web and CLI try WebRTC once per connection when both peers support it.
 The grant still wakes the host and lets it wait for a possible Pipe client.
-The client publishes one SDP offer to `okou-rtc-{pipeId}-offer` and reads
-the latest answer from `okou-rtc-{pipeId}-answer` using Ably REST history.
-The host has the inverse permissions. Both tokens expire within 30 seconds.
-SDP includes ICE candidates and DTLS fingerprints. Peers can learn each
-other's network addresses. ICE uses host candidates and Cloudflare STUN,
-with no TURN. A failed or timed-out negotiation leaves Pipe usable.
+A browser with an active Ably session can include the optional `rtcSession`
+from its realtime token response when requesting a wake. Local offer creation
+and ICE gathering start alongside authorization when the user opens a device.
+The API returns `rtcChannels` to both peers only with the `NodeTrickleIce`
+switch enabled and a host advertising `node.webrtc.trickle.v1`. Desktop
+advertises this capability only after its node reports support.
+
+Each channel name binds the direction and the unique Pipe for one negotiation.
+The host subscribes to `rtc-host:{hostId}:{generation}:{pipeId}` and the
+browser to `rtc-client:{orgId}:{userId}:{rtcSession}:{pipeId}`. Both use
+their existing Ably connections with a 30-second rewind on initial attach.
+The realtime tokens scope reads to the respective host generation or browser
+session. Each short-lived Pipe JWT allows REST publication only to the exact
+opposite channel for at most 30 seconds. No history polling is needed.
+
+Messages named `rtc` contain `{seq, kind, value}`. Sequence zero carries the
+`offer` or `answer` SDP including the DTLS fingerprint. Subsequent messages
+carry one `candidate` string for the single data m-line or `end-of-candidates`
+with an empty string. Each peer buffers out-of-order messages, ignores
+duplicates and accepts sequence numbers 0 through 127. Neither peer waits
+for ICE gathering to finish. Desktop forwards frames over stdin by Pipe ID.
+Subscriptions end when negotiation finishes or is abandoned.
+
+Without `rtcChannels`, including for CLI and older peers, the client publishes
+a bundled SDP offer to `okou-rtc-{pipeId}-offer` and reads the latest answer
+from `okou-rtc-{pipeId}-answer` using Ably REST history. The host has the
+inverse permissions. No negotiation runs both signaling protocols.
+
+Peers can learn each other's network addresses. ICE uses host candidates and
+Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe
+usable. The browser's three-second direct budget includes ticket authentication.
 
 The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
 16 KiB. The direct setup budget includes ticket authentication. On failure
@@ -247,7 +272,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   `svc:fs` and, on capable nodes, `svc:resources`. The API
   verifies ownership or current sharing and organization membership for
   tickets and relay wakes. Agent grants do not affect that decision.
-  The dedicated VNC route applies the same membership checks.
+  The dedicated desktop route applies the same membership checks.
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
@@ -259,8 +284,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `svc:meta`            | `svc:meta`      | web, cli                                 |
 | `svc:fs`              | `svc:fs`        | web, cli                                 |
 | `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
-| `svc:screen`          | `svc:screen`    | paired web device owner, local opt-in    |
-| `svc:vnc`             | `svc:vnc`       | paired web session only                  |
+| `svc:screen`          | `svc:screen`    | paired interactive browser session       |
 | `svc:exec`            | `svc:exec`      | cli                                      |
 | `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
 
@@ -292,15 +316,17 @@ A reset terminates the stream. The client and node use these error codes.
 | `going_away`       | Session is draining after GOAWAY                      |
 | `internal`         | Unexpected node failure                               |
 
-Except for `svc:terminal`, `svc:screen` and `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
+Except for `svc:terminal` and `svc:screen`, device service streams carry exactly one HTTP/1.1 request and its response; the node
 sends FIN after the response. `tcp://` streams carry raw bytes.
 
 ### Paired screen sharing
 
-`POST /api/node-tunnel/desktop` accepts a web session and a single
+`POST /api/node-tunnel/desktop?screen=native` accepts a web session and a single
 `connectionId`. The caller must own the device or be a current sharing recipient.
-Shared devices require a managed grant.
-By default the no-store response includes a dedicated `svc:vnc` ticket, client relay
+The host must advertise `node.screen.v1` and the tunnel capability.
+A shared device requires a managed grant bound to the recipient.
+The no-store response identifies the stream with `screen: "native"` and
+includes a dedicated `svc:screen` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
 JWS, relay URL or control frame. The node consumes the pairing by ticket
@@ -311,35 +337,23 @@ Reconnect requires a fresh grant. Unsupported nodes have no fallback.
 After `opened`, the browser and node exchange ephemeral uncompressed P-256
 public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
 as input, the decoded pairing key as salt and the concatenation of ASCII
-`okou-vnc-v1`, client public key and node public key as info. Split its 64
+`okou-screen-v1`, client public key and node public key as info. Split its 64
 output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
 Each direction starts at sequence zero. A record has a big-endian u16 byte
 length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
 empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
 close on EOF. Each side first sends an authenticated empty record, client
-first. Only after verifying the client does the node dial `127.0.0.1:5900`
-and confirm readiness. Subsequent records carry RFB directly.
-
-A browser can request `?screen=native`. Only the actual device owner with
-`nativeDesktop` enabled and a host advertising `node.screen.v1` receives
-`screen: "native"` and a dedicated `svc:screen` ticket. The API checks host
-ownership separately because a shared member may also use an interactive
-owner-session transport. A missing response field selects VNC, including
-with older APIs. Never retry failed native authentication on another scope.
-
-Native sessions use the same pairing protocol with HKDF label
-`okou-screen-v1`. After checking local consent and the pairing proof,
+first. After verifying the client and checking local screen availability,
 the node speaks RFB 3.8 over the encrypted stream without opening a TCP
 socket. RFB security type None is confined to that authenticated stream.
 The browser advertises continuous updates (-313), JPEG (21) and optionally
 H.264 (50). Each update carries a full image or one Annex B access unit.
 Only keyboard and pointer events reach the local helper. Closing the stream
-closes the helper pipes. Revoking local consent also ends active capture.
+closes the helper pipes. Loss of Mac screen permissions also ends active capture.
 
 The endpoints trust the HTTPS API and authenticated host wake for pairing.
-The pipe relay sees routing metadata, sizes and timing. The browser runs
-noVNC and prompts for credentials locally for VNC sessions. The API never receives the login
-form. The view-only toggle governs browser input and grants no authorization.
+The pipe relay sees routing metadata, sizes and timing. The browser uses
+noVNC to render the native RFB stream. The view-only toggle governs browser input and grants no authorization.
 
 ## L5 HTTP Services
 
@@ -407,7 +421,7 @@ browser tickets nor delegated grants expose terminal access. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 The response and private wake use the single-use pairing and encrypted
-records described for VNC, with HKDF label `okou-terminal-v1`. One stream
+records described for screen sharing, with HKDF label `okou-terminal-v1`. One stream
 represents one viewer. It expires with its ticket (at most 15 minutes).
 Reconnect with a fresh pairing. Never resend input or repeat an operation
 after an uncertain outcome.

@@ -79,7 +79,11 @@ pub async fn run_node_service(
 
     let mut capabilities = supported_capabilities();
     #[cfg(target_os = "linux")]
-    if std::env::var("OKOU_NATIVE_DESKTOP").as_deref() == Ok("1") {
+    if ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+        || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
+    {
         node.native_screen.send_replace(true);
         capabilities.push("node.screen.v1".to_string());
     }
@@ -263,7 +267,9 @@ pub async fn run_node_service(
                                     node.revoke_all();
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
-                                wakes.dispatch(&msg.data);
+                                wakes.dispatch(&msg.data, |_, name, sender| {
+                                    sub.subscribe_transient(name, sender);
+                                });
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
@@ -331,6 +337,7 @@ pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
+        "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),

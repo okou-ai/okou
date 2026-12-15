@@ -43,6 +43,7 @@ struct MessageRenderPlan: Sendable {
     case computerAuthorization(ChatComputerAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
+    case elicitation(ChatElicitation?)
     case bankingAction(ChatBankingAction)
     case walletAction(ChatWalletAction)
     case subscriptionReset(ChatSubscriptionResetAction)
@@ -67,7 +68,8 @@ struct MessageRenderPlan: Sendable {
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
         .mailDraftBatch,
         .computerAuthorization, .browserSession,
-        .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
+        .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
+        .planUpgrade,
         .remoteDeviceApproval, .diagram, .htmlPreview:
         false
       }
@@ -109,7 +111,7 @@ struct MessageRenderPlan: Sendable {
     if let action = context.action {
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, allowsMailBatch: !action.isStreaming
+        permissionMember: context.permissionMember, isStreaming: action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
@@ -124,6 +126,7 @@ struct MessageRenderPlan: Sendable {
         case .computerAuthorization(let action): return .computerAuthorization(action)
         case .browserSession(let action): return .browserSession(action)
         case .browserUserAction(let action): return .browserUserAction(action)
+        case .elicitation(let form): return .elicitation(form)
         case .bankingAction(let action): return .bankingAction(action)
         case .walletAction(let action): return .walletAction(action)
         case .subscriptionReset(let action): return .subscriptionReset(action)

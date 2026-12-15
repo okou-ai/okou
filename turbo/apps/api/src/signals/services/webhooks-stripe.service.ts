@@ -97,10 +97,21 @@ import {
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
   isUsagePackPlanPriceId,
+  knownBillingPlanPeriodEnd,
   knownBillingPlanPriceItem,
   type BillingSubscriptionTier,
   tierForKnownPlanPrice,
 } from "./billing-checkout.service";
+import {
+  stripeObjectId,
+  stripeSubscriptionCancelAt,
+  stripeSubscriptionWillEnd,
+  stripeTimestampDate,
+} from "./stripe-billing-helpers";
+import {
+  defaultOrgPlanEntitlementInsertSql,
+  orgPlanEntitlementValues,
+} from "./org-plan-entitlements.service";
 import { isCurrentStripePreviewMetadata } from "./stripe-preview-metadata.service";
 import {
   subscriptionScheduleCancellationEnd,
@@ -117,10 +128,13 @@ import { publishBillingChangedForOrg$ } from "./billing-realtime.service";
 import { pickOrgQueuedChatThreads$ } from "./pick-chat-run.service";
 import {
   CONCURRENCY_SUBSCRIPTION_PURPOSE,
+  concurrencySubscriptionPeriodEnd,
+  concurrencySubscriptionRowVersionWhere,
+  concurrencySubscriptionSlots,
+  findConcurrencySubscriptionItem,
   isConcurrencyPriceId,
 } from "./org-concurrency-entitlements.service";
 import { disableIneligibleWorkflowWebhookAutomationsForOrg$ } from "./workflow-webhook-automation-entitlement.service";
-import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
 import {
   handleUsagePackCheckoutCompleted$,
   handleUsagePackInvoicePaid$,
@@ -249,44 +263,6 @@ interface PaidWebhookOutcome {
   readonly drainOrgId: string | null;
 }
 
-function subscriptionPeriodEnd(subscription: SubscriptionInput): Date | null {
-  const periodEndUnix = knownBillingPlanPriceItem(
-    subscription.items.data,
-  )?.current_period_end;
-  return typeof periodEndUnix === "number"
-    ? new Date(periodEndUnix * 1000)
-    : null;
-}
-
-function concurrencySubscriptionItem(subscription: SubscriptionInput):
-  | {
-      readonly price: { readonly id: string };
-      readonly quantity?: number | null;
-      readonly current_period_end?: number | null;
-    }
-  | undefined {
-  return subscription.items.data.find((item) => {
-    return isConcurrencyPriceId(item.price.id);
-  });
-}
-
-function concurrencySubscriptionPeriodEnd(
-  subscription: SubscriptionInput,
-): Date | null {
-  const periodEndUnix =
-    concurrencySubscriptionItem(subscription)?.current_period_end;
-  return typeof periodEndUnix === "number"
-    ? new Date(periodEndUnix * 1000)
-    : null;
-}
-
-function concurrencySubscriptionSlots(
-  subscription: SubscriptionInput,
-): number | null {
-  const quantity = concurrencySubscriptionItem(subscription)?.quantity;
-  return typeof quantity === "number" && quantity > 0 ? quantity : null;
-}
-
 interface ConcurrencySubscriptionState {
   readonly stripePriceId: string;
   readonly slots: number;
@@ -299,8 +275,8 @@ interface ConcurrencySubscriptionState {
 function concurrencySubscriptionState(
   subscription: SubscriptionInput,
 ): ConcurrencySubscriptionState | null {
-  const item = concurrencySubscriptionItem(subscription);
-  const slots = concurrencySubscriptionSlots(subscription);
+  const item = findConcurrencySubscriptionItem(subscription.items.data);
+  const slots = concurrencySubscriptionSlots(subscription.items.data);
   if (!item || !slots) {
     return null;
   }
@@ -309,7 +285,7 @@ function concurrencySubscriptionState(
     stripePriceId: item.price.id,
     slots,
     subscriptionStatus: subscription.status,
-    currentPeriodEnd: concurrencySubscriptionPeriodEnd(subscription),
+    currentPeriodEnd: concurrencySubscriptionPeriodEnd(subscription.items.data),
     hasSchedule:
       subscription.schedule !== null && subscription.schedule !== undefined,
     cancelAtPeriodEnd:
@@ -333,44 +309,17 @@ async function retrieveConcurrencySubscriptionState(
   return concurrencySubscriptionState(result.value);
 }
 
-function subscriptionCancelAt(subscription: SubscriptionInput): Date | null {
-  return typeof subscription.cancel_at === "number"
-    ? new Date(subscription.cancel_at * 1000)
-    : null;
-}
-
-function subscriptionWillCancel(subscription: SubscriptionInput): boolean {
-  return (
-    subscription.cancel_at_period_end ||
-    subscriptionCancelAt(subscription) !== null
-  );
-}
-
 async function subscriptionScheduledEnd(
   stripe: ReturnType<typeof getStripeClient>,
   subscription: SubscriptionInput,
 ): Promise<Date | null> {
   return (
-    subscriptionCancelAt(subscription) ??
+    stripeSubscriptionCancelAt(subscription) ??
     (await subscriptionScheduleCancellationEnd(stripe, subscription)) ??
     (subscription.cancel_at_period_end
-      ? subscriptionPeriodEnd(subscription)
+      ? knownBillingPlanPeriodEnd(subscription.items.data)
       : null)
   );
-}
-
-function customerIdFromSubscription(
-  subscription: SubscriptionInput,
-): string | null {
-  return typeof subscription.customer === "string"
-    ? subscription.customer
-    : (subscription.customer?.id ?? null);
-}
-
-function subscriptionTrialEnd(subscription: SubscriptionInput): Date | null {
-  return typeof subscription.trial_end === "number"
-    ? new Date(subscription.trial_end * 1000)
-    : null;
 }
 
 function subscriptionPendingChangeCleared(
@@ -390,7 +339,7 @@ function subscriptionPendingChangeCleared(
 }
 
 function requiredSubscriptionTrialEnd(subscription: SubscriptionInput): Date {
-  const trialEnd = subscriptionTrialEnd(subscription);
+  const trialEnd = stripeTimestampDate(subscription.trial_end);
   if (!trialEnd) {
     throw new Error(
       `trialing subscription has no trial_end (subscriptionId=${subscription.id})`,
@@ -531,16 +480,6 @@ function shouldHandleStripeBillingEvent(event: StripeWebhookEvent): boolean {
   return metadataCandidates.some((metadata) => {
     return isCurrentStripePreviewMetadata(metadata);
   });
-}
-
-function stripeObjectId(value: unknown): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (typeof value !== "object" || value === null || !("id" in value)) {
-    return null;
-  }
-  return typeof value.id === "string" ? value.id : null;
 }
 
 async function paymentIntentMatchesCurrentStripePreview(
@@ -1308,36 +1247,18 @@ async function checkoutSetupPaymentMethodId(
   );
 }
 
-function billingRestoreCheckoutMetadata(
+function billingSetupCheckoutMetadata(
   session: CheckoutSessionInput,
+  purpose: string,
+  label: string,
 ): { readonly orgId: string; readonly subscriptionId: string } | null {
-  if (session.metadata?.purpose !== BILLING_RESTORE_PURPOSE) {
-    return null;
-  }
-
-  const orgId = session.metadata.orgId;
-  const subscriptionId = session.metadata.subscriptionId;
-  if (!orgId || !subscriptionId) {
-    L.warn("billing restore checkout missing metadata", {
-      sessionId: session.id,
-      orgId: orgId ?? null,
-      subscriptionId: subscriptionId ?? null,
-    });
-    return null;
-  }
-  return { orgId, subscriptionId };
-}
-
-function billingPurchaseCheckoutMetadata(
-  session: CheckoutSessionInput,
-): { readonly orgId: string; readonly subscriptionId: string } | null {
-  if (session.metadata?.purpose !== BILLING_PURCHASE_PURPOSE) {
+  if (session.metadata?.purpose !== purpose) {
     return null;
   }
   const orgId = session.metadata.orgId;
   const subscriptionId = session.metadata.subscriptionId;
   if (!orgId || !subscriptionId) {
-    L.warn("billing purchase checkout missing metadata", {
+    L.warn(`billing ${label} checkout missing metadata`, {
       sessionId: session.id,
       orgId: orgId ?? null,
       subscriptionId: subscriptionId ?? null,
@@ -1350,13 +1271,7 @@ function billingPurchaseCheckoutMetadata(
 function billingDowngradeTargetTier(
   value: string | undefined,
 ): BillingDowngradeCheckoutTargetTier | null {
-  if (value === "pro") {
-    return value;
-  }
-  if (value === "limited-free-1") {
-    return value;
-  }
-  return null;
+  return value === "pro" || value === "limited-free-1" ? value : null;
 }
 
 function billingDowngradeCheckoutMetadata(session: CheckoutSessionInput): {
@@ -1367,7 +1282,6 @@ function billingDowngradeCheckoutMetadata(session: CheckoutSessionInput): {
   if (session.metadata?.purpose !== BILLING_DOWNGRADE_PURPOSE) {
     return null;
   }
-
   const orgId = session.metadata.orgId;
   const subscriptionId = session.metadata.subscriptionId;
   const targetTier = billingDowngradeTargetTier(session.metadata.targetTier);
@@ -1531,9 +1445,17 @@ const handleBillingSetupCheckoutCompleted$ = command(
     session: CheckoutSessionInput,
     signal: AbortSignal,
   ): Promise<CheckoutCompletedOutcome | null> => {
-    const restore = billingRestoreCheckoutMetadata(session);
+    const restore = billingSetupCheckoutMetadata(
+      session,
+      BILLING_RESTORE_PURPOSE,
+      "restore",
+    );
     const downgrade = billingDowngradeCheckoutMetadata(session);
-    const purchase = billingPurchaseCheckoutMetadata(session);
+    const purchase = billingSetupCheckoutMetadata(
+      session,
+      BILLING_PURCHASE_PURPOSE,
+      "purchase",
+    );
     const metadata = restore ?? downgrade ?? purchase;
     if (!metadata) {
       return null;
@@ -1686,30 +1608,6 @@ async function clerkOrganizationExists(
   throw result.error;
 }
 
-function metadataPlanEntitlementRows(orgId: string) {
-  return orgTierSchema.options.map((tier) => {
-    const values = orgPlanEntitlementValues(
-      { orgId, tier, source: "org_metadata_migration" },
-      { stripeSubscriptionId: null, sourceMetadata: {} },
-    );
-    return sql`(${values.planKey}, ${values.planRank}::integer,
-      ${values.source}, ${values.status}, ${values.baseConcurrencyLimit}::integer,
-      ${values.canBuyConcurrency}::boolean, ${values.canBuyCredits}::boolean,
-      ${values.showUsagePack}::boolean, ${values.autoRechargeAllowed}::boolean,
-      ${values.restrictedBuiltInModels}::boolean,
-      ${values.workflowWebhookTriggerAllowed}::boolean,
-      ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
-      ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
-      ${values.stripePriceId},
-      ${sql.param(values.currentPeriodStart, orgPlanEntitlements.currentPeriodStart)}::timestamp,
-      ${sql.param(values.currentPeriodEnd, orgPlanEntitlements.currentPeriodEnd)}::timestamp,
-      ${sql.param(values.cancelAt, orgPlanEntitlements.cancelAt)}::timestamp,
-      ${sql.param(values.expiresAt, orgPlanEntitlements.expiresAt)}::timestamp,
-      ${sql.param(values.sourceMetadata, orgPlanEntitlements.sourceMetadata)}::jsonb,
-      ${sql.param(values.updatedAt, orgPlanEntitlements.updatedAt)}::timestamp)`;
-  });
-}
-
 const bindStripeCustomerFromMetadata$ = command(
   async (
     { get, set },
@@ -1781,26 +1679,14 @@ const bindStripeCustomerFromMetadata$ = command(
     );
     // Capture the canonical JS stamps before the parent round trip. Unknown
     // returned tiers have no values row; existing entitlements are never changed.
-    const entitlementRows = metadataPlanEntitlementRows(orgId);
-    const entitlement = db.$with("default_entitlement", {}).as(sql`
-    INSERT INTO ${orgPlanEntitlements} (
-      org_id, plan_key, plan_rank, source, status, base_concurrency_limit,
-      can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
-      restricted_built_in_models, workflow_webhook_trigger_allowed,
-      audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
-      stripe_subscription_id, stripe_price_id, current_period_start,
-      current_period_end, cancel_at, expires_at, source_metadata, updated_at
-    ) SELECT ${metadata.orgId}, entitlement_values.* FROM ${metadata}
-      JOIN (VALUES ${sql.join(entitlementRows, sql`, `)}) AS entitlement_values (
-        plan_key, plan_rank, source, status, base_concurrency_limit,
-        can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
-        restricted_built_in_models, workflow_webhook_trigger_allowed,
-        audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
-        stripe_subscription_id, stripe_price_id, current_period_start,
-        current_period_end, cancel_at, expires_at, source_metadata, updated_at
-      ) ON ${eq(metadata.tier, sql`entitlement_values.plan_key`)}
-    ON CONFLICT (org_id) DO NOTHING
-  `);
+    const entitlement = db.$with("default_entitlement", {}).as(
+      defaultOrgPlanEntitlementInsertSql({
+        orgId,
+        metadataFrom: sql`${metadata}`,
+        metadataOrgId: sql`${metadata.orgId}`,
+        metadataTier: sql`${metadata.tier}`,
+      }),
+    );
     const rows = await db
       .with(metadata, entitlement)
       .select({ orgId: metadata.orgId, tier: metadata.tier })
@@ -1830,38 +1716,27 @@ const invoicePaidOrgForCustomerOrMetadata$ = command(
     { get, set },
     args: { readonly customerId: string; readonly subscriptionId: string },
   ): Promise<InvoicePaidOrg | null> => {
-    const [org] = await get(db$)
-      .select({
-        orgId: orgMetadata.orgId,
-        lastProcessedInvoiceId: orgMetadata.lastProcessedInvoiceId,
-        stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-        subscriptionStatus: orgMetadata.subscriptionStatus,
-        tier: orgMetadata.tier,
-      })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.stripeCustomerId, args.customerId))
-      .limit(1);
+    const readOrg = async () => {
+      const [row] = await get(db$)
+        .select({
+          orgId: orgMetadata.orgId,
+          lastProcessedInvoiceId: orgMetadata.lastProcessedInvoiceId,
+          stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+          subscriptionStatus: orgMetadata.subscriptionStatus,
+          tier: orgMetadata.tier,
+        })
+        .from(orgMetadata)
+        .where(eq(orgMetadata.stripeCustomerId, args.customerId))
+        .limit(1);
+      return row ?? null;
+    };
 
+    const org = await readOrg();
     if (org) {
       return org;
     }
     const bound = await set(bindStripeCustomerFromMetadata$, args);
-    if (!bound) {
-      return null;
-    }
-    const [boundOrg] = await get(db$)
-      .select({
-        orgId: orgMetadata.orgId,
-        lastProcessedInvoiceId: orgMetadata.lastProcessedInvoiceId,
-        stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-        subscriptionStatus: orgMetadata.subscriptionStatus,
-        tier: orgMetadata.tier,
-      })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.stripeCustomerId, args.customerId))
-      .limit(1);
-
-    return boundOrg ?? null;
+    return bound ? await readOrg() : null;
   },
 );
 
@@ -2248,7 +2123,7 @@ const bindSubscriptionToCustomerOrg$ = command(
       .set({
         stripeSubscriptionId: args.subscription.id,
         subscriptionStatus: args.subscription.status,
-        cancelAtPeriodEnd: subscriptionWillCancel(args.subscription),
+        cancelAtPeriodEnd: stripeSubscriptionWillEnd(args.subscription),
         updatedAt: nowDate(),
       })
       .where(eq(orgMetadata.stripeCustomerId, args.customerId))
@@ -2500,7 +2375,7 @@ async function subscriptionInvoiceDetails(
   );
   const scheduledEndDate =
     (await subscriptionScheduledEnd(stripe, subscription)) ??
-    (subscriptionWillCancel(subscription) ? periodEndDate : null);
+    (stripeSubscriptionWillEnd(subscription) ? periodEndDate : null);
   return {
     subscription,
     tier,
@@ -2627,7 +2502,7 @@ const handleSubscriptionCreatedLegacy$ = command(
     { set },
     subscription: SubscriptionInput,
   ): Promise<readonly string[]> => {
-    const customerId = customerIdFromSubscription(subscription);
+    const customerId = stripeObjectId(subscription.customer);
     if (!customerId) {
       L.warn("customer.subscription.created without customer ID", {
         subscriptionId: subscription.id,
@@ -2984,65 +2859,37 @@ const publishConcurrencySubscription$ = command(
     // renewal and schedule can change independently. Read Stripe for every
     // projection and publish only against the database snapshot it started from.
     const state = await retrieveConcurrencySubscriptionState(subscription.id);
-    if (!state) {
-      const rows = await db
-        .update(orgConcurrencySubscriptions)
-        .set({
+    const updatedFields = state
+      ? {
+          stripePriceId: state.stripePriceId,
+          slots: state.slots,
+          subscriptionStatus: state.subscriptionStatus,
+          currentPeriodEnd: state.currentPeriodEnd,
+          cancelAtPeriodEnd:
+            state.cancelAtPeriodEnd ||
+            (existing.cancelAtPeriodEnd && state.hasSchedule),
+          ...(existing.scheduledSlots === state.slots
+            ? { scheduledSlots: null, scheduledChangeAt: null }
+            : {}),
+          updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
+        }
+      : {
           subscriptionStatus: "canceled",
           cancelAtPeriodEnd: false,
           scheduledSlots: null,
           scheduledChangeAt: null,
           currentPeriodEnd: nowDate(),
           updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
-        })
-        .where(
-          and(
-            eq(
-              orgConcurrencySubscriptions.stripeSubscriptionId,
-              subscription.id,
-            ),
-            eq(
-              orgConcurrencySubscriptions.updatedAt,
-              sql`${existing.updatedAtText}::timestamp`,
-            ),
-            sql`${orgConcurrencySubscriptions}.xmin::text = ${existing.rowVersion}`,
-          ),
-        )
-        .returning({ orgId: orgConcurrencySubscriptions.orgId });
-      if (rows.length === 0) {
-        throw new Error(
-          "Concurrency subscription changed during Stripe reconciliation",
-        );
-      }
-      return rows.map((row) => {
-        return row.orgId;
-      });
-    }
-
+        };
     const rows = await db
       .update(orgConcurrencySubscriptions)
-      .set({
-        stripePriceId: state.stripePriceId,
-        slots: state.slots,
-        subscriptionStatus: state.subscriptionStatus,
-        currentPeriodEnd: state.currentPeriodEnd,
-        cancelAtPeriodEnd:
-          state.cancelAtPeriodEnd ||
-          (existing.cancelAtPeriodEnd && state.hasSchedule),
-        ...(existing.scheduledSlots === state.slots
-          ? { scheduledSlots: null, scheduledChangeAt: null }
-          : {}),
-        updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
-      })
+      .set(updatedFields)
       .where(
-        and(
-          eq(orgConcurrencySubscriptions.stripeSubscriptionId, subscription.id),
-          eq(
-            orgConcurrencySubscriptions.updatedAt,
-            sql`${existing.updatedAtText}::timestamp`,
-          ),
-          sql`${orgConcurrencySubscriptions}.xmin::text = ${existing.rowVersion}`,
-        ),
+        concurrencySubscriptionRowVersionWhere({
+          stripeSubscriptionId: subscription.id,
+          updatedAtText: existing.updatedAtText,
+          rowVersion: existing.rowVersion,
+        }),
       )
       .returning({ orgId: orgConcurrencySubscriptions.orgId });
 
@@ -3067,14 +2914,14 @@ interface LegacyPlanPublication {
 function legacyPlanPublication(args: Omit<LegacyPlanPublication, "orgId">) {
   const { subscription, previousAttributes, scheduledEnd } = args;
   const willCancel =
-    subscriptionWillCancel(subscription) || scheduledEnd !== null;
+    stripeSubscriptionWillEnd(subscription) || scheduledEnd !== null;
   const pendingScheduleId = subscriptionScheduleId(subscription);
   const clearPendingChange = subscriptionPendingChangeCleared(
     subscription,
     previousAttributes,
     willCancel,
   );
-  const trialEnd = subscriptionTrialEnd(subscription);
+  const trialEnd = stripeTimestampDate(subscription.trial_end);
   const previousTrialEnd =
     typeof previousAttributes?.trial_end === "number"
       ? new Date(previousAttributes.trial_end * 1000)

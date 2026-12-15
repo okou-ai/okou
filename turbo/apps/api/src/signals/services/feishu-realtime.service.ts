@@ -1,5 +1,8 @@
+import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
+import { db$, writeDb$ } from "../external/db";
+import { publishUserSignal } from "../external/realtime";
 
 export function feishuOrgChangedAdminReadPlan(orgId: string) {
   return {
@@ -29,3 +32,32 @@ export function feishuOrgChangedUserIds(
   }
   return [...userIds];
 }
+
+export const publishFeishuOrgChanged$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly orgId: string;
+      readonly ownerUserId: string | null;
+      readonly additionalUserIds?: readonly string[];
+      readonly useWriteDb?: boolean;
+    },
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const plan = feishuOrgChangedAdminReadPlan(args.orgId);
+    const db = args.useWriteDb ? set(writeDb$) : get(db$);
+    const admins = await db
+      .select(plan.columns)
+      .from(orgMembersCache)
+      .where(plan.condition);
+    signal?.throwIfAborted();
+    const userIds = feishuOrgChangedUserIds(
+      admins,
+      args.ownerUserId,
+      args.additionalUserIds,
+    );
+    if (userIds.length > 0) {
+      await publishUserSignal(userIds, "feishu:changed");
+    }
+  },
+);

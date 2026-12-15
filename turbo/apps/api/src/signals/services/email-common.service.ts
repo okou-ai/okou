@@ -317,64 +317,49 @@ function buildProviderRequest(email: OutboundEmail): ProviderRequest {
       : {}),
   };
   if (
-    (email.template.template === "artifact-invitation" ||
-      email.template.template === "hosted-site-invitation") &&
-    email.template.props.canEdit
+    email.template.template === "artifact-invitation" ||
+    email.template.template === "hosted-site-invitation"
   ) {
-    const template =
-      email.template.template === "artifact-invitation"
-        ? artifactInvitationTemplate
-        : hostedSiteInvitationTemplate;
-    const link =
-      email.template.template === "artifact-invitation"
-        ? email.template.props.artifactUrl
-        : email.template.props.siteUrl;
-    const variables: Record<string, string> = {
-      INVITER_NAME: email.template.props.inviterName,
-      RECIPIENT_EMAIL: email.template.props.email,
-      ARTIFACT_URL: link,
-      SITE_URL: link,
-    };
-    const render = (body: string, escape: (value: string) => string) => {
-      return body
-        .replaceAll("invited you to view", "invited you to edit")
-        .replace(
-          /\{\{\{(INVITER_NAME|RECIPIENT_EMAIL|ARTIFACT_URL|SITE_URL)\}\}\}/gu,
-          (_, key: string) => {
-            return escape(variables[key]!);
-          },
-        );
-    };
-    return {
-      ...envelope,
-      html: render(template.html, escapeHtml),
-      text: render(template.text, (value) => {
-        return value;
-      }),
-    };
-  }
-  if (email.template.template === "artifact-invitation") {
-    return {
-      ...envelope,
-      template: {
-        id: artifactInvitationTemplate.alias,
-        variables: {
-          INVITER_NAME: escapeHtml(email.template.props.inviterName),
-          RECIPIENT_EMAIL: escapeHtml(email.template.props.email),
-          ARTIFACT_URL: email.template.props.artifactUrl,
-        },
-      },
-    };
-  }
-  if (email.template.template === "hosted-site-invitation") {
+    const isArtifact = email.template.template === "artifact-invitation";
+    const template = isArtifact
+      ? artifactInvitationTemplate
+      : hostedSiteInvitationTemplate;
+    const link = isArtifact
+      ? email.template.props.artifactUrl
+      : email.template.props.siteUrl;
+    if (email.template.props.canEdit) {
+      const variables: Record<string, string> = {
+        INVITER_NAME: email.template.props.inviterName,
+        RECIPIENT_EMAIL: email.template.props.email,
+        ARTIFACT_URL: link,
+        SITE_URL: link,
+      };
+      const render = (body: string, escape: (value: string) => string) => {
+        return body
+          .replaceAll("invited you to view", "invited you to edit")
+          .replace(
+            /\{\{\{(INVITER_NAME|RECIPIENT_EMAIL|ARTIFACT_URL|SITE_URL)\}\}\}/gu,
+            (_, key: string) => {
+              return escape(variables[key]!);
+            },
+          );
+      };
+      return {
+        ...envelope,
+        html: render(template.html, escapeHtml),
+        text: render(template.text, (value) => {
+          return value;
+        }),
+      };
+    }
     return {
       ...envelope,
       template: {
-        id: hostedSiteInvitationTemplate.alias,
+        id: template.alias,
         variables: {
           INVITER_NAME: escapeHtml(email.template.props.inviterName),
           RECIPIENT_EMAIL: escapeHtml(email.template.props.email),
-          SITE_URL: email.template.props.siteUrl,
+          ...(isArtifact ? { ARTIFACT_URL: link } : { SITE_URL: link }),
         },
       },
     };
@@ -449,42 +434,17 @@ function buildResendPayload(request: ProviderRequest) {
   };
 }
 
-async function sendProviderRequest(apiKey: string, email: OutboundEmail) {
-  const resend = new Resend(apiKey);
-  const payload = buildResendPayload(buildProviderRequest(email));
-  return await resend.emails.send(payload);
-}
-
-async function deliverViaResend(
-  apiKey: string,
-  email: OutboundEmail,
-  signal: AbortSignal,
-): Promise<SendEmailOutcome> {
-  const settled = await settle(sendProviderRequest(apiKey, email), signal);
-  if (!settled.ok) {
-    const errorMessage =
-      settled.error instanceof Error
-        ? settled.error.message
-        : String(settled.error);
-    log.error("Failed to send email via Resend", {
-      template: email.template.template,
-      error: settled.error,
-      errorMessage,
-    });
-    return { kind: "failed", error: errorMessage };
-  }
-  const data = settled.value?.data;
-  const error = settled.value?.error;
-  if (error || !data) {
-    const errorMessage = error?.message ?? "unknown";
-    log.error("Resend rejected email send", {
-      template: email.template.template,
-      errorName: error?.name ?? "unknown",
-      errorMessage,
-    });
-    return { kind: "failed", error: errorMessage };
-  }
-  return { kind: "sent", resendId: data.id };
+function failedEmailOutcome(
+  template: EmailTemplate["template"],
+  error: unknown,
+): SendEmailOutcome {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  log.error("Failed to send email via Resend", {
+    template,
+    error,
+    errorMessage,
+  });
+  return { kind: "failed", error: errorMessage };
 }
 
 const attemptSendEmail$ = command(
@@ -520,7 +480,22 @@ const attemptSendEmail$ = command(
       return { kind: "failed", error: message };
     }
 
-    return await deliverViaResend(apiKey, email, signal);
+    const sent = await new Resend(apiKey).emails.send(
+      buildResendPayload(buildProviderRequest(email)),
+    );
+    signal.throwIfAborted();
+    const data = sent?.data;
+    const error = sent?.error;
+    if (error || !data) {
+      const errorMessage = error?.message ?? "unknown";
+      log.error("Resend rejected email send", {
+        template: email.template.template,
+        errorName: error?.name ?? "unknown",
+        errorMessage,
+      });
+      return { kind: "failed", error: errorMessage };
+    }
+    return { kind: "sent", resendId: data.id };
   },
 );
 
@@ -535,19 +510,9 @@ export const sendEmail$ = command(
     signal: AbortSignal,
   ): Promise<SendEmailOutcome> => {
     const settled = await settle(set(attemptSendEmail$, email, signal), signal);
-    if (!settled.ok) {
-      const errorMessage =
-        settled.error instanceof Error
-          ? settled.error.message
-          : String(settled.error);
-      log.error("Failed to send email via Resend", {
-        template: email.template.template,
-        error: settled.error,
-        errorMessage,
-      });
-      return { kind: "failed", error: errorMessage };
-    }
-    return settled.value;
+    return settled.ok
+      ? settled.value
+      : failedEmailOutcome(email.template.template, settled.error);
   },
 );
 
@@ -584,14 +549,51 @@ export function verifyResendWebhook(
   return JSON.parse(payload);
 }
 
+function primaryClerkEmail(user: {
+  readonly primaryEmailAddressId: string | null;
+  readonly emailAddresses: readonly {
+    readonly id: string;
+    readonly emailAddress: string;
+  }[];
+}): string | undefined {
+  return (
+    user.emailAddresses.find((entry) => {
+      return entry.id === user.primaryEmailAddressId;
+    })?.emailAddress ?? user.emailAddresses[0]?.emailAddress
+  );
+}
+
+const upsertUserCache$ = command(
+  async (
+    { set },
+    args: {
+      readonly userId: string;
+      readonly email: string;
+      readonly firstName: string | null;
+      readonly lastName: string | null;
+      readonly imageUrl?: string | null;
+    },
+  ): Promise<void> => {
+    const fields = {
+      email: args.email,
+      name: [args.firstName, args.lastName].filter(Boolean).join(" ") || null,
+      imageUrl: args.imageUrl ?? null,
+      cachedAt: nowDate(),
+    };
+    await set(writeDb$)
+      .insert(userCache)
+      .values({ userId: args.userId, ...fields })
+      .onConflictDoUpdate({ target: userCache.userId, set: fields });
+  },
+);
+
 export const getUserEmail$ = command(
   async (
     { get, set },
     userId: string,
     signal: AbortSignal,
   ): Promise<string | null> => {
-    const db = get(db$);
-    const [cached] = await db
+    const [cached] = await get(db$)
       .select()
       .from(userCache)
       .where(eq(userCache.userId, userId))
@@ -603,36 +605,18 @@ export const getUserEmail$ = command(
 
     const user = await findClerkUser(get(clerk$), userId, signal);
     signal.throwIfAborted();
-    if (!user) {
-      return null;
-    }
-    const email =
-      user?.emailAddresses.find((entry) => {
-        return entry.id === user.primaryEmailAddressId;
-      })?.emailAddress ?? user?.emailAddresses[0]?.emailAddress;
-    if (!email) {
+    const email = user ? primaryClerkEmail(user) : undefined;
+    if (!user || !email) {
       return null;
     }
 
-    await set(writeDb$)
-      .insert(userCache)
-      .values({
-        userId,
-        email,
-        name: [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
-        imageUrl: user.imageUrl ?? null,
-        cachedAt: nowDate(),
-      })
-      .onConflictDoUpdate({
-        target: userCache.userId,
-        set: {
-          email,
-          name:
-            [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
-          imageUrl: user.imageUrl ?? null,
-          cachedAt: nowDate(),
-        },
-      });
+    await set(upsertUserCache$, {
+      userId,
+      email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      imageUrl: user.imageUrl,
+    });
     signal.throwIfAborted();
     return email;
   },
@@ -640,9 +624,7 @@ export const getUserEmail$ = command(
 
 export const getUserIdByEmail$ = command(
   async ({ get, set }, email: string): Promise<string | null> => {
-    const db = set(writeDb$);
-    const clerk = get(clerk$);
-    const [cached] = await db
+    const [cached] = await set(writeDb$)
       .select()
       .from(userCache)
       .where(eq(userCache.email, email))
@@ -651,39 +633,21 @@ export const getUserIdByEmail$ = command(
       return cached.userId;
     }
 
-    const usersResponse = await clerk.users.getUserList({
+    const usersResponse = await get(clerk$).users.getUserList({
       emailAddress: [email],
     });
     const user = usersResponse.data[0];
     if (!user) {
       return null;
     }
-    const resolvedEmail =
-      user.emailAddresses.find((entry) => {
-        return entry.id === user.primaryEmailAddressId;
-      })?.emailAddress ??
-      user.emailAddresses[0]?.emailAddress ??
-      email;
 
-    await db
-      .insert(userCache)
-      .values({
-        userId: user.id,
-        email: resolvedEmail,
-        name: [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
-        imageUrl: user.imageUrl ?? null,
-        cachedAt: nowDate(),
-      })
-      .onConflictDoUpdate({
-        target: userCache.userId,
-        set: {
-          email: resolvedEmail,
-          name:
-            [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
-          imageUrl: user.imageUrl ?? null,
-          cachedAt: nowDate(),
-        },
-      });
+    await set(upsertUserCache$, {
+      userId: user.id,
+      email: primaryClerkEmail(user) ?? email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      imageUrl: user.imageUrl,
+    });
     return user.id;
   },
 );

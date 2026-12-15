@@ -7,11 +7,13 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
+import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,6 +126,7 @@ internal fun ChatMessageAttachments(
                     },
                     start,
                     autoPlayInitial = tappedKind == ArtifactKind.Video,
+                    scopeTitleRes = R.string.artifact_scope_message_attachments,
                 ),
                 key,
             )
@@ -225,8 +228,9 @@ private fun Modifier.attachmentAction(
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
     val inputFocus = if (open != null) Modifier.focusProperties { canFocus = true } else Modifier
+    val resumed = rememberDestinationResumed()
     val restoration =
-        if (attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
+        if (resumed && attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) actions.restored()
             }
@@ -249,7 +253,6 @@ internal fun ChatAttachmentImage(
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val showLocal = localFile != null && !localFailed
     BoxWithConstraints(
         Modifier.clip(shape)
             .then(
@@ -264,25 +267,8 @@ internal fun ChatAttachmentImage(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (showLocal) {
-            val context = LocalContext.current
-            val model =
-                if (isVideo)
-                    remember(context, localFile) { localVideoFrameRequest(context, localFile) }
-                else localFile
-            AsyncImage(
-                model,
-                null,
-                Modifier.matchParentSize(),
-                contentScale = ContentScale.Fit,
-                onError = { localFailed = true },
-            )
-            if (isVideo) {
-                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-            }
-            return@BoxWithConstraints
-        }
-        val image =
+        val hasLocal = localFile != null && !localFailed
+        val remoteState =
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
@@ -291,14 +277,33 @@ internal fun ChatAttachmentImage(
                     remember(threadId, source, width) {
                         InlineImageRequest(threadId, source, width)
                     }
-                images.visibleImageState(request)?.bitmap
+                images.visibleImageState(request, fetch = !hasLocal)
             }
+        val unavailable = remoteState?.status == InlineImageStatus.Unavailable
+        val image = remoteState?.bitmap?.takeUnless { unavailable }
+        val showLocal = !unavailable && image == null && hasLocal
         if (image != null) {
             Image(
-                image.asImageBitmap(),
+                remember(image) { image.asImageBitmap() },
                 null,
-                Modifier.matchParentSize(),
+                Modifier.matchParentSize().testTag("chat_attachment_image_content"),
                 contentScale = ContentScale.Fit,
+            )
+            if (isVideo) {
+                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+            }
+        } else if (showLocal) {
+            val context = LocalContext.current
+            val model =
+                if (isVideo)
+                    remember(context, localFile) { localVideoFrameRequest(context, localFile) }
+                else localFile
+            AsyncImage(
+                model,
+                null,
+                Modifier.matchParentSize().testTag("chat_attachment_local_image"),
+                contentScale = ContentScale.Fit,
+                onError = { localFailed = true },
             )
             if (isVideo) {
                 VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
@@ -309,6 +314,7 @@ internal fun ChatAttachmentImage(
             Icon(
                 painterResource(R.drawable.ic_image),
                 null,
+                Modifier.testTag("chat_attachment_image_placeholder"),
                 tint = colors.onSurfaceVariant,
             )
         }

@@ -1,8 +1,9 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
 
+import { timingSafeBufferEqual } from "../../lib/signed-token";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
@@ -30,14 +31,14 @@ export type LinkOfficialTelegramUserResult =
       readonly userLink?: OfficialTelegramUserLink;
     };
 
-function normalizeTelegramUsername(
+export function normalizeTelegramUsername(
   telegramUsername: string | null | undefined,
 ): string | null {
   const value = telegramUsername?.trim().replace(/^@+/, "");
   return value || null;
 }
 
-function normalizeTelegramDisplayName(
+export function normalizeTelegramDisplayName(
   telegramDisplayName: string | null | undefined,
 ): string | null {
   const value = telegramDisplayName?.trim().replace(/\s+/g, " ");
@@ -58,15 +59,6 @@ export function formatTelegramUserDisplayName(user: {
   );
 }
 
-function timingSafeHexEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left, "hex");
-  const rightBuffer = Buffer.from(right, "hex");
-  if (leftBuffer.length !== rightBuffer.length) {
-    return false;
-  }
-  return timingSafeEqual(leftBuffer, rightBuffer);
-}
-
 export function verifyTelegramLogin(
   auth: TelegramAuthData,
   botToken: string,
@@ -77,11 +69,8 @@ export function verifyTelegramLogin(
   }
 
   const checkString = Object.entries(auth)
-    .filter(([key]) => {
-      return key !== "hash";
-    })
-    .filter(([, value]) => {
-      return value !== undefined;
+    .filter(([key, value]) => {
+      return key !== "hash" && value !== undefined;
     })
     .sort(([a], [b]) => {
       return a.localeCompare(b);
@@ -92,14 +81,12 @@ export function verifyTelegramLogin(
     .join("\n");
 
   const secretKey = createHash("sha256").update(botToken).digest();
-  const hmac = createHmac("sha256", secretKey)
-    .update(checkString)
-    .digest("hex");
+  const hmac = createHmac("sha256", secretKey).update(checkString).digest();
 
-  return timingSafeHexEqual(hmac, auth.hash);
+  return timingSafeBufferEqual(hmac, Buffer.from(auth.hash, "hex"));
 }
 
-function signConnectParams(args: {
+export function signTelegramConnectParams(args: {
   readonly installationId: string;
   readonly telegramUserId: string;
   readonly timestamp: number;
@@ -137,8 +124,10 @@ export function verifyConnectSignature(args: {
     return false;
   }
 
-  const expected = signConnectParams(args);
-  return timingSafeHexEqual(expected, args.signature);
+  return timingSafeBufferEqual(
+    Buffer.from(signTelegramConnectParams(args), "hex"),
+    Buffer.from(args.signature, "hex"),
+  );
 }
 
 async function publishTelegramUserChanged(userId: string): Promise<void> {
@@ -158,15 +147,24 @@ export const linkOfficialTelegramUser$ = command(
     signal: AbortSignal,
   ): Promise<LinkOfficialTelegramUserResult> => {
     const writeDb = set(writeDb$);
-    const [existingTelegramLink] = await writeDb
+    const existing = await writeDb
       .select()
       .from(telegramOfficialUserLinks)
       .where(
-        eq(telegramOfficialUserLinks.telegramUserId, params.telegramUserId),
+        or(
+          eq(telegramOfficialUserLinks.telegramUserId, params.telegramUserId),
+          and(
+            eq(telegramOfficialUserLinks.userId, params.userId),
+            eq(telegramOfficialUserLinks.orgId, params.orgId),
+          ),
+        ),
       )
-      .limit(1);
+      .limit(2);
     signal.throwIfAborted();
 
+    const existingTelegramLink = existing.find((row) => {
+      return row.telegramUserId === params.telegramUserId;
+    });
     if (existingTelegramLink) {
       if (
         existingTelegramLink.userId !== params.userId ||
@@ -201,42 +199,10 @@ export const linkOfficialTelegramUser$ = command(
       return { ok: true, userLink: updated ?? existingTelegramLink };
     }
 
-    const [existingUserOrgLink] = await writeDb
-      .select()
-      .from(telegramOfficialUserLinks)
-      .where(
-        and(
-          eq(telegramOfficialUserLinks.userId, params.userId),
-          eq(telegramOfficialUserLinks.orgId, params.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-
+    const existingUserOrgLink = existing.find((row) => {
+      return row.userId === params.userId && row.orgId === params.orgId;
+    });
     if (existingUserOrgLink) {
-      if (existingUserOrgLink.telegramUserId === params.telegramUserId) {
-        const [updated] = await writeDb
-          .update(telegramOfficialUserLinks)
-          .set({
-            telegramUsername:
-              params.telegramUsername === undefined
-                ? existingUserOrgLink.telegramUsername
-                : normalizeTelegramUsername(params.telegramUsername),
-            telegramDisplayName:
-              params.telegramDisplayName === undefined
-                ? existingUserOrgLink.telegramDisplayName
-                : normalizeTelegramDisplayName(params.telegramDisplayName),
-            updatedAt: nowDate(),
-          })
-          .where(eq(telegramOfficialUserLinks.id, existingUserOrgLink.id))
-          .returning();
-        signal.throwIfAborted();
-
-        await publishTelegramUserChanged(params.userId);
-        signal.throwIfAborted();
-        return { ok: true, userLink: updated ?? existingUserOrgLink };
-      }
-
       return {
         ok: false,
         reason: "org-linked",

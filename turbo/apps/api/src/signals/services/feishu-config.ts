@@ -118,7 +118,7 @@ export function feishuCallbackUrl(installationId: string): string {
 /**
  * The redirect URI for the OAuth branch that does not hand off to the frontend,
  * reached only when `callbackTarget` is absent. The Feishu console holds
- * `feishuOAuthAppCallbackUrl()` instead, so nothing outside this service pins
+ * `feishuAppCallbackUrl()` instead, so nothing outside this service pins
  * this path. It uses the neutral path declared by its contract.
  */
 export function feishuOAuthCallbackUrl(): string {
@@ -128,7 +128,7 @@ export function feishuOAuthCallbackUrl(): string {
   ).toString();
 }
 
-export function feishuOAuthAppCallbackUrl(
+export function feishuAppCallbackUrl(
   platform: FeishuPlatform = "feishu",
 ): string {
   return new URL(

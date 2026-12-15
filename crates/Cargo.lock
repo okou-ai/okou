@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ably-subscriber"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "base64 0.23.1",
  "cli-test-support",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.17.2"
+version = "1.19.1"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3815,7 +3815,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.269.12"
+version = "0.269.17"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3907,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.32.10"
+version = "0.32.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4044,7 +4044,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.28.10"
+version = "0.28.11"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4089,7 +4089,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.6"
+version = "0.37.7"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4197,7 +4197,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.33.19"
+version = "0.33.20"
 dependencies = [
  "api-contracts",
  "async-trait",

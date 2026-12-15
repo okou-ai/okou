@@ -239,27 +239,6 @@ const cancelSlackSessionRuns$ = command(
   },
 );
 
-const publishStoppedSlackSession$ = command(
-  async (
-    { set },
-    scope: SlackSessionStopScope,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    for (const route of scope.routes) {
-      await set(
-        publishChatThreadMessageCreated$,
-        {
-          userId: scope.userId,
-          orgId: scope.orgId,
-          threadId: route.chatThreadId,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-    }
-  },
-);
-
 const postSlackSessionStopNotice$ = command(
   async (
     { set },
@@ -400,20 +379,15 @@ export const stopSlackSession$ = command(
       stopped = inputsStopped || runsCancelled;
       if (stopped) {
         for (const route of scope.routes) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: scope.userId,
-                orgId: scope.orgId,
-                threadId: route.chatThreadId,
-              },
-              signal,
-            ),
-          );
+          const target = {
+            userId: scope.userId,
+            orgId: scope.orgId,
+            threadId: route.chatThreadId,
+          };
+          waitUntil(set(projectCommittedChatThreadSearch$, target, signal));
+          await set(publishChatThreadMessageCreated$, target, signal);
+          signal.throwIfAborted();
         }
-        await set(publishStoppedSlackSession$, scope, signal);
-        signal.throwIfAborted();
       }
     }
     const status = await set(

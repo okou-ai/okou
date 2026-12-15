@@ -393,7 +393,9 @@
     "src/signals/external/lark-official.ts",
     "src/lib/lark-official-app.ts",
     "src/lib/hosted-site-invitation-template.json",
-    "src/lib/artifact-invitation-template.json"
+    "src/lib/artifact-invitation-template.json",
+    "src/lib/bounded-expiring-map.ts",
+    "src/lib/signed-token.ts"
   ],
   "exclude": ["node_modules", "dist"],
   "references": [

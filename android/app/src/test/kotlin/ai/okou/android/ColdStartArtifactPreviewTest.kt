@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.state.rememberArtifactPageState
@@ -121,20 +122,8 @@ class ColdStartArtifactPreviewTest {
             instrumentation.setInTouchMode(false)
             try {
                 compose.activityRule.scenario.recreate()
-                val (warm, scoped) =
-                    compose.runOnIdle {
-                        val models =
-                            ViewModelProvider(
-                                compose.activity,
-                                viewModelFactory {
-                                    initializer {
-                                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                                    }
-                                },
-                            )
-                        models["warm", ArtifactCatalogModel::class.java] to
-                            models["scoped", ArtifactCatalogModel::class.java]
-                    }
+                val warm = artifactOwner(api, "warm")
+                val scoped = artifactOwner(api, "scoped")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
@@ -228,7 +217,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.image.id,
-                            searchArtifactIsImage = true,
+                            openingMode = ArtifactPreviewMode.Image,
                         )
                     }
                 }
@@ -269,20 +258,8 @@ class ColdStartArtifactPreviewTest {
             instrumentation.setInTouchMode(false)
             try {
                 compose.activityRule.scenario.recreate()
-                val (warm, scoped) =
-                    compose.runOnIdle {
-                        val models =
-                            ViewModelProvider(
-                                compose.activity,
-                                viewModelFactory {
-                                    initializer {
-                                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                                    }
-                                },
-                            )
-                        models["warm-video", ArtifactCatalogModel::class.java] to
-                            models["scoped-video", ArtifactCatalogModel::class.java]
-                    }
+                val warm = artifactOwner(api, "warm-video")
+                val scoped = artifactOwner(api, "scoped-video")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
@@ -384,7 +361,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.video.id,
-                            searchArtifactIsVideo = true,
+                            openingMode = ArtifactPreviewMode.Video,
                         )
                     }
                 }
@@ -435,6 +412,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.slides.id,
+                            openingMode = ArtifactPreviewMode.Presentation,
                         )
                     }
                 }
@@ -495,8 +473,7 @@ class ColdStartArtifactPreviewTest {
     private fun SearchArtifactPreviewHost(
         model: ArtifactCatalogModel?,
         searchArtifactId: String,
-        searchArtifactIsImage: Boolean = false,
-        searchArtifactIsVideo: Boolean = false,
+        openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
         onClose: () -> Unit = {},
         startupRecovery: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     ) {
@@ -511,8 +488,7 @@ class ColdStartArtifactPreviewTest {
             page = page,
             selectedId = searchArtifactId,
             fromAllSearch = true,
-            openingIsImage = searchArtifactIsImage,
-            openingIsVideo = searchArtifactIsVideo,
+            openingMode = openingMode,
             wide = false,
             saveLauncher = saveLauncher,
             threads = emptyList(),
@@ -522,12 +498,15 @@ class ColdStartArtifactPreviewTest {
         )
     }
 
-    private fun artifactOwner(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnIdle {
+    private fun artifactOwner(
+        api: ChatListApiFixture,
+        key: String = "scoped",
+    ): ArtifactCatalogModel = compose.runOnUiThread {
         ViewModelProvider(
             compose.activity,
             viewModelFactory {
                 initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
             },
-        )[ArtifactCatalogModel::class.java]
+        )[key, ArtifactCatalogModel::class.java]
     }
 }

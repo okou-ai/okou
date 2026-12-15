@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{
     BacklogWarnings, DEFAULT_REALTIME_HOST, EventLoopState, SessionState, TransportCloseTracker,
@@ -11,6 +11,11 @@ use crate::connection::{
 use crate::event_queue::{EventReceiver, event_queue};
 use crate::protocol::error_code;
 use crate::types::{Error, Event, SubscribeConfig};
+
+pub(crate) enum ChannelRequest {
+    Attach(String, mpsc::Sender<serde_json::Value>),
+    Detach(String),
+}
 
 /// Handle to a running subscription.
 ///
@@ -27,6 +32,7 @@ use crate::types::{Error, Event, SubscribeConfig};
 /// A depth of at least 64 events sustained for five seconds produces a warning, repeated at most
 /// once per minute without message payloads. Dropping below 64 starts a fresh duration window.
 pub struct Subscription {
+    requests: mpsc::UnboundedSender<ChannelRequest>,
     rx: EventReceiver,
     close_tx: Option<oneshot::Sender<CloseRequest>>,
     close_timeout: std::time::Duration,
@@ -67,6 +73,13 @@ impl CloseRequest {
 }
 
 impl Subscription {
+    /// Receive a short-lived, uniquely named channel on this connection. Its
+    /// messages never enter the primary control queue. Dropping the receiver
+    /// detaches it. The caller owns timeout and fallback on connection loss.
+    pub fn subscribe_transient(&self, name: String, sender: mpsc::Sender<serde_json::Value>) {
+        let _ = self.requests.send(ChannelRequest::Attach(name, sender));
+    }
+
     /// Receive the next event. Returns `None` if the background task has exited.
     pub async fn next(&mut self) -> Option<Event> {
         self.rx.recv().await
@@ -189,9 +202,13 @@ pub async fn subscribe(config: SubscribeConfig) -> Result<Subscription, Error> {
 
     let _ = event_tx.send(Event::Connected);
 
+    let (requests, channel_rx) = mpsc::unbounded_channel();
     // Spawn background event loop
     tokio::spawn(run_event_loop(
         EventLoopState {
+            requests: channel_rx,
+            request_tx: requests.downgrade(),
+            transient: Default::default(),
             transport: Some(transport),
             event_tx,
             session: SessionState::connected(conn_state),
@@ -214,6 +231,7 @@ pub async fn subscribe(config: SubscribeConfig) -> Result<Subscription, Error> {
     ));
 
     Ok(Subscription {
+        requests,
         rx: event_rx,
         close_tx: Some(close_tx),
         close_timeout,

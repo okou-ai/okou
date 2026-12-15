@@ -20,6 +20,7 @@ export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_SCREEN_CAPABILITY = "node.screen.v1";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
+export const NODE_TRICKLE_CAPABILITY = "node.webrtc.trickle.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
@@ -63,6 +64,10 @@ const nodeTunnelPipeGrantSchema = object({
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
   webRtcToken: string().min(1).optional(),
+  rtcChannels: object({
+    offer: string().min(1),
+    answer: string().min(1),
+  }).optional(),
   relayUrl: string().min(1),
 });
 
@@ -166,13 +171,19 @@ export const nodeTunnelContract = initContract().router({
   createTicket: {
     method: "POST",
     path: "/api/node-tunnel/tickets",
+    query: object({
+      wake: literal("resources").optional(),
+      rtcSession: uuid().optional(),
+    }),
     headers: authHeadersSchema,
     body: object({
       connectionId: uuid(),
       services: nodeTunnelServicesSchema,
     }).strict(),
     responses: {
-      200: nodeTunnelTicketSchema,
+      200: nodeTunnelTicketSchema.extend({
+        grant: nodeTunnelPipeGrantSchema.optional(),
+      }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -186,6 +197,7 @@ export const nodeTunnelContract = initContract().router({
   openTerminal: {
     method: "POST",
     path: "/api/node-tunnel/terminal",
+    query: object({ rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
@@ -202,25 +214,25 @@ export const nodeTunnelContract = initContract().router({
   openDesktop: {
     method: "POST",
     path: "/api/node-tunnel/desktop",
-    query: object({ screen: literal("native").optional() }),
+    query: object({ screen: literal("native"), rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
       200: object({
         authorization: nodeTunnelTicketSchema,
         grant: nodeTunnelPipeGrantSchema,
-        screen: literal("native").optional(),
+        screen: literal("native"),
         pairingKey: pipeTokenSchema,
       }),
       ...sandboxErrors,
       503: apiErrorSchema,
     },
-    summary:
-      "Pair a web session with an approved device's local screen sharing service",
+    summary: "Pair a web session with an authorized device's native desktop",
   },
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",
+    query: object({ rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({
       services: nodeTunnelServicesSchema.optional(),

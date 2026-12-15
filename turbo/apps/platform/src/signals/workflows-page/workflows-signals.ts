@@ -75,6 +75,7 @@ export const WORKFLOW_CREATION_FORMS = [
   "scheduled",
   "once",
   "gmail-new-message",
+  "gmail-label-applied",
   "github-pull-request",
   "github-workflow-job-completed",
   "github-pull-request-review-submitted",
@@ -92,10 +93,7 @@ export const WORKFLOW_CREATION_FORMS = [
 ] as const;
 
 export type WorkflowAutomationCreateDialog =
-  | (typeof WORKFLOW_CREATION_FORMS)[number]
-  | "gmail-label-applied"
-  | "webhook"
-  | null;
+  (typeof WORKFLOW_CREATION_FORMS)[number] | "webhook" | null;
 
 export type NotionPageContentUpdatedScopeMode = "page" | "database";
 type WorkflowAutomationCategoryKey =
@@ -135,48 +133,22 @@ export function isGoogleCalendarWorkflowAutomation(
   );
 }
 
-function workflowDetailTabFromRoute(route: RouteKey | null): WorkflowDetailTab {
-  switch (route) {
-    case "workflowDetail":
-    case "workflowDetailAutomations": {
-      return "automations";
-    }
-    case "workflowDetailVisualization": {
-      return "visualization";
-    }
-    case "workflowDetailInstructions": {
-      return "instructions";
-    }
-    case "workflowDetailInfo": {
-      return "info";
-    }
-    default: {
-      return "automations";
-    }
-  }
-}
+const WORKFLOW_DETAIL_TAB_ROUTES = {
+  automations: ROUTES.workflowDetailAutomations,
+  visualization: ROUTES.workflowDetailVisualization,
+  instructions: ROUTES.workflowDetailInstructions,
+  info: ROUTES.workflowDetailInfo,
+} as const satisfies Record<WorkflowDetailTab, (typeof ROUTES)[RouteKey]>;
 
-function workflowDetailRouteForTab(
-  tab: WorkflowDetailTab,
-):
-  | typeof ROUTES.workflowDetailAutomations
-  | typeof ROUTES.workflowDetailVisualization
-  | typeof ROUTES.workflowDetailInstructions
-  | typeof ROUTES.workflowDetailInfo {
-  switch (tab) {
-    case "automations": {
-      return ROUTES.workflowDetailAutomations;
-    }
-    case "visualization": {
-      return ROUTES.workflowDetailVisualization;
-    }
-    case "instructions": {
-      return ROUTES.workflowDetailInstructions;
-    }
-    case "info": {
-      return ROUTES.workflowDetailInfo;
-    }
-  }
+function workflowDetailTabFromRoute(route: RouteKey | null): WorkflowDetailTab {
+  const tabs: Readonly<Partial<Record<RouteKey, WorkflowDetailTab>>> = {
+    workflowDetail: "automations",
+    workflowDetailAutomations: "automations",
+    workflowDetailVisualization: "visualization",
+    workflowDetailInstructions: "instructions",
+    workflowDetailInfo: "info",
+  };
+  return (route ? tabs[route] : undefined) ?? "automations";
 }
 
 export type WorkflowCronFrequency =
@@ -236,17 +208,28 @@ const internalWorkflowActionDialog$ = state<WorkflowDetailActionDialog>(null);
 const internalWorkflowDemoteConfirmOpen$ = state<boolean>(false);
 const internalWorkflowFileDraft$ = state<WorkflowDetailFileDraft | null>(null);
 const internalWorkflowFileEditorRevision$ = state(0);
+export interface WorkflowAutomationFormDraft {
+  readonly githubPullRequestAction: GithubPullRequestAction;
+  readonly gmailMatchConditions: readonly GmailMatchCondition[];
+  readonly scheduleCronFields: WorkflowCronFields;
+  readonly notionPageContentUpdatedScope: NotionPageContentUpdatedScopeMode;
+}
+
+function defaultWorkflowAutomationFormDraft(): WorkflowAutomationFormDraft {
+  return {
+    githubPullRequestAction: "closed",
+    gmailMatchConditions: defaultGmailMatchConditions(),
+    scheduleCronFields: defaultWorkflowCronFields(),
+    notionPageContentUpdatedScope: "page",
+  };
+}
+
 const internalWorkflowAutomationEditor$ = state<{
   readonly automation: WorkflowAutomationSummary;
 } | null>(null);
-const internalEditingGoogleCalendarId$ = state("");
 const internalWorkflowMetadataPatch$ = state<WorkflowMetadataPatch | null>(
   null,
 );
-const internalCreateGithubPullRequestAction$ =
-  state<GithubPullRequestAction>("closed");
-const internalEditingGithubPullRequestAction$ =
-  state<GithubPullRequestAction | null>(null);
 const internalWorkflowAutomationCreateDialog$ = state<{
   readonly kind: Exclude<WorkflowAutomationCreateDialog, null>;
 } | null>(null);
@@ -261,20 +244,9 @@ const internalWorkflowWebhookUpgradeDialogSource$ =
   state<WorkflowWebhookUpgradeDialogSource | null>(null);
 const internalWorkflowAutomationPickerCategory$ =
   state<WorkflowAutomationCategoryKey>("schedule");
-const internalCreateNotionPageContentUpdatedScope$ =
-  state<NotionPageContentUpdatedScopeMode>("page");
 const internalRevealWebhookSecretAutomationId$ = state<string | null>(null);
-const internalCreateGmailMatchConditions$ = state<
-  readonly GmailMatchCondition[]
->(defaultGmailMatchConditions());
-const internalEditingGmailMatchConditions$ = state<
-  Readonly<Record<string, readonly GmailMatchCondition[]>>
->({});
-const internalCreateScheduleCronFields$ = state<WorkflowCronFields>(
-  defaultWorkflowCronFields(),
-);
-const internalEditingScheduleCronFields$ = state<WorkflowCronFields>(
-  defaultWorkflowCronFields(),
+const internalAutomationFormDraft$ = state<WorkflowAutomationFormDraft>(
+  defaultWorkflowAutomationFormDraft(),
 );
 export const workflowActionDialog$ = computed((get) => {
   return get(internalWorkflowActionDialog$);
@@ -343,61 +315,60 @@ export const workflowSearchQuery$ = computed((get) => {
 
 function nextSearchParams(
   current: URLSearchParams,
-  key: string,
-  value: string,
-  fallback: string,
+  updates: readonly (readonly [key: string, value: string, fallback: string])[],
 ): URLSearchParams {
   const params = new URLSearchParams(current);
-  if (value === fallback) {
-    params.delete(key);
-  } else {
-    params.set(key, value);
+  for (const [key, value, fallback] of updates) {
+    if (value === fallback) {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
   }
   return params;
 }
 
 export const setWorkflowFilter$ = command(
   ({ get, set }, value: WorkflowFilter) => {
-    const params = nextSearchParams(
-      get(searchParams$),
-      AUTOMATION_FILTER_PARAM,
-      get(workflowAutomationFilter$),
-      "all",
-    );
     set(
       replaceSearchParams$,
-      nextSearchParams(params, FILTER_PARAM, value, "all"),
+      nextSearchParams(get(searchParams$), [
+        [AUTOMATION_FILTER_PARAM, get(workflowAutomationFilter$), "all"],
+        [FILTER_PARAM, value, "all"],
+      ]),
     );
   },
 );
 
 export const setWorkflowAutomationFilter$ = command(
   ({ get, set }, value: WorkflowAutomationFilter) => {
-    const params = nextSearchParams(
-      get(searchParams$),
-      FILTER_PARAM,
-      get(workflowFilter$),
-      "all",
-    );
     set(
       replaceSearchParams$,
-      nextSearchParams(params, AUTOMATION_FILTER_PARAM, value, "all"),
+      nextSearchParams(get(searchParams$), [
+        [FILTER_PARAM, get(workflowFilter$), "all"],
+        [AUTOMATION_FILTER_PARAM, value, "all"],
+      ]),
     );
   },
 );
 
 export const clearWorkflowFilters$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(searchParams$));
-  params.delete(FILTER_PARAM);
-  params.delete(AUTOMATION_FILTER_PARAM);
-  set(replaceSearchParams$, params);
+  set(
+    replaceSearchParams$,
+    nextSearchParams(get(searchParams$), [
+      [FILTER_PARAM, "", ""],
+      [AUTOMATION_FILTER_PARAM, "", ""],
+    ]),
+  );
 });
 
 export const setWorkflowSortMode$ = command(
   ({ get, set }, value: WorkflowSortMode) => {
     set(
       replaceSearchParams$,
-      nextSearchParams(get(searchParams$), SORT_MODE_PARAM, value, "created"),
+      nextSearchParams(get(searchParams$), [
+        [SORT_MODE_PARAM, value, "created"],
+      ]),
     );
   },
 );
@@ -406,7 +377,7 @@ export const setWorkflowSearchQuery$ = command(
   ({ get, set }, value: string) => {
     set(
       replaceSearchParams$,
-      nextSearchParams(get(searchParams$), SEARCH_PARAM, value, ""),
+      nextSearchParams(get(searchParams$), [[SEARCH_PARAM, value, ""]]),
     );
   },
 );
@@ -467,20 +438,13 @@ export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(internalWorkflowDetailActiveTab$, "automations");
   set(internalSelectedFilePath$, null);
   set(internalWorkflowActionDialog$, null);
-
   set(internalWorkflowFileDraft$, null);
   set(internalWorkflowFileEditorRevision$, 0);
   set(internalWorkflowAutomationEditor$, null);
-  set(internalEditingGoogleCalendarId$, "");
   set(internalWorkflowMetadataPatch$, null);
   set(internalWorkflowAutomationCreateDialog$, null);
   set(internalCreatedWorkflowWebhookAutomation$, null);
-  set(internalCreateGithubPullRequestAction$, "closed");
-  set(internalEditingGithubPullRequestAction$, null);
-  set(internalCreateGmailMatchConditions$, defaultGmailMatchConditions());
-  set(internalEditingGmailMatchConditions$, {});
-  set(internalCreateScheduleCronFields$, defaultWorkflowCronFields());
-  set(internalEditingScheduleCronFields$, defaultWorkflowCronFields());
+  set(internalAutomationFormDraft$, defaultWorkflowAutomationFormDraft());
 });
 
 export const workflowDetailActiveTab$ = computed((get) => {
@@ -500,7 +464,7 @@ export const setWorkflowDetailActiveTab$ = command(
     }
     set(
       replacePathSilently$,
-      workflowDetailRouteForTab(tab),
+      WORKFLOW_DETAIL_TAB_ROUTES[tab],
       { workflowId },
       new URLSearchParams(),
     );
@@ -512,25 +476,21 @@ export const editingWorkflowAutomation$ = computed((get) => {
 });
 
 export const setEditingWorkflowAutomation$ = command(
-  ({ set }, automation: WorkflowAutomationSummary | null) => {
+  (
+    { set },
+    automation: WorkflowAutomationSummary | null,
+    draft?: Partial<WorkflowAutomationFormDraft>,
+  ) => {
     if (automation) {
-      set(internalEditingGithubPullRequestAction$, null);
-      set(internalEditingGmailMatchConditions$, {});
+      set(internalAutomationFormDraft$, {
+        ...defaultWorkflowAutomationFormDraft(),
+        ...draft,
+      });
     }
     set(
       internalWorkflowAutomationEditor$,
       automation === null ? null : { automation },
     );
-  },
-);
-
-export const editingGoogleCalendarId$ = computed((get) => {
-  return get(internalEditingGoogleCalendarId$);
-});
-
-export const setEditingGoogleCalendarId$ = command(
-  ({ set }, calendarId: string) => {
-    set(internalEditingGoogleCalendarId$, calendarId);
   },
 );
 
@@ -567,17 +527,8 @@ export const setWorkflowAutomationCreateDialog$ = command(
     if (dialog !== "webhook") {
       set(internalCreatedWorkflowWebhookAutomation$, null);
     }
-    if (dialog === "scheduled") {
-      set(internalCreateScheduleCronFields$, defaultWorkflowCronFields());
-    }
-    if (dialog === "github-pull-request") {
-      set(internalCreateGithubPullRequestAction$, "closed");
-    }
-    if (dialog === "gmail-new-message") {
-      set(internalCreateGmailMatchConditions$, defaultGmailMatchConditions());
-    }
-    if (dialog === "notion-page-content-updated") {
-      set(internalCreateNotionPageContentUpdatedScope$, "page");
+    if (dialog !== null) {
+      set(internalAutomationFormDraft$, defaultWorkflowAutomationFormDraft());
     }
   },
 );
@@ -623,81 +574,15 @@ export const setWorkflowAutomationPickerCategory$ = command(
   },
 );
 
-export const createNotionPageContentUpdatedScope$ = computed((get) => {
-  return get(internalCreateNotionPageContentUpdatedScope$);
+export const automationFormDraft$ = computed((get) => {
+  return get(internalAutomationFormDraft$);
 });
 
-export const setCreateNotionPageContentUpdatedScope$ = command(
-  ({ set }, scope: NotionPageContentUpdatedScopeMode) => {
-    set(internalCreateNotionPageContentUpdatedScope$, scope);
-  },
-);
-
-export const createGithubPullRequestAction$ = computed((get) => {
-  return get(internalCreateGithubPullRequestAction$);
-});
-
-export const setCreateGithubPullRequestAction$ = command(
-  ({ set }, action: GithubPullRequestAction) => {
-    set(internalCreateGithubPullRequestAction$, action);
-  },
-);
-
-export const editingGithubPullRequestAction$ = computed((get) => {
-  return get(internalEditingGithubPullRequestAction$);
-});
-
-export const setEditingGithubPullRequestAction$ = command(
-  ({ set }, action: GithubPullRequestAction) => {
-    set(internalEditingGithubPullRequestAction$, action);
-  },
-);
-
-export const createGmailMatchConditions$ = computed((get) => {
-  return get(internalCreateGmailMatchConditions$);
-});
-
-export const setCreateGmailMatchConditions$ = command(
-  ({ set }, conditions: readonly GmailMatchCondition[]) => {
-    set(internalCreateGmailMatchConditions$, conditions);
-  },
-);
-
-export const editingGmailMatchConditions$ = computed((get) => {
-  return get(internalEditingGmailMatchConditions$);
-});
-
-export const setEditingGmailMatchConditions$ = command(
-  (
-    { set },
-    input: {
-      readonly automationId: string;
-      readonly conditions: readonly GmailMatchCondition[];
-    },
-  ) => {
-    set(internalEditingGmailMatchConditions$, {
-      [input.automationId]: input.conditions,
+export const patchAutomationFormDraft$ = command(
+  ({ set }, patch: Partial<WorkflowAutomationFormDraft>) => {
+    set(internalAutomationFormDraft$, (current) => {
+      return { ...current, ...patch };
     });
-  },
-);
-
-export const createScheduleCronFields$ = computed((get) => {
-  return get(internalCreateScheduleCronFields$);
-});
-
-export const setCreateScheduleCronFields$ = command(
-  ({ set }, fields: WorkflowCronFields) => {
-    set(internalCreateScheduleCronFields$, fields);
-  },
-);
-
-export const editingScheduleCronFields$ = computed((get) => {
-  return get(internalEditingScheduleCronFields$);
-});
-
-export const setEditingScheduleCronFields$ = command(
-  ({ set }, fields: WorkflowCronFields) => {
-    set(internalEditingScheduleCronFields$, fields);
   },
 );
 
@@ -1024,70 +909,16 @@ export const revealWorkflowWebhookSecret$ = command(
   },
 );
 
-const updateWorkflowAutomation$ = command(
-  async (
-    { get, set },
-    input: { readonly automationId: string } & WorkflowAutomationUpdateRequest,
-    signal: AbortSignal,
-  ) => {
-    const { automationId, ...body } = input;
-    const client = get(apiClient$)(workflowAutomationsContract);
-    await accept(
-      client.update({
-        params: { id: automationId },
-        body,
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-      "eventConfig" in body &&
-        body.eventConfig.provider === "gmail" &&
-        body.eventConfig.event === "label_applied"
-        ? {
-            expectedErrors: { 400: [GMAIL_LABEL_NOT_FOUND_ERROR_CODE] },
-            showExpectedErrorToast: false,
-          }
-        : undefined,
-    );
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
-  },
-);
-
-const updateWorkflowGoogleCalendarAutomationEventConfig$ = command(
-  async (
-    { get, set },
-    input: {
-      readonly automationId: string;
-      readonly eventConfig: GoogleCalendarAutomationEventConfig;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleCalendarWorkflowAutomationSummary> => {
-    await set(updateWorkflowAutomation$, input, signal);
-    const detail = await get(currentWorkflowDetail$);
-    signal.throwIfAborted();
-    const automation = detail?.automations.find((candidate) => {
-      return candidate.id === input.automationId;
-    });
-    const eventMatches =
-      automation?.kind === "event" &&
-      ((automation.eventType === "google-calendar-event-created" &&
-        input.eventConfig.event === "event_created") ||
-        (automation.eventType === "google-calendar-event-updated" &&
-          input.eventConfig.event === "event_updated") ||
-        (automation.eventType === "google-calendar-event-cancelled" &&
-          input.eventConfig.event === "event_cancelled"));
-    if (
-      !automation ||
-      !isGoogleCalendarWorkflowAutomation(automation) ||
-      !eventMatches ||
-      automation.warning !== undefined
-    ) {
-      throw new Error("Google Calendar automation recovery did not complete");
-    }
-    return automation;
-  },
-);
+const GOOGLE_CALENDAR_EVENT_BY_TYPE: Readonly<
+  Record<
+    GoogleCalendarWorkflowAutomationSummary["eventType"],
+    GoogleCalendarAutomationEventConfig["event"]
+  >
+> = {
+  "google-calendar-event-created": "event_created",
+  "google-calendar-event-updated": "event_updated",
+  "google-calendar-event-cancelled": "event_cancelled",
+};
 
 export const saveWorkflowAutomation$ = command(
   async (
@@ -1096,22 +927,48 @@ export const saveWorkflowAutomation$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const editor = get(internalWorkflowAutomationEditor$);
-    if (
-      "eventConfig" in input &&
-      input.eventConfig.provider === "google-calendar"
-    ) {
-      await set(
-        updateWorkflowGoogleCalendarAutomationEventConfig$,
-        {
-          automationId: input.automationId,
-          eventConfig: input.eventConfig,
-        },
-        signal,
-      );
-    } else {
-      await set(updateWorkflowAutomation$, input, signal);
-    }
+    const { automationId, ...body } = input;
+    const client = get(apiClient$)(workflowAutomationsContract);
+    const isGmailLabel =
+      "eventConfig" in body &&
+      body.eventConfig.provider === "gmail" &&
+      body.eventConfig.event === "label_applied";
+    await accept(
+      client.update({
+        params: { id: automationId },
+        body,
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      isGmailLabel
+        ? {
+            expectedErrors: { 400: [GMAIL_LABEL_NOT_FOUND_ERROR_CODE] },
+            showExpectedErrorToast: false,
+          }
+        : undefined,
+    );
     signal.throwIfAborted();
+    set(reloadWorkflows$);
+    if (
+      "eventConfig" in body &&
+      body.eventConfig.provider === "google-calendar"
+    ) {
+      const detail = await get(currentWorkflowDetail$);
+      signal.throwIfAborted();
+      const automation = detail?.automations.find((candidate) => {
+        return candidate.id === automationId;
+      });
+      if (
+        !automation ||
+        !isGoogleCalendarWorkflowAutomation(automation) ||
+        GOOGLE_CALENDAR_EVENT_BY_TYPE[automation.eventType] !==
+          body.eventConfig.event ||
+        automation.warning !== undefined
+      ) {
+        throw new Error("Google Calendar automation recovery did not complete");
+      }
+    }
     if (editor && get(internalWorkflowAutomationEditor$) === editor) {
       set(setEditingWorkflowAutomation$, null);
     }

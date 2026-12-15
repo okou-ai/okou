@@ -171,6 +171,7 @@ internal fun ArtifactOverflowMenu(
     focus: FocusRequester = remember { FocusRequester() },
     previewItems: List<WorkspaceMenuItem> = emptyList(),
     iconColor: Color = Color.Unspecified,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -190,7 +191,11 @@ internal fun ArtifactOverflowMenu(
                 links?.refresh?.invoke()
                 expanded = true
             },
-            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+            modifier =
+                Modifier.focusRequester(focus).onFocusChanged {
+                    focused = it.isFocused
+                    onFocusChanged?.invoke(it.hasFocus)
+                },
         ) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),

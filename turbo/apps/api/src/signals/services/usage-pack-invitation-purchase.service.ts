@@ -1023,6 +1023,25 @@ const recordSuccessfulPayment$ = command(
   },
 );
 
+function claimableStatusWhere(
+  readyStatus: UsagePackInvitationPurchaseRow["status"],
+  inProgressStatus: UsagePackInvitationPurchaseRow["status"],
+  allowRecovery: boolean,
+) {
+  const staleBefore = new Date(nowDate().getTime() - RECONCILIATION_DELAY_MS);
+  return or(
+    eq(usagePackInvitationPurchases.status, readyStatus),
+    ...(allowRecovery
+      ? [
+          and(
+            eq(usagePackInvitationPurchases.status, inProgressStatus),
+            lte(usagePackInvitationPurchases.updatedAt, staleBefore),
+          ),
+        ]
+      : []),
+  );
+}
+
 const claimInvitationCreation$ = command(
   async (
     { set },
@@ -1032,7 +1051,6 @@ const claimInvitationCreation$ = command(
   ): Promise<UsagePackInvitationPurchaseRow | null> => {
     signal?.throwIfAborted();
     const db = set(writeDb$);
-    const staleBefore = new Date(nowDate().getTime() - RECONCILIATION_DELAY_MS);
     const [claimed] = await db
       .update(usagePackInvitationPurchases)
       .set({ status: "creating_invitation", updatedAt: nowDate() })
@@ -1041,19 +1059,10 @@ const claimInvitationCreation$ = command(
           eq(usagePackInvitationPurchases.id, purchaseId),
           isNull(usagePackInvitationPurchases.clerkInvitationId),
           isNull(usagePackInvitationPurchases.allocationId),
-          or(
-            eq(usagePackInvitationPurchases.status, "payment_succeeded"),
-            ...(allowRecovery
-              ? [
-                  and(
-                    eq(
-                      usagePackInvitationPurchases.status,
-                      "creating_invitation",
-                    ),
-                    lte(usagePackInvitationPurchases.updatedAt, staleBefore),
-                  ),
-                ]
-              : []),
+          claimableStatusWhere(
+            "payment_succeeded",
+            "creating_invitation",
+            allowRecovery,
           ),
         ),
       )
@@ -1266,6 +1275,30 @@ const refundUndeliveredInvitation$ = command(
   },
 );
 
+const acceptExistingMembershipForPurchase$ = command(
+  async (
+    { set },
+    purchase: UsagePackInvitationPurchaseRow,
+    membership: NonNullable<Awaited<ReturnType<typeof membershipForPurchase>>>,
+    signal: AbortSignal,
+  ) => {
+    return await set(
+      handleUsagePackInvitationAccepted$,
+      {
+        orgId: purchase.orgId,
+        ...(purchase.clerkInvitationId
+          ? { invitationId: purchase.clerkInvitationId }
+          : {}),
+        purchaseId: purchase.id,
+        userId: membership.userId,
+        acceptedAt: membership.createdAt,
+        normalizedEmail: membership.email,
+      },
+      signal,
+    );
+  },
+);
+
 const ensurePaidInvitationCreated$ = command(
   async (
     { get, set },
@@ -1285,35 +1318,29 @@ const ensurePaidInvitationCreated$ = command(
       return;
     }
     signal.throwIfAborted();
+    const releaseOnReadLimit = async (error: unknown) => {
+      await set(
+        releaseInvitationCreationClaimAfterReadLimit$,
+        purchase,
+        error,
+        signal,
+      );
+    };
     const readContext = createClerkReadContext();
     const membership = await onRejection(
       membershipForPurchase(clerk, purchase, readContext, signal),
-      async (error) => {
-        await set(
-          releaseInvitationCreationClaimAfterReadLimit$,
-          purchase,
-          error,
-          signal,
-        );
-      },
+      releaseOnReadLimit,
     );
     signal.throwIfAborted();
     if (membership) {
-      const accepted = await set(
-        handleUsagePackInvitationAccepted$,
-        {
-          orgId: purchase.orgId,
-          ...(purchase.clerkInvitationId
-            ? { invitationId: purchase.clerkInvitationId }
-            : {}),
-          purchaseId: purchase.id,
-          userId: membership.userId,
-          acceptedAt: membership.createdAt,
-          normalizedEmail: membership.email,
-        },
-        signal,
-      );
-      return accepted.getStartedTaskEventId;
+      return (
+        await set(
+          acceptExistingMembershipForPurchase$,
+          purchase,
+          membership,
+          signal,
+        )
+      ).getStartedTaskEventId;
     }
     const pending = await onRejection(
       loadBillingOrganizationPendingInvitations(
@@ -1322,14 +1349,7 @@ const ensurePaidInvitationCreated$ = command(
         readContext,
         signal,
       ),
-      async (error) => {
-        await set(
-          releaseInvitationCreationClaimAfterReadLimit$,
-          purchase,
-          error,
-          signal,
-        );
-      },
+      releaseOnReadLimit,
     );
     signal.throwIfAborted();
     const existing = pending.find((invitation) => {
@@ -1476,6 +1496,14 @@ const completeSuccessfulRefund$ = command(
   },
 );
 
+function refundingPurchaseWhere(purchase: UsagePackInvitationPurchaseRow) {
+  return and(
+    eq(usagePackInvitationPurchases.id, purchase.id),
+    eq(usagePackInvitationPurchases.status, "refunding"),
+    eq(usagePackInvitationPurchases.refundAttempt, purchase.refundAttempt),
+  );
+}
+
 const recordFailedRefund$ = command(
   async (
     { set },
@@ -1494,16 +1522,7 @@ const recordFailedRefund$ = command(
         failureReason: `stripe_refund_failed:${refundId}`,
         updatedAt: nowDate(),
       })
-      .where(
-        and(
-          eq(usagePackInvitationPurchases.id, purchase.id),
-          eq(usagePackInvitationPurchases.status, "refunding"),
-          eq(
-            usagePackInvitationPurchases.refundAttempt,
-            purchase.refundAttempt,
-          ),
-        ),
-      );
+      .where(refundingPurchaseWhere(purchase));
   },
 );
 
@@ -1530,16 +1549,7 @@ const applyStripeRefundState$ = command(
         stripeRefundId: refund.id,
         updatedAt: nowDate(),
       })
-      .where(
-        and(
-          eq(usagePackInvitationPurchases.id, purchase.id),
-          eq(usagePackInvitationPurchases.status, "refunding"),
-          eq(
-            usagePackInvitationPurchases.refundAttempt,
-            purchase.refundAttempt,
-          ),
-        ),
-      );
+      .where(refundingPurchaseWhere(purchase));
   },
 );
 
@@ -1565,9 +1575,6 @@ const refundPurchase$ = command(
       if (!identity) {
         return null;
       }
-      const staleBefore = new Date(
-        nowDate().getTime() - RECONCILIATION_DELAY_MS,
-      );
       const [claimed] = await db
         .update(usagePackInvitationPurchases)
         .set({ status: "refunding", updatedAt: nowDate() })
@@ -1581,17 +1588,7 @@ const refundPurchase$ = command(
             ),
             sql`EXISTS (${invitationMutationSubscriptionSql(purchaseId)})`,
             sql`NOT EXISTS (${conflictingUsagePackMutationSql({ subscriptionId: identity.subscriptionId, invitationPurchaseId: purchaseId })})`,
-            or(
-              eq(usagePackInvitationPurchases.status, "refund_pending"),
-              ...(allowRecovery
-                ? [
-                    and(
-                      eq(usagePackInvitationPurchases.status, "refunding"),
-                      lte(usagePackInvitationPurchases.updatedAt, staleBefore),
-                    ),
-                  ]
-                : []),
-            ),
+            claimableStatusWhere("refund_pending", "refunding", allowRecovery),
           ),
         )
         .returning();
@@ -1644,17 +1641,35 @@ const handleRecordedPayment$ = command(
   },
 );
 
+interface InvitationPaymentWebhookOutcome {
+  readonly handled: boolean;
+  readonly orgId: string | null;
+  readonly getStartedTaskEventId?: string;
+}
+
+const completeInvitationPaymentWebhook$ = command(
+  async (
+    { set },
+    payment: Parameters<(typeof recordSuccessfulPayment$)["write"]>[1],
+    signal: AbortSignal,
+  ): Promise<InvitationPaymentWebhookOutcome> => {
+    const purchase = await set(recordSuccessfulPayment$, payment, signal);
+    const getStartedTaskEventId = await set(
+      handleRecordedPayment$,
+      purchase,
+      signal,
+    );
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
+  },
+);
+
 export const handleUsagePackInvitationCheckoutPaid$ = command(
   async (
     { set },
     session: UsagePackInvitationCheckoutSessionInput,
     paidAt: Date,
     signal: AbortSignal,
-  ): Promise<{
-    readonly handled: boolean;
-    readonly orgId: string | null;
-    readonly getStartedTaskEventId?: string;
-  }> => {
+  ): Promise<InvitationPaymentWebhookOutcome> => {
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
       return { handled: false, orgId: null };
@@ -1675,8 +1690,8 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
     ) {
       throw new Error("Paid invitation Checkout Session is incomplete");
     }
-    const purchase = await set(
-      recordSuccessfulPayment$,
+    return await set(
+      completeInvitationPaymentWebhook$,
       {
         purchaseId,
         checkoutSessionId: session.id,
@@ -1688,12 +1703,6 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
       },
       signal,
     );
-    const getStartedTaskEventId = await set(
-      handleRecordedPayment$,
-      purchase,
-      signal,
-    );
-    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1703,11 +1712,7 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
     paymentIntent: StripePaymentIntent,
     paidAt: Date,
     signal: AbortSignal,
-  ): Promise<{
-    readonly handled: boolean;
-    readonly orgId: string | null;
-    readonly getStartedTaskEventId?: string;
-  }> => {
+  ): Promise<InvitationPaymentWebhookOutcome> => {
     const purchaseId = purchaseIdFromMetadata(paymentIntent.metadata);
     if (!purchaseId) {
       return { handled: false, orgId: null };
@@ -1719,8 +1724,8 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
     if (!customerId || paymentIntent.status !== "succeeded") {
       return { handled: true, orgId: null };
     }
-    const purchase = await set(
-      recordSuccessfulPayment$,
+    return await set(
+      completeInvitationPaymentWebhook$,
       {
         purchaseId,
         paymentIntentId: paymentIntent.id,
@@ -1731,32 +1736,15 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
       },
       signal,
     );
-    const getStartedTaskEventId = await set(
-      handleRecordedPayment$,
-      purchase,
-      signal,
-    );
-    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
-
-function paidInvoicePaymentIntent(invoice: StripeInvoice) {
-  return sharedPaidInvoicePaymentIntent(
-    invoice,
-    `Invitation invoice ${invoice.id} has an invalid payment`,
-  );
-}
 
 export const handleUsagePackInvitationInvoicePaid$ = command(
   async (
     { set },
     invoiceInput: Pick<StripeInvoice, "id" | "metadata">,
     signal: AbortSignal,
-  ): Promise<{
-    readonly handled: boolean;
-    readonly orgId: string | null;
-    readonly getStartedTaskEventId?: string;
-  }> => {
+  ): Promise<InvitationPaymentWebhookOutcome> => {
     const purchaseId = purchaseIdFromMetadata(invoiceInput.metadata);
     if (!purchaseId) {
       return { handled: false, orgId: null };
@@ -1772,7 +1760,10 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
       return { handled: true, orgId: null };
     }
     const customerId = stripeObjectId(invoice.customer);
-    const payment = paidInvoicePaymentIntent(invoice);
+    const payment = sharedPaidInvoicePaymentIntent(
+      invoice,
+      `Invitation invoice ${invoice.id} has an invalid payment`,
+    );
     if (!customerId || (!payment && invoice.amount_due !== 0)) {
       throw new Error("Paid invitation invoice is incomplete");
     }
@@ -1781,8 +1772,8 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
       typeof paidAtSeconds === "number" && Number.isSafeInteger(paidAtSeconds)
         ? new Date(paidAtSeconds * 1000)
         : nowDate();
-    const purchase = await set(
-      recordSuccessfulPayment$,
+    return await set(
+      completeInvitationPaymentWebhook$,
       {
         purchaseId,
         paymentIntentId: payment?.id ?? null,
@@ -1793,12 +1784,6 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
       },
       signal,
     );
-    const getStartedTaskEventId = await set(
-      handleRecordedPayment$,
-      purchase,
-      signal,
-    );
-    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -2063,31 +2048,57 @@ const createInvitationPurchaseInvoice$ = command(
   },
 );
 
+const failCheckoutPendingPurchase$ = command(
+  async (
+    { set },
+    args: {
+      readonly purchaseId: string;
+      readonly failureReason: string;
+      readonly checkoutSessionId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const db = set(writeDb$);
+    await db
+      .update(usagePackInvitationPurchases)
+      .set({
+        status: "failed",
+        failureReason: args.failureReason,
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(usagePackInvitationPurchases.id, args.purchaseId),
+          ...(args.checkoutSessionId
+            ? [
+                eq(
+                  usagePackInvitationPurchases.stripeCheckoutSessionId,
+                  args.checkoutSessionId,
+                ),
+              ]
+            : []),
+          eq(usagePackInvitationPurchases.status, "checkout_pending"),
+        ),
+      );
+    signal?.throwIfAborted();
+  },
+);
+
 const expireInvitationPurchasePreviewIfNeeded$ = command(
   async (
     { set },
     purchase: UsagePackInvitationPurchaseRow,
     signal?: AbortSignal,
   ): Promise<boolean> => {
-    const db = set(writeDb$);
     const expiresAt = purchase.stripeCheckoutExpiresAt;
     if (expiresAt && expiresAt > nowDate()) {
       return false;
     }
-    await db
-      .update(usagePackInvitationPurchases)
-      .set({
-        status: "failed",
-        failureReason: "preview_expired",
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(usagePackInvitationPurchases.id, purchase.id),
-          eq(usagePackInvitationPurchases.status, "checkout_pending"),
-        ),
-      );
-    signal?.throwIfAborted();
+    await set(
+      failCheckoutPendingPurchase$,
+      { purchaseId: purchase.id, failureReason: "preview_expired" },
+      signal,
+    );
     return true;
   },
 );
@@ -2345,26 +2356,19 @@ export const handleUsagePackInvitationCheckoutFailed$ = command(
     session: UsagePackInvitationCheckoutSessionInput,
     signal?: AbortSignal,
   ): Promise<boolean> => {
-    const db = set(writeDb$);
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
       return false;
     }
-    await db
-      .update(usagePackInvitationPurchases)
-      .set({
-        status: "failed",
+    await set(
+      failCheckoutPendingPurchase$,
+      {
+        purchaseId,
+        checkoutSessionId: session.id,
         failureReason: "checkout_failed_or_expired",
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(usagePackInvitationPurchases.id, purchaseId),
-          eq(usagePackInvitationPurchases.stripeCheckoutSessionId, session.id),
-          eq(usagePackInvitationPurchases.status, "checkout_pending"),
-        ),
-      );
-    signal?.throwIfAborted();
+      },
+      signal,
+    );
     return true;
   },
 );
@@ -2388,7 +2392,6 @@ const claimAcceptedPurchaseActivation$ = command(
         .where(eq(usagePackInvitationPurchases.id, purchaseId))
         .limit(1),
     );
-    const staleBefore = new Date(nowDate().getTime() - RECONCILIATION_DELAY_MS);
     // Once claimed, the caller completes activation before observing cancellation.
     return (
       (
@@ -2409,22 +2412,10 @@ const claimAcceptedPurchaseActivation$ = command(
               sql`NOT EXISTS (${conflictingUsagePackMutationSql({ subscriptionSql: sql`${identity.subscriptionId}`, invitationPurchaseId: purchaseId })})`,
               isNotNull(usagePackInvitationPurchases.acceptedUserId),
               isNotNull(usagePackInvitationPurchases.allocationId),
-              or(
-                eq(
-                  usagePackInvitationPurchases.status,
-                  "accepted_pending_activation",
-                ),
-                ...(allowRecovery
-                  ? [
-                      and(
-                        eq(usagePackInvitationPurchases.status, "activating"),
-                        lte(
-                          usagePackInvitationPurchases.updatedAt,
-                          staleBefore,
-                        ),
-                      ),
-                    ]
-                  : []),
+              claimableStatusWhere(
+                "accepted_pending_activation",
+                "activating",
+                allowRecovery,
               ),
             ),
           )
@@ -2879,17 +2870,9 @@ const revokeAndRefundPurchase$ = command(
     signal.throwIfAborted();
     if (membership) {
       const accepted = await set(
-        handleUsagePackInvitationAccepted$,
-        {
-          orgId: purchase.orgId,
-          ...(purchase.clerkInvitationId
-            ? { invitationId: purchase.clerkInvitationId }
-            : {}),
-          purchaseId: purchase.id,
-          userId: membership.userId,
-          acceptedAt: membership.createdAt,
-          normalizedEmail: membership.email,
-        },
+        acceptExistingMembershipForPurchase$,
+        purchase,
+        membership,
         signal,
       );
       const current = await set(loadPurchase$, purchase.id, signal);

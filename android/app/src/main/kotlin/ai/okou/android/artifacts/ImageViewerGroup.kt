@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import kotlinx.coroutines.launch
@@ -128,15 +132,21 @@ internal fun ImageViewerGroup(
                 val semantics =
                     if (active) Modifier
                     else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                Box(Modifier.fillMaxSize().then(semantics)) {
-                    content(
-                        index,
-                        zoom.takeIf { active },
-                        viewer.takeIf { active },
-                        pagingActions.takeIf { active }.orEmpty(),
-                        Modifier.fillMaxSize(),
-                        animationScale,
-                    )
+                val interactive = active && LocalDestinationInteractive.current
+                val maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+                ScopedEntryLifecycleOwner(maxLifecycle) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                        Box(Modifier.fillMaxSize().then(semantics)) {
+                            content(
+                                index,
+                                zoom.takeIf { active },
+                                viewer.takeIf { active },
+                                pagingActions.takeIf { active }.orEmpty(),
+                                Modifier.fillMaxSize(),
+                                animationScale,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -4,6 +4,10 @@
     <string name="chat_resources">對話資料</string>
     <string name="chat_resources_back">返回對話資料</string>
     <string name="artifact_title">成果</string>
+    <string name="artifact_scope_reply_content">回覆內容</string>
+    <string name="artifact_scope_message_attachments">訊息附件</string>
+    <string name="artifact_scope_unsent_images">待傳送圖片</string>
+    <string name="artifact_scope_document_media">文件媒體</string>
     <string name="artifact_search">搜尋成果</string>
     <string name="artifact_type_filter">按成果類型篩選</string>
     <string name="artifact_return_list">返回成果列表</string>

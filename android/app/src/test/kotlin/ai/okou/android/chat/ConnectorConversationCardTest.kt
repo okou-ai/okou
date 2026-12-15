@@ -227,7 +227,7 @@ class ConnectorConversationCardTest {
                 send = { error("No callback") },
                 invalidations = changes,
             ) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
             compose.onNodeWithText("Continue").assertDoesNotExist()
@@ -267,26 +267,70 @@ class ConnectorConversationCardTest {
                 "/connectors/_example/connect?threadId=$threadId",
                 "/connectors/custom:$connectorId/reconnect/$connectionId?threadId=$threadId",
             )
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column {
-                    for (url in links) {
-                        val block =
-                            classifyConversationActionUrl(url, ConversationActionContext(threadId))
-                                as ConversationActionBlock.Connector
-                        ConnectorConversationCard(
-                            block,
-                            "assistant-message",
-                            "focus",
-                            null,
-                            Modifier,
-                        )
+        MockWebServer().use { server ->
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val url = checkNotNull(request.requestUrl)
+                        return when (url.encodedPath) {
+                            "/api/custom-connectors" ->
+                                MockResponse()
+                                    .setHeader("Content-Type", "application/json")
+                                    .setBody(
+                                        """{"connectors":[{"id":"$connectorId","slug":"_example","displayName":"Example CRM","authMode":"manual","fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}]}]}""",
+                                    )
+                            "/api/connector-accounts/connections" ->
+                                MockResponse()
+                                    .setHeader("Content-Type", "application/json")
+                                    .setBody(
+                                        """{"connections":[],"nextCursor":null,"defaultConnection":null}""",
+                                    )
+                            "/api/connector-accounts/$connectionId" ->
+                                MockResponse()
+                                    .setHeader("Content-Type", "application/json")
+                                    .setBody(
+                                        """{"id":"$connectionId","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"manual","displayName":"CRM Account","isDefault":false,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"reconnect-required","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":["api_token"],"configuredFieldKeys":[]}""",
+                                    )
+                            else -> MockResponse().setResponseCode(404)
+                        }
                     }
                 }
+            server.start()
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
+                renderConversation(
+                    ConnectorService(api),
+                    send = { error("No callback") },
+                ) {
+                    Column {
+                        for (url in links) {
+                            val block =
+                                classifyConversationActionUrl(
+                                    url,
+                                    ConversationActionContext(threadId),
+                                )
+                                    as ConversationActionBlock.Connector
+                            ConnectorConversationCard(block, "assistant-message", Modifier)
+                        }
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Connect account") and hasClickAction(),
+                    5_000,
+                )
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Reauthorize") and hasClickAction(),
+                    5_000,
+                )
+                compose.onNodeWithText("CRM Account").assertIsDisplayed()
             }
         }
-        compose.onNodeWithText("Connect account").assertIsDisplayed()
-        compose.onNodeWithText("Reauthorize").assertIsDisplayed()
     }
 
     private fun renderBuiltinConnect(
@@ -380,7 +424,7 @@ class ConnectorConversationCardTest {
                 invalidations = changes,
                 history = history,
             ) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
 
             val continueButton = hasText("Continue") and hasClickAction()
@@ -448,7 +492,7 @@ class ConnectorConversationCardTest {
                     InputObservation(thread, event, null)
                 },
             ) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
 
             val continueButton = hasText("Continue") and hasClickAction()
@@ -705,7 +749,7 @@ class ConnectorConversationCardTest {
         val block = batch.copy(request = batch.request.copy(prompt = null))
         withPermissions(api) { service ->
             renderConversation(service, send = { error("No callback") }, invalidations = changes) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             val review = hasText("Review") and hasClickAction() and isEnabled()
             compose.waitUntilAtLeastOneExists(review, 5_000)
@@ -735,7 +779,7 @@ class ConnectorConversationCardTest {
         val block = batch.copy(request = batch.request.copy(prompt = null))
         withPermissions(api) { service ->
             renderConversation(service, send = { error("No callback") }, invalidations = changes) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 5_000)
             compose.onNodeWithText("Review").performClick()
@@ -782,7 +826,7 @@ class ConnectorConversationCardTest {
             )
         withPermissions(apiFixture) { service ->
             renderConversation(service, send = { error("No callback") }, invalidations = changes) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+                ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 10_000)
             compose.onNodeWithText("Review").performClick()
@@ -811,9 +855,14 @@ class ConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
-                verify(ConnectorService(api))
-            }
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use { verify(ConnectorService(api)) }
         }
     }
 
@@ -823,7 +872,7 @@ class ConnectorConversationCardTest {
         send: (SendRequestVariant1) -> AcceptedInput,
     ) {
         renderConversation(service, send) {
-            ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            ConnectorConversationCard(block, "assistant-message", Modifier)
         }
     }
 

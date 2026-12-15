@@ -452,6 +452,14 @@ class LicenseCatalog:
                 "Apache-2.0",
                 self.bundled / "Material-Symbols-LICENSE.txt",
             ),
+            (
+                "Lobe Icons",
+                "lobe-icons",
+                "@lobehub/icons-static-svg 1.107.0",
+                "https://github.com/lobehub/lobe-icons",
+                "MIT",
+                self.bundled / "Lobe-Icons-LICENSE.txt",
+            ),
         ):
             records.append(
                 Record(
