@@ -14,7 +14,6 @@ use tokio::time::{Instant, timeout};
 
 const AVC: u8 = 1;
 const HEVC: u8 = 2;
-const JPEG: u8 = 3;
 const KEY: u8 = 1;
 const DELTA: u8 = 2;
 const CURSOR: u8 = 3;
@@ -113,8 +112,8 @@ pub(super) async fn serve(
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
-    // Bits 3–4 select the capture ceiling. Older viewers leave both unset.
-    if flags > 0x1f {
+    // Bits 3–4 select the capture ceiling.
+    if flags > 0x1f || flags & (AVC | HEVC) == 0 {
         return Err(invalid());
     }
     let mut child = helper()?
@@ -143,7 +142,8 @@ pub(super) async fn serve(
     let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
     if !(1..=3840).contains(&size.0)
         || !(1..=2160).contains(&size.1)
-        || !(codec == JPEG || (matches!(codec, AVC | HEVC) && flags & codec != 0))
+        || !matches!(codec, AVC | HEVC)
+        || flags & codec == 0
     {
         return Err(invalid());
     }

@@ -652,6 +652,16 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       clipboardWrite: (): ClipboardRichWriteMock => {
         return mockClipboardWrite();
       },
+      videoDecoder: (codecs: readonly string[]): void => {
+        const descriptor = defineWindowProperty(globalThis, "VideoDecoder", {
+          isConfigSupported({ codec }: VideoDecoderConfig) {
+            return Promise.resolve({ supported: codecs.includes(codec) });
+          },
+        });
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(globalThis, "VideoDecoder", descriptor);
+        });
+      },
       dedicatedWorker: (
         respond: Parameters<typeof mockDedicatedWorker>[0],
       ): void => {

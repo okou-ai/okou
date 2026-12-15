@@ -51,6 +51,9 @@ export async function desktopCapabilities(direct: boolean) {
     supported("avc1.42e02a"),
     supported("hvc1.1.6.L153.B0"),
   ]);
+  if (!avc && !hevc) {
+    throw new Error("Desktop requires an H.264 or HEVC decoder");
+  }
   const track =
     direct &&
     Processor &&
@@ -211,9 +214,9 @@ export async function desktopVideo(
   flags: number,
   codec: number,
   signal: AbortSignal,
-  { stop, feedback }: { stop: () => void; feedback: Feedback | undefined },
+  { stop, feedback }: { stop: () => void; feedback: Feedback },
 ) {
-  if (!(flags & TRACK) || codec === 3) {
+  if (!(flags & TRACK)) {
     await channel.write(new Uint8Array(4));
     return undefined;
   }
@@ -276,7 +279,7 @@ export async function desktopVideo(
               last?.totalDecodeTime,
               last?.framesDecoded,
             );
-            if (feedback && entry && last && !signal.aborted) {
+            if (entry && last && !signal.aborted) {
               reportFeedback(feedback, entry, last, bufferMs, decodeMs);
             }
             previous = entry;

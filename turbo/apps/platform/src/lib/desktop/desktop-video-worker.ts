@@ -1,7 +1,6 @@
 // A single renderer for the received video track and in-tunnel access units.
 // Frames are replaceable only *after* decoding. Dropping a delta before then
 // would corrupt the desktop until the next key frame.
-type Picture = VideoFrame | ImageBitmap;
 type Request =
   | {
       surface: OffscreenCanvas;
@@ -65,9 +64,9 @@ function renderer(surface: OffscreenCanvas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, surface.width, surface.height);
   surface.addEventListener("webglcontextlost", fail);
-  let latest: Picture | undefined;
+  let latest: VideoFrame | undefined;
   let first = true;
-  return (picture: Picture) => {
+  return (picture: VideoFrame) => {
     const previous = latest;
     latest = picture;
     if (previous) {
@@ -107,7 +106,7 @@ function fail() {
 
 async function readTrack(
   stream: ReadableStream<VideoFrame>,
-  draw: (frame: Picture) => void,
+  draw: (frame: VideoFrame) => void,
 ) {
   const reader = stream.getReader();
   for (;;) {
@@ -120,8 +119,7 @@ async function readTrack(
 }
 
 function listen() {
-  let decode:
-    ((bytes: ArrayBuffer, key: boolean) => void | Promise<void>) | undefined;
+  let decode: ((bytes: ArrayBuffer, key: boolean) => void) | undefined;
 
   async function start({
     surface,
@@ -134,28 +132,9 @@ function listen() {
       fail();
       return;
     }
-    function output(frame: Picture) {
+    function output(frame: VideoFrame) {
       draw(frame);
       scope.postMessage("ack");
-    }
-    if (codec === 3) {
-      // Linux desktops with only the GStreamer JPEG plugin.
-      let sequence = 0;
-      let latest = 0;
-      decode = async (bytes) => {
-        const id = ++sequence;
-        const picture = await createImageBitmap(
-          new Blob([bytes], { type: "image/jpeg" }),
-        );
-        if (id < latest) {
-          picture.close();
-          scope.postMessage("ack");
-          return;
-        }
-        latest = id;
-        output(picture);
-      };
-      return;
     }
     const decoder = new VideoDecoder({ output, error: fail });
     decoder.configure({
@@ -179,7 +158,7 @@ function listen() {
     if ("surface" in data) {
       await start(data);
     } else {
-      await decode?.(data.data, data.key);
+      decode?.(data.data, data.key);
     }
   });
 }

@@ -346,19 +346,18 @@ first. The v2 key purpose requires both endpoints to update together.
 ### Native video
 
 After pairing the node sends ASCII `OKS2`. The browser sends a capability
-byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). The tunnel `welcome`
-may include a `screenFeatures` array of strings. Treat absent features as
-unsupported and ignore unknown names. Only when `resolution` is present
-may the browser set bits 3–4.
-Their unsigned value selects a capture ceiling: 0 preserves the original
-automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
+byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). At least one video
+codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
+the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Keep bits 5–7 zero. Changing the ceiling
 requires a fresh paired session.
 
 The node replies with
-big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC, 3 JPEG) and u8
-local cursor support. The Mac prefers HEVC when both ends support it.
+big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
+cursor support. Select only an offered codec. The Mac prefers HEVC over
+AVC and Linux requires AVC. Close the session if no common codec is
+available.
 A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence
 depends on display changes, refresh rate and encoder capacity.
 
@@ -374,8 +373,8 @@ There is no live transport switching or replay of input.
 
 Inside the channel, each downstream packet has a u8 kind, big-endian u32
 length and payload. Kind 0 probes unloaded latency, 1 carries a key frame
-and 2 carries a delta frame (Annex B access unit or independent JPEG,
-16 MiB maximum). The track replaces only the video packets. Kind 3 carries
+and 2 carries a delta frame (Annex B access units, 16 MiB maximum).
+The track replaces only the video packets. Kind 3 carries
 a PNG cursor with two leading u8 hotspot coordinates, or a single zero
 for the default cursor. Observers see the cursor in the captured image.
 
@@ -386,9 +385,11 @@ outstanding in-stream frames to six and adjusts bitrate using excess delay
 above the best observed round trip. Raw frames may be replaced before
 encoding and decoded pictures before paint. Never drop encoded references.
 
-Two optional upstream commands share the existing ordered screen stream.
+The tunnel `welcome` advertises `resolution`, `rtpFeedback` and `clipboard`
+in `screenFeatures` for screen sessions. These are baseline capabilities.
+The browser uses `pixelScroll` to select the host's wheel input format.
 
-- With `rtpFeedback` and an established video track, command 4 reports
+- With an established video track, command 4 reports
   four big-endian u16 values every 500 ms of activity. They carry interval
   packet loss in parts per thousand, RTP jitter in ms, and mean jitter
   buffer and decode times in ms per picture. Use 65535 for unavailable
@@ -396,8 +397,8 @@ Two optional upstream commands share the existing ordered screen stream.
   to use command 0 for flow control.
 - With `pixelScroll`, command 5 carries big-endian u16 x and y in frame
   pixels and signed big-endian i16 horizontal and vertical scroll distances
-  in CSS pixels. Positive values scroll right and down. Keep the legacy
-  command 3 wheel bits for hosts without this feature.
+  in CSS pixels. Positive values scroll right and down. Linux uses the wheel
+  button bits of command 3 for discrete scrolling.
 
 Only coalesce adjacent unsent moves with unchanged buttons or adjacent
 unsent pixel scrolls. Keep the newest position and sum both scroll axes.
@@ -410,7 +411,7 @@ closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
 ### Paired clipboard
 
-A host advertising `clipboard` accepts a second `svc:screen` stream on
+The host accepts a second `svc:screen` stream on
 the same browser tunnel after screen pairing. The browser opens it only
 while controlling the desktop. Repeat the pairing proof with the same
 secret, fresh ephemeral keys and HKDF label `okou-clipboard-v1`. Keep

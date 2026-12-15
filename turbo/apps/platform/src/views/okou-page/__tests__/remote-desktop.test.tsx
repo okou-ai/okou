@@ -101,10 +101,10 @@ async function openScreen(
   }
   // Exercise both split headers and multiple packets per record.
   await send(Buffer.of(0, 8, 0));
-  await send(Buffer.of(8, 3, Number(Boolean(feedback))));
+  await send(Buffer.of(8, 1, Number(Boolean(feedback))));
   await receive();
   if (feedback) {
-    await send(Buffer.of(0, 0, 0, 0, 0, 1, 0, 0, 0, 4, 255, 216, 255, 217));
+    await send(Buffer.of(0, 0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 1, 101));
     for (;;) {
       const message = await receive();
       if (!message) {
@@ -114,7 +114,7 @@ async function openScreen(
     }
   }
   return async () => {
-    await send(Buffer.of(1, 0, 0, 0, 4, 255, 216, 255, 217));
+    await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
     // The peer can advance its frame window after the browser confirms decode.
     await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
   };
@@ -177,6 +177,7 @@ function arrangeDesktop(
   screenFeatures?: string[],
 ) {
   if (!terminal) {
+    context.mocks.browser.videoDecoder(["avc1.42e02a"]);
     context.mocks.browser.dedicatedWorker((message, emit) => {
       if (
         message &&
@@ -305,13 +306,9 @@ test("a paired desktop acknowledges frames and takes keyboard focus only on expl
 test("changing the capture limit pairs a new desktop without taking control", async () => {
   const requests: number[] = [];
   context.mocks.browser.secureContext();
-  arrangeDesktop(
-    undefined,
-    (stream) => {
-      return openScreen(stream, undefined, requests);
-    },
-    ["resolution"],
-  );
+  arrangeDesktop(undefined, (stream) => {
+    return openScreen(stream, undefined, requests);
+  });
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -467,7 +464,7 @@ test("pixel scrolling preserves fractional motion, signed distances and order", 
   });
 });
 
-test("legacy hosts receive discrete wheel press and release", async () => {
+test("Linux receives discrete wheel press and release", async () => {
   const { display, feedback } = await inputPeer([]);
   scrollAt(display, { deltaY: 3, clientX: 2, clientY: 6 });
   await waitFor(() => {
@@ -476,6 +473,25 @@ test("legacy hosts receive discrete wheel press and release", async () => {
       Buffer.of(3, 0, 0, 2, 0, 6),
     ]);
   });
+});
+
+test("a host selecting an unoffered codec leaves the desktop disconnected", async () => {
+  context.mocks.browser.secureContext();
+  arrangeDesktop(undefined, async (stream) => {
+    const { receive, send } = await pairStream(stream, "okou-screen-v2");
+    await send(Buffer.from("OKS2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+    await send(Buffer.of(0, 8, 0, 8, 2, 0));
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
+  await expect(
+    findFastControl("button", "Reconnect", desktop),
+  ).resolves.toBeInTheDocument();
 });
 
 test("a failed native session offers reconnection", async () => {
@@ -516,7 +532,6 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   expect(control).toHaveAttribute("aria-pressed", "true");
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
-  expect(screen.queryByLabelText("Capture resolution")).toBeNull();
   const stats = screen.getByLabelText("Connection stats");
   click(stats);
   const panel = within(
@@ -527,7 +542,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   elapsed = 1000;
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
-  expect(panel.getByText("8 × 8 · JPEG")).toBeInTheDocument();
+  expect(panel.getByText("8 × 8 · H.264")).toBeInTheDocument();
   expect(panel.getByText("Relay")).toBeInTheDocument();
   expect(panel.getByText("72 bps")).toBeInTheDocument();
   expect(panel.getByText("19 B")).toBeInTheDocument();
@@ -798,24 +813,20 @@ async function desktopWithClipboard(onReopen?: (peer: ClipboardPeer) => void) {
   const side = context.mocks.deferred<ClipboardPeer>();
   const inputs: Buffer[] = [];
   let primary = true;
-  arrangeDesktop(
-    undefined,
-    async (stream) => {
-      if (primary) {
-        primary = false;
-        return openScreen(stream, inputs);
-      }
-      const peer = await pairStream(stream, "okou-clipboard-v1");
-      await peer.send(clipPacket(9));
-      if (side.settled()) {
-        onReopen?.(peer);
-      } else {
-        side.resolve(peer);
-      }
-      return undefined;
-    },
-    ["clipboard"],
-  );
+  arrangeDesktop(undefined, async (stream) => {
+    if (primary) {
+      primary = false;
+      return openScreen(stream, inputs);
+    }
+    const peer = await pairStream(stream, "okou-clipboard-v1");
+    await peer.send(clipPacket(9));
+    if (side.settled()) {
+      onReopen?.(peer);
+    } else {
+      side.resolve(peer);
+    }
+    return undefined;
+  });
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -830,13 +841,9 @@ async function desktopWithClipboard(onReopen?: (peer: ClipboardPeer) => void) {
 test("disabling clipboard sharing preserves the native paste shortcut on capable desktops", async () => {
   context.mocks.browser.secureContext();
   const inputs: Buffer[] = [];
-  arrangeDesktop(
-    undefined,
-    (stream) => {
-      return openScreen(stream, inputs);
-    },
-    ["clipboard"],
-  );
+  arrangeDesktop(undefined, (stream) => {
+    return openScreen(stream, inputs);
+  });
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,

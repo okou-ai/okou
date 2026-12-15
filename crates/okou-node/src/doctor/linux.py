@@ -46,7 +46,7 @@ except (ImportError, ValueError):
     sys.exit(0)
 
 Gst.init(None)
-plugins = ["queue", "videoconvert", "videoscale", "appsink", "jpegenc",
+plugins = ["queue", "videoconvert", "videoscale", "appsink",
            "pipewiresrc" if wayland else "ximagesrc"]
 missing = [name for name in plugins if not Gst.ElementFactory.find(name)]
 if missing:
@@ -55,7 +55,7 @@ if missing:
         packages += " gstreamer1.0-pipewire"
     print(f"Missing {', '.join(missing)} (Ubuntu: sudo apt install {packages}).")
 if not any(Gst.ElementFactory.find(name) for name in ("x264enc", "openh264enc")):
-    print("INFO No H.264 encoder. JPEG will be used if available.")
+    print("Missing x264enc or openh264enc (Ubuntu: sudo apt install gstreamer1.0-plugins-ugly).")
 
 
 def interfaces(name, path):

@@ -47,10 +47,10 @@ On GNOME Wayland, install
 Approve the system prompt on the host and select one monitor with keyboard
 and pointer access. A compositor without a RemoteDesktop portal cannot
 provide this session. Headless hosts still need a graphical session.
-H.264 viewers use the system x264enc plugin when available. As an alternative
-to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
-`openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
-support. The node only spawns the helper for an authenticated session.
+Linux requires H.264 support in the viewer and either `x264enc` or
+`openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
+For OpenH264, use a distribution build of `gstreamer1.0-plugins-bad` with
+`openh264enc`. The node only spawns the helper for an authenticated session.
 
 ### Optional X11 login screen on a dedicated Ubuntu workstation
 
