@@ -251,6 +251,10 @@ function reconcileRunWorkSection(
   const candidate: RunWorkSection = {
     ...next,
     hiddenEvents: reuseItems(previous?.hiddenEvents, hiddenEvents),
+    remainingActionCards: reuseItems(
+      previous?.remainingActionCards,
+      next.remainingActionCards,
+    ),
     remainingArtifactCards: reuseItems(
       previous?.remainingArtifactCards,
       remainingArtifactCards,

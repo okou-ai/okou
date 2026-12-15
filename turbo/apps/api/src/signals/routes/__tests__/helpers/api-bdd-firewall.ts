@@ -116,14 +116,6 @@ export function createFirewallApi(context: TestContext) {
       );
     },
 
-    mockCodexTokenRefresh(handler: () => Response | Promise<Response>): void {
-      server.use(
-        http.post("https://auth.openai.com/oauth/token", () => {
-          return handler();
-        }),
-      );
-    },
-
     oauthTokenResponse(args: {
       accessToken: string;
       refreshToken?: string;

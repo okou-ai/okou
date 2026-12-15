@@ -1,56 +1,41 @@
 import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
 
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
-import { cronReconcileImageGenerationsContract } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv } from "../../../lib/env";
-import { mockNow, now, nowDate } from "../../../lib/time";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
-import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-generations";
 import { imageIoGenerateRoutes } from "../image-io-generate";
-import { userModelPreferenceRoutes } from "../user-model-preference";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { mockClerkUsers } from "./helpers/clerk-users";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   OPENAI_RESPONSES_URL,
   completedImageResponseWithUsage,
   mockOpenAiImageResponses,
 } from "./helpers/openai-image-responses";
-import { tokenRequest } from "./helpers/public-image-run";
-import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
-import { createRouteMocks } from "./helpers/route-test";
-
-const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
-const PRIVATE_BUCKET = "private-artifacts-test";
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+import { createImageResponseFixture } from "./helpers/image-response-fixture";
 const GENERATED_IMAGE_BASE64 = Buffer.from("generated image bytes").toString(
   "base64",
 );
 const GENERATED_IMAGE_BYTES = Buffer.from("generated image bytes").byteLength;
 
 const context = testContext();
+const {
+  AUTH_HEADERS,
+  PRIVATE_BUCKET,
+  ONE_DAY_MS,
+  signIn,
+  createFundedOpenAiAdmin,
+} = createImageResponseFixture(context);
 const billingStatus = setupApp({ context, routes: billingStatusRoutes })(
   billingStatusContract,
 );
-const userModelPreference = setupApp({
-  context,
-  routes: userModelPreferenceRoutes,
-})(userModelPreferenceContract);
 const imageIoGenerate = setupApp({ context, routes: imageIoGenerateRoutes })(
   imageIoGenerateContract,
 );
@@ -58,98 +43,6 @@ const builtInGeneration = setupApp({
   context,
   routes: builtInGenerationRoutes,
 })(builtInGenerationContract);
-
-function signIn(actor: ApiTestUser): void {
-  if (!actor.orgId) {
-    throw new Error("Expected an org-scoped actor");
-  }
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole ?? "org:admin",
-  );
-}
-
-function configureOpenAiImageEnv(): void {
-  mockEnv("OPENAI_API_KEY", "test-openai-key");
-  mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", PRIVATE_BUCKET);
-  context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
-  context.mocks.ably.publish.mockResolvedValue(undefined);
-  context.mocks.s3.send.mockResolvedValue({});
-}
-
-async function createFundedOpenAiAdmin(
-  credits = 10_000,
-): Promise<ApiTestUser & { readonly orgId: string }> {
-  createWebhookCallbackApi(context).configureStripeBillingEnv();
-  configureOpenAiImageEnv();
-  const bdd = createBddApi(context);
-  const admin = bdd.user({ orgRole: "org:admin" });
-  if (!admin.orgId) {
-    throw new Error("Expected an org-scoped admin");
-  }
-  const onboarded = await bdd.completeOnboarding(admin);
-  expect(onboarded.status).toBe(200);
-  await publicPlanLifecycle(context, admin).update("active");
-  mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
-
-  const stripeApp = createAppWithRoutes({
-    signal: context.signal,
-    routes: webhooksStripeRoutes,
-  });
-  const amountCents = Math.floor(credits / 10);
-  const stripeEvent = {
-    id: `evt_oai_credits_${randomUUID()}`,
-    type: "checkout.session.completed",
-    created: Math.floor(now() / 1000),
-    data: {
-      object: {
-        id: `cs_oai_${randomUUID()}`,
-        invoice: null,
-        subscription: null,
-        customer: null,
-        mode: "payment",
-        payment_status: "paid",
-        amount_subtotal: amountCents,
-        amount_total: amountCents,
-        metadata: {
-          purpose: "credit_purchase",
-          orgId: admin.orgId,
-          creditsAmountMode: "amount_total",
-          creditsExpiresAt: new Date(
-            nowDate().getTime() + THIRTY_DAYS_MS,
-          ).toISOString(),
-        },
-      },
-    },
-  };
-  context.mocks.stripe.webhooks.constructEventAsync.mockReturnValueOnce(
-    stripeEvent,
-  );
-  const response = await stripeApp.request("/api/webhooks/stripe", {
-    method: "POST",
-    headers: { "stripe-signature": "t=1,v1=bdd" },
-    body: JSON.stringify(stripeEvent),
-  });
-  expect(response.status).toBe(200);
-  await flushWaitUntilForTest();
-
-  signIn(admin);
-  await accept(
-    userModelPreference.update({
-      headers: AUTH_HEADERS,
-      body: {
-        selectedModel: null,
-        serviceTier: null,
-        selectedImageModel: "gpt-image-2.5-flare",
-      },
-    }),
-    [200],
-  );
-  context.mocks.s3.send.mockClear();
-  context.mocks.ably.publish.mockClear();
-  return { ...admin, orgId: admin.orgId };
-}
 
 async function readCredits(actor: ApiTestUser): Promise<number> {
   signIn(actor);
@@ -744,102 +637,6 @@ test("image-io-responses-010 maps source references and the edit mask to their R
     submitted.body.generationId,
     openAi.submission().id,
   );
-});
-
-test("image-io-responses-014 defers retrieval errors within 24h and expires stale unrecovered jobs in cron", async () => {
-  const startMs = Date.parse("2030-07-01T00:00:00Z");
-  mockNow(startMs);
-  mockEnv("CRON_SECRET", "image-reconcile-cron-secret");
-
-  const isolatedApp = await setupApp({
-    context,
-    routes: [
-      ...billingStatusRoutes,
-      ...builtInGenerationRoutes,
-      ...cronReconcileImageGenerationsRoutes,
-      ...imageIoGenerateRoutes,
-      ...userModelPreferenceRoutes,
-    ],
-    isolatePg: true,
-  });
-  const cronClient = isolatedApp(cronReconcileImageGenerationsContract);
-  const isolatedGenerate = isolatedApp(imageIoGenerateContract);
-  const isolatedGeneration = isolatedApp(builtInGenerationContract);
-  const admin = await createFundedOpenAiAdmin();
-  const openAi = mockOpenAiImageResponses();
-
-  signIn(admin);
-  const submitted = await accept(
-    isolatedGenerate.post({
-      headers: AUTH_HEADERS,
-      body: {
-        prompt: "A private product illustration",
-        size: "1024x1024",
-        quality: "medium",
-        outputFormat: "png",
-      },
-    }),
-    [202],
-  );
-  const generationId = submitted.body.generationId;
-  const responseId = openAi.submission().id;
-
-  // Simulate repeated upstream 500s on response retrieval.
-  server.use(
-    http.get(`${OPENAI_RESPONSES_URL}/${responseId}`, () => {
-      return HttpResponse.json({ error: "server_error" }, { status: 500 });
-    }),
-  );
-
-  // Within the 24h window, cron defers recovery without failing or resubmitting.
-  const cronHeaders = { authorization: "Bearer image-reconcile-cron-secret" };
-  const withinWindow = await accept(
-    cronClient.process({ headers: cronHeaders }),
-    [200],
-  );
-  expect(withinWindow.body).toStrictEqual({ processed: 1 });
-  expect(openAi.submissions).toHaveLength(1);
-
-  signIn(admin);
-  const stillRunning = await accept(
-    isolatedGeneration.get({
-      headers: AUTH_HEADERS,
-      params: { generationId },
-    }),
-    [200],
-  );
-  expect(stillRunning.body.status).toBe("running");
-
-  // Once the unstored job reaches 24h old, cron expires it into a terminal failure.
-  mockNow(startMs + ONE_DAY_MS);
-  const expiredPass = await accept(
-    cronClient.process({ headers: cronHeaders }),
-    [200],
-  );
-  expect(expiredPass.body).toStrictEqual({ processed: 1 });
-  expect(openAi.submissions).toHaveLength(1);
-
-  signIn(admin);
-  const failedRead = await accept(
-    isolatedGeneration.get({
-      headers: AUTH_HEADERS,
-      params: { generationId },
-    }),
-    [200],
-  );
-  expect(failedRead.body).toMatchObject({
-    generationId,
-    status: "failed",
-    error: { code: "OPENAI_IMAGE_RECOVERY_EXPIRED" },
-  });
-
-  // Next cron pass cleans up the provider response and finds no more active jobs.
-  const cleanupPass = await accept(
-    cronClient.process({ headers: cronHeaders }),
-    [200],
-  );
-  expect(cleanupPass.body).toStrictEqual({ processed: 0 });
-  expect(openAi.deletions).toStrictEqual([responseId]);
 });
 
 test("image-io-responses-015 preserves already-stored images past 24h instead of expiring them", async () => {

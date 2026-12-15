@@ -13,6 +13,7 @@ import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
@@ -54,7 +55,7 @@ interface CodexProvider {
 
 function codexProvider(options: {
   usage?: (call: number) => Response;
-  refresh?: () => Response;
+  refresh?: { token: string; rotatedToken?: string; respond: () => Response };
 }): CodexProvider {
   const seen: CodexProvider = {
     usageTokens: [],
@@ -62,6 +63,7 @@ function codexProvider(options: {
     refreshTokens: [],
     consumed: [],
   };
+  const refresh = options.refresh;
   server.use(
     http.get(CODEX_USAGE_URL, ({ request }) => {
       seen.usageTokens.push(request.headers.get("authorization"));
@@ -70,13 +72,23 @@ function codexProvider(options: {
         ? options.usage(seen.usageTokens.length)
         : HttpResponse.json({ plan_type: "pro" });
     }),
-    http.post(CODEX_REFRESH_URL, async ({ request }) => {
-      const body = (await request.json()) as { refresh_token?: unknown };
-      seen.refreshTokens.push(body.refresh_token);
-      return options.refresh
-        ? options.refresh()
-        : HttpResponse.json({ error: "unexpected" }, { status: 500 });
-    }),
+    refresh
+      ? codexRefreshHandler(
+          refresh.rotatedToken
+            ? [refresh.token, refresh.rotatedToken]
+            : [refresh.token],
+          (token) => {
+            seen.refreshTokens.push(token);
+            return token === refresh.token
+              ? refresh.respond()
+              : HttpResponse.json({ error: "unexpected" }, { status: 503 });
+          },
+        )
+      : http.post(CODEX_REFRESH_URL, async ({ request }) => {
+          const body = (await request.json()) as { refresh_token?: unknown };
+          seen.refreshTokens.push(body.refresh_token);
+          return HttpResponse.json({ error: "unexpected" }, { status: 500 });
+        }),
     http.post(CODEX_CONSUME_URL, async ({ request }) => {
       seen.consumed.push({
         bearer: request.headers.get("authorization"),
@@ -125,12 +137,14 @@ function freshTokens() {
     exp: Math.floor(now() / 1000) + 3600,
     jti: randomUUID(),
   });
+  const rotatedToken = `rotated-${randomUUID()}`;
   return {
     accessToken,
+    rotatedToken,
     response: () => {
       return HttpResponse.json({
         access_token: accessToken,
-        refresh_token: `rotated-${randomUUID()}`,
+        refresh_token: rotatedToken,
         expires_in: 3600,
       });
     },
@@ -449,27 +463,26 @@ test("me-model-providers-upsert-012 consumes a reset credit using the stored Cod
 
 test("me-model-providers-upsert-013 rejects reset-credit consumption after scheduled refresh marks the account for reconnect", async () => {
   mockEnv("CRON_SECRET", "upsert-cron-secret");
-  const cron = (
-    await setupApp({
-      context,
-      routes: cronRefreshCodexTokensRoutes,
-      isolatePg: true,
-    })
-  )(cronRefreshCodexTokensContract);
+  const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+    cronRefreshCodexTokensContract,
+  );
+  const auth = expiredCredentials();
   const seen = codexProvider({
-    refresh: () => {
-      return HttpResponse.json(
-        {
-          error: {
-            code: "refresh_token_expired",
-            message: "refresh token expired",
+    refresh: {
+      token: storedRefreshToken(auth),
+      respond: () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "refresh_token_expired",
+              message: "refresh token expired",
+            },
           },
-        },
-        { status: 401 },
-      );
+          { status: 401 },
+        );
+      },
     },
   });
-  const auth = expiredCredentials();
   const fixture = await codexFixture({ auth });
 
   await accept(
@@ -488,13 +501,10 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
     params: { id: fixture.id },
     body: { idempotencyKey: randomUUID() },
   });
-  const refreshesForAccount = seen.refreshTokens.filter((token) => {
-    return token === storedRefreshToken(auth);
-  });
   const providers = await fixture.list();
 
   expect(reset.status).toBe(500);
-  expect(refreshesForAccount).toHaveLength(1);
+  expect(seen.refreshTokens).toStrictEqual([storedRefreshToken(auth)]);
   expect(seen.consumed).toHaveLength(0);
   expect(providers).toHaveLength(1);
   expect(providers[0]).toMatchObject({
@@ -506,22 +516,22 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
 
 test("me-model-providers-upsert-015 uses the stored rotated token after scheduled refresh without triggering refresh during list", async () => {
   mockEnv("CRON_SECRET", "upsert-cron-secret");
-  const cron = (
-    await setupApp({
-      context,
-      routes: cronRefreshCodexTokensRoutes,
-      isolatePg: true,
-    })
-  )(cronRefreshCodexTokensContract);
+  const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+    cronRefreshCodexTokensContract,
+  );
   const fresh = freshTokens();
   const usage = usageBody();
+  const auth = expiredCredentials();
   const seen = codexProvider({
-    refresh: fresh.response,
+    refresh: {
+      token: storedRefreshToken(auth),
+      rotatedToken: fresh.rotatedToken,
+      respond: fresh.response,
+    },
     usage: () => {
       return HttpResponse.json(usage.body);
     },
   });
-  const auth = expiredCredentials();
 
   const imported = await importCodex(auth.raw);
   await accept(
@@ -546,11 +556,7 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
       },
     });
   }
-  expect(
-    seen.refreshTokens.filter((token) => {
-      return token === storedRefreshToken(auth);
-    }),
-  ).toStrictEqual([storedRefreshToken(auth)]);
+  expect(seen.refreshTokens).toStrictEqual([storedRefreshToken(auth)]);
   expect(seen.usageTokens).toStrictEqual([
     `Bearer ${auth.accessToken}`,
     `Bearer ${fresh.accessToken}`,

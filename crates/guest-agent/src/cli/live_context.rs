@@ -11,7 +11,7 @@ pub(super) fn start(
     args: &[&str],
     stdin: std::process::Stdio,
 ) -> Option<tokio::process::Child> {
-    if user_env_value(runtime.user_env, "OKOU_LIVE_AGENT_CONTEXT") != "1" {
+    if user_env_value(runtime.user_env, "OKOU_SANDBOX_NODE") != "1" {
         return None;
     }
     let mut cmd = tokio::process::Command::new(guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH);
@@ -166,7 +166,9 @@ pub(super) async fn start_node(
     containment: Option<&crate::workload_containment::WorkloadContainment>,
 ) -> Option<tokio::process::Child> {
     use tokio::io::AsyncReadExt;
-    if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty() {
+    if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty()
+        || user_env_value(runtime.user_env, "OKOU_SANDBOX_NODE") != "1"
+    {
         return None;
     }
     let mut cmd = tokio::process::Command::new(guest_contracts::guest_binary::OKOU_NODE_PATH);

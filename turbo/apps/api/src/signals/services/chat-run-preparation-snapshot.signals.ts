@@ -154,6 +154,7 @@ function buildPreparationTables(
           canonicalChatInputModelSelection(modelSelection).as(
             "model_selection",
           ),
+        sourceNodeAccess: chatEvents.sourceNodeAccess,
         autonomyBudget: sql`${chatEvents.autonomyBudget}`
           .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
           .as("event_autonomy_budget"),
@@ -642,6 +643,7 @@ export function materializeEnqueuedChatPreparation(
           ...event,
           id: input.id,
           eventType: "input.prompt",
+          sourceNodeAccess: input.sourceNodeAccess ?? null,
           autonomyBudget: input.sourceAutonomyBudget ?? null,
           userMessage: null,
           modelSelection: null,

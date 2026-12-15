@@ -912,6 +912,10 @@ describe("CHAT-02: shared user message queue", () => {
           "Expected queued delegation to launch once a workspace slot freed",
         );
       }
+      expect(queuedExec.platformEnvironment.OKOU_SANDBOX_NODE).toBe("1");
+      expect(immediateRun.execution.platformEnvironment.OKOU_SANDBOX_NODE).toBe(
+        "1",
+      );
       expect(queuedClaimed.runId).toBe(queuedExec.runId);
       expect(findChatRunSourcePart(queuedOriginal)).toStrictEqual({
         type: "chat_thread",

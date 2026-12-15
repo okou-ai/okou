@@ -78,8 +78,10 @@ export async function publishBundle(
   outputDir,
   { outputFormat = "html", initializeMissingHeads = false } = {},
 ) {
-  if (initializeMissingHeads && outputFormat !== "pptx") {
-    throw new Error("--initialize-missing-heads requires --format pptx");
+  if (initializeMissingHeads && outputFormat === "website") {
+    throw new Error(
+      "--initialize-missing-heads is not supported for --format website",
+    );
   }
   // Website packages are pinned by digest in Core; publish their immutable
   // archive and index row only. The HEAD table accepts presentation ids only.

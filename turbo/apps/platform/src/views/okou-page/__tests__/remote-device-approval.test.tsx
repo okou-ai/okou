@@ -44,13 +44,57 @@ const { installMessageExperienceChat } =
 const deviceId = "b0000000-0000-4000-8000-000000000001";
 const runId = "c0000000-0000-4000-8000-000000000001";
 
-function authorizationLink(actionId: string) {
+function authorizationLink(actionId: string, reason = "Read the build log.") {
   const url = new URL(`http://localhost/chats/${context.resourceId}`);
   url.searchParams.set("remoteConnectionApproval", deviceId);
-  url.searchParams.set("reason", "Read the build log.");
+  url.searchParams.set("reason", reason);
   url.searchParams.set("actionId", actionId);
   return url.href;
 }
+
+test("the reply carries only missing device requests and keeps each one actionable", async () => {
+  const device = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [],
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  const first = authorizationLink("a0000000-0000-4000-8000-000000000002");
+  const second = authorizationLink(
+    "a0000000-0000-4000-8000-000000000003",
+    "Check the desktop.",
+  );
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      `Checking the device.\n\n${first}`,
+      `${first}\n\n${second}`,
+      `Waiting for approval.\n\n${second}`,
+    ].map((content, index) => {
+      return {
+        id: `request-${index}`,
+        role: "assistant" as const,
+        content,
+        runId,
+        seqId: index + 1,
+        createdAt: `2026-11-26T06:00:0${index}Z`,
+      };
+    }),
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  await screen.findByText("Waiting for approval.");
+  await screen.findByText("Read the build log.");
+  const cards = screen.getAllByTestId("remote-device-approval-card");
+  expect(cards).toHaveLength(2);
+  expect(within(cards[0]!).getByText("Check the desktop.")).toBeVisible();
+  expect(within(cards[1]!).getByText("Read the build log.")).toBeVisible();
+  click(await findFastControl("button", "Cancel", cards[1]!));
+  expect(screen.getByTestId("remote-device-approval-card")).toBe(cards[0]);
+});
 
 test("cancelling one device request leaves its policy alone and a later card approves the exact device", async () => {
   const device = {

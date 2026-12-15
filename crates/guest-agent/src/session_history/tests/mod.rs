@@ -475,9 +475,21 @@ pub(crate) fn test_sqlite_wal_bytes(
     } else {
         SQLITE_WAL_MAGIC_BE
     };
+    test_sqlite_wal_with_header(page_size, magic, SQLITE_WAL_FORMAT_VERSION, payload)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn test_sqlite_wal_with_header(
+    page_size: u32,
+    magic: u32,
+    format_version: u32,
+    payload: &[u8],
+) -> Vec<u8> {
+    // Use the checksum byte order bit even for an unrecognized magic.
+    let little_endian = magic & 1 == 0;
     let mut header = [0u8; SQLITE_WAL_HEADER_BYTES];
     header[0..4].copy_from_slice(&magic.to_be_bytes());
-    header[4..8].copy_from_slice(&SQLITE_WAL_FORMAT_VERSION.to_be_bytes());
+    header[4..8].copy_from_slice(&format_version.to_be_bytes());
     header[8..12].copy_from_slice(&page_size.to_be_bytes());
     header[12..16].copy_from_slice(&1u32.to_be_bytes());
     header[16..20].copy_from_slice(&0x1122_3344u32.to_be_bytes());

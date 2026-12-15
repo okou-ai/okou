@@ -179,6 +179,7 @@ type InputPromptEvent = ChatEventIdentity &
   ChatEventInputPayload & {
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly sourceNodeAccess?: boolean;
     readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
@@ -498,6 +499,8 @@ function canonicalChatEventValues(
     chatThreadId: values.chatThreadId,
     userId: values.userId,
     orgId: values.orgId,
+    sourceNodeAccess:
+      "sourceNodeAccess" in values ? values.sourceNodeAccess : undefined,
     autonomyBudget:
       "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:

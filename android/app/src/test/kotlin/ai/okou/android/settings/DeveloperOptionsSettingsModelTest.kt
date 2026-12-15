@@ -485,17 +485,24 @@ class DeveloperOptionsSettingsModelTest {
                 }
                 model.modelUsage.show("UTC")
                 model.modelUsage.state.first { it.data.value != null }
-                model.modelUsage.hide()
 
-                // Leaving Settings resets the per-visit feature switch refresh latch.
+                // Resume with the page still composed while the switch refreshes.
+                model.modelUsage.setForeground(false)
                 model.visible(null)
                 fixture.enabledFeatureSwitches = emptyList()
-                model.visible(SettingsDestination.Overview)
+                model.visible(SettingsDestination.ModelUsage)
                 model.uiState.first {
                     it.conversationOptions.value?.usageSubscriptionTokens == false
                 }
+                assertNull(model.modelUsage.state.value.data.value)
+                model.modelUsage.hide()
 
-                // Reopening ModelUsage without a network refresh must not display evicted data.
+                model.visible(null)
+                fixture.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+                model.visible(SettingsDestination.Overview)
+                model.uiState.first {
+                    it.conversationOptions.value?.usageSubscriptionTokens == true
+                }
                 model.modelUsage.show("UTC", foreground = false)
                 assertNull(model.modelUsage.state.value.data.value)
             }

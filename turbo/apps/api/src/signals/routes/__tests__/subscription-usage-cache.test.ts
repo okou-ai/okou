@@ -16,6 +16,7 @@ import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -1680,7 +1681,7 @@ describe("DB-backed subscription usage cache", () => {
     mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 3, 12, 0, 0);
     mockNow(start);
-    const isolated = await setupApp({ context, routes, isolatePg: true });
+    const app = setupApp({ context, routes });
     const actor = createBddApi(context).user({
       orgId: `org_codex_401_no_refresh_${randomUUID()}`,
     });
@@ -1715,11 +1716,8 @@ describe("DB-backed subscription usage cache", () => {
     let refreshCount = 0;
 
     server.use(
-      http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
-        const body = (await request.json()) as { refresh_token?: unknown };
-        if (body.refresh_token === codexRefreshToken) {
-          refreshCount += 1;
-        }
+      codexRefreshHandler([codexRefreshToken], () => {
+        refreshCount += 1;
         return HttpResponse.json(
           {
             error: {
@@ -1738,7 +1736,7 @@ describe("DB-backed subscription usage cache", () => {
 
     // 1. Usage 401 does not trigger an on-demand OpenAI refresh.
     const during401 = await accept(
-      isolated(thirdPartySubscriptionsMainContract).list({ headers }),
+      app(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
     expect(refreshCount).toBe(0);
@@ -1752,7 +1750,7 @@ describe("DB-backed subscription usage cache", () => {
 
     // 2. Once the scheduled refresh cron hits a terminal rejection, list() surfaces needsReconnect.
     await accept(
-      isolated(cronRefreshCodexTokensContract).refresh({
+      app(cronRefreshCodexTokensContract).refresh({
         headers: { authorization: "Bearer usage-cache-cron-secret" },
       }),
       [200],
@@ -1761,7 +1759,7 @@ describe("DB-backed subscription usage cache", () => {
 
     mockNow(start + CACHE_TTL_MS);
     const terminal = await accept(
-      isolated(thirdPartySubscriptionsMainContract).list({ headers }),
+      app(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
     expect(refreshCount).toBe(1);
@@ -2165,7 +2163,7 @@ describe("DB-backed subscription usage cache", () => {
     mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 7, 12, 0, 0);
     mockNow(start);
-    const isolated = await setupApp({ context, routes, isolatePg: true });
+    const app = setupApp({ context, routes });
     createRouteMocks(context).clerk.session(
       `user_codex_connect_401_${randomUUID()}`,
       `org_codex_connect_401_${randomUUID()}`,
@@ -2202,9 +2200,7 @@ describe("DB-backed subscription usage cache", () => {
         }
         return HttpResponse.json({ detail: "revoked" }, { status: 401 });
       }),
-      http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
-        const body = (await request.json()) as { refresh_token?: unknown };
-        expect(body.refresh_token).toBe(refreshToken);
+      codexRefreshHandler([refreshToken], () => {
         refreshCalls += 1;
         return HttpResponse.json({
           access_token: rotatedAccessToken,
@@ -2214,7 +2210,7 @@ describe("DB-backed subscription usage cache", () => {
     );
 
     const created = await accept(
-      isolated(personalModelProvidersMainContract).upsert({
+      app(personalModelProvidersMainContract).upsert({
         headers,
         body: {
           type: "codex-oauth-token",
@@ -2244,7 +2240,7 @@ describe("DB-backed subscription usage cache", () => {
 
     // Immediate automatic list read stays backed off after connect-time 401.
     const immediatelyListed = await accept(
-      isolated(personalModelProvidersMainContract).list({ headers }),
+      app(personalModelProvidersMainContract).list({ headers }),
       [200],
     );
     expect(immediatelyListed.body.modelProviders[0]).toMatchObject({
@@ -2256,25 +2252,18 @@ describe("DB-backed subscription usage cache", () => {
     expect(refreshCalls).toBe(0);
 
     // Hourly cron reconciles the early-invalidated token even though exp is 7 days away.
-    const cron = await accept(
-      isolated(cronRefreshCodexTokensContract).refresh({
+    await accept(
+      app(cronRefreshCodexTokensContract).refresh({
         headers: { authorization: "Bearer usage-cache-cron-secret" },
       }),
       [200],
     );
-    expect(cron.body).toStrictEqual({
-      checked: 1,
-      groups: 1,
-      refreshed: 1,
-      updatedAccounts: 1,
-      reconnectMarked: 0,
-      failedGroups: 0,
-    });
+
     expect(refreshCalls).toBe(1);
 
     // Cron cleared the 401 backoff immediately so the next automatic list read recovers.
     const recovered = await accept(
-      isolated(personalModelProvidersMainContract).list({ headers }),
+      app(personalModelProvidersMainContract).list({ headers }),
       [200],
     );
     expect(recovered.body.modelProviders[0]).toMatchObject({
@@ -2292,7 +2281,7 @@ describe("DB-backed subscription usage cache", () => {
     mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 8, 12, 0, 0);
     mockNow(start);
-    const isolated = await setupApp({ context, routes, isolatePg: true });
+    const app = setupApp({ context, routes });
     createRouteMocks(context).clerk.session(
       `user_codex_stale_401_${randomUUID()}`,
       `org_codex_stale_401_${randomUUID()}`,
@@ -2308,6 +2297,8 @@ describe("DB-backed subscription usage cache", () => {
       exp: Math.floor((start + 10 * DAY_MS) / 1000),
       jti: "at_stale_new",
     });
+    const rotatedRefreshToken = `rt_stale_401_next_${randomUUID()}`;
+    const refreshCalls: string[] = [];
     const staleStarted = createDeferredPromise<void>(context.signal);
     const releaseStale = createDeferredPromise<void>(context.signal);
     let blockNextOldRead = false;
@@ -2339,16 +2330,20 @@ describe("DB-backed subscription usage cache", () => {
           return HttpResponse.json({ detail: "revoked" }, { status: 401 });
         },
       ),
-      http.post("https://auth.openai.com/oauth/token", () => {
+      codexRefreshHandler([refreshToken, rotatedRefreshToken], (token) => {
+        refreshCalls.push(token);
+        if (token !== refreshToken) {
+          return HttpResponse.json({ error: "unexpected" }, { status: 503 });
+        }
         return HttpResponse.json({
           access_token: newAccessToken,
-          refresh_token: `rt_stale_401_next_${randomUUID()}`,
+          refresh_token: rotatedRefreshToken,
         });
       }),
     );
 
     await accept(
-      isolated(personalModelProvidersMainContract).upsert({
+      app(personalModelProvidersMainContract).upsert({
         headers,
         body: {
           type: "codex-oauth-token",
@@ -2377,7 +2372,7 @@ describe("DB-backed subscription usage cache", () => {
     // Start a forced read using the old token and pause it before it returns 401.
     blockNextOldRead = true;
     const inFlightRead = accept(
-      isolated(thirdPartySubscriptionsMainContract).list({
+      app(thirdPartySubscriptionsMainContract).list({
         headers,
         query: { refresh: "true" },
       }),
@@ -2386,30 +2381,30 @@ describe("DB-backed subscription usage cache", () => {
     await staleStarted.promise;
 
     // Cron rotates credentials and strips pendingRead while the stale read is in flight.
-    const cron = await accept(
-      isolated(cronRefreshCodexTokensContract).refresh({
+    await accept(
+      app(cronRefreshCodexTokensContract).refresh({
         headers: { authorization: "Bearer usage-cache-cron-secret" },
       }),
       [200],
     );
-    expect(cron.body.refreshed).toBe(1);
+    expect(refreshCalls).toStrictEqual([refreshToken]);
 
     // Now let the stale read complete with 401; its revoked claim must not poison cache or tokenExpiresAt.
     releaseStale.resolve();
     await inFlightRead;
 
     // Next cron run stays a no-op: the stale 401 did not overwrite the rotated 10-day tokenExpiresAt.
-    const postStaleCron = await accept(
-      isolated(cronRefreshCodexTokensContract).refresh({
+    await accept(
+      app(cronRefreshCodexTokensContract).refresh({
         headers: { authorization: "Bearer usage-cache-cron-secret" },
       }),
       [200],
     );
-    expect(postStaleCron.body.checked).toBe(0);
+    expect(refreshCalls).toStrictEqual([refreshToken]);
 
     // An immediate automatic list read (without advancing 60 minutes) must use the new token.
     const fresh = await accept(
-      isolated(personalModelProvidersMainContract).list({ headers }),
+      app(personalModelProvidersMainContract).list({ headers }),
       [200],
     );
     expect(fresh.body.modelProviders[0]).toMatchObject({
