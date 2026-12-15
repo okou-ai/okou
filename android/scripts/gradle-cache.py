@@ -326,11 +326,10 @@ def publish(archive, inputs, metrics):
 
 
 def restore_build(archive, variant, metrics):
-    if build_writer():
-        return  # A producer never republishes a previous snapshot.
     pointer = BUILD_KEYS / f"{variant}.sha256"
-    if not pointer.is_file():
-        return
+    # A producer never republishes a previous snapshot.
+    if build_writer() or not pointer.is_file():
+        return None
     expected = pointer.read_text(encoding="ascii").strip()
     validate_checksum(expected)
     result = download(archive, expected, metrics, variant)
