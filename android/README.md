@@ -276,12 +276,24 @@ The reader streams gzip NDJSON snapshots and follows canonical paired-cursor raw
 rows, including valid zero cold start, missing snapshot fallback, gap-tolerant
 sequences, an extra cold confirmation page and expired-cursor rebuild. Malformed
 or truncated data never publishes a partial checkpoint. Projection preserves
-revocation/rejection and queued/running/stopped/failure facts. CommonMark
-renders selectable native text and code with horizontally scrolling tables.
-References and unsupported structured parts
-remain explicit with their original JSON. HTML remains literal text, and reading
-does not automatically download attachments or open links. Interactive viewers
-remain later work.
+revocation/rejection and queued/running/stopped/failure facts.
+
+The history projection retains the internal JSON for references and unsupported
+parts. The transcript shows each reference's title or a fallback label and a
+notice for unsupported content. JSON sent as message text or included in a
+reply stays visible.
+
+The CommonMark reader renders replies as selectable native text and code with
+horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
+`<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
+tags stay literal. See [Markdown formatting](design/features/conversation.md#markdown-formatting).
+
+Thumbnails can load while reading. Links and viewers open on user action.
+Tap an attachment to open it and page through that message's attachments.
+Tap a rendered [Mermaid diagram](design/features/conversation.md#code-and-diagrams)
+to pan and zoom in a single-image viewer. The viewer shows the preview while
+it renders a larger image and keeps the preview if rendering fails. Back
+returns to the conversation from either viewer.
 
 An authorized, resumed conversation marks read after the latest confirmed content
 is visible at the reading edge and has a confirmed terminal boundary. The
