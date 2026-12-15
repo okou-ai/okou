@@ -820,11 +820,16 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     try {
                         model.setOpen(true)
                         model.select(CONNECTOR_CALENDAR)
+                        // The overview arrives before account inspection. With Calendar selected,
+                        // only inspection can set Slack's status. Let it finish so the rename
+                        // triggers the first session failure.
                         model.await {
                             it.browse.data != null &&
                                 it.connected.data != null &&
                                 it.detail.data != null &&
-                                it.accounts.data != null
+                                it.accounts.data != null &&
+                                it.accountsFor("slack").singleOrNull()?.status ==
+                                    ConnectorAccountStatus.Reauthorize
                         }
 
                         // Unauthenticated action on an immediate Main dispatcher assigns
