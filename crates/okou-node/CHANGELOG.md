@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/okou-ai/okou/compare/okou-node-v1.21.0...okou-node-v1.22.0) (2026-12-15)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+
 ## [1.21.0](https://github.com/okou-ai/okou/compare/okou-node-v1.20.1...okou-node-v1.21.0) (2026-12-15)
 
 

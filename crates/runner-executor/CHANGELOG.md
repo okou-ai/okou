@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.1...runner-executor-v0.34.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
 ## [0.33.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.0...runner-executor-v0.33.1) (2026-12-15)
 
 
