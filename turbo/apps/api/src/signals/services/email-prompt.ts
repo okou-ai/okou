@@ -10,7 +10,7 @@ export interface EmailMailboxConnection {
 
 const EMAIL_MAILBOX_LOOKUP_GUIDANCE = {
   gmail:
-    "- For Gmail, send `Authorization: Bearer $GMAIL_TOKEN` to `GET https://gmail.googleapis.com/gmail/v1/users/me/messages`. URL-encode `rfc822msgid:<RFC Message-ID>` as the `q` parameter. Fetch the candidate by its Gmail ID and verify its `Message-ID` header. Use its `threadId` for history.",
+    "- Check `okou mcp list` for Gmail first. If its transport is okou, use `okou mcp list-tools gmail` and `okou mcp call gmail` for this account. Never use raw HTTP or gwscli with that route. For a Gmail HTTP account, send `Authorization: Bearer $GMAIL_TOKEN` to `GET https://gmail.googleapis.com/gmail/v1/users/me/messages`. URL-encode `rfc822msgid:<RFC Message-ID>` as the `q` parameter. Fetch the candidate by its Gmail ID and verify its `Message-ID` header. Use its `threadId` for history.",
   "outlook-mail":
     '- For Outlook Mail, use `https://graph.microsoft.com/v1.0` with `Authorization: Bearer $OUTLOOK_MAIL_TOKEN`, `X-Okou-Connector-Intent: outlook-mail`, and `Prefer: IdType="ImmutableId"` on every request. Use `GET /me/messages` with a URL-encoded `$filter` on `internetMessageId`. Use the matched message\'s `conversationId` for history.',
 } satisfies Record<EmailMailboxConnection["connectorSlug"], string>;

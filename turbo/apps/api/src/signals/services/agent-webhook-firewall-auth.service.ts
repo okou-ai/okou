@@ -89,13 +89,17 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
+import { rawAccessAllowed, workspaceServices } from "./connector-tool-route";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
 import { variables as variablesTable } from "@okouai/db/schema/variable";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -4494,8 +4498,30 @@ const prepareFirewallAuthRequest$ = command(
     const db = get(db$);
     const matchedFirewall = body.matchedFirewall;
     const customConnectorId = matchedFirewall?.customConnectorId;
+    const referenced = collectReferencedKeys(
+      body.authHeaders,
+      body.authBase,
+      body.authQuery,
+      body.authAwsSigv4,
+    );
+    const sources = firewallAuthReferencedConnectorSlugs({
+      body,
+      referencedSecretKeys: referenced.secrets,
+    }).filter((slug) => {
+      return workspaceServices.has(slug);
+    });
+    const admitted = and(
+      ...sources.map((slug) => {
+        return rawAccessAllowed({
+          orgId: auth.orgId,
+          userId: auth.userId,
+          slug,
+        });
+      }),
+    );
     const [run] = await db
       .select({
+        rawAccess: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),
         orgId: activeAgentRuns.orgId,
         status: activeAgentRuns.status,
         triggerSource: activeAgentRuns.triggerSource,
@@ -4509,12 +4535,6 @@ const prepareFirewallAuthRequest$ = command(
       return { ok: false, response: forbiddenTerminalRun() };
     }
     const orgId = run.orgId;
-    const referenced = collectReferencedKeys(
-      body.authHeaders,
-      body.authBase,
-      body.authQuery,
-      body.authAwsSigv4,
-    );
     const rejection = rejectInvalidFirewallAuthRequest(
       run.triggerSource,
       body,
@@ -4522,6 +4542,9 @@ const prepareFirewallAuthRequest$ = command(
     );
     if (rejection) {
       return { ok: false, response: rejection };
+    }
+    if (!run.rawAccess) {
+      return { ok: false, response: connectorNotConfigured() };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
     if (referenced.secrets.has(ANTIGRAVITY_FIREWALL_SECRET)) {

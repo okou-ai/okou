@@ -46,6 +46,7 @@ import {
   mcpConnectorListResponseSchema,
   mcpConnectorsContract,
   type McpConnector,
+  type ToolConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { handleManagementError } from "../../management-input";
 import {
@@ -300,7 +301,9 @@ export async function listCustomConnectors(): Promise<
   handleManagementError(result, "Failed to list custom connectors");
 }
 
-export async function listRunMcpConnectors(): Promise<McpConnector[]> {
+export async function listRunMcpConnectors(): Promise<
+  (McpConnector | ToolConnector)[]
+> {
   const config = await getClientConfig();
   const client = initClient(mcpConnectorsContract, {
     ...config,
@@ -308,7 +311,10 @@ export async function listRunMcpConnectors(): Promise<McpConnector[]> {
   });
   const result = await client.list({ headers: {} });
   if (result.status === 200) {
-    return mcpConnectorListResponseSchema.parse(result.body).connectors;
+    const { connectors, toolConnectors } = mcpConnectorListResponseSchema.parse(
+      result.body,
+    );
+    return [...connectors, ...(toolConnectors ?? [])];
   }
   handleError(result, "Failed to list MCP connectors for this run");
 }

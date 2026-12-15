@@ -4,7 +4,7 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import type { ImmutableConnectorCatalogEntry } from "@okouai/db/jsonb-contracts/immutable-connector-catalog";
-import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { servingCatalogCondition } from "./catalog-generation";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   ExternalConnectorCatalogUnavailableError,
@@ -44,10 +44,7 @@ import {
 
 /** Pure predicates: the reader executes its SQL on its own connection/transaction. */
 export function connectorCatalogCurrentWhere() {
-  return eq(
-    connectorCatalog.schemaVersion,
-    SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  );
+  return servingCatalogCondition();
 }
 
 export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {

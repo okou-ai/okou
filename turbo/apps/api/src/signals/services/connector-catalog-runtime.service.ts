@@ -115,6 +115,7 @@ export interface ConnectorRuntimeSelection<
   Detail extends ConnectorRuntimeCatalogDetail = PublicConnectorCatalogDetail,
 > extends ConnectorRuntimeLookup<Detail> {
   readonly catalogIdentity: ExternalCatalogIdentity;
+  readonly toolSlugs?: ReadonlySet<string>;
 }
 
 export type ConnectorExecutionRuntimeSelection =

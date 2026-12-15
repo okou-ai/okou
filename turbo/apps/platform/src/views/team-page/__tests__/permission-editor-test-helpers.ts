@@ -63,7 +63,11 @@ export function mockConnectorPermissionRules(
   mockPermissionDirectory(context, metadata);
   const applied: ApplyConnectorPermissions[] = [];
   context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
-    return respond(200, { target: query, grants: [...grants] });
+    return respond(200, {
+      target: query,
+      grants: [...grants],
+      toolRevision: metadata.toolRevision,
+    });
   });
   context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
     applied.push(body);

@@ -66,12 +66,14 @@ export function connectorPermissionDraftChanges(args: {
       resolvePermissionDraftExpiration(params),
     );
   }
-  collectChange(
-    UNKNOWN_PERMISSION_GRANT,
-    base.unknown(),
-    resolvePermissionDraftUnknownPolicy({ context, draft }),
-    draft.unknownExpiration,
-  );
+  if (!metadata.toolRevision) {
+    collectChange(
+      UNKNOWN_PERMISSION_GRANT,
+      base.unknown(),
+      resolvePermissionDraftUnknownPolicy({ context, draft }),
+      draft.unknownExpiration,
+    );
+  }
 
   // Emit policy changes first, then renewals in saved grant order.
   const grants = Object.values(policyChanges);

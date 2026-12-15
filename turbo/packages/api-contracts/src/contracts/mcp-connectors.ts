@@ -3,6 +3,10 @@ import {
   boolean,
   discriminatedUnion,
   iso,
+  json,
+  record,
+  strictObject,
+  enum as zEnum,
   literal,
   object,
   string,
@@ -27,6 +31,8 @@ import {
   mcpElicitationCreateSchema,
 } from "./mcp-elicitation-schemas";
 
+import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
+import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
 export const mcpConnectorSchema = object({
@@ -43,7 +49,71 @@ export const mcpConnectorSchema = object({
 });
 export type McpConnector = zInfer<typeof mcpConnectorSchema>;
 
+// A mediated tool descriptor has no Runner-accessible endpoint. Older
+// clients ignore this collection and continue using service-level MCP.
+const toolConnectorSchema = mcpConnectorSchema
+  .omit({ endpoint: true })
+  .extend({ transport: literal("okou") });
+export type ToolConnector = zInfer<typeof toolConnectorSchema>;
+const account = { slug: connectorSlugSchema, connectionId: uuid() };
+const toolName = string().min(1).max(128);
+export const toolRequestSchema = discriminatedUnion("action", [
+  strictObject({ ...account, action: literal("list") }),
+  strictObject({
+    ...account,
+    action: literal("call"),
+    toolName,
+    operationId: uuid(),
+    arguments: record(string(), json()),
+  }),
+  strictObject({
+    ...account,
+    action: literal("resume"),
+    toolName,
+    requestId: uuid(),
+  }),
+]);
+export type ToolRequest = zInfer<typeof toolRequestSchema>;
+const toolForm = { requestId: uuid(), threadId: uuid() };
+export const toolAnswerSchema = strictObject({
+  ...toolForm,
+  token: uuid(),
+  answer: mcpElicitationConsumeSchema.shape.answer,
+});
+export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
+export const toolResultSchema = discriminatedUnion("kind", [
+  object({
+    kind: literal("list"),
+    tools: array(
+      object({
+        name: toolName,
+        description: string().optional(),
+        inputSchema: json(),
+        permission: zEnum(["allowed", "requestable"]),
+      }),
+    ),
+  }),
+  object({
+    kind: literal("approval"),
+    requestId: uuid(),
+    actionUrl: url(),
+    source: zEnum(["okou", "provider"]),
+  }),
+  object({ kind: literal("completed"), result: json() }),
+  object({ kind: literal("refused") }),
+]);
+export type ToolResult = zInfer<typeof toolResultSchema>;
+const errors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema,
+  500: apiErrorSchema,
+  502: apiErrorSchema,
+} as const;
 export const mcpConnectorListResponseSchema = object({
+  toolConnectors: array(toolConnectorSchema).optional(),
   connectors: array(mcpConnectorSchema),
 });
 
@@ -96,6 +166,33 @@ export const mcpConnectorsContract = c.router({
       500: apiErrorSchema,
     },
     summary: "List MCP connectors authorized for the current Agent Run",
+  },
+  tools: {
+    method: "POST",
+    path: "/api/mcp-connectors/tools",
+    headers: authHeadersSchema,
+    body: toolRequestSchema,
+    responses: { 200: toolResultSchema, ...errors },
+    summary: "Discover, invoke or resume a tool for the selected Run account",
+  },
+  toolForm: {
+    method: "GET",
+    path: "/api/mcp-connectors/tools/form",
+    headers: authHeadersSchema,
+    query: strictObject(toolForm),
+    responses: {
+      200: object({ payload: mcpElicitationPayloadSchema, token: uuid() }),
+      ...errors,
+    },
+    summary: "Read a pending tool confirmation as its owner",
+  },
+  answerToolForm: {
+    method: "POST",
+    path: "/api/mcp-connectors/tools/answer",
+    headers: authHeadersSchema,
+    body: toolAnswerSchema,
+    responses: { 200: object({ message: string() }), ...errors },
+    summary: "Answer a pending tool confirmation as its owner",
   },
   reauthorizeOAuth: {
     method: "POST",

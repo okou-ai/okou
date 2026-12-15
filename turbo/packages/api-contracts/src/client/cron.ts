@@ -150,6 +150,26 @@ export const cronConnectorCatalogContract: ClientDescriptor<
       401: true,
     },
   },
+  binding: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-binding",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      409: true,
+    },
+  },
+  transition: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-transition",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      409: true,
+    },
+  },
   sync: {
     method: "GET",
     path: "/api/cron/sync-connector-catalog",

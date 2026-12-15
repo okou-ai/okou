@@ -1,6 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, fill } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { permissionMetadataFixture } from "./team-page-test-helpers.ts";
@@ -228,6 +228,38 @@ test.each([
     ]);
   },
 );
+
+test("a filtered tool reset replaces all grants, including the hidden personal entry", async () => {
+  const toolRevision = "61000000-0000-4000-8000-000000000001";
+  const metadata = {
+    ...permissionMetadataFixture("gmail", "Gmail", [
+      "trash_message",
+      "create_filter",
+    ]),
+    toolRevision,
+  };
+  const applied = mockConnectorPermissionRules(context, metadata, [
+    { permission: "create_filter", action: "allow", expiresAt: null },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Gmail");
+  expect(within(dialog).queryByText("Other endpoints")).toBeNull();
+  await fill(within(dialog).getByRole("textbox"), "trash_message");
+  expect(within(dialog).queryByText("create_filter")).toBeNull();
+  click(dialogAction(dialog, "Restore"));
+  click(policyButton(permissionRow(dialog, "trash_message"), "Allow"));
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(applied).toStrictEqual([
+    {
+      target: { kind: "builtin", connectorSlug: "gmail" },
+      toolRevision,
+      mode: "replace",
+      grants: [{ permission: "trash_message", action: "allow" }],
+    },
+  ]);
+});
 
 test("restoring Cloudflare rules and editing them replaces old grants with only the new exceptions", async () => {
   mockNow(new Date(policyTime), context.signal);

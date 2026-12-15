@@ -5,6 +5,9 @@ import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
 import {
   mcpConnectorsContract,
   type McpConnector,
+  type ToolRequest,
+  type ToolConnector,
+  toolRequestSchema,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { mcpElicitationConsumeSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
@@ -55,6 +58,7 @@ interface JsonOptions {
 }
 
 interface CallOptions extends JsonOptions {
+  readonly operationId?: string;
   readonly input?: string;
   readonly inputFile?: string;
   readonly elicitationId?: string;
@@ -385,6 +389,80 @@ async function readRawSchemaOption(
   );
 }
 
+async function runAccountTool(request: ToolRequest, timeout: number) {
+  const client = initClient(mcpConnectorsContract, {
+    ...(await getClientConfig()),
+    validateResponse: true,
+  });
+  const response = await client.tools({
+    headers: {},
+    body: toolRequestSchema.parse(request),
+    fetchOptions: { signal: AbortSignal.timeout(timeout * 1000) },
+  });
+  if (response.status !== 200)
+    handleError(
+      response,
+      "MCP outcome unavailable. Verify before starting a new call.",
+    );
+  return response.body;
+}
+
+async function callAccountTool(
+  connector: ToolConnector,
+  toolName: string,
+  options: CallOptions,
+) {
+  if (
+    options.elicitationAction !== undefined ||
+    options.elicitationContent !== undefined
+  )
+    throw new Error("Only the signed-in member can answer this confirmation");
+  const account = {
+    slug: connector.slug,
+    connectionId: connector.connectionId,
+    toolName,
+  };
+  const request =
+    options.elicitationId !== undefined
+      ? toolRequestSchema.parse({
+          ...account,
+          action: "resume",
+          requestId: options.elicitationId,
+        })
+      : toolRequestSchema.parse({
+          ...account,
+          action: "call",
+          operationId: options.operationId ?? randomUUID(),
+          arguments: await resolveMcpToolInput(options),
+        });
+  const result = await runAccountTool(request, options.timeout);
+  if (result.kind === "approval") {
+    console.log(
+      options.json
+        ? JSON.stringify({
+            ...result,
+            status: "elicitation_required",
+            elicitationId: result.requestId,
+          })
+        : "Share this confirmation with the user and wait for their response. " +
+            result.actionUrl,
+    );
+    return;
+  }
+  if (result.kind !== "completed")
+    throw new Error("The operation was declined. Do not retry.");
+  if (
+    typeof result.result === "object" &&
+    result.result !== null &&
+    "isError" in result.result &&
+    result.result.isError === true
+  )
+    process.exitCode = 1;
+  console.log(
+    JSON.stringify(result.result, null, options.json ? undefined : 2),
+  );
+}
+
 const listCommand = new Command()
   .name("list")
   .description("List MCP connectors available in this Run")
@@ -398,7 +476,8 @@ const listCommand = new Command()
           connectionId: connector.connectionId,
           displayName: connector.displayName,
           transport: connector.transport,
-          endpoint: connector.endpoint,
+          endpoint:
+            connector.transport === "okou" ? undefined : connector.endpoint,
           runtimeAvailable: connector.runtimeAvailable,
           connectionStatus: connector.connectionStatus,
           reconnectReason: connector.reconnectReason,
@@ -444,7 +523,7 @@ const listCommand = new Command()
             connector.slug.padEnd(slugWidth),
             status.padEnd(statusWidth),
             connector.transport,
-            connector.endpoint,
+            connector.endpoint ?? "Okou API",
           ].join("  "),
         );
       }
@@ -462,6 +541,26 @@ const listToolsCommand = new Command()
   .action(
     withErrorHandler(async (connectorSlug: string, options: JsonOptions) => {
       const connector = await resolveRunMcpConnector(connectorSlug);
+      if (connector.transport === "okou") {
+        const response = await runAccountTool(
+          {
+            action: "list",
+            slug: connector.slug,
+            connectionId: connector.connectionId,
+          },
+          DEFAULT_TIMEOUT_SECONDS,
+        );
+        if (response.kind !== "list")
+          throw new Error("Unexpected MCP tool list response");
+        console.log(
+          JSON.stringify(
+            { connectorSlug: connector.slug, tools: response.tools },
+            null,
+            options.json ? undefined : 2,
+          ),
+        );
+        return;
+      }
       const result = await listMcpTools(connector, DEFAULT_TIMEOUT_SECONDS);
       printCleanupWarning(result.cleanupWarning);
 
@@ -522,6 +621,12 @@ const callCommand = new Command()
   .addOption(inputOption)
   .addOption(inputFileOption)
   .addOption(elicitationIdOption)
+  .addOption(
+    new Option(
+      "--operation-id <uuid>",
+      "Unique ID for a new Okou tool operation",
+    ).conflicts("elicitationId"),
+  )
   .option(
     "--elicitation-action <action>",
     "User elicitation response action: accept, decline, or cancel",
@@ -544,6 +649,12 @@ const callCommand = new Command()
         try {
           const connector = await resolveRunMcpConnector(connectorSlug);
           clientFailureCode = "invalid_input";
+          if (connector.transport === "okou") {
+            await callAccountTool(connector, toolName, options);
+            return;
+          }
+          if (options.operationId !== undefined)
+            throw new Error("--operation-id requires Okou tool transport");
           const execution = await resolveCallReplayOrInput(
             connector,
             toolName,

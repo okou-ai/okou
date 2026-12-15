@@ -18,9 +18,13 @@ import { connectors } from "@okouai/db/runtime/connector";
 import {
   connectorCatalog,
   connectorCatalogEntries,
+  connectorToolRoutes,
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import {
+  servingCatalogCondition,
+  supportedCatalogGeneration,
+} from "./catalog-generation";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
@@ -66,6 +70,11 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
+import {
+  runGroupQuery,
+  memberRoute,
+  workspaceServices,
+} from "./connector-tool-route";
 import type { ConnectorMember } from "./member-connector-selection";
 
 export interface ImmutableConnectorCatalogCapture {
@@ -104,10 +113,7 @@ const catalogIdentityColumns = Object.freeze({
   schemaVersion: connectorCatalog.schemaVersion,
   hash: connectorCatalog.hash,
 });
-const supportedCatalogSchema = eq(
-  connectorCatalog.schemaVersion,
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-);
+const supportedCatalogSchema = servingCatalogCondition();
 export const bootstrapCatalogIdentitySchema = object({
   schemaVersion: number().int(),
   hash: string(),
@@ -286,7 +292,7 @@ function requireSupportedCapture(
   if (captured === undefined || captured === null) {
     throw new Error("Immutable connector catalog current is missing");
   }
-  if (captured.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION) {
+  if (!supportedCatalogGeneration(captured.schemaVersion)) {
     throw new Error("Immutable connector catalog schema is unsupported");
   }
   return captured;
@@ -390,6 +396,7 @@ interface PrefetchedRunCatalog extends RunCatalogBootstrapCapture {
 }
 
 interface CatalogRequest {
+  readonly member: ConnectorMember;
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   readonly capturedCatalog: ImmutableConnectorCatalogCapture | null;
@@ -452,7 +459,7 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
   const cache = runCatalogEntryCache();
   const snapshot = readyRunCatalogSnapshot();
   if (
-    cache.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION ||
+    !supportedCatalogGeneration(cache.schemaVersion) ||
     cache.hash === undefined ||
     cache.capabilityDigest !== capability.digest ||
     cache.generation.entries.size === 0
@@ -678,6 +685,59 @@ function assembleRunCatalogSelection(args: {
   };
 }
 
+function applyMemberRoutes(
+  groups: readonly ConnectorSlug[],
+  views: readonly (NonNullable<Parameters<typeof memberRoute>[0]> & {
+    slug: string;
+    bundle: ContentBundle | null;
+    source: string | null;
+  })[],
+  resolvedBySlug: Map<ConnectorSlug, CachedRunCatalogEntry>,
+  toolSlugs: Set<string>,
+) {
+  for (const slug of groups) {
+    const row = views.find((v) => {
+      return v.slug === slug;
+    });
+    const view = memberRoute(row);
+    const cached = resolvedBySlug.get(slug);
+    if (
+      !row ||
+      !cached ||
+      view.kind === "unavailable" ||
+      row.definition?.kind !== "mcp-tools"
+    ) {
+      resolvedBySlug.delete(slug);
+      continue;
+    }
+    if (view.kind === "tools") {
+      toolSlugs.add(slug);
+      resolvedBySlug.set(slug, {
+        ...cached,
+        execution: { ...cached.execution, firewall: { kind: "none" } },
+      });
+    } else {
+      if (!row.source || !row.bundle) {
+        throw new Error("Missing pinned HTTP Skill");
+      }
+      resolvedBySlug.set(slug, {
+        execution: {
+          ...cached.execution,
+          skillSourceVersionId: row.source,
+        },
+        runtimeConnector: {
+          ...cached.runtimeConnector,
+          skillSourceVersionId: row.source,
+        },
+        skillPublication: {
+          sourceVersionId: row.source,
+          bundle: row.bundle,
+        },
+      });
+    }
+  }
+}
+
 export function createRunConnectorCatalogCapture(
   requested$: Computed<Promise<CatalogRequest | null>>,
 ): Computed<Promise<RunConnectorCatalogCapture | null>> {
@@ -735,6 +795,27 @@ export function createRunConnectorCatalogCapture(
         resolvedBySlug,
       });
     }
+    // Apply member-specific routing only to this Run's copy, never the shared
+    // cache or the snapshot. Unknown or stale membership gives no capability.
+    const toolSlugs = new Set<string>();
+    const groups = slugs.filter((slug) => {
+      return workspaceServices.has(slug);
+    });
+    if (capturedCatalog.schemaVersion === 5 && groups.length) {
+      const plan = runGroupQuery(
+        requested.member,
+        groups,
+        capturedCatalog.hash,
+      );
+      const views = await get(db$)
+        .select(plan.columns)
+        .from(connectorCatalog)
+        .innerJoin(connectorCatalogEntries, plan.entries)
+        .leftJoin(connectorToolRoutes, plan.route)
+        .leftJoin(plan.previous, plan.legacy)
+        .where(plan.condition);
+      applyMemberRoutes(groups, views, resolvedBySlug, toolSlugs);
+    }
     const { catalog, skillPublications } = assembleRunCatalogSelection({
       capturedCatalog,
       capabilityDigest: capability.digest,
@@ -751,7 +832,7 @@ export function createRunConnectorCatalogCapture(
           ? "miss"
           : "partial";
     return {
-      catalog,
+      catalog: toolSlugs.size ? { ...catalog, toolSlugs } : catalog,
       skillPublications,
       query: {
         durationMs: 0,

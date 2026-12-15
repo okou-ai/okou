@@ -173,7 +173,7 @@ const connectorCatalogFirewallSchema = discriminatedUnion("kind", [
   }).strict(),
 ]);
 
-export const connectorCatalogArtifactConnectorSchema = object({
+export const artifactConnectorFields = object({
   slug: connectorSlugSchema,
   label: string().min(1),
   description: string().min(1),
@@ -185,9 +185,25 @@ export const connectorCatalogArtifactConnectorSchema = object({
   icon: connectorCatalogIconSchema,
   skill: connectorCatalogSkillSchema,
   firewall: connectorCatalogFirewallSchema,
-})
-  .strict()
-  .superRefine((connector, context) => {
+}).strict();
+
+export function validSkillStorage(
+  skill: zInfer<typeof connectorCatalogSkillSchema>,
+) {
+  return (
+    skill.kind === "none" ||
+    !("storageName" in skill) ||
+    skill.storageVersionPrefix ===
+      CONNECTOR_SKILL_STORAGE_PATH_PREFIX +
+        "/" +
+        skill.storageName +
+        "/" +
+        skill.versionId
+  );
+}
+
+export const connectorCatalogArtifactConnectorSchema =
+  artifactConnectorFields.superRefine((connector, context) => {
     try {
       validateConnectorProtocolSemantics(connector);
     } catch {
@@ -216,16 +232,7 @@ export const connectorCatalogArtifactConnectorSchema = object({
         path: ["authMethods"],
       });
     }
-    if (
-      connector.skill.kind === "none" ||
-      !("storageName" in connector.skill)
-    ) {
-      return;
-    }
-    const expectedStorageVersionPrefix =
-      `${CONNECTOR_SKILL_STORAGE_PATH_PREFIX}/` +
-      `${connector.skill.storageName}/${connector.skill.versionId}`;
-    if (connector.skill.storageVersionPrefix !== expectedStorageVersionPrefix) {
+    if (!validSkillStorage(connector.skill)) {
       context.addIssue({
         code: "custom",
         message:

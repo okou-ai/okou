@@ -1,4 +1,4 @@
-import { array, object, string, type infer as zInfer } from "zod";
+import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import {
   applyUserPermissionGrantSchema,
@@ -23,6 +23,7 @@ const connectorPermissionsSchema = object({
       expiresAt: string().nullable(),
     }).strict(),
   ),
+  toolRevision: uuid().optional(),
 }).strict();
 const applyConnectorPermissionsSchema = object({
   target: connectorAccountTargetSchema,
@@ -41,6 +42,7 @@ const applyConnectorPermissionsSchema = object({
       },
       { message: "Duplicate connector permission" },
     ),
+  toolRevision: uuid().optional(),
 }).strict();
 const errors = {
   400: apiErrorSchema,

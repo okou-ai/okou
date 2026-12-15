@@ -1,11 +1,9 @@
+import { servingCatalogCondition } from "./catalog-generation";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  type ConnectorCatalogArtifactConnector,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
@@ -116,10 +114,7 @@ export function acceptedCatalogIdentityReadPlan() {
       schemaVersion: connectorCatalog.schemaVersion,
       hash: connectorCatalog.hash,
     },
-    condition: eq(
-      connectorCatalog.schemaVersion,
-      SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-    ),
+    condition: servingCatalogCondition(),
   };
 }
 

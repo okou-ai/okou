@@ -1,3 +1,4 @@
+import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -368,6 +369,59 @@ test("invalid or wrong-thread elicitation URL renders unavailable action card in
   expect(
     screen.queryByTestId("elicitation-action-card"),
   ).not.toBeInTheDocument();
+});
+
+test("a tool approval fetches the authenticated form and returns only a continuation reference to Chat", async () => {
+  const requestId = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  const message = "Resume " + requestId;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  const received: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ query, respond }) => {
+    expect(query).toMatchObject({ threadId, requestId });
+    return respond(200, {
+      token,
+      payload: {
+        ...googleApprovalPayload(),
+        title: "Move this message to trash?",
+        message: "Gmail account confirmation",
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      received.push(body);
+      return respond(200, { message });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/mcp-tool-approval/" + requestId + "?threadId=" + threadId,
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await view.findByText("Move this message to trash?");
+  click(view.getByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  expect((await sent.promise).prompt).toBe(message);
+  expect(received).toStrictEqual([
+    {
+      requestId,
+      threadId,
+      token,
+      answer: { action: "accept", content: { decision: "allow" } },
+    },
+  ]);
+  await expectSubmitted(view);
 });
 
 test("standalone elicitation page renders interactive card with conversation link and submits", async () => {

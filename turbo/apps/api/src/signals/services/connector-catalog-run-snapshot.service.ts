@@ -69,7 +69,7 @@ const runCatalogRowSchema = object({
   }),
 });
 const envelopeSchema = object({
-  schemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
+  schemaVersion: literal([SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION, 5]),
   hash: string().regex(/^sha256:[a-f0-9]{64}$/u),
   entries: array(zUnknown()).max(MAX_ENTRIES),
   absentSlugs: array(slug).max(MAX_ENTRIES).optional(),

@@ -5,6 +5,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { connectorCatalogColumns } from "../columns/connector-catalog";
@@ -26,6 +27,41 @@ export const connectorCatalog = pgTable("connector_catalog", {
     return connectorCatalogVersions.hash;
   }),
   catalogVersion: text("catalog_version"),
+  baselineHash: text("baseline_hash"),
+  rollout: text("rollout").$type<"staged" | "serving" | "paused" | "active">(),
+  revision: uuid("revision"),
+});
+
+// The owner is the member and slug, even when several accounts share a policy.
+export const connectorToolRoutes = pgTable(
+  "connector_tool_routes",
+  {
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    slug: text("slug").notNull(),
+    mode: text("mode").$type<"http" | "tools">().notNull(),
+    catalogHash: text("catalog_hash").notNull(),
+    binding: text("binding").notNull(),
+    generation: uuid("generation").defaultRandom().notNull(),
+    revision: uuid("revision").defaultRandom().notNull(),
+  },
+  (t) => {
+    return [
+      primaryKey({ columns: [t.orgId, t.userId, t.slug] }),
+      check("connector_tool_routes_mode", sql`${t.mode} IN ('http','tools')`),
+    ];
+  },
+);
+
+// Receipts contain no credentials or tool arguments.
+export const connectorCatalogChanges = pgTable("connector_catalog_changes", {
+  id: uuid("id").primaryKey(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  action: text("action").notNull(),
+  catalogHash: text("catalog_hash").notNull(),
+  baselineHash: text("baseline_hash").notNull(),
+  evidence: text("evidence").notNull(),
+  groupId: text("group_id"),
 });
 
 export const connectorCatalogEntries = pgTable(

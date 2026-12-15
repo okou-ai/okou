@@ -132,11 +132,13 @@ private struct ComposerConnectorPermissionsContent: View {
         } header: {
           Text("Permissions").okouSectionHeader()
         }
-        Section {
-          ComposerPermissionRow(
-            name: "__unknown__", description: nil, page: value, resources: resources, busy: busy)
-        } header: {
-          Text("Unknown operations").okouSectionHeader()
+        if value.state.metadata.toolRevision == nil {
+          Section {
+            ComposerPermissionRow(
+              name: "__unknown__", description: nil, page: value, resources: resources, busy: busy)
+          } header: {
+            Text("Unknown operations").okouSectionHeader()
+          }
         }
       }
     }

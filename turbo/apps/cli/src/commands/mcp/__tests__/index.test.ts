@@ -267,6 +267,61 @@ describe("okou mcp command", () => {
     await rm(inputDirectory, { recursive: true, force: true });
   });
 
+  it("lists and resumes a mediated tool without exposing a provider URL or accepting an agent answer", async () => {
+    const account = { slug: "gmail", connectionId: CONNECTOR_ID };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("http://localhost:3000/api/mcp-connectors", () => {
+        return HttpResponse.json({
+          connectors: [],
+          toolConnectors: [
+            {
+              ...account,
+              transport: "okou",
+              target: { kind: "builtin", connectorSlug: "gmail" },
+              displayName: "Gmail",
+              runtimeAvailable: true,
+              connectionStatus: "connected",
+              reconnectReason: null,
+              configuredFieldKeys: [],
+              missingRequiredFields: [],
+            },
+          ],
+        });
+      }),
+      http.post(
+        "http://localhost:3000/api/mcp-connectors/tools",
+        async ({ request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({
+            kind: "completed",
+            result: { content: [] },
+          });
+        },
+      ),
+    );
+    await mcpCommand.parseAsync(["node", "okou", "list", "--json"]);
+    expect(outputText(consoleLog)).not.toContain("endpoint");
+    const requestId = "88888888-8888-4888-8888-888888888888";
+    const args = [
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "trash_message",
+      "--elicitation-id",
+      requestId,
+      "--json",
+    ];
+    await mcpCommand.parseAsync(args);
+    expect(bodies).toStrictEqual([
+      { ...account, action: "resume", toolName: "trash_message", requestId },
+    ]);
+    await mcpCommand.parseAsync([...args, "--elicitation-action", "accept"]);
+    expect(process.exitCode).toBe(1);
+    expect(bodies).toHaveLength(1);
+  });
+
   it("preserves admitted account facts when runtime availability differs from management state", async () => {
     const setup = {
       reconnectReason: "configuration_invalid" as const,

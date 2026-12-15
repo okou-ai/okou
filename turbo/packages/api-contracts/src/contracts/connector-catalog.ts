@@ -7,6 +7,7 @@ import {
   record,
   string,
   url,
+  uuid,
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
@@ -188,6 +189,7 @@ const publicConnectorCatalogPermissionDetailSchema = object({
   permissions: array(publicConnectorCatalogPermissionSchema),
   categories: publicConnectorCatalogPermissionCategoriesSchema.nullable(),
   defaultPolicy: publicConnectorCatalogDefaultPolicySchema,
+  toolRevision: uuid().optional(),
 });
 
 const publicConnectorCatalogPermissionDetailResponseSchema = object({

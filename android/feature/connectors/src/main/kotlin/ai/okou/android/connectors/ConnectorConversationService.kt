@@ -38,6 +38,9 @@ class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionCatalog,
     val grants: Map<String, ConnectorPermissionGrant>,
 ) {
+    val toolRevision: String?
+        get() = catalog.toolRevision
+
     val label: String
         get() = catalog.label
 
@@ -160,6 +163,7 @@ internal constructor(
         permissions: List<String>,
         allow: Boolean,
         duration: PermissionDuration,
+        toolRevision: String? = null,
     ): Map<String, ConnectorPermissionGrant> {
         val choice =
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
@@ -169,6 +173,7 @@ internal constructor(
             ConnectorFirewallSavePlan(
                 replace = false,
                 grants = permissions.associateWith { choice },
+                toolRevision = toolRevision,
             ),
         )
     }

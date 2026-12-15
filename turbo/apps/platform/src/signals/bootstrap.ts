@@ -286,6 +286,10 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },
   {
+    path: ROUTES.toolApproval,
+    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
+  },
+  {
     path: ROUTES.elicitation,
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },

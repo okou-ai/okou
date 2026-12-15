@@ -1,3 +1,4 @@
+import { servingCatalogCondition } from "./catalog-generation";
 import { connectorCatalogEntryColumns } from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
@@ -6,10 +7,7 @@ import {
   connectorCatalogEntries,
   connectorCatalogVersions,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  type ConnectorCatalogArtifact,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 const IMMUTABLE_CATALOG_ENTRY_INSERT_BATCH_SIZE = 100;
@@ -20,12 +18,7 @@ export const immutableCatalogHash$ = command(
     const [current] = await get(db$)
       .select({ hash: connectorCatalog.hash })
       .from(connectorCatalog)
-      .where(
-        eq(
-          connectorCatalog.schemaVersion,
-          SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        ),
-      );
+      .where(servingCatalogCondition());
     signal.throwIfAborted();
     return current?.hash ?? null;
   },
@@ -38,7 +31,11 @@ export const prepareImmutableCatalogEntries$ = command(
   async (
     { set },
     args: {
-      readonly artifact: ConnectorCatalogArtifact;
+      readonly artifact: Pick<ConnectorCatalogArtifact, "connectors">;
+      readonly definitions?: ReadonlyMap<
+        string,
+        import("@okouai/connectors/connector-catalog/artifacts/v5").CatalogPermissionDefinition
+      >;
       readonly hash: string;
     },
     signal: AbortSignal,
@@ -93,6 +90,8 @@ export const prepareImmutableCatalogEntries$ = command(
                 hash: args.hash,
                 slug: connector.slug,
                 ...connectorCatalogEntryColumns(connector),
+                permissionDefinition:
+                  args.definitions?.get(connector.slug) ?? null,
               };
             }),
         )

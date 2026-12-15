@@ -1219,6 +1219,7 @@ function createConnectorContext(
       return null;
     }
     return {
+      member,
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
       capturedCatalog: snapshot.catalogIdentity,

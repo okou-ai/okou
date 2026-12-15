@@ -1,0 +1,228 @@
+import { createHash, randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { connectorCatalogArtifactConnectorSchema } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
+import {
+  cronConnectorCatalogContract,
+  type CatalogTransition,
+} from "@okouai/api-contracts/contracts/cron";
+import { API_TEST_CONNECTOR_CATALOG } from "../../../../test-fixtures/connector-catalog";
+import { accept, type TestContext } from "../../../../__tests__/test-context";
+import { setupApp } from "../../../../__tests__/test-helpers";
+import { env, mockEnv } from "../../../../lib/env";
+import { server } from "../../../../mocks/server";
+import { cronConnectorCatalogRoutes } from "../../cron-connector-catalog";
+
+const targets = Object.freeze(
+  new Map([
+    ["gmail", ["gmail"]],
+    ["google-docs", ["docs"]],
+    ["google-calendar", ["calendar"]],
+    ["google-sheets", ["sheets"]],
+    ["google-drive", ["drive", "slides"]],
+    ["google-contacts", ["people"]],
+  ]),
+);
+function digest(value: string | Buffer) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function skill(slug: string, version: number) {
+  const versionId = digest(slug + version);
+  const storageName = "connector-skill@" + slug;
+  return {
+    kind: "bundled" as const,
+    storageName,
+    versionId,
+    storageVersionPrefix: "__system__/volume/" + storageName + "/" + versionId,
+    size: 117,
+    archiveSize: 172,
+    fileCount: 1,
+  };
+}
+
+function catalogs() {
+  const gmail = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
+    return item.slug === "gmail";
+  });
+  if (!gmail) {
+    throw new Error("Missing Gmail fixture");
+  }
+  const contacts = connectorCatalogArtifactConnectorSchema.parse(
+    JSON.parse(
+      JSON.stringify(gmail)
+        .replaceAll("GMAIL", "GOOGLE_CONTACTS")
+        .replaceAll("gmail", "google-contacts"),
+    ),
+  );
+  const entries = [
+    ...API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
+      return targets.has(entry.slug) || entry.slug === "automatic-mcp-query";
+    }),
+    { ...contacts, label: "Google Contacts" },
+  ];
+  const baseline = {
+    ...API_TEST_CONNECTOR_CATALOG,
+    catalogVersion: "tools-previous",
+    connectors: entries.map((entry) => {
+      return targets.has(entry.slug)
+        ? { ...entry, skill: skill(entry.slug, 4) }
+        : entry;
+    }),
+  };
+  const candidate = {
+    ...baseline,
+    catalogVersion: "tools-next",
+    artifactSchemaVersion: 5,
+    connectors: baseline.connectors.map((entry) => {
+      const services = targets.get(entry.slug);
+      if (!services) {
+        return entry.mcp
+          ? {
+              ...entry,
+              mcp: { servers: { primary: entry.mcp } },
+              permissions: { kind: "none" },
+            }
+          : { ...entry, permissions: { kind: "http" } };
+      }
+      const servers = Object.fromEntries(
+        services.map((id) => {
+          return [
+            id,
+            {
+              transport: "streamable-http",
+              endpoint:
+                "https://" +
+                id +
+                (id === "people" ? "" : "mcp") +
+                ".googleapis.com/mcp/v1",
+            },
+          ];
+        }),
+      );
+      const tools =
+        entry.slug === "gmail"
+          ? {
+              search_threads: { defaultPolicy: "allow" },
+              trash_message: { defaultPolicy: "deny" },
+            }
+          : Object.fromEntries(
+              services.map((id) => {
+                return ["read_" + id, { defaultPolicy: "allow", server: id }];
+              }),
+            );
+      return {
+        ...entry,
+        mcp: { servers },
+        firewall: { kind: "none" },
+        permissions: { kind: "mcp-tools", defaultUnknownPolicy: "deny", tools },
+        skill: skill(entry.slug, 5),
+      };
+    }),
+  };
+  return { baseline, candidate };
+}
+
+export function workspaceCatalog(context: TestContext) {
+  const { baseline, candidate } = catalogs();
+  const endpoint = "https://" + randomUUID() + ".r2.example.com";
+  mockEnv("S3_ENDPOINT", endpoint);
+  mockEnv("S3_FORCE_PATH_STYLE", "true");
+  context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
+  const prefix =
+    endpoint + "/" + env("R2_USER_STORAGES_BUCKET_NAME") + "/connectors/";
+  const objects = new Map<string, Buffer>();
+  function publish(artifact: typeof baseline | typeof candidate) {
+    const { catalogVersion, artifactSchemaVersion } = artifact;
+    const bytes = Buffer.from(JSON.stringify(artifact));
+    const catalogDigest = "sha256:" + digest(bytes);
+    const root = "connectors/v" + artifactSchemaVersion + "/";
+    const catalogKey = root + "releases/" + catalogVersion + "/catalog.json";
+    objects.set(
+      root + "active.json",
+      Buffer.from(
+        JSON.stringify({ catalogVersion, catalogDigest, catalogKey }),
+      ),
+    );
+    objects.set(catalogKey, bytes);
+    const skills = artifact.connectors.flatMap(({ slug, skill }) => {
+      return skill.kind === "bundled"
+        ? [
+            {
+              slug,
+              sourceVersionId: skill.versionId,
+              bundle: {
+                sha256: digest(skill.versionId),
+                archiveBytes: skill.archiveSize,
+              },
+            },
+          ]
+        : [];
+    });
+    objects.set(
+      connectorSkillBundleReceiptKey(catalogDigest),
+      Buffer.from(JSON.stringify({ version: 1, catalogDigest, skills })),
+    );
+    return catalogDigest;
+  }
+  const baselineHash = publish(baseline);
+  const catalogHash = publish(candidate);
+  server.use(
+    http.get(prefix + "*", ({ request }) => {
+      const buffer = objects.get(
+        "connectors/" +
+          decodeURIComponent(
+            request.url.slice(prefix.length).split("?")[0] ?? "",
+          ),
+      );
+      return buffer
+        ? new HttpResponse(new Uint8Array(buffer), {
+            headers: { "Content-Length": String(buffer.length) },
+          })
+        : new HttpResponse(null, { status: 404 });
+    }),
+    http.head(prefix + "*", () => {
+      return new HttpResponse(null, { status: 404 });
+    }),
+    http.put(prefix + "*", () => {
+      return new HttpResponse(null, { headers: { ETag: '"uploaded"' } });
+    }),
+  );
+  const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
+    cronConnectorCatalogContract,
+  );
+  const headers = { authorization: "Bearer " + env("CRON_SECRET") };
+  return {
+    stagedBytes: (invalid: boolean) => {
+      objects.set(
+        "connectors/v5/releases/" + candidate.catalogVersion + "/catalog.json",
+        Buffer.from(invalid ? "{}" : JSON.stringify(candidate)),
+      );
+    },
+    sync: () => {
+      return accept(cron.sync({ headers }), [200]);
+    },
+    transition: (
+      action: CatalogTransition["action"],
+      group?: CatalogTransition["group"],
+    ) => {
+      return cron.transition({
+        headers,
+        body: {
+          action,
+          baselineHash,
+          catalogHash,
+          group,
+          evidence: "isolation-test",
+          requestId: randomUUID(),
+        },
+      });
+    },
+    group: async (actor: { userId: string; orgId: string }) => {
+      const body = { userId: actor.userId, orgId: actor.orgId, slug: "gmail" };
+      const result = await accept(cron.binding({ headers, body }), [200]);
+      return { ...body, ...result.body };
+    },
+  };
+}

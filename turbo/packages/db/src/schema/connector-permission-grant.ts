@@ -22,6 +22,9 @@ export const connectorPermissionGrants = pgTable(
     userId: text("user_id").notNull(),
     connectorSlug: varchar("connector_slug", { length: 64 }),
     customConnectorId: uuid("custom_connector_id"),
+    toolServer: text("tool_server"),
+    toolOrigin: text("tool_origin").$type<"preset" | "personal">(),
+    toolSchema: text("tool_schema"),
     permission: varchar("permission", { length: 128 }).notNull(),
     action: varchar("action", { length: 8 })
       .$type<"allow" | "deny">()
@@ -49,6 +52,11 @@ export const connectorPermissionGrants = pgTable(
         columns: [table.customConnectorId, table.orgId],
         foreignColumns: [orgCustomConnectors.id, orgCustomConnectors.orgId],
       }).onDelete("cascade"),
+      check(
+        "chk_connector_permission_tool_origin",
+        sql`(${table.toolOrigin} IS NULL AND ${table.toolServer} IS NULL AND ${table.toolSchema} IS NULL)
+          OR (${table.toolOrigin} IS NOT NULL AND ${table.toolOrigin} IN ('preset','personal') AND ${table.toolServer} IS NOT NULL AND ${table.connectorSlug} IS NOT NULL)`,
+      ),
       check(
         "chk_connector_permission_grants_target",
         sql`num_nonnulls(${table.connectorSlug}, ${table.customConnectorId}) = 1`,

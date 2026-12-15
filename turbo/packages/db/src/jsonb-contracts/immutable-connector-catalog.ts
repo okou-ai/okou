@@ -1,6 +1,11 @@
 import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 
+import type { CatalogPermissionDefinition } from "@okouai/connectors/connector-catalog/artifacts/v5";
+
+export type ImmutableConnectorPermissionDefinition =
+  CatalogPermissionDefinition;
+
 // The publisher and sync writer own this schema-versioned raw JSON shape.
 // Readers neither recompile publisher semantics nor recompute content hashes.
 // Application-owned permission summaries are derived when preparing entries.

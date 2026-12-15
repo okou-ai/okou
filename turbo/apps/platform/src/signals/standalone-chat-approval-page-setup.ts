@@ -1,5 +1,6 @@
 import { createThreadConnectorSignals } from "./chat-page/thread-connector-signals.ts";
 import { parseTrustedPlatformLink } from "./chat-page/trusted-platform-url.ts";
+import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { command } from "ccstate";
 import { createElement, type ReactNode } from "react";
@@ -51,6 +52,38 @@ const loadApprovalCard$ = command(
       return null;
     }
     const context = { threadId: thread.body.id };
+    if (path.startsWith("/mcp-tool-approval/")) {
+      const requestId = uuid().safeParse(
+        path.slice("/mcp-tool-approval/".length),
+      );
+      if (!requestId.success || !(await get(mcpFormElicitationEnabled$))) {
+        return null;
+      }
+      const query = { threadId: context.threadId, requestId: requestId.data };
+      const response = await accept(
+        get(apiClient$)(mcpConnectorsContract).toolForm({
+          query,
+          fetchOptions: { signal },
+        }),
+        [200, 404],
+        signal,
+      );
+      if (response.status !== 200) {
+        return null;
+      }
+      // The URL is only a reference. Display the exact server-owned prompt.
+      const signals = createElicitationActionSignals({
+        ...query,
+        payload: response.body.payload,
+        encodedPayload: "",
+        originalUrl: link.value,
+        confirmationToken: response.body.token,
+      });
+      return createElement(ElicitationActionCard, {
+        signals,
+        variant: "standalone",
+      });
+    }
     const banking = parseBankingActionUrl(link, context);
     if (banking.status === "valid") {
       const signals = createBankingSignals(banking.descriptor);

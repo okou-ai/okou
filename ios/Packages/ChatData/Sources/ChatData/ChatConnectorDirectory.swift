@@ -76,9 +76,9 @@ extension ChatComposerAccess {
   }
 
   public func savePermissions(
-    slug: String, edits: [ChatPermissionEdit], reset: Bool = false
+    slug: String, edits: [ChatPermissionEdit], reset: Bool = false, toolRevision: String? = nil
   ) async throws {
     _ = try await ChatPermissions(client: client).applyConnectorPermissions(
-      slug: slug, edits: edits, reset: reset)
+      slug: slug, toolRevision: toolRevision, edits: edits, reset: reset)
   }
 }

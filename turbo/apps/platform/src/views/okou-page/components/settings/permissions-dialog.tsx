@@ -759,7 +759,7 @@ function PermissionsSearchBar({
     editDraft(stateKey, {
       kind: "connector-policy",
       policy,
-      includeUnknown: true,
+      includeUnknown: !context.metadata.toolRevision,
     });
   };
   return (
@@ -1138,14 +1138,16 @@ function LoadedPermissionsDrawerContent({
           saving={saving}
           search={search}
         />
-        <UnknownEndpointsToggle
-          stateKey={stateKey}
-          context={context}
-          draft={draft}
-          explicitGrants={effectiveExplicitGrants}
-          readOnly={readOnly}
-          saving={saving}
-        />
+        {!metadata.toolRevision && (
+          <UnknownEndpointsToggle
+            stateKey={stateKey}
+            context={context}
+            draft={draft}
+            explicitGrants={effectiveExplicitGrants}
+            readOnly={readOnly}
+            saving={saving}
+          />
+        )}
       </div>
 
       <PermissionsDrawerFooter

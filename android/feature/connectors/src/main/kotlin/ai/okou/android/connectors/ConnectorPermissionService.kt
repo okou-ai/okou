@@ -58,6 +58,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                         ConnectorFirewallPolicy.Ask
                 },
             overrides = overrides,
+            toolRevision = result.toolRevision,
         )
     }
 
@@ -105,6 +106,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                                     )
                             }
                         },
+                        toolRevision = plan.toolRevision,
                     ),
                 )
             }

@@ -586,6 +586,38 @@ export const cronSyncSkillsContract = c.router({
   },
 });
 
+const catalogDigest = string().regex(/^sha256:[a-f0-9]{64}$/u);
+const catalogTransition = object({
+  requestId: uuid(),
+  action: zEnum([
+    "stage",
+    "promote",
+    "enroll",
+    "activate",
+    "pause",
+    "resume",
+    "rollback",
+  ]),
+  catalogHash: catalogDigest,
+  baselineHash: catalogDigest,
+  evidence: string().regex(/^[A-Za-z0-9._/-]{1,160}$/u),
+  group: object({
+    orgId: string().min(1),
+    userId: string().min(1),
+    slug: string().min(1),
+    binding: string().regex(/^[a-f0-9]{64}$/u),
+  })
+    .strict()
+    .optional(),
+})
+  .strict()
+  .refine((v) => {
+    return (
+      (v.action === "activate" || v.action === "enroll") === Boolean(v.group)
+    );
+  });
+export type CatalogTransition = zInfer<typeof catalogTransition>;
+
 export const cronConnectorCatalogContract = c.router({
   prune: {
     method: "GET",
@@ -596,6 +628,36 @@ export const cronConnectorCatalogContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Remove retired connector catalog versions",
+  },
+  binding: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-binding",
+    headers: authHeadersSchema,
+    body: object({
+      orgId: string().min(1),
+      userId: string().min(1),
+      slug: string().min(1),
+    }).strict(),
+    responses: {
+      200: object({ binding: string().regex(/^[a-f0-9]{64}$/u) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Read the current Workspace group digest for an operator cutover",
+  },
+  transition: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-transition",
+    headers: authHeadersSchema,
+    body: catalogTransition,
+    responses: {
+      200: object({ receipt: uuid() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Stage or explicitly advance a pinned connector catalog",
   },
   sync: {
     method: "GET",

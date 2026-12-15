@@ -111,6 +111,9 @@ export function findPermissionInMetadata(
   name: string,
 ): Permission | null {
   if (name === UNKNOWN_PERMISSION_GRANT) {
+    if (metadata.toolRevision) {
+      return null;
+    }
     return {
       name: UNKNOWN_PERMISSION_GRANT,
       description: i18n.t(($) => {
@@ -213,6 +216,7 @@ export const applyUserPermissionGrants$ = command(
     params: {
       owner?: PermissionActionOwner;
       connectorSlug: string;
+      toolRevision?: string;
       grants: readonly ApplyUserPermissionGrant[];
     },
     signal: AbortSignal,
@@ -231,10 +235,12 @@ export const applyUserPermissionGrants$ = command(
       params.owner?.kind === "member"
         ? memberPermissionClientOptions(await get(clerk$), params.owner)
         : undefined;
+    signal.throwIfAborted();
     const result = await accept(
       get(apiClient$)(connectorPermissionsContract, options).apply({
         body: {
           target: { kind: "builtin", connectorSlug: params.connectorSlug },
+          ...(params.toolRevision ? { toolRevision: params.toolRevision } : {}),
           mode: "patch",
           grants: [...params.grants],
         },
@@ -257,6 +263,7 @@ export const applyUserPermissionGrants$ = command(
 );
 
 interface ApplyUserPermissionGrantParams {
+  toolRevision?: string;
   owner?: PermissionActionOwner;
   connectorSlug: string;
   permission: string;
@@ -275,6 +282,7 @@ export const applyUserPermissionGrant$ = command(
       {
         owner: params.owner,
         connectorSlug: params.connectorSlug,
+        toolRevision: params.toolRevision,
         grants: [
           params.action === "allow"
             ? {

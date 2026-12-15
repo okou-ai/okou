@@ -42,6 +42,7 @@ class ConnectorPermissionCatalog(
     private val permissionDefault: ConnectorFirewallPolicy,
     private val unknownPolicy: ConnectorFirewallPolicy,
     private val overrides: Map<String, ConnectorFirewallPolicy>,
+    val toolRevision: String? = null,
 ) {
     private val permissionsByName =
         permissions.filterNot { it.name == OTHER_CONNECTOR_ENDPOINTS }.associateBy { it.name }
@@ -80,7 +81,8 @@ class ConnectorPermissionCatalog(
     }
 
     fun supports(permission: String): Boolean =
-        permission == OTHER_CONNECTOR_ENDPOINTS || permission in permissionsByName
+        (toolRevision == null && permission == OTHER_CONNECTOR_ENDPOINTS) ||
+            permission in permissionsByName
 
     fun description(permission: String): String? = permissionsByName[permission]?.description
 
@@ -113,6 +115,7 @@ data class ConnectorFirewallRule(
 data class ConnectorFirewallSavePlan(
     val replace: Boolean,
     val grants: Map<String, ConnectorFirewallChoice>,
+    val toolRevision: String? = null,
 )
 
 data class ConnectorFirewallDraft(
@@ -173,7 +176,9 @@ data class ConnectorFirewallDraft(
             !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
         }
         if (!resetPending) {
-            return changes.takeIf { it.isNotEmpty() }?.let { ConnectorFirewallSavePlan(false, it) }
+            return changes
+                .takeIf { it.isNotEmpty() }
+                ?.let { ConnectorFirewallSavePlan(false, it, catalog.toolRevision) }
         }
         val sameGrants =
             active != null &&
@@ -182,7 +187,8 @@ data class ConnectorFirewallDraft(
                     val grant = active.getValue(permission)
                     choice.matches(grant.policy, grant.expiresAt)
                 }
-        return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes)
+        return if (sameGrants) null
+        else ConnectorFirewallSavePlan(true, changes, catalog.toolRevision)
     }
 }
 

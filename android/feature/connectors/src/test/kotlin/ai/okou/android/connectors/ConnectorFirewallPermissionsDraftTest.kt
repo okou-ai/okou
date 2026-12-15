@@ -32,6 +32,39 @@ class ConnectorFirewallPermissionsDraftTest {
         )
 
     @Test
+    fun toolResetUsesReviewedRevisionAndOnlySavesNewExceptions() {
+        val revision = "842c94b8-0957-47d8-a893-764cc45009de"
+        val tools =
+            ConnectorPermissionCatalog(
+                label = "Gmail",
+                icon = null,
+                permissions =
+                    listOf("trash_message", "create_filter").map { ConnectorPermission(it, null) },
+                categories = null,
+                displayOrder = emptyList(),
+                permissionDefault = ConnectorFirewallPolicy.Deny,
+                unknownPolicy = ConnectorFirewallPolicy.Deny,
+                overrides = emptyMap(),
+                toolRevision = revision,
+            )
+        assertFalse(tools.supports(OTHER_CONNECTOR_ENDPOINTS))
+        val grants =
+            mapOf("create_filter" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null))
+        val plan =
+            ConnectorFirewallDraft(resetPending = true)
+                .stage(listOf("trash_message"), ConnectorFirewallChoice.AllowHour)
+                .savePlan(tools, grants, now)
+        assertEquals(
+            ConnectorFirewallSavePlan(
+                true,
+                mapOf("trash_message" to ConnectorFirewallChoice.AllowHour),
+                revision,
+            ),
+            plan,
+        )
+    }
+
+    @Test
     fun groupsKeepUnmappedPermissionsAndSortReadBeforeWrite() {
         val groups = checkNotNull(catalog.groups)
         assertEquals(listOf("Calendars", "Events", null), groups.map { it.category })

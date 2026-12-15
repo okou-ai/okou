@@ -281,9 +281,10 @@ private fun ConnectorPermissionList(
                 }
         }
     val showOther =
-        query.isEmpty() ||
-            otherLabel.contains(query, ignoreCase = true) ||
-            otherEndpoints.description?.contains(query, ignoreCase = true) == true
+        catalog.toolRevision == null &&
+            (query.isEmpty() ||
+                otherLabel.contains(query, ignoreCase = true) ||
+                otherEndpoints.description?.contains(query, ignoreCase = true) == true)
     val rules =
         remember(catalog, draft, grants, now) {
             (catalog.permissions.map { it.name } + OTHER_CONNECTOR_ENDPOINTS).associateWith {

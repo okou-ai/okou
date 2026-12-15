@@ -58,6 +58,7 @@ export function activeMemberConnectorPermissionCondition(
   return and(
     eq(connectorPermissionGrants.orgId, owner.orgId),
     eq(connectorPermissionGrants.userId, owner.userId),
+    isNull(connectorPermissionGrants.toolOrigin),
     or(
       isNull(connectorPermissionGrants.expiresAt),
       gt(connectorPermissionGrants.expiresAt, at),

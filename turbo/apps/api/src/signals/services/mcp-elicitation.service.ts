@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import type { infer as zInfer } from "zod";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   MCP_ELICITATION_MAX_INVOCATION_BYTES,
@@ -77,6 +77,7 @@ function ownedPendingElicitation(
 ) {
   return and(
     eq(mcpElicitations.id, requestId),
+    isNull(mcpElicitations.operationId),
     eq(mcpElicitations.orgId, owner.orgId),
     eq(mcpElicitations.userId, owner.userId),
     eq(mcpElicitations.chatThreadId, owner.chatThreadId),

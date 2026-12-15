@@ -1,3 +1,4 @@
+import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
   MCP_ELICITATION_PATH_PREFIX,
@@ -32,6 +33,7 @@ import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor {
   readonly requestId: string;
+  readonly confirmationToken?: string;
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
   readonly encodedPayload: string;
@@ -243,13 +245,29 @@ export function createElicitationActionSignals(
     ): Promise<void> => {
       signal.throwIfAborted();
 
-      const callbackPrompt = formatElicitationIntentMessage({
-        elicitationId: requestId,
-        title: payload.title,
-        source: payload.source,
-        ...result,
-        requestedSchema: schema,
-      });
+      const callbackPrompt = descriptor.confirmationToken
+        ? (
+            await accept(
+              get(apiClient$)(mcpConnectorsContract).answerToolForm({
+                body: {
+                  requestId,
+                  threadId,
+                  token: descriptor.confirmationToken,
+                  answer: result,
+                },
+                fetchOptions: { signal },
+              }),
+              [200],
+              signal,
+            )
+          ).body.message
+        : formatElicitationIntentMessage({
+            elicitationId: requestId,
+            title: payload.title,
+            source: payload.source,
+            ...result,
+            requestedSchema: schema,
+          });
 
       await set(
         runChatActionCallback$,

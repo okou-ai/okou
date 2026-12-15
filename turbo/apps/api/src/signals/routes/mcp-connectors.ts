@@ -15,7 +15,7 @@ import { conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { startCustomConnectorAutomaticOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
@@ -29,6 +29,13 @@ import {
   consumeMcpElicitation$,
   createMcpElicitation$,
 } from "../services/mcp-elicitation.service";
+
+import { runToolConnectors } from "../services/workspace-tool-access.service";
+import { runWorkspaceTool$ } from "../services/workspace-tools.service";
+import {
+  answerToolForm$,
+  readToolForm$,
+} from "../services/workspace-tool-form.service";
 
 const runMcpAuth$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -86,6 +93,7 @@ const builtinMcpScope$ = computed(async (get) => {
   };
 });
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
+const toolConnectors$ = runToolConnectors(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
 
 const mcpElicitationAccess$ = computed(async (get) => {
@@ -171,7 +179,14 @@ const consumeMcpElicitationInner$ = command(
 const listRunMcpConnectorsInner$ = computed(async (get) => {
   get(runMcpAuth$);
   const connectors = await get(runMcpConnectors$);
-  return { status: 200 as const, body: { connectors: [...connectors] } };
+  const toolConnectors = await get(toolConnectors$);
+  return {
+    status: 200 as const,
+    body: {
+      connectors: [...connectors],
+      ...(toolConnectors.length ? { toolConnectors } : {}),
+    },
+  };
 });
 
 const reauthorizeMcpOAuthInner$ = command(
@@ -252,7 +267,113 @@ const agentReadAuth = {
   requiredCapability: "connector:read",
 } as const;
 
+const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  const body = await get(bodyResultOf(mcpConnectorsContract.tools));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const auth = get(runMcpAuth$);
+  const scope = await get(runMcpScope$);
+  signal.throwIfAborted();
+  const { slug, connectionId } = body.data;
+  if (scope.builtinConnectorSourceIds?.[slug] !== connectionId) {
+    return notFound("Account is unavailable");
+  }
+  const enabled = isFeatureEnabled(
+    FeatureSwitchKey.McpFormElicitation,
+    await get(mcpElicitationFeatureContext$),
+  );
+  return set(
+    runWorkspaceTool$,
+    {
+      orgId: scope.orgId,
+      userId: scope.userId,
+      runId: scope.runId,
+      slug,
+      connectionId,
+      liveSelection: auth.capabilities.includes("connector-account:switch"),
+    },
+    body.data,
+    enabled,
+    signal,
+  );
+});
+const formAuth = {
+  accept: ["session"],
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
+const formOwner$ = computed((get) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  return { orgId, userId };
+});
+const memberFeatures$ = createUserFeatureSwitchContext(formOwner$);
+const readConfirmation$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  if (
+    !isFeatureEnabled(
+      FeatureSwitchKey.McpFormElicitation,
+      await get(memberFeatures$),
+    )
+  ) {
+    return resourceUnavailable("MCP forms are disabled");
+  }
+  const { threadId, requestId } = get(queryOf(mcpConnectorsContract.toolForm));
+  return set(
+    readToolForm$,
+    { ...get(formOwner$), chatThreadId: threadId },
+    requestId,
+    signal,
+  );
+});
+const answerConfirmation$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.McpFormElicitation,
+        await get(memberFeatures$),
+      )
+    ) {
+      return resourceUnavailable("MCP forms are disabled");
+    }
+    const body = await get(bodyResultOf(mcpConnectorsContract.answerToolForm));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    return set(
+      answerToolForm$,
+      { ...get(formOwner$), chatThreadId: body.data.threadId },
+      body.data,
+      signal,
+    );
+  },
+);
+const requestBodyPolicy = Object.freeze({
+  maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
+  tooLargeMessage: "MCP tool input is too large",
+});
 export const mcpConnectorsRoutes: readonly RouteEntry[] = [
+  {
+    route: mcpConnectorsContract.tools,
+    requestBodyPolicy,
+    handler: authRoute(
+      { ...agentReadAuth, requiredCapability: "connector:write" },
+      toolAction$,
+    ),
+  },
+  {
+    route: mcpConnectorsContract.toolForm,
+    handler: authRoute(formAuth, readConfirmation$),
+  },
+  {
+    route: mcpConnectorsContract.answerToolForm,
+    requestBodyPolicy,
+    handler: authRoute(formAuth, answerConfirmation$),
+  },
   {
     route: mcpConnectorsContract.createElicitation,
     requestBodyPolicy: {

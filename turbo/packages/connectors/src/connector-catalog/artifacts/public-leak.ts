@@ -299,6 +299,7 @@ function publicConnector(connector: ConnectorCatalogArtifactConnector) {
 
 export function validateConnectorCatalogPublicProjection(
   artifact: ConnectorCatalogArtifact,
+  toolPermissions?: ReadonlyMap<string, unknown>,
 ): void {
   assertPublicValueHasNoPrivateFields(
     {
@@ -313,6 +314,13 @@ export function validateConnectorCatalogPublicProjection(
     // produces the same credential-like token. Exclude only the exact slug.
     const sensitiveValues = new Set(connectorCatalogSensitiveValues(connector));
     sensitiveValues.delete(connector.slug);
+    const tools = toolPermissions?.get(connector.slug);
+    if (tools)
+      assertPublicValueHasNoPrivateFields(
+        tools,
+        prepareSensitiveValues(sensitiveValues),
+        `$.connectors[${connector.slug}].permissions`,
+      );
     assertPublicValueHasNoPrivateFields(
       publicConnector(connector),
       prepareSensitiveValues(sensitiveValues),

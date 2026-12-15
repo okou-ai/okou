@@ -37,6 +37,27 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertFalse(try reopened.store.get(reopened.controls).hasChanges)
   }
 
+  func testToolResetUsesReviewedRevisionAndOnlySavesNewExceptions() async throws {
+    let revision = UUID().uuidString
+    let server = PermissionEditorFixture(toolRevision: revision)
+    let composer = makeComposer(server.http)
+    defer { composer.close() }
+    let resources = try open(composer)
+    let page = try await resources.store.get(resources.page).value
+    XCTAssertFalse(page.state.metadata.contains("__unknown__"))
+    await resources.apply(.reset)
+    await resources.apply(.allow("trash_message"))
+    let saved = await resources.save()
+    XCTAssertTrue(saved)
+    let request = try XCTUnwrap(server.writes.first)
+    let body = try JSONDecoder().decode(
+      PermissionEditorFixture.Write.self, from: chatRequestBody(request))
+    XCTAssertEqual(body.toolRevision, revision)
+    XCTAssertEqual(body.mode, "replace")
+    XCTAssertEqual(body.grants.map(\.permission), ["trash_message"])
+    XCTAssertEqual(body.grants.map(\.expiresIn), ["1h"])
+  }
+
   func testAlwaysAllowPersistsWithoutExpiration() async throws {
     let server = PermissionEditorFixture()
     let composer = makeComposer(server.http)
@@ -184,8 +205,10 @@ final class PermissionEditorFixture: Sendable {
     let target: Target
     let mode: String
     let grants: [Edit]
+    let toolRevision: String?
   }
   struct State: Sendable {
+    var toolRevision: String?
     var writeStatus = 200
     var loseWriteResponse = false
     var grants: [String: Edit] = [:]
@@ -205,11 +228,26 @@ final class PermissionEditorFixture: Sendable {
     state.withLock { $0.requests.filter { $0.url?.path == path } }
   }
 
-  init(before: @escaping @Sendable (URLRequest) async -> Void = { _ in }) {
+  init(
+    toolRevision: String? = nil,
+    before: @escaping @Sendable (URLRequest) async -> Void = { _ in }
+  ) {
     let state = ServerState()
     self.state = state
+    let detail: String
+    if let toolRevision {
+      detail =
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","toolRevision":"\#(toolRevision)","permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+      state.withLock {
+        $0.toolRevision = toolRevision
+        $0.grants["create_filter"] = Edit(
+          permission: "create_filter", action: "allow", expiresIn: "always")
+      }
+    } else {
+      detail = Self.metadata
+    }
     let metadata = try! JSONDecoder().decode(
-      [String: ChatPermissionMetadata].self, from: Data(Self.metadata.utf8))["permissions"]!
+      [String: ChatPermissionMetadata].self, from: Data(detail.utf8))["permissions"]!
     http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let write: Write?
@@ -272,7 +310,7 @@ final class PermissionEditorFixture: Sendable {
         case "/api/connector-catalog/discovery":
           return ChatHTTPResponse(body: Self.catalog)
         case "/api/connector-catalog/gmail/permissions":
-          return ChatHTTPResponse(body: Self.metadata)
+          return ChatHTTPResponse(body: detail)
         case "/api/connector-permissions":
           return ChatHTTPResponse(body: try Self.grants(value))
         case "/api/connector-account-access":
@@ -297,9 +335,10 @@ final class PermissionEditorFixture: Sendable {
         "expiresAt": state.expirations[edit.permission].map { $0 as Any } ?? NSNull()
       ]
     }
-    let body: [String: Any] = [
+    var body: [String: Any] = [
       "target": ["kind": "builtin", "connectorSlug": "gmail"], "grants": grants
     ]
+    body["toolRevision"] = state.toolRevision
     return try JSONSerialization.string(withJSONObject: body)
   }
 
