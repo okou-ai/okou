@@ -28,7 +28,7 @@ export const mcpConnectorsContract: ClientDescriptor<
       404: true,
       409: true,
       500: true,
-      502: true,
+      503: true,
     },
   },
   toolForm: {
@@ -42,7 +42,6 @@ export const mcpConnectorsContract: ClientDescriptor<
       404: true,
       409: true,
       500: true,
-      502: true,
     },
   },
   answerToolForm: {
@@ -56,7 +55,6 @@ export const mcpConnectorsContract: ClientDescriptor<
       404: true,
       409: true,
       500: true,
-      502: true,
     },
   },
   reauthorizeOAuth: {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import {
   discriminatedUnion,
   literal,
@@ -15,6 +15,7 @@ import {
 import {
   toolConfirmationPayloadSchema,
   type ToolAnswer,
+  type ToolRequest,
   type ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
@@ -52,7 +53,6 @@ const formState = object({
   server: string(),
   schema: string(),
   connectionId: uuid(),
-  operationId: uuid(),
   generation: uuid(),
   epoch: uuid(),
   revision: uuid(),
@@ -134,7 +134,7 @@ export const saveToolForm$ = command(
         orgId: owner.orgId,
         userId: owner.userId,
         chatThreadId: owner.chatThreadId,
-        operationId: pending.operationId,
+        isToolApproval: true,
         connectionId: pending.connectionId,
         encryptedInvocation,
         expiresAt: new Date(nowDate().getTime() + 3_600_000),
@@ -151,13 +151,13 @@ export const saveToolForm$ = command(
   },
 );
 
-export function formOwner(owner: Owner, requestId: string) {
+function formOwner(owner: Owner, requestId: string) {
   return and(
     eq(forms.id, requestId),
     eq(forms.orgId, owner.orgId),
     eq(forms.userId, owner.userId),
     eq(forms.chatThreadId, owner.chatThreadId),
-    isNotNull(forms.operationId),
+    eq(forms.isToolApproval, true),
     gt(forms.expiresAt, nowDate()),
   );
 }
@@ -178,10 +178,7 @@ const pendingForm$ = command(
       ),
     );
     signal.throwIfAborted();
-    if (
-      row.operationId !== state.operationId ||
-      row.connectionId !== state.connectionId
-    ) {
+    if (row.connectionId !== state.connectionId) {
       return null;
     }
     return { row, state };
@@ -334,10 +331,21 @@ export type ToolContinuation = {
   answeredAt: Date;
   answer: McpElicitationResult;
 };
-export const answeredToolForm$ = command(
-  async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
+export const consumeToolForm$ = command(
+  async (
+    { set },
+    owner: Owner,
+    request: Extract<ToolRequest, { action: "resume" }>,
+    signal: AbortSignal,
+  ) => {
+    const { requestId } = request;
     const pending = await set(pendingForm$, owner, requestId, signal);
-    if (!pending?.row.encryptedAnswer) {
+    if (
+      !pending?.row.encryptedAnswer ||
+      pending.state.connectionId !== request.connectionId ||
+      pending.state.slug !== request.slug ||
+      pending.state.toolName !== request.toolName
+    ) {
       return null;
     }
     const { answer, answeredAt } = await readAnswer(
@@ -345,6 +353,21 @@ export const answeredToolForm$ = command(
       owner,
       signal,
     );
-    return { state: pending.state, answer, answeredAt: new Date(answeredAt) };
+    // Keep the saved answer recoverable until a matching Run resumes it.
+    // Only the winner of this delete may grant access or contact Google.
+    const [consumed] = await set(writeDb$)
+      .delete(forms)
+      .where(
+        and(
+          formOwner(owner, requestId),
+          eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
+          eq(forms.encryptedAnswer, pending.row.encryptedAnswer),
+        ),
+      )
+      .returning({ id: forms.id });
+    signal.throwIfAborted();
+    return consumed
+      ? { state: pending.state, answer, answeredAt: new Date(answeredAt) }
+      : null;
   },
 );

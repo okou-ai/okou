@@ -1,6 +1,5 @@
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { object, uuid } from "zod";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ToolConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -9,12 +8,7 @@ import {
   connectorCatalogEntries,
   connectorToolRoutes as routes,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  mcpDispatchReceipts,
-  mcpElicitations,
-} from "@okouai/db/schema/mcp-elicitation";
-import { db$, writeDb$ } from "../external/db";
-import { parseRawRows } from "../../lib/db-raw-rows";
+import { db$ } from "../external/db";
 import { nowDateSql } from "../../lib/time";
 import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
@@ -25,9 +19,6 @@ import {
   type ToolOwner,
   type ToolView,
 } from "./connector-tool-route";
-import { formOwner } from "./workspace-tool-form.service";
-import { digest } from "./workspace-mcp";
-
 interface Run {
   orgId: string;
   userId: string;
@@ -150,8 +141,7 @@ export const runningToolAccount$ = command(async ({ get }, owner: ToolRun) => {
   return row;
 });
 
-// Re-read selection in the claim statement. The order mirrors
-// chatConnectorExecutionFromRows, including the first eligible fallback.
+// Mirror chatConnectorExecutionFromRows, including its first eligible fallback.
 function selectedAccount(owner: ToolRun) {
   if (!owner.liveSelection) {
     return sql`true`;
@@ -170,56 +160,56 @@ interface Dispatch {
   readonly threadId: string | null;
   readonly expiresAt: Date | null;
   readonly stateRevision: string;
-  readonly operationId: string;
-  readonly requestId?: string;
-  readonly providerResume: boolean;
-  readonly inputDigest: string;
 }
 
-// Linearization point for dispatch. A receipt survives network failure, form
-// expiry and process exit. Only an authenticated provider continuation may
-// claim another round of the same operation.
-export const claimToolDispatch$ = command(
-  async ({ set }, args: Dispatch, signal: AbortSignal) => {
-    const { owner, view, threadId, requestId, operationId } = args;
+// Check the live account and authorization in one snapshot just before the call.
+// Every permission edit changes the route revision, including a reset.
+export const canDispatchTool$ = command(
+  async (
+    { get },
+    { owner, view, threadId, expiresAt, stateRevision }: Dispatch,
+  ) => {
     const now = nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
-    const form =
-      requestId && threadId
-        ? sql`exists(select 1 from ${mcpElicitations}
-    where ${formOwner({ ...owner, chatThreadId: threadId }, requestId)} and operation_id=${operationId} and encrypted_answer is not null)`
-        : sql`true`;
-    const receiptId = args.providerResume ? requestId : operationId;
-    if (!receiptId) {
-      return false;
-    }
-    const ownerDigest = digest([
-      owner.orgId,
-      owner.userId,
-      owner.slug,
-      owner.connectionId,
-      threadId,
-    ]);
-    signal.throwIfAborted();
-    const [receipt] = parseRawRows(
-      object({ id: uuid() }),
-      await set(writeDb$).execute(sql`
-    with admitted as materialized (
-      select 1 from ${routes} join ${connectorCatalog} on ${connectorCatalog.hash}=${routes.catalogHash}
-      join ${activeAgentRuns} on ${running(owner)}
-      join ${connectors} on ${owned(owner)} and ${connectors.id}=${owner.connectionId} and ${connectors.connectorSlug}=${owner.slug}
-      where ${groupCondition(owner)} and ${routes.mode}='tools' and ${routes.catalogHash}=${view.catalogHash}
-        and ${routes.generation}=${view.generation} and ${routes.revision}=${view.revision}
-        and ${routes.binding}=${currentBinding(owner)}
-        and ${connectorCatalog.rollout}='active' and ${connectorCatalog.revision}=${view.epoch}
-        and ${connectors.updatedAt}::text=${args.stateRevision}
-        and (${connectors.tokenExpiresAt} is null or ${connectors.tokenExpiresAt}>${now})
-        and ${activeAgentRuns.chatThreadId} is not distinct from ${threadId}::uuid
-        and ${args.expiresAt ? sql`${now}<${args.expiresAt.toISOString()}::timestamp` : sql`true`}
-        and ${selectedAccount(owner)} and ${form}
-      for share of ${routes},${connectorCatalog},${connectors},${activeAgentRuns}
-    ) insert into ${mcpDispatchReceipts}(id,owner_digest,input_digest)
-       select ${receiptId},${ownerDigest},${args.inputDigest} from admitted on conflict do nothing returning id`),
-    );
-    return Boolean(receipt);
+    const [row] = await get(db$)
+      .select({ id: connectors.id })
+      .from(routes)
+      .innerJoin(
+        connectorCatalog,
+        eq(connectorCatalog.hash, routes.catalogHash),
+      )
+      .innerJoin(activeAgentRuns, running(owner))
+      .innerJoin(
+        connectors,
+        and(
+          owned(owner),
+          eq(connectors.id, owner.connectionId),
+          eq(connectors.connectorSlug, owner.slug),
+        ),
+      )
+      .where(
+        and(
+          groupCondition(owner),
+          eq(routes.mode, "tools"),
+          eq(routes.catalogHash, view.catalogHash),
+          eq(routes.generation, view.generation),
+          eq(routes.revision, view.revision),
+          eq(routes.binding, currentBinding(owner)),
+          eq(connectorCatalog.rollout, "active"),
+          eq(connectorCatalog.revision, view.epoch),
+          sql`${connectors.updatedAt}::text=${stateRevision}`,
+          or(
+            isNull(connectors.tokenExpiresAt),
+            gt(connectors.tokenExpiresAt, now),
+          ),
+          threadId
+            ? eq(activeAgentRuns.chatThreadId, threadId)
+            : isNull(activeAgentRuns.chatThreadId),
+          expiresAt
+            ? sql`${now}<${expiresAt.toISOString()}::timestamp`
+            : undefined,
+          selectedAccount(owner),
+        ),
+      );
+    return Boolean(row);
   },
 );

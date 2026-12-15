@@ -1,4 +1,11 @@
-import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { chatThreads } from "./chat-thread";
 
 export const mcpElicitations = pgTable(
@@ -16,7 +23,7 @@ export const mcpElicitations = pgTable(
         { onDelete: "cascade" },
       ),
     connectionId: uuid("connection_id").notNull(),
-    operationId: uuid("operation_id"),
+    isToolApproval: boolean("is_tool_approval").notNull().default(false),
     encryptedAnswer: text("encrypted_answer"),
     encryptedInvocation: text("encrypted_invocation").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
@@ -28,11 +35,3 @@ export const mcpElicitations = pgTable(
     ];
   },
 );
-
-// Expiring the encrypted form must not make a timed-out operation replayable.
-export const mcpDispatchReceipts = pgTable("mcp_dispatch_receipts", {
-  id: uuid("id").primaryKey(),
-  ownerDigest: text("owner_digest").notNull(),
-  inputDigest: text("input_digest").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});

@@ -267,7 +267,9 @@ describe("okou mcp command", () => {
     await rm(inputDirectory, { recursive: true, force: true });
   });
 
-  it("lists and resumes a mediated tool without exposing a provider URL or accepting an agent answer", async () => {
+  function stubAccountTool(
+    response: (request: Request) => Response | Promise<Response>,
+  ) {
     const account = { slug: "gmail", connectionId: CONNECTOR_ID };
     const bodies: unknown[] = [];
     server.use(
@@ -293,13 +295,86 @@ describe("okou mcp command", () => {
         "http://localhost:3000/api/mcp-connectors/tools",
         async ({ request }) => {
           bodies.push(await request.json());
-          return HttpResponse.json({
-            kind: "completed",
-            result: { content: [] },
-          });
+          return response(request);
         },
       ),
     );
+    return { account, bodies };
+  }
+
+  it.each(["disconnect", "deadline", "gateway timeout"])(
+    "reports an unknown outcome without retrying after a %s",
+    async (reason) => {
+      const { account, bodies } = stubAccountTool(async (request) => {
+        if (reason === "gateway timeout")
+          return new HttpResponse(null, { status: 504 });
+        if (reason === "deadline") await waitForRequestAbort(request);
+        return HttpResponse.error();
+      });
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "gmail",
+        "trash_message",
+        "--input",
+        '{"id":"123"}',
+        "--timeout",
+        "1s",
+        "--json",
+      ]);
+      expect(process.exitCode).toBe(1);
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        status: "error",
+        error: {
+          kind: "transport",
+          code: "outcome_unknown",
+          retryable: false,
+          message: expect.stringContaining("Do not retry"),
+        },
+      });
+      expect(bodies).toStrictEqual([
+        {
+          ...account,
+          action: "call",
+          toolName: "trash_message",
+          arguments: { id: "123" },
+        },
+      ]);
+    },
+  );
+
+  it("preserves a mediated tool error in the standard JSON error envelope", async () => {
+    const result = {
+      content: [{ type: "text", text: "Rejected" }],
+      isError: true,
+    };
+    const { bodies } = stubAccountTool(() => {
+      return HttpResponse.json({ kind: "completed", result });
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "trash_message",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "tool", code: "tool_error" },
+      result,
+    });
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("lists and resumes a mediated tool without exposing a provider URL or accepting an agent answer", async () => {
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.json({ kind: "completed", result: { content: [] } });
+    });
     await mcpCommand.parseAsync(["node", "okou", "list", "--json"]);
     expect(outputText(consoleLog)).not.toContain("endpoint");
     const requestId = "88888888-8888-4888-8888-888888888888";

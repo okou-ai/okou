@@ -65,7 +65,6 @@ export const toolRequestSchema = discriminatedUnion("action", [
     ...account,
     action: literal("call"),
     toolName,
-    operationId: uuid(),
     // Reserve half of the encrypted invocation for provider state, the
     // confirmation schema and account binding before dispatching a call.
     arguments: record(string(), json()).refine(
@@ -140,7 +139,6 @@ const errors = {
   404: apiErrorSchema,
   409: apiErrorSchema,
   500: apiErrorSchema,
-  502: apiErrorSchema,
 } as const;
 export const mcpConnectorListResponseSchema = object({
   toolConnectors: array(toolConnectorSchema).optional(),
@@ -202,7 +200,7 @@ export const mcpConnectorsContract = c.router({
     path: "/api/mcp-connectors/tools",
     headers: authHeadersSchema,
     body: toolRequestSchema,
-    responses: { 200: toolResultSchema, ...errors },
+    responses: { 200: toolResultSchema, ...errors, 503: apiErrorSchema },
     summary: "Discover, invoke or resume a tool for the selected Run account",
   },
   toolForm: {

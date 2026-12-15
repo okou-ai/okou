@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
-import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
+import {
+  isCallToolResult,
+  type CallToolResult,
+  type JSONObject,
+} from "@modelcontextprotocol/client";
 import {
   mcpConnectorsContract,
   type McpConnector,
@@ -58,7 +62,6 @@ interface JsonOptions {
 }
 
 interface CallOptions extends JsonOptions {
-  readonly operationId?: string;
   readonly input?: string;
   readonly inputFile?: string;
   readonly elicitationId?: string;
@@ -389,21 +392,53 @@ async function readRawSchemaOption(
   );
 }
 
+function printToolResult(result: CallToolResult, jsonOutput: boolean) {
+  if (result.isError) process.exitCode = 1;
+  console.log(
+    JSON.stringify(
+      result.isError && jsonOutput ? toolFailure(result) : result,
+      null,
+      jsonOutput ? undefined : 2,
+    ),
+  );
+}
+
 async function runAccountTool(request: ToolRequest, timeout: number) {
   const client = initClient(mcpConnectorsContract, {
     ...(await getClientConfig()),
     validateResponse: true,
+    throwOnUnknownStatus: true,
   });
-  const response = await client.tools({
-    headers: {},
-    body: toolRequestSchema.parse(request),
-    fetchOptions: { signal: AbortSignal.timeout(timeout * 1000) },
-  });
-  if (response.status !== 200)
-    handleError(
-      response,
-      "MCP outcome unavailable. Verify before starting a new call.",
-    );
+  function failure() {
+    return request.action === "list"
+      ? new McpCallFailure(
+          "transport",
+          "discovery_failed",
+          "Could not list MCP tools.",
+          false,
+        )
+      : new McpCallFailure(
+          "transport",
+          "outcome_unknown",
+          "MCP outcome unknown. Do not retry a write. Check the account first.",
+          false,
+        );
+  }
+  let response;
+  try {
+    response = await client.tools({
+      headers: {},
+      body: request,
+      fetchOptions: { signal: AbortSignal.timeout(timeout * 1000) },
+    });
+  } catch {
+    throw failure();
+  }
+  if (response.status >= 500) throw failure();
+  if (response.status !== 200) {
+    const { code, message } = response.body.error;
+    throw new McpCallFailure("client", code, message, false);
+  }
   return response.body;
 }
 
@@ -432,7 +467,6 @@ async function callAccountTool(
       : toolRequestSchema.parse({
           ...account,
           action: "call",
-          operationId: options.operationId ?? randomUUID(),
           arguments: await resolveMcpToolInput(options),
         });
   const result = await runAccountTool(request, options.timeout);
@@ -449,18 +483,21 @@ async function callAccountTool(
     );
     return;
   }
-  if (result.kind !== "completed")
-    throw new Error("The operation was declined. Do not retry.");
-  if (
-    typeof result.result === "object" &&
-    result.result !== null &&
-    "isError" in result.result &&
-    result.result.isError === true
-  )
-    process.exitCode = 1;
-  console.log(
-    JSON.stringify(result.result, null, options.json ? undefined : 2),
-  );
+  if (result.kind === "refused")
+    throw new McpCallFailure(
+      "client",
+      "declined",
+      "The operation was declined. Do not retry.",
+      false,
+    );
+  if (result.kind !== "completed" || !isCallToolResult(result.result))
+    throw new McpCallFailure(
+      "protocol",
+      "invalid_response",
+      "Unexpected tool result. Check the outcome before any new call.",
+      false,
+    );
+  printToolResult(result.result, Boolean(options.json));
 }
 
 const listCommand = new Command()
@@ -621,12 +658,6 @@ const callCommand = new Command()
   .addOption(inputOption)
   .addOption(inputFileOption)
   .addOption(elicitationIdOption)
-  .addOption(
-    new Option(
-      "--operation-id <uuid>",
-      "Unique ID for a new Okou tool operation",
-    ).conflicts("elicitationId"),
-  )
   .option(
     "--elicitation-action <action>",
     "User elicitation response action: accept, decline, or cancel",
@@ -653,8 +684,6 @@ const callCommand = new Command()
             await callAccountTool(connector, toolName, options);
             return;
           }
-          if (options.operationId !== undefined)
-            throw new Error("--operation-id requires Okou tool transport");
           const execution = await resolveCallReplayOrInput(
             connector,
             toolName,
@@ -678,26 +707,7 @@ const callCommand = new Command()
             });
             return;
           }
-          if (result.value.result.isError === true) {
-            console.log(
-              JSON.stringify(
-                options.json
-                  ? toolFailure(result.value.result)
-                  : result.value.result,
-                null,
-                options.json ? undefined : 2,
-              ),
-            );
-            process.exitCode = 1;
-            return;
-          }
-          console.log(
-            JSON.stringify(
-              result.value.result,
-              null,
-              options.json ? undefined : 2,
-            ),
-          );
+          printToolResult(result.value.result, Boolean(options.json));
         } catch (error) {
           if (!options.json) {
             throw error;
@@ -815,10 +825,10 @@ Examples:
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
-  - Runner remains execution authority; authorization changes may require a new Run
-  - Runner applies endpoint policy and injects connector credentials
+  - Runner applies endpoint policy and injects credentials for direct MCP connections
+  - For Okou-managed tools the API checks permissions and calls the provider. Resume a signed-in user's decision with --elicitation-id alone
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope
   - When a tool requests MCP form elicitation, okou mcp call outputs an action URL and saves server-side state for --elicitation-id replay
   - Tool errors preserve the raw MCP result and exit nonzero; Okou structured details are used when present
-  - Tool calls are never automatically retried`,
+  - Tool calls are never automatically retried. A new call can repeat a write, so check the account if the outcome is unknown`,
   );

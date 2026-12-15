@@ -165,6 +165,7 @@ describe("Workspace catalog rollout", () => {
 function googleProvider(
   idSchema: { type: string; maxLength?: number } = { type: "string" },
   question = "Allow operation?",
+  onResume?: () => Response,
 ) {
   const calls: unknown[] = [];
   server.use(
@@ -218,7 +219,9 @@ function googleProvider(
       }
       calls.push(message.params);
       if (message.params?.inputResponses) {
-        return reply({ resultType: "complete", content: [] });
+        return onResume
+          ? onResume()
+          : reply({ resultType: "complete", content: [] });
       }
       return reply({
         resultType: "input_required",
@@ -327,7 +330,10 @@ async function startTools({
   }
   const account = { slug: "gmail", connectionId: connection.connectionId };
   const invoke = { ...account, toolName: "create_filter" };
-  const answer = async (requestId: string, content: Record<string, string>) => {
+  const saveAnswer = async (
+    requestId: string,
+    content: Record<string, string>,
+  ) => {
     const query = { threadId: run.threadId, requestId };
     const form = await accept(api.toolForm({ headers, query }), [200]);
     if (!("token" in form.body)) {
@@ -347,10 +353,16 @@ async function startTools({
       payload: form.body.payload,
       callback: saved.body,
     });
+  };
+  const resume = (requestId: string) => {
     return api.tools({
       headers: agent,
       body: { ...invoke, action: "resume", requestId },
     });
+  };
+  const answer = async (requestId: string, content: Record<string, string>) => {
+    await saveAnswer(requestId, content);
+    return resume(requestId);
   };
   return {
     api,
@@ -358,6 +370,8 @@ async function startTools({
     account,
     invoke,
     answer,
+    saveAnswer,
+    resume,
     threadId: run.threadId,
     execution,
     runId: run.runId,
@@ -366,14 +380,13 @@ async function startTools({
   };
 }
 
-test("rejects an invocation too large to retain before claiming or sending the allowed call", async () => {
+test("rejects an invocation too large to retain before sending the allowed call", async () => {
   await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true });
   const calls = googleProvider();
   const { api, agent, invoke } = await startTools();
   const body = {
     ...invoke,
     action: "call" as const,
-    operationId: randomUUID(),
     toolName: "search_threads",
     arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
   };
@@ -406,7 +419,6 @@ test("keeps a full length Google question separate from the account and tool lab
       body: {
         ...invoke,
         action: "call",
-        operationId: randomUUID(),
         toolName: "search_threads",
         arguments: { id: "small" },
       },
@@ -426,7 +438,7 @@ test("keeps a full length Google question separate from the account and tool lab
   });
 });
 
-test("requires member authorization before Google confirmation and dispatches each round at most once", async () => {
+test("consumes each member and Google approval once, including concurrent callbacks", async () => {
   const grants = (
     await setupApp({
       context,
@@ -435,11 +447,11 @@ test("requires member authorization before Google confirmation and dispatches ea
     })
   )(connectorPermissionsContract);
   const calls = googleProvider();
-  const { api, agent, invoke, answer, threadId } = await startTools();
+  const { api, agent, invoke, answer, saveAnswer, resume, threadId } =
+    await startTools();
   const call = {
     ...invoke,
     action: "call" as const,
-    operationId: randomUUID(),
     arguments: { id: "original" },
   };
   await accept(
@@ -475,6 +487,8 @@ test("requires member authorization before Google confirmation and dispatches ea
     [200],
   );
   expect(provider.body).toMatchObject({ kind: "approval", source: "provider" });
+  await accept(api.toolForm({ headers, query }), [404]);
+  await accept(resume(local.body.requestId), [409]);
   if (provider.body.kind !== "approval") {
     throw new Error("Expected Google confirmation");
   }
@@ -487,28 +501,36 @@ test("requires member authorization before Google confirmation and dispatches ea
     ).body.kind,
   ).toBe("refused");
   expect(calls).toHaveLength(1);
-  await accept(api.tools({ headers: agent, body: call }), [409]);
-  const next = await accept(
-    api.tools({ headers: agent, body: { ...call, operationId: randomUUID() } }),
-    [200],
-  );
+  await accept(resume(provider.body.requestId), [409]);
+  const next = await accept(api.tools({ headers: agent, body: call }), [200]);
   if (next.body.kind !== "approval" || next.body.source !== "provider") {
     throw new Error("Expected Google confirmation");
   }
-  expect(
-    (
-      await accept(
-        answer(next.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-        [200],
-      )
-    ).body.kind,
-  ).toBe("completed");
+  const { requestId } = next.body;
+  await saveAnswer(requestId, { approval_choice: "ALLOW_ONCE" });
   await accept(
     api.tools({
       headers: agent,
-      body: { ...invoke, action: "resume", requestId: next.body.requestId },
+      body: {
+        ...invoke,
+        toolName: "search_threads",
+        action: "resume",
+        requestId,
+      },
     }),
     [409],
+  );
+  const results = await Promise.all([resume(requestId), resume(requestId)]);
+  expect(results).toContainEqual(
+    expect.objectContaining({
+      status: 200,
+      body: { kind: "completed", result: expect.anything() },
+    }),
+  );
+  expect(results).toContainEqual(expect.objectContaining({ status: 409 }));
+  await accept(
+    api.toolForm({ headers, query: { threadId, requestId } }),
+    [404],
   );
   expect(calls).toHaveLength(3);
   expect(calls[2]).toMatchObject({
@@ -561,6 +583,41 @@ test("requires member authorization before Google confirmation and dispatches ea
   expect(
     (await accept(grants.get({ headers, query: target }), [200])).body.grants,
   ).toStrictEqual(denied);
+});
+
+test("does not repeat an approved write after Google loses the response", async () => {
+  await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true });
+  const calls = googleProvider(undefined, undefined, () => {
+    return HttpResponse.error();
+  });
+  const { api, agent, invoke, answer, resume } = await startTools();
+  const local = await accept(
+    api.tools({
+      headers: agent,
+      body: { ...invoke, action: "call", arguments: { id: "lost" } },
+    }),
+    [200],
+  );
+  if (local.body.kind !== "approval") {
+    throw new Error("Expected member approval");
+  }
+  const provider = await accept(
+    answer(local.body.requestId, { duration: "1h" }),
+    [200],
+  );
+  if (
+    provider.body.kind !== "approval" ||
+    provider.body.source !== "provider"
+  ) {
+    throw new Error("Expected Google approval");
+  }
+  const lost = await accept(
+    answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
+    [503],
+  );
+  expect(lost.body.error.message).toContain("outcome unknown");
+  await accept(resume(provider.body.requestId), [409]);
+  expect(calls).toHaveLength(2);
 });
 
 test("renews an existing credential, rejects a stale grant callback and disables dispatch while paused", async () => {
@@ -621,7 +678,6 @@ test("renews an existing credential, rejects a stale grant callback and disables
   const call = {
     ...invoke,
     action: "call" as const,
-    operationId: randomUUID(),
     arguments: { id: "original" },
   };
   const local = await accept(api.tools({ headers: agent, body: call }), [200]);
@@ -669,7 +725,6 @@ test("requires the organization's recent verification before accepting an Okou g
         ...invoke,
         action: "call",
         arguments: { id: "review" },
-        operationId: randomUUID(),
       },
     }),
     [200],
@@ -745,7 +800,6 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
     ...invoke,
     action: "call" as const,
     arguments: { id: "member" },
-    operationId: randomUUID(),
   };
   const local = await accept(api.tools({ headers: agent, body: call }), [200]);
   if (local.body.kind !== "approval" || local.body.source !== "okou") {
@@ -858,7 +912,6 @@ test("accepts reordered schema fields and rejects a changed schema on provider r
       body: {
         ...invoke,
         action: "call",
-        operationId: randomUUID(),
         arguments: { id: "stable" },
       },
     }),

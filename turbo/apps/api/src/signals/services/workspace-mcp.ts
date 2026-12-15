@@ -21,7 +21,7 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { validServiceEndpoints, type ToolView } from "./connector-tool-route";
 
-export function digest(value: unknown) {
+function digest(value: unknown) {
   // JSON objects may arrive in a different key order on the next discovery.
   return createHash("sha256").update(canonicalJsonString(value)).digest("hex");
 }

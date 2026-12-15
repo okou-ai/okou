@@ -16,6 +16,7 @@ import {
   badRequestMessage,
   notFound,
   conflict,
+  providerUnavailable,
   resourceUnavailable,
 } from "../../lib/error";
 import {
@@ -30,13 +31,13 @@ import { workspaceCredential$ } from "./workspace-credential.service";
 import {
   type ToolContinuation,
   type PendingToolCall,
-  answeredToolForm$,
+  consumeToolForm$,
   permissionPrompt,
   refused,
   saveToolForm$,
 } from "./workspace-tool-form.service";
 import {
-  claimToolDispatch$,
+  canDispatchTool$,
   runningToolAccount$,
   type ToolRun,
 } from "./workspace-tool-access.service";
@@ -46,7 +47,6 @@ import {
   validToolInput,
   productAllowsTool,
   permitsToolArguments,
-  digest,
   type DiscoveredTool,
 } from "./workspace-mcp";
 
@@ -57,13 +57,13 @@ const unavailable = notFound(
   "Tool or selected account is unavailable for this Run",
 );
 const stale = conflict(
-  "Tool access changed or the operation was claimed. Check its outcome before any new call.",
+  "Tool access changed or the confirmation is unavailable. Check the outcome before any new call.",
 );
 const noForm = resourceUnavailable(
   "This tool requires an authenticated Chat confirmation",
 );
-const failed = conflict(
-  "Google MCP did not confirm the outcome. Do not retry a write. Check the account first.",
+const failed = providerUnavailable(
+  "Google MCP outcome unknown. Do not retry a write. Check the account first.",
 );
 
 function describeTools(
@@ -162,47 +162,31 @@ const grantTool$ = command(
 const dispatch$ = command(
   async (
     { get, set },
-    context: ToolContext,
+    context: ToolContext & { rules: readonly StoredToolRule[] },
     selected: DiscoveredTool,
     invocation: Invocation,
     signal: AbortSignal,
   ) => {
     const {
       owner,
-      request,
       previous,
       view,
       threadId,
       chat,
       credential: { stateRevision },
     } = context;
-    const {
-      toolName,
-      server,
-      schema,
-      operationId,
-      arguments: input,
-    } = invocation;
+    const { toolName, server, schema, arguments: input } = invocation;
     const prompt = previous?.state.prompt;
-    const current = await set(currentToolRoute$, owner);
-    signal.throwIfAborted();
-    if (
-      current.kind !== "tools" ||
-      current.generation !== view.generation ||
-      current.epoch !== view.epoch ||
-      current.revision !== invocation.revision
-    ) {
-      return stale;
-    }
-    const latest = await get(db$)
-      .select()
-      .from(grants)
-      .where(toolRulesWhere(owner));
+    // Only a newly approved grant changes the rules during this request.
+    const latest =
+      invocation.revision === view.revision
+        ? context.rules
+        : await get(db$).select().from(grants).where(toolRulesWhere(owner));
     signal.throwIfAborted();
     const at = nowDate();
     if (
       effectiveToolRule(
-        current,
+        view,
         { name: toolName, server, schema },
         latest,
         at,
@@ -219,23 +203,15 @@ const dispatch$ = command(
       prompt?.kind === "provider" && previous
         ? { key: prompt.key, state: prompt.state, answer: previous.answer }
         : undefined;
-    const claimed = await set(
-      claimToolDispatch$,
-      {
-        owner,
-        view: current,
-        threadId: threadId,
-        expiresAt,
-        stateRevision: stateRevision,
-        operationId,
-        requestId: request.action === "resume" ? request.requestId : undefined,
-        providerResume: Boolean(replay),
-        inputDigest: digest([operationId, server, toolName, input]),
-      },
-      signal,
-    );
+    const allowed = await set(canDispatchTool$, {
+      owner,
+      view: { ...view, revision: invocation.revision },
+      threadId,
+      expiresAt,
+      stateRevision,
+    });
     signal.throwIfAborted();
-    if (!claimed) {
+    if (!allowed) {
       return stale;
     }
     const outcome = await invokeWorkspaceTool(selected, input, signal, replay);
@@ -278,11 +254,7 @@ function resolveInvocation(
   const { tool, server, schema } = selected;
   const input =
     request.action === "call" ? request.arguments : previous?.state.arguments;
-  const operationId =
-    request.action === "call"
-      ? request.operationId
-      : previous?.state.operationId;
-  if (!input || !operationId || !validToolInput(tool, input)) {
+  if (!input || !validToolInput(tool, input)) {
     return badRequestMessage("Tool arguments do not match the current schema");
   }
   if (
@@ -292,7 +264,7 @@ function resolveInvocation(
     return stale;
   }
 
-  return { input, operationId };
+  return { input };
 }
 const executeTool$ = command(
   async (
@@ -329,7 +301,7 @@ const executeTool$ = command(
     if ("status" in validated) {
       return validated;
     }
-    const { input, operationId } = validated;
+    const { input } = validated;
     if (!permitsToolArguments(slug, input)) {
       return unavailable;
     }
@@ -348,7 +320,6 @@ const executeTool$ = command(
       toolName,
       server,
       schema,
-      operationId,
       arguments: input,
       generation: view.generation,
       epoch: view.epoch,
@@ -392,18 +363,11 @@ const executeTool$ = command(
       if (!revision) {
         return stale;
       }
-      return set(
-        dispatch$,
-        context,
-        selected,
-        { ...invocation, revision },
-        signal,
-      );
-    }
-    if (decision !== "allow") {
+      invocation.revision = revision;
+    } else if (decision !== "allow") {
       return stale;
     }
-    return set(dispatch$, context, selected, invocation, signal);
+    return set(dispatch$, { ...context, rules }, selected, invocation, signal);
   },
 );
 
@@ -431,7 +395,7 @@ export const runWorkspaceTool$ = command(
     formsEnabled: boolean,
     signal: AbortSignal,
   ) => {
-    const { orgId, userId, slug, connectionId } = owner;
+    const { orgId, userId, slug } = owner;
     const run = await set(runningToolAccount$, owner);
     signal.throwIfAborted();
     const view = await set(currentToolRoute$, owner);
@@ -445,7 +409,7 @@ export const runWorkspaceTool$ = command(
         : null;
     const previous =
       request.action === "resume" && chat
-        ? await set(answeredToolForm$, chat, request.requestId, signal)
+        ? await set(consumeToolForm$, chat, request, signal)
         : null;
     signal.throwIfAborted();
     if (request.action === "resume") {
@@ -454,9 +418,6 @@ export const runWorkspaceTool$ = command(
       }
       const { state, answer } = previous;
       if (
-        state.connectionId !== connectionId ||
-        state.slug !== slug ||
-        state.toolName !== request.toolName ||
         state.generation !== view.generation ||
         state.revision !== view.revision ||
         state.epoch !== view.epoch
