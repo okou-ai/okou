@@ -146,11 +146,17 @@ are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
 or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
-integration. The private chat cache also stores the last confirmed unread map
-for each workspace and account, with its authorization scope. After authorized
-startup, the unread dots, filter, and collapsed Project counts can use that
-snapshot for up to two minutes from confirmation. A successful indicators read
-replaces it. Running indicators and run controls still use live responses.
+integration.
+
+At startup, the app restores the last confirmed unread snapshot from the
+private chat cache only if the account, workspace and authorization scope
+match. Even offline, it immediately uses a snapshot of any age for unread
+dots, the Unread filter and counts on collapsed Projects. A confirmed empty
+snapshot is valid. Without a snapshot, the Unread filter waits for a result
+before showing an empty state. A successful indicators read replaces the snapshot.
+Running indicators and run controls still require live responses. See the
+[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
 journal described above.
@@ -1041,12 +1047,25 @@ behavior; no server compare-and-swap or revision protocol is added.
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
 Compatible legacy text is adopted silently when its own editor and server draft
-are empty. Failed server reads leave the draft untouched. Rich documents,
-attachments or unknown content pause automatic synchronization rather than
-publishing a plain-text subset; the full server draft remains available on Web
+are empty. Failed server reads leave the draft untouched.
+
+The ordinary composer syncs text, uploaded files, inline Project mentions and
+inline Chat mentions without an attached run. Before saving the complete draft
+to the server, Android checks that every attachment has an upload reference
+and that the local journal has persisted the current draft.
+See [Draft persistence](design/features/composer.md#draft-persistence).
+
+Android applies an editable server draft only if the local draft has no
+unsynced edits and has not changed since the read began. If the server draft
+contains forwarded runs, annotations or other parts the ordinary composer
+cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
-failures. PATCH retries apply only to confirmed connection failures and the same
-still-current durable draft.
+failures. The composer retries a draft PATCH up to twice after a network
+failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
+saved to disk is still current. A valid `Retry-After` overrides the default
+three-second delay before each retry. A new edit stops further retries of
+the old version without canceling a PATCH already in flight.
 Foreground/manual opening refreshes a clean editor; automatic live draft events
 remain later work. Sending and clearing a saved draft are separate operations;
 uncertain submissions retain their original identities in memory.
@@ -1348,12 +1367,17 @@ the absent envelope metadata remains unknown.
 the control budget, stalled successful bodies, bounded progressing error bodies,
 and cancellation during streaming.
 
-HTTP 426 retains a read-only `updateRequired` state and blocks further calls
-from that client; a malformed envelope keeps the minimum version unknown.
-The authenticated root observes this state and presents its native blocking
-update destination. No self-clear/retry is provided for an installed
-version that needs an update. The backend Android floor starts unset; see
-[Android compatibility](../docs/deployment-compatibility.md#android-contract-gate).
+For requests with `X-Client-Type: Android`, the API returns HTTP 426 when a
+parseable `X-Client-Version` falls below the `minimumSupportedVersion` set in
+[`android-client-compatibility.json`](../turbo/apps/api/src/lib/android-client-compatibility.json).
+The public `GET /api/android/updates` endpoint bypasses this check so older
+clients can still discover updates. See the
+[Android Contract Gate](../docs/deployment-compatibility.md#android-contract-gate).
+
+After a 426, `ApiClient` retains a read-only `updateRequired` state and blocks
+further calls even if the response body is malformed and the minimum version
+is unknown. The authenticated root observes this state and shows the blocking
+update screen. That client instance cannot clear the state or retry the request.
 
 R2 is the release-information authority for the compatibility gate. CI reads
 `release.version` through the same public `/api/android/updates` endpoint used

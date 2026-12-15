@@ -24,7 +24,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
       switch read {
       case 1:
         return ChatHTTPResponse(
-          body: #"{"enabled":["channelAppDownloads"]}"#)
+          body: #"{"enabled":["cachedExample"]}"#)
       case 2:
         began.fulfill()
         await refresh.wait()
@@ -57,8 +57,8 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
       await reopened.newModelSelection.open()
       let switches = try await resources.featureSnapshot.available(whileRefreshing: live)
       XCTAssertEqual(
-        reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("channelAppDownloads"), true)
-      XCTAssertEqual(switches.effectiveSwitches["channelAppDownloads"], true)
+        reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("cachedExample"), true)
+      XCTAssertEqual(switches.effectiveSwitches["cachedExample"], true)
       XCTAssertEqual(reopened.modelStore.configuration?.switches, switches.effectiveSwitches)
       XCTAssertTrue(reopened.newModelSelection.canSend)
       available.fulfill()
@@ -68,7 +68,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     try await useCache.value
     _ = try await live.value
     XCTAssertEqual(
-      reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("channelAppDownloads"), false)
+      reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("cachedExample"), false)
     XCTAssertEqual(reopened.modelStore.configuration?.switches, [:])
     XCTAssertEqual(reads.withLock { $0 }, 2)
     await reopened.close().value

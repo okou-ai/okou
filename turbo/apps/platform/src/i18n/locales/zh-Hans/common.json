@@ -37,7 +37,6 @@
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "沙箱往返延迟",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "title": "上下文使用率",
@@ -5016,6 +5015,7 @@
     "latency": "往返延迟",
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
+    "options": "桌面选项",
     "popout": "在新标签页打开",
     "received": "已接收",
     "release": "停止控制",
@@ -5023,8 +5023,9 @@
     "sent": "已发送",
     "stats": "连接统计",
     "title": "桌面",
-    "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
+    "unsupported": "请更新这台电脑上的 Okou Node 或 Okou Desktop，才能使用远程桌面。",
     "upload": "上行速率",
+    "visibility": "有权访问这台电脑的人都能看到此桌面。",
     "watching": "只读"
   },
   "remoteDevices": {
@@ -6046,6 +6047,7 @@
     "take": "接管",
     "title": "终端",
     "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
+    "visibility": "有权访问这台电脑的人都能看到此终端。",
     "watching": "正在观看"
   },
   "workflows": {
@@ -6738,7 +6740,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "通过这些渠道与{{displayName}}协作",
       "title": "{{displayName}}的工作渠道"
     },
     "slack": {

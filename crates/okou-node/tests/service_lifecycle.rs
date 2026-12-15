@@ -198,6 +198,87 @@ mod linux {
     }
 
     #[test]
+    fn login_screen_requires_an_explicit_yes_on_a_supported_terminal() {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        for (session, answer, sudo, enabled) in [
+            ("greeter", "yes", Some(0), true),
+            ("user", "y", Some(0), true),
+            ("greeter", "", Some(0), false),
+            ("greeter", "n", Some(0), false),
+            ("greeter", "yes", Some(1), false),
+            ("greeter", "yes", None, false),
+            ("wayland-greeter", "yes", Some(0), false),
+            ("noninteractive", "yes", Some(0), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let path = enrolled(home);
+            let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
+            node.set_connected(true).unwrap();
+            command(
+                home,
+                "systemctl",
+                r#"echo "$*" >> "$HOME/calls"
+case "$1" in show) echo gdm.service;; esac"#,
+            );
+            command(home, "id", "echo 126");
+            command(
+                home,
+                "loginctl",
+                r#"case "$1" in
+show-seat) echo c1;;
+show-session) echo Class="$CLASS"; echo Type="$DISPLAY_TYPE";;
+show-user) echo yes;;
+esac"#,
+            );
+            if let Some(status) = sudo {
+                command(
+                    home,
+                    "sudo",
+                    &format!(r#"/bin/cat > "$HOME/bundle"; exit {status}"#),
+                );
+            }
+            let tty = nix::pty::openpty(None, None).unwrap();
+            let mut terminal = fs::File::from(tty.master);
+            writeln!(terminal, "{answer}").unwrap();
+            let mut install = cli(home);
+            install
+                .arg("install")
+                .env("CLASS", if session == "user" { "user" } else { "greeter" })
+                .env(
+                    "DISPLAY_TYPE",
+                    if session == "wayland-greeter" {
+                        "wayland"
+                    } else {
+                        "x11"
+                    },
+                )
+                .stdin(Stdio::from(tty.slave.try_clone().unwrap()));
+            if session != "noninteractive" {
+                install.stderr(Stdio::from(tty.slave));
+            }
+            let out = install.output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            assert!(String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+            let bundle = home.join("bundle");
+            assert_eq!(bundle.exists(), enabled || sudo == Some(1), "{session}");
+            let calls = fs::read_to_string(home.join("calls")).unwrap();
+            if enabled {
+                let files: [String; 3] =
+                    serde_json::from_slice(&fs::read(bundle).unwrap()).unwrap();
+                assert_eq!(files[0], include_str!("../src/node/screen.py"));
+                assert_eq!(files[1], include_str!("../linux/okou-gdm-screen@.service"));
+                assert_eq!(files[2], include_str!("../linux/okou-gdm-screen.socket"));
+                assert!(calls.contains("--user restart okou-node.service"));
+            } else {
+                assert!(calls.contains("--user enable --now okou-node.service"));
+            }
+        }
+    }
+
+    #[test]
     fn reinstall_cannot_claim_a_previous_services_connection() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();

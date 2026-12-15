@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.50.0](https://github.com/okou-ai/okou/compare/api-v3.49.0...api-v3.50.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+
+### Bug Fixes
+
+* **api:** handle built-in account deletion during chat connector selection ([#56620](https://github.com/okou-ai/okou/issues/56620)) ([08f2ab1](https://github.com/okou-ai/okou/commit/08f2ab1ac1669eeb063e079f5d6f94a585baa910))
+* **cli:** require next steps for web chat device and connector approvals ([#56677](https://github.com/okou-ai/okou/issues/56677)) ([416b8c3](https://github.com/okou-ai/okou/commit/416b8c3dd673898e8f66168508b20fb73cdb924f))
+* remove ably history polling from webrtc tunnel setup ([#56647](https://github.com/okou-ai/okou/issues/56647)) ([232006e](https://github.com/okou-ai/okou/commit/232006e1392e60dc92f778fc45d01fa87711b18f))
+
+
+### Refactoring
+
+* **api:** simplify wallet, model, clerk, service and route logic ([#56622](https://github.com/okou-ai/okou/issues/56622)) ([0757ee1](https://github.com/okou-ai/okou/commit/0757ee1a796cca4affa78150f71ac46275023b6e))
+* **platform:** reuse active chat indicators on the computers page ([#56644](https://github.com/okou-ai/okou/issues/56644)) ([4cedf24](https://github.com/okou-ai/okou/commit/4cedf24291082934abb1aa550fb7d15c8136c1bd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.47.0
+    * @okouai/core bumped to 8.971.0
+    * @okouai/db bumped to 3.23.1
+    * @okouai/pi-agent-runtime bumped to 1.55.33
+
 ## [3.49.0](https://github.com/okou-ai/okou/compare/api-v3.48.0...api-v3.49.0) (2026-12-15)
 
 

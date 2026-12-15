@@ -182,7 +182,6 @@ FROM toolchain-rust AS development
 RUN apt-get update && apt-get install -y \
     sudo \
     zsh \
-    vim \
     gawk \
     ripgrep \
     && rm -rf /var/lib/apt/lists/*
@@ -268,11 +267,6 @@ RUN curl -s https://packages.stripe.dev/api/security/keypair/stripe-cli-gpg/publ
     && echo "deb [signed-by=/usr/share/keyrings/stripe.gpg] https://packages.stripe.dev/stripe-cli-debian-local stable main" | tee /etc/apt/sources.list.d/stripe.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends stripe \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install tmux for terminal multiplexing
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    tmux \
     && rm -rf /var/lib/apt/lists/*
 
 # Install PostgreSQL and pgvector for local development.

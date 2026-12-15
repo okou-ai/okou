@@ -1,5 +1,10 @@
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
-import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatSearchContract,
+  chatThreadMetadataContract,
+  chatThreadUsageContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
   cronBrowserReconcileContract,
@@ -7,6 +12,7 @@ import {
   cronCleanupSandboxesContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronProactiveContract,
   cronProjectChatEventSearchContract,
   cronPruneMemoryVersionsContract,
   cronReconcileBillingEntitlementsContract,
@@ -16,21 +22,31 @@ import {
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
+import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
-import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
+import {
+  runWebhookContract,
+  webhookClerkContract,
+} from "@okouai/api-contracts/contracts/webhooks";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import {
+  AUTO_RUN_PROVIDER,
+  PROACTIVE_USAGE_PRICING_PROVIDER,
+} from "@okouai/core/auto-run-model";
+import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  type TestContext,
   beforeEach,
   describe,
   expect,
   it,
   onTestFinished,
+  type TestContext,
 } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,6 +58,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { MODEL_PROVIDER_TYPES } from "../../../lib/model-provider-config";
 import {
   clearMockNow,
   mockNow,
@@ -55,6 +72,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
+import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
@@ -62,6 +80,7 @@ import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
@@ -69,11 +88,18 @@ import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-gen
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { imageIoGenerateRoutes } from "../image-io-generate";
+import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
+import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
+import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { MINUTE, START } from "./helpers/browser-fixture";
@@ -85,9 +111,14 @@ import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
+  createMorningBriefFixture,
+  type Member,
+} from "./helpers/morning-brief-fixture";
+import {
   OPENAI_RESPONSES_URL,
   mockOpenAiImageResponses,
 } from "./helpers/openai-image-responses";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
@@ -95,6 +126,10 @@ import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
+import {
+  decodeSandboxClaims,
+  sandboxBillingClaimsSchema,
+} from "./helpers/sandbox-billing-claims";
 import {
   createInvoiceGrantFixture,
   ends,
@@ -2651,4 +2686,506 @@ describe("invoice grant reconciliation", () => {
       subscriptionStatus: "active",
     });
   });
+});
+
+describe("proactive billing", () => {
+  const context = testContext();
+  const { callbacks, session } = createUsageCompactionFixture(context);
+  const firewall = createFirewallApi(context);
+  it(
+    "prices proactive runs at 0 credits via @preset/okou-proactive while enforcing credit checks on non-model paid tools",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const bdd = createBddApi(context);
+      const runs = createRunsApi(context);
+      const chatCallbacks = createChatCallbacksApi(context);
+      bdd.acceptStorageWrites();
+      chatCallbacks.acceptChatObjectStorage();
+      chatCallbacks.disableVapid();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronProactiveRoutes,
+          isolatePg: true,
+        })
+      )(cronProactiveContract);
+      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-proactive-openrouter-key");
+      mockEnv(
+        "OKOU_DATA_ROUTER_URL",
+        "https://router-proactive.example.test/mcp",
+      );
+      mockEnv("OKOU_DATA_TOKEN", "proactive-data-token");
+
+      mockNow(Date.parse("2020-01-01T00:00:00Z"));
+      const actor = bdd.user({ orgRole: "org:admin" });
+      if (!actor.orgId) {
+        throw new Error("Expected organization member");
+      }
+      const orgCreatedData = {
+        id: actor.orgId,
+        createdBy: actor.userId,
+        createdAt: Date.parse("2020-01-01T00:00:00Z"),
+      };
+      context.mocks.clerk.verifyWebhook.mockResolvedValue({
+        type: "organization.created",
+        data: orgCreatedData,
+      });
+      const chats = createChatFilesBddApi(context);
+      const [group] = await Promise.all([
+        runs.configureRunnerGroup(),
+        runs.ensurePersonalSubscriptionModel(actor),
+        accept(
+          setupApp({ context, routes: webhooksClerkRoutes })(
+            webhookClerkContract,
+          ).post({
+            body: JSON.stringify({
+              type: "organization.created",
+              data: orgCreatedData,
+            }),
+            extraHeaders: {
+              "svix-id": `msg_${randomUUID()}`,
+              "svix-timestamp": String(Math.floor(now() / 1000)),
+              "svix-signature": "v1,signed-by-clerk",
+            },
+          }),
+          [200],
+        ),
+        createStore().set(
+          seedOrgMembership$,
+          { orgId: actor.orgId, userId: actor.userId, role: "admin" },
+          context.signal,
+        ),
+      ]);
+
+      const headers = session(actor);
+      await accept(
+        setupApp({ context, routes: onboardingCompleteRoutes })(
+          onboardingCompleteContract,
+        ).complete({
+          headers,
+          body: { timezone: "UTC" },
+        }),
+        [200],
+      );
+      const enabled = await accept(
+        setupApp({ context, routes: morningBriefPreferenceRoutes })(
+          morningBriefPreferenceContract,
+        ).update({
+          headers,
+          body: { enabled: true },
+        }),
+        [200],
+      );
+      expect(enabled.body).toMatchObject({
+        enabled: true,
+        unavailableReason: null,
+      });
+
+      // Establish recent member activity so proactive dispatch considers the owner active
+      await accept(
+        chats.requestSendEvent(
+          actor,
+          {
+            prompt: "Check active workspace status",
+            clientEventId: randomUUID(),
+            model: "claude-fable-5-1",
+          },
+          [201],
+        ),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const activityRun = await runs.nextReceivedExecution(group);
+      const telemetryApi = setupApp({
+        context,
+        routes: webhooksAgentHealthUsageTelemetryRoutes,
+      })(runWebhookContract);
+      // Drain starter onboarding usage-pack credits to 0 before proactive dispatch
+      await accept(
+        telemetryApi.usageEvent({
+          headers: { authorization: `Bearer ${activityRun.sandboxToken}` },
+          body: {
+            runId: activityRun.runId,
+            events: [
+              {
+                kind: "image",
+                provider: "gpt-image-1",
+                category: "output_image.low.standard",
+                quantity: 500,
+                idempotencyKey: randomUUID(),
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: activityRun.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: activityRun.cliAgentType,
+            cliAgentSessionId: `activity-${activityRun.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${activityRun.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect((await runs.readBillingStatus(actor)).credits).toBeLessThanOrEqual(
+        0,
+      );
+
+      mockNow(Date.parse("2020-01-01T07:00:00Z"));
+      await runs.registerDirectRunner(group);
+      const cronRes = await accept(
+        cron.dispatch({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
+      await accept(
+        setupApp({ context, routes: cronCleanupSandboxesRoutes })(
+          cronCleanupSandboxesContract,
+        ).cleanup({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      const claimed = await runs.nextReceivedExecution(group);
+
+      const queue = await runs.readRunQueue(actor);
+      expect(queue.body.runningTasks).toStrictEqual([]);
+      expect(queue.body.concurrency).toMatchObject({
+        active: 0,
+        available: queue.body.concurrency.limit,
+        memberUsage: [],
+      });
+
+      // 1. Sandbox JWT carries @preset/okou-proactive
+      const claims = sandboxBillingClaimsSchema.parse(
+        decodeSandboxClaims(claimed.sandboxToken),
+      );
+      expect(claims.modelBillable).toBeTruthy();
+      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+
+      // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
+      const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
+      const modelAuth = await firewall.requestFirewallAuth(
+        { authorization: `Bearer ${claimed.firewallToken}` },
+        {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate(managedSecret)}`,
+          },
+          firewallBillable: true,
+        },
+        [200],
+      );
+      expect(modelAuth.body).toMatchObject({
+        resolvedSecrets: [managedSecret],
+      });
+
+      // 3. At 0 credits, non-model paid tools enforce credit checks (402) and Data Router stays forbidden on proactive runs (403)
+      const billableToolAuth = await firewall.requestFirewallAuth(
+        { authorization: `Bearer ${claimed.firewallToken}` },
+        {
+          authHeaders: {},
+          firewallBillable: true,
+        },
+        [402],
+      );
+      expect(billableToolAuth.body).toMatchObject({
+        error: { code: "INSUFFICIENT_CREDITS" },
+      });
+
+      const dataAuth = await firewall.requestFirewallAuth(
+        { authorization: `Bearer ${claimed.firewallToken}` },
+        {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("OKOU_DATA_TOKEN")}`,
+          },
+          firewallBillable: true,
+        },
+        [403],
+      );
+      expect(dataAuth.body).toMatchObject({
+        error: { code: "FORBIDDEN" },
+      });
+
+      // 4. Reporting massive model token usage on the proactive run settles at 0 credits
+      const balanceBeforeProactive = (await runs.readBillingStatus(actor))
+        .credits;
+      await accept(
+        telemetryApi.usageEvent({
+          headers: { authorization: `Bearer ${claimed.sandboxToken}` },
+          body: {
+            runId: claimed.runId,
+            events: [
+              {
+                kind: "model",
+                provider: "gpt-6-astra",
+                category: "tokens.output",
+                quantity: 500_000,
+                idempotencyKey: randomUUID(),
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: claimed.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: claimed.cliAgentType,
+            cliAgentSessionId:
+              claimed.piSessionId ?? `proactive-${claimed.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${claimed.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect((await runs.readBillingStatus(actor)).credits).toBe(
+        balanceBeforeProactive,
+      );
+    },
+  );
+});
+
+describe("Morning Brief dispatch", () => {
+  const context = testContext();
+  const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+  const { deliverOrganizationCreated, morningBrief } =
+    createMorningBriefFixture(context);
+  async function startMorningBriefWorkspace() {
+    mockNow(Date.parse("2020-01-01T06:00:00Z"));
+    const bdd = createBddApi(context);
+    const runs = createRunsApi(context);
+    const chats = createChatFilesBddApi(context);
+    const callbacks = createChatCallbacksApi(context);
+    bdd.acceptStorageWrites();
+    callbacks.acceptChatObjectStorage();
+    callbacks.disableVapid();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-morning-brief-key");
+
+    const actor = bdd.user({ orgRole: "org:admin" });
+    if (!actor.orgId) {
+      throw new Error("Expected organization member");
+    }
+    const member: Member = { orgId: actor.orgId, userId: actor.userId };
+    const [group] = await Promise.all([
+      runs.configureRunnerGroup({ registerRunner: false }),
+      deliverOrganizationCreated(member),
+      createStore().set(
+        seedOrgMembership$,
+        { ...member, role: "admin" },
+        context.signal,
+      ),
+    ]);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+
+    await accept(
+      setupApp({ context, routes: onboardingCompleteRoutes })(
+        onboardingCompleteContract,
+      ).complete({
+        headers,
+        body: { timezone: "UTC" },
+      }),
+      [200],
+    );
+    const enabled = await accept(
+      morningBrief().update({ headers, body: { enabled: true } }),
+      [200],
+    );
+    expect(enabled.body).toMatchObject({
+      enabled: true,
+      unavailableReason: null,
+    });
+
+    async function sendPrompt(prompt: string) {
+      const sent = await accept(
+        chats.requestSendEvent(
+          actor,
+          { prompt, clientEventId: randomUUID(), model: null },
+          [201],
+        ),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      if (!("threadId" in sent.body)) {
+        throw new Error("Expected thread ID");
+      }
+      return sent.body.threadId;
+    }
+    mockNow(Date.parse("2020-01-01T06:59:58Z"));
+    await runs.registerDirectRunner(group, { maxConcurrent: 3 });
+    const visibleThreadId = await sendPrompt(
+      "Morning status check for visible thread",
+    );
+    return { actor, chats, runs, group, visibleThreadId, member, sendPrompt };
+  }
+
+  async function dispatchMorningBrief() {
+    mockNow(Date.parse("2020-01-01T07:00:00Z"));
+    const cronRes = await accept(
+      setupApp({ context, routes: cronProactiveRoutes })(
+        cronProactiveContract,
+      ).dispatch({
+        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+      }),
+      [200],
+    );
+    expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
+    await flushWaitUntilForTest();
+  }
+
+  it(
+    "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
+      const { member, visibleThreadId } = await startMorningBriefWorkspace();
+      await dispatchMorningBrief();
+      createRouteMocks(context).clerk.session(
+        member.userId,
+        member.orgId,
+        "org:admin",
+      );
+      const threadsApi = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadsContract,
+      );
+      const searchApi = setupApp({ context, routes: chatThreadRoutes })(
+        chatSearchContract,
+      );
+      const metadataApi = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadMetadataContract,
+      );
+      const [snapshot, events, search] = await Promise.all([
+        accept(threadsApi.snapshot({ headers }), [200]),
+        accept(threadsApi.events({ headers, query: {} }), [200]),
+        accept(
+          searchApi.search({ headers, query: { keyword: "Morning" } }),
+          [200],
+        ),
+      ]);
+
+      const hiddenCreated = events.body.events.find((event) => {
+        return event.kind === "created" && event.hidden === true;
+      });
+      expect(hiddenCreated).toBeDefined();
+      if (!hiddenCreated) {
+        throw new Error("Expected hidden Morning Brief created event");
+      }
+      const hiddenThreadId = hiddenCreated.chatThreadId;
+      expect(hiddenThreadId).not.toBe(visibleThreadId);
+
+      const hiddenMeta = await accept(
+        metadataApi.get({
+          headers,
+          params: { id: hiddenThreadId },
+        }),
+        [200],
+      );
+      expect(hiddenMeta.body).toMatchObject({
+        id: hiddenThreadId,
+        title: "Morning Brief",
+        hidden: true,
+      });
+
+      expect(
+        "chatThreads" in snapshot.body ? snapshot.body.chatThreads : [],
+      ).toStrictEqual([]);
+      const visibleCreatedIds = events.body.events
+        .filter((event) => {
+          return event.kind === "created" && event.hidden !== true;
+        })
+        .map((event) => {
+          return event.chatThreadId;
+        });
+      expect(visibleCreatedIds).toContain(visibleThreadId);
+      expect(visibleCreatedIds).not.toContain(hiddenThreadId);
+      expect(
+        events.body.events.filter((event) => {
+          return (
+            event.chatThreadId === hiddenThreadId &&
+            event.kind === "sort_touched"
+          );
+        }),
+      ).toStrictEqual([]);
+      expect(
+        search.body.results.some((result) => {
+          return result.chatThreadId === hiddenThreadId;
+        }),
+      ).toBeFalsy();
+      expect(
+        search.body.results.some((result) => {
+          return result.chatThreadId === visibleThreadId;
+        }),
+      ).toBeTruthy();
+    },
+  );
+
+  it(
+    "launches Morning Brief past a queued user task when the workspace is full",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const cleanupApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      const { actor, chats, runs, group, sendPrompt } =
+        await startMorningBriefWorkspace();
+      const visible = await runs.nextReceivedExecution(group);
+      // The blocked user input is ahead of Morning Brief in the org queue.
+      const waitingThreadId = await sendPrompt("Wait for workspace capacity");
+      await dispatchMorningBrief();
+      await accept(
+        cleanupApi.cleanup({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      const brief = await runs.nextReceivedExecution(group);
+      expect(brief.runId).not.toBe(visible.runId);
+      const blocked = await chats.listThreadEvents(actor, waitingThreadId);
+      expect(
+        blocked.events.some((event) => {
+          return event.runId !== undefined;
+        }),
+      ).toBeFalsy();
+      const queue = await runs.readRunQueue(actor);
+      expect(queue.body.runningTasks).toMatchObject([{ runId: visible.runId }]);
+      expect(queue.body.concurrency).toMatchObject({
+        limit: 1,
+        active: 1,
+        available: 0,
+      });
+    },
+  );
 });
