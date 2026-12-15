@@ -4,6 +4,7 @@ import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   assistantEvent,
@@ -107,27 +108,33 @@ test("chat-run-steer-005 interrupts the active run while its queued follow-up re
 });
 
 test.each(["history", "live"])(
-  "shows the final reply below a follow-up confirmed after the reply (%s)",
+  "keeps the follow-up and final reply in order on their original day when delivery is confirmed after midnight (%s)",
   async (mode) => {
+    mockNow(new Date(2026, 9, 28, 12), context.signal);
+    const at = (seqId: number) => {
+      return {
+        seqId,
+        createdAt: new Date(2026, 9, 27, 23, 59, 56 + seqId).toISOString(),
+      };
+    };
     const request = "Review the launch plan.";
     const followup = "Include the release date.";
     const answer = "Launch is scheduled for Friday.";
-    const pending = promptEvent({ id: "pending", text: followup, seqId: 2 });
+    const pending = promptEvent({ id: "pending", text: followup, ...at(2) });
     const events = [
-      promptEvent({ id: runId, runId, text: request, seqId: 1 }),
+      promptEvent({ id: runId, runId, text: request, ...at(1) }),
       pending,
     ];
     const finish = [
-      assistantEvent({ id: "reply", runId, text: answer, seqId: 3 }),
+      assistantEvent({ id: "reply", runId, text: answer, ...at(3) }),
       {
         ...pending,
         id: "delivered",
         runId,
         revokesEventId: pending.id,
-        seqId: 4,
-        createdAt: "2026-08-01T10:00:04.000Z",
+        ...at(4),
       },
-      completedEvent({ id: "done-1", runId, seqId: 5 }),
+      completedEvent({ id: "done-1", runId, ...at(5) }),
     ];
     if (mode === "history") {
       events.push(...finish);
@@ -142,6 +149,11 @@ test.each(["history", "live"])(
 
     const done = await screen.findByText(/^All done/);
     expectTextOrder(request, followup, answer);
+    const days = screen.getAllByRole("separator", {
+      name: /^(Yesterday|Today)$/,
+    });
+    expect(days).toHaveLength(1);
+    expect(days[0]).toHaveAccessibleName("Yesterday");
     expect(done.closest('[data-role="assistant"]')).toContainElement(
       screen.getByText(answer),
     );
