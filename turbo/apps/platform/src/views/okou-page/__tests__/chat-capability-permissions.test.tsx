@@ -76,17 +76,29 @@ function mockConnectorPermissions(
   connectorSlug: string,
   label: string,
   permissions: readonly string[],
+  server?: GrantServer,
 ): void {
   context.mocks.api(
     connectorCatalogContract.permissions,
-    ({ params, respond }) => {
+    async ({ params, respond }) => {
       if (params.connectorSlug !== connectorSlug) {
         return respond(404, {
           error: { code: "NOT_FOUND", message: "Connector not found" },
         });
       }
+      await server?.metadataHold;
+      const detail = permissionMetadata({ connectorSlug, label, permissions });
       return respond(200, {
-        permissions: permissionMetadata({ connectorSlug, label, permissions }),
+        permissions: server?.toolRevision
+          ? {
+              ...detail,
+              toolRevision: server.toolRevision,
+              defaultPolicy: {
+                permissionDefault: "deny",
+                unknownPolicy: "deny",
+              },
+            }
+          : detail,
       });
     },
   );
@@ -102,6 +114,8 @@ function grantExpiry(write: GrantWrite): string | null {
 }
 
 interface GrantServer {
+  toolRevision?: string;
+  metadataHold?: Promise<void>;
   grants: ConnectorPermissionFixture[];
   readable: boolean;
   writable: boolean;
@@ -128,7 +142,10 @@ function mockGrantServer(
         error: { code: "FORBIDDEN", message: "Permission status unavailable" },
       });
     }
-    return respond(200, connectorPermissionsResponse(query, server.grants));
+    return respond(200, {
+      ...connectorPermissionsResponse(query, server.grants),
+      toolRevision: server.toolRevision,
+    });
   });
   context.mocks.api(
     connectorPermissionsContract.apply,
@@ -137,6 +154,14 @@ function mockGrantServer(
         throw new Error("Expected a built-in connector target");
       }
       const { connectorSlug } = body.target;
+      if (body.toolRevision !== server.toolRevision) {
+        return respond(400, {
+          error: {
+            code: "BAD_REQUEST",
+            message: "Permission settings changed",
+          },
+        });
+      }
       for (const write of body.grants) {
         server.writes[write.permission] = write;
         await server.holds.get(write.permission);
@@ -164,10 +189,13 @@ function mockGrantServer(
           };
         }),
       ];
-      return respond(
-        200,
-        connectorPermissionsResponse(body.target, server.grants),
-      );
+      if (server.toolRevision) {
+        server.toolRevision = crypto.randomUUID();
+      }
+      return respond(200, {
+        ...connectorPermissionsResponse(body.target, server.grants),
+        toolRevision: server.toolRevision,
+      });
     },
   );
   return server;
@@ -457,6 +485,54 @@ test("A saved grant for a permission removed from the catalog cannot be confirme
     within(card).findByText("Unknown permission"),
   ).resolves.toBeInTheDocument();
   expect(cardButton(card, "Confirm")).toBeUndefined();
+});
+
+test("Two open Gmail tool cards use the current permission revision for consecutive approvals", async () => {
+  const server = mockGrantServer();
+  server.toolRevision = crypto.randomUUID();
+  const connectorSlug = "gmail";
+  const permissions = ["trash_message", "create_filter"];
+  mockConnectorPermissions(connectorSlug, "Gmail", permissions, server);
+  await openPermissionChat(
+    permissions.map((permission) => {
+      return permissionLink({ connectorSlug, permission });
+    }),
+  );
+  const first = await findCard("Allow trash_message");
+  const second = await findCard("Allow create_filter");
+  await within(second).findByText("Confirm");
+  await confirm(first);
+  await within(first).findByText("Permissions updated");
+  await confirm(second);
+  await within(second).findByText("Permissions updated");
+  expect(server.writes).toMatchObject({
+    trash_message: { action: "allow" },
+    create_filter: { action: "allow" },
+  });
+});
+
+test("An open tool card cannot confirm while a remote permission change is refreshing", async () => {
+  const server = mockGrantServer();
+  server.toolRevision = crypto.randomUUID();
+  const connectorSlug = "gmail";
+  const permission = "create_filter";
+  mockConnectorPermissions(connectorSlug, "Gmail", [permission], server);
+  await openPermissionChat([permissionLink({ connectorSlug, permission })]);
+  const card = await findCard("Allow create_filter");
+  const button = await within(card).findByText("Confirm");
+  expect(button).toBeEnabled();
+
+  const hold = context.mocks.deferred<void>();
+  server.metadataHold = hold.promise;
+  server.toolRevision = crypto.randomUUID();
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(cardButton(card, "Confirm")).toBeDisabled();
+  });
+  hold.resolve();
+  await confirm(card);
+  await within(card).findByText("Permissions updated");
+  expect(server.writes[permission]?.action).toBe("allow");
 });
 
 test("Reflect current connector permission decisions", async () => {

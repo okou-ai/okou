@@ -134,6 +134,14 @@ export function findPermissionInMetadata(
 
 const internalUserPermissionGrantsReload$ = state(0);
 
+/** Tool names and the revision required to approve them change with grants. */
+export function permissionMetadataForApproval(connectorSlug: string) {
+  return computed((get) => {
+    get(internalUserPermissionGrantsReload$);
+    return get(firewallPermissionMetadataByConnector({ connectorSlug }));
+  });
+}
+
 const onPermissionUpdated$ = command(({ set }) => {
   set(internalUserPermissionGrantsReload$, (version) => {
     return version + 1;
@@ -206,7 +214,7 @@ export const permissionAllowFirewallPermissionMetadata$ = computed(
     if (!connectorSlug) {
       return null;
     }
-    return await get(firewallPermissionMetadataByConnector({ connectorSlug }));
+    return await get(permissionMetadataForApproval(connectorSlug));
   },
 );
 

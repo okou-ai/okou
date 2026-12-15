@@ -12,9 +12,9 @@ import {
 import { command, computed, state } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
 import {
   findPermissionInMetadata,
+  permissionMetadataForApproval,
   resolveUserPermissionGrantPolicy,
   permissionGrantsForConnectors,
   applyUserPermissionGrants$,
@@ -44,7 +44,7 @@ function createBatchResources(descriptor: PermissionBatchActionDescriptor) {
       }),
     ),
   ].map((connectorSlug) => {
-    return firewallPermissionMetadataByConnector({ connectorSlug });
+    return permissionMetadataForApproval(connectorSlug);
   });
   const metadata$ = computed(
     async (get): Promise<readonly PlatformConnectorPermissionMetadata[]> => {

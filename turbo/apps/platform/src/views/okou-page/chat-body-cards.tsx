@@ -48,6 +48,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -850,6 +851,8 @@ function usePermissionActionState(signals: PermissionSignals) {
   // useLastLoadable retains the settled result during refresh and publishes errors.
   const grantsRead = useLastLoadable(signals.grants$);
   const metadataRead = useLastLoadable(signals.metadata$);
+  const metadataState = useLoadableState(signals.metadata$);
+  const grantsState = useLoadableState(signals.grants$);
   const [save, applyGrant] = useLoadableSet(applyPermissionAndResumeChat$);
 
   const readStates = new Set([
@@ -949,17 +952,20 @@ function usePermissionActionState(signals: PermissionSignals) {
       : null;
   }
 
-  return { status, expiresAt: grantExpiry(), metadata, applyGrant };
+  const refreshing = metadataState === "loading" || grantsState === "loading";
+  return { status, expiresAt: grantExpiry(), metadata, refreshing, applyGrant };
 }
 
 function PermissionActionEditor({
   signals,
   toolRevision,
+  refreshing,
   saving,
   applyGrant,
 }: {
   signals: PermissionSignals;
   toolRevision?: string;
+  refreshing: boolean;
   saving: boolean;
   applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
 }) {
@@ -977,7 +983,7 @@ function PermissionActionEditor({
     DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
 
   const onClick = () => {
-    if (saving) {
+    if (saving || refreshing) {
       return;
     }
     detach(
@@ -1012,7 +1018,7 @@ function PermissionActionEditor({
       )}
       <button
         type="button"
-        disabled={saving}
+        disabled={saving || refreshing}
         onClick={onClick}
         className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
       >
@@ -1035,7 +1041,7 @@ function PermissionActionCardContent({
   signals: PermissionSignals;
 }) {
   const { t } = useTranslation();
-  const { status, expiresAt, metadata, applyGrant } =
+  const { status, expiresAt, metadata, refreshing, applyGrant } =
     usePermissionActionState(signals);
   const receipt = useCardReceipt(signals, status.kind === "applied");
   const error =
@@ -1127,6 +1133,7 @@ function PermissionActionCardContent({
               <PermissionActionEditor
                 signals={signals}
                 toolRevision={metadata?.toolRevision}
+                refreshing={refreshing}
                 saving={status.kind === "saving"}
                 applyGrant={applyGrant}
               />
