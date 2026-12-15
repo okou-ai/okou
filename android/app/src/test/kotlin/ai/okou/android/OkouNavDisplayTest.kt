@@ -20,14 +20,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
@@ -72,6 +75,7 @@ internal class OkouNavDisplayTest {
     private val firstCompositionResumed = mutableMapOf<Int, Boolean>()
     private val firstCompositionLifecycle = mutableMapOf<Int, Lifecycle.State>()
     private val clicksByPage = mutableMapOf<Int, Int>()
+    private val drawsByPage = mutableMapOf<Int, Int>()
 
     @Test
     fun synchronousResumedStateOnInitialMount() {
@@ -476,6 +480,36 @@ internal class OkouNavDisplayTest {
         }
     }
 
+    @Test
+    fun predictiveBackAtZeroProgressSkipsUnderlayDrawUntilDragged() {
+        backStack = listOf(0, 1)
+        render()
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        drawsByPage.clear()
+
+        compose.runOnIdle {
+            backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
+        assertEquals(Lifecycle.State.STARTED, lifecycles[0])
+        compose.onRoot().captureToImage()
+        assertEquals(0, drawsByPage[0] ?: 0)
+
+        compose.runOnIdle {
+            backInput.backProgressed(
+                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.4f),
+            )
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureToImage()
+        assertTrue((drawsByPage[0] ?: 0) > 0)
+
+        compose.runOnIdle { backInput.backCancelled() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
@@ -519,6 +553,7 @@ internal class OkouNavDisplayTest {
                         }
                         Box(
                             Modifier.fillMaxSize()
+                                .drawBehind { drawsByPage[page] = (drawsByPage[page] ?: 0) + 1 }
                                 .background(if (page == 0) Color.Red else Color.Blue)
                                 .clickable { clicksByPage[page] = (clicksByPage[page] ?: 0) + 1 }
                                 .testTag("nav-page-$page"),

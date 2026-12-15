@@ -155,21 +155,23 @@ private class OkouDecoratedScene<T : Any>(
                             }
                         }
                         .drawBehind {
-                            if (render.predictiveProgress() > 0f) {
+                            if (!isCurrent || render.predictiveProgress() > 0f) {
                                 drawRect(background)
                             }
                         }
                 isUnderlay ->
                     Modifier.drawWithContent {
-                        drawContent()
                         val progress = render.predictiveProgress()
-                        if (progress > 0f) {
-                            drawRect(
-                                Color.Black,
-                                alpha =
-                                    OkouNavPredictiveScrim *
-                                        (1f - OkouMotion.Standard.transform(progress)),
-                            )
+                        if (isCurrent || progress > 0f) {
+                            drawContent()
+                            if (progress > 0f) {
+                                drawRect(
+                                    Color.Black,
+                                    alpha =
+                                        OkouNavPredictiveScrim *
+                                            (1f - OkouMotion.Standard.transform(progress)),
+                                )
+                            }
                         }
                     }
                 !isCurrent -> Modifier.drawBehind { drawRect(background) }

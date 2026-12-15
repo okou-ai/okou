@@ -465,6 +465,9 @@ internal constructor(
                 overlayPreviewId?.let(::add)
                 addAll(overlayAdjacentPreviewIds)
             }
+        val overlayVisitIds =
+            overlayPreviewVisit?.entries?.mapTo(linkedSetOf()) { it.source }.orEmpty()
+        val rootVisitIds = previewVisit?.entries?.mapTo(hashSetOf()) { it.source }.orEmpty()
         overlayPreviewId = null
         overlayPreviewSourceChatId = null
         overlayAdjacentPreviewIds.clear()
@@ -481,18 +484,27 @@ internal constructor(
             mutableSaveResult.value = null
             clearedSave = true
         }
-        val deactivatedIds = mutableListOf<String>()
+        val syncedIds = linkedSetOf<String>()
         for (id in overlayIds) {
             if (!isRootPreview(id)) {
                 previewJobs.remove(id)?.cancel()
                 activePreviews.remove(id)?.let { record ->
                     retainDeactivatedPreview(id, record)
-                    deactivatedIds += id
+                    syncedIds += id
                 }
             }
         }
-        if (deactivatedIds.isNotEmpty() || clearedSave) {
-            deactivatedIds.forEach(previewObservers::sync)
+        for (id in overlayIds + overlayVisitIds) {
+            if (!isRootPreview(id) && id !in rootVisitIds) {
+                if (revokedPreviews.remove(id) != null) {
+                    syncedIds += id
+                }
+                replacedPreviewImages.remove(id)
+                failedLocalPdfs.remove(id)
+            }
+        }
+        if (syncedIds.isNotEmpty() || clearedSave) {
+            syncedIds.forEach(previewObservers::sync)
             syncLegacyState()
         }
     }
@@ -1570,10 +1582,31 @@ internal constructor(
 
     private fun invalidateDocuments(ids: Set<String>) {
         if (ids.isEmpty()) return
-        inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
+        val scopes = ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope)
+        inlineImages.invalidate(scopes)
         if (documentOverlay?.openerArtifactId in ids) {
             clearOverlayPreviewState()
             documentOverlay = null
+        }
+        val evictedScoped = linkedMapOf<String, PreviewRecord>()
+        fun evictScoped(source: MutableMap<String, PreviewRecord>) {
+            val iterator = source.entries.iterator()
+            while (iterator.hasNext()) {
+                val (previewId, record) = iterator.next()
+                if (previewId !in activePreviews && record.effectiveChatId in scopes) {
+                    evictPreviewLinkSources(record.state)
+                    evictedScoped.putIfAbsent(previewId, record)
+                    iterator.remove()
+                }
+            }
+        }
+        evictScoped(previews)
+        evictScoped(mountedPreviews)
+        if (evictedScoped.isNotEmpty()) {
+            evictedScoped.values
+                .filter { it.state.isFullScreenMedia }
+                .forEach { forgetImage(it.state) }
+            evictedScoped.keys.forEach(previewObservers::sync)
         }
         if (documentReturn?.artifactId in ids) documentReturn = null
         if (sourceReturnDocument?.artifactId in ids) sourceReturnDocument = null
