@@ -51,7 +51,8 @@ if 'graphql' in args:
    reopened = rtext(os.path.join(root,'metal-a/ssh.log')).count('session\n') == 2
   state = 'OPEN' if locked and reopened else 'CLOSED'
   pulls[f'p{n}']={'number':n,'state':state,'createdAt':'2026-10-01T00:00:00Z','closedAt':'2026-10-02T00:00:00Z','headRefName':'reused','headRepository':{'nameWithOwner':'okou-ai/okou'}}
-  pulls[f'p{n}'].update(data.get('pulls',{}).get(str(n),{}))
+  if 'headRefOid' in query:pulls[f'p{n}']['headRefOid']='b'*40
+  pulls[f'p{n}'].update({k:v for k,v in data.get('pulls',{}).get(str(n),{}).items() if k in query})
  print(json.dumps({'data':{'repository':pulls}}))
 elif any(a.endswith('/actions/runs') for a in args):
  if data.get('api_error'):sys.exit(1)
@@ -1198,6 +1199,30 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(all(not config.exists() for config in configs))
         self.assertEqual((self.root / "github.log").read_text().count("/commits/"), 1)
+
+    def test_run_listing_only_a_later_pr_on_the_same_branch(self):
+        run = {**self.owner(99), "created_at": "2026-10-01T12:00:00Z"}
+        for sha, outcome in (("a", "deferred_owner"), ("b", "unverified")):
+            with self.subTest(outcome=outcome):
+                self.github(
+                    runs=[run],
+                    pulls={
+                        42: {
+                            "headRefOid": sha * 40,
+                            "closedAt": "2026-10-01T13:00:00Z",
+                        },
+                        99: {"createdAt": "2026-10-01T14:00:00Z"},
+                    },
+                )
+                older = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+                later = self.resource("var/lib/vm0-runner/stripe/pr-99/config")
+                result = self.controller()
+                self.assertTrue(older.exists(), result.stdout + result.stderr)
+                self.assertFalse(later.exists(), result.stdout + result.stderr)
+                self.assertEqual(
+                    json.loads(result.stdout.splitlines()[0])["outcome"], outcome
+                )
+                self.assertEqual(result.returncode, int(outcome == "unverified"))
 
     def test_owner_api_failure_retains_resources(self):
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")

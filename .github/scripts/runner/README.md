@@ -294,6 +294,10 @@ readiness budget. The controller requests release from the other sessions before
 retiring their channels. It reacquires the full lock set in the original host
 order and refreshes GitHub authorization before sending cleanup.
 PR state and stabilized owner discovery are fresh under those locks.
+Actions can list a newer PR that reused the original branch. A PR opened
+after the run cannot own it. Even when Actions returns a nonempty list, the
+controller compares unlisted candidates on the same branch with the run's
+source repository, SHA and creation time using the existing PR state query.
 When Actions omits a run's PRs, the controller lists PRs across all states by
 source owner and branch, including PRs outside the batch. An unmerged close
 can also remove the commit-to-PR association. A matching head requires the

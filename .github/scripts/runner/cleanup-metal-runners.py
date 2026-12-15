@@ -99,7 +99,7 @@ class GitHub:
         for offset in range(0, len(numbers), 50):
             selected = numbers[offset : offset + 50]
             fields = " ".join(
-                f"p{number}:pullRequest(number:{number}){{number state createdAt closedAt headRefName headRepository{{nameWithOwner}}}}"
+                f"p{number}:pullRequest(number:{number}){{number state createdAt closedAt headRefName headRefOid headRepository{{nameWithOwner}}}}"
                 for number in selected
             )
             query = (
@@ -255,29 +255,44 @@ class GitHub:
             match = re.search(r"(?:^|/)pr-([1-9][0-9]*)-", record["head_branch"])
             if match is None:
                 raise RuntimeError("merge-group owner has no exact PR identity")
-            associated = {int(match[1])}
-        elif record["pull_requests"]:
-            associated = {pull["number"] for pull in record["pull_requests"]}
-        else:
-            associated, matched_head = self.recover_run_pulls(record)
-            source = (record.get("head_repository") or {}).get("full_name")
-            for number in pulls.keys() - associated:
-                pull = pulls[number]
-                repo = (pull["headRepository"] or {}).get("nameWithOwner")
-                if source and repo and source != repo:
-                    continue
-                same_branch = record["head_branch"] == pull["headRefName"]
-                # A matching head excludes other branches. Commit membership
-                # alone cannot exclude a renamed historical owner.
-                if matched_head and not same_branch:
-                    continue
-                during_lifetime = pull["createdAt"] <= record["created_at"] and (
-                    pull["closedAt"] is None or record["created_at"] <= pull["closedAt"]
-                )
-                if during_lifetime or (same_branch and not associated):
-                    self.observed[number].setdefault(record["id"], False)
-        for number in associated & pulls.keys():
-            self.observed[number][record["id"]] = True
+            number = int(match[1])
+            if number in pulls:
+                self.observed[number][record["id"]] = True
+            return
+
+        associated = {pull["number"] for pull in record["pull_requests"]}
+        branch_known = bool(associated)
+        if not associated:
+            associated, branch_known = self.recover_run_pulls(record)
+        source = (record.get("head_repository") or {}).get("full_name")
+        for number, pull in pulls.items():
+            # Actions can list only the PR currently using a branch, even
+            # when that PR was opened after this run was created.
+            if record["created_at"] < pull["createdAt"]:
+                continue
+            if number in associated:
+                self.observed[number][record["id"]] = True
+                continue
+            same_branch = record["head_branch"] == pull["headRefName"]
+            # Commit membership alone cannot exclude a renamed owner.
+            if branch_known and not same_branch:
+                continue
+            repo = (pull["headRepository"] or {}).get("nameWithOwner")
+            if source and repo and source != repo:
+                continue
+            during_lifetime = (
+                pull["closedAt"] is None or record["created_at"] <= pull["closedAt"]
+            )
+            if (
+                during_lifetime
+                and same_branch
+                and source
+                and source == repo
+                and pull["headRefOid"] == record["head_sha"]
+            ):
+                self.observed[number][record["id"]] = True
+            elif during_lifetime or (same_branch and not associated):
+                self.observed[number].setdefault(record["id"], False)
 
 
 class WorkerChannelClosed(RuntimeError):
