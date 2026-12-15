@@ -195,8 +195,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
 #[tokio::test]
 async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generation() {
     let f = Fixture::new().await;
-    let first = f.commit("thread", b"first", "2026-10-20T00:00:00Z").await;
-    let current = f.commit("thread", b"second", "2026-10-20T00:01:00Z").await;
     let request = || HomeImagePrepareRequest {
         identity: HomeImageLeaseIdentity {
             run_id: RunId::new_v4(),
@@ -209,6 +207,21 @@ async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generat
         },
         home_drive_required: true,
     };
+    let missing = f
+        .cache
+        .prepare_with_policy(
+            request(),
+            HomeImagePreparePolicy::TryCacheWithoutLockWait,
+            Some(RunId::new_v4()),
+        )
+        .await;
+    assert_eq!(
+        missing.checkout_observation().unwrap().reason.as_deref(),
+        Some("cache_miss")
+    );
+    drop(missing);
+    let first = f.commit("thread", b"first", "2026-10-20T00:00:00Z").await;
+    let current = f.commit("thread", b"second", "2026-10-20T00:01:00Z").await;
     let stale = f
         .cache
         .prepare_with_policy(
@@ -218,6 +231,10 @@ async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generat
         )
         .await;
     assert_eq!(stale.result(), HomeCacheCheckoutResult::Miss);
+    assert_eq!(
+        stale.checkout_observation().unwrap().reason.as_deref(),
+        Some("source_mismatch")
+    );
     assert!(stale.source_identity().is_none());
     drop(stale);
     assert_eq!(

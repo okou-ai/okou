@@ -49,7 +49,7 @@ pub(super) async fn make_idle_destroy_payload_for(
             factory,
             home_promotion,
         },
-        home_promotion_policy: HomePromotionPolicy::Promote,
+        home_promotion_policy: HomePromotionPolicy::Promote(None),
     }
 }
 

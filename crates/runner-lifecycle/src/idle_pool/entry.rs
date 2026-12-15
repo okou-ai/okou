@@ -7,6 +7,7 @@ use sandbox::{
     DeviceRateLimits, Sandbox, SandboxBackingProcess, SandboxFactory,
     SandboxFinalExecParkHandoffPoint, SandboxId,
 };
+use tokio::sync::oneshot;
 
 use crate::guest_timezone::GuestTimezoneIntent;
 use crate::home_image_cache::{
@@ -155,8 +156,13 @@ impl IdleSandboxResources {
 }
 
 pub(super) enum HomePromotionPolicy {
-    Promote,
+    Promote(Option<DrainAdmission>),
     AbandonUnpublished(&'static str),
+}
+
+pub(super) struct DrainAdmission {
+    previous: Option<oneshot::Receiver<()>>,
+    admitted: oneshot::Sender<()>,
 }
 
 /// A parked sandbox owned by the caller before idle pool admission.
@@ -293,7 +299,7 @@ impl ParkedIdleCandidate {
             ..
         } = self;
         (
-            resources.into_destroy_payload(HomePromotionPolicy::Promote),
+            resources.into_destroy_payload(HomePromotionPolicy::Promote(None)),
             budget_lease,
         )
     }
@@ -306,7 +312,7 @@ impl ParkedIdleCandidate {
         } = self;
 
         RejectedParkedIdleCandidate {
-            payload: resources.into_destroy_payload(HomePromotionPolicy::Promote),
+            payload: resources.into_destroy_payload(HomePromotionPolicy::Promote(None)),
             budget_lease,
         }
     }
@@ -683,8 +689,19 @@ impl IdleDestroyPayload {
         // too late to bound resumed guests and their memory recovery work.
         let mut reclamation_permit = None;
         let prepared_promotion = match (self.home_promotion_policy, home_promotion) {
-            (HomePromotionPolicy::Promote, Some(promotion)) => {
-                match promotion.acquire_idle_home_reclamation_permit().await {
+            (HomePromotionPolicy::Promote(turn), Some(promotion)) => {
+                // Independent tasks can start in any order. Pass the turn on
+                // after admission, before any guest work, even on failure.
+                let permit = if let Some(turn) = turn {
+                    let result = promotion
+                        .acquire_idle_home_reclamation_permit_after(turn.previous)
+                        .await;
+                    let _ = turn.admitted.send(());
+                    result
+                } else {
+                    promotion.acquire_idle_home_reclamation_permit().await
+                };
+                match permit {
                     Ok(permit) => {
                         reclamation_permit = Some(permit);
                         prepare_home_image_from_parked_sandbox(
@@ -701,7 +718,7 @@ impl IdleDestroyPayload {
                     }
                 }
             }
-            (HomePromotionPolicy::Promote, None) => None,
+            (HomePromotionPolicy::Promote(_), None) => None,
             (HomePromotionPolicy::AbandonUnpublished(reason), promotion) => {
                 abandon_unpublished_home_promotion(promotion, reason).await;
                 None
@@ -1023,7 +1040,21 @@ impl IdleEntry {
     }
 
     pub fn into_destroy_job(self) -> IdleDestroyJob {
-        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote)
+        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote(None))
+    }
+
+    pub(super) fn into_drain_job(
+        self,
+        previous: &mut Option<oneshot::Receiver<()>>,
+    ) -> IdleDestroyJob {
+        let turn = self.resources.home_promotion.as_ref().map(|_| {
+            let (admitted, receiver) = oneshot::channel();
+            DrainAdmission {
+                previous: previous.replace(receiver),
+                admitted,
+            }
+        });
+        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote(turn))
     }
 
     pub fn into_destroy_job_without_home_promotion_for_mismatch(self) -> IdleDestroyJob {
