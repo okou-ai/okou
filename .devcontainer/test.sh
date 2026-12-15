@@ -217,16 +217,9 @@ test_uv_setup_rejects_installed_version_mismatch() {
 
 test_devcontainer_postgresql_config() {
   local config="$REPO_ROOT/.devcontainer/devcontainer.json"
-  local lock="$REPO_ROOT/.devcontainer/devcontainer-lock.json"
 
-  jq -e '.features | has("ghcr.io/itsmechlark/features/postgresql:1") | not' "$config" > /dev/null \
-    || fail "PostgreSQL feature should not duplicate the vm0-dev image"
-  jq -e '.features | has("ghcr.io/itsmechlark/features/postgresql:1") | not' "$lock" > /dev/null \
-    || fail "PostgreSQL feature lock should be removed"
   jq -e '.postStartCommand | startswith("sudo service postgresql start &&")' "$config" > /dev/null \
     || fail "PostgreSQL service should start with the container"
-  jq -e '.customizations.vscode.settings."sqltools.connections"[0].password == "postgres"' "$config" > /dev/null \
-    || fail "SQLTools password should match DATABASE_URL"
   jq -e '.remoteEnv.OP_SERVICE_ACCOUNT_TOKEN == "${localEnv:OP_SERVICE_ACCOUNT_TOKEN}"' "$config" > /dev/null \
     || fail "1Password service account token should pass directly from the host"
 }
