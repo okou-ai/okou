@@ -84,12 +84,15 @@ class CanonicalReadTransportTest {
 
     @Test
     fun progressingErrorBodiesStillHaveABudgetAndRetainTheRequiredUpdate() = runTest {
+        // At four bytes per 50 ms the valid version arrives after the one-second deadline.
+        val body =
+            """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}"""
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
                     .setResponseCode(426)
-                    .setChunkedBody("x".repeat(1_024 * 1_024), 32)
-                    .throttleBody(32, 50, TimeUnit.MILLISECONDS),
+                    .setChunkedBody(body, 32)
+                    .throttleBody(4, 50, TimeUnit.MILLISECONDS),
             )
             server.start()
             ApiClient(
