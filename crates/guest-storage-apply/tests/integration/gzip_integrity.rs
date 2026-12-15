@@ -4,6 +4,7 @@ use crate::support::{
 };
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use guest_contracts::storage_files::{STAGED_ARCHIVE_DIR, inline_archives};
 use httpmock::prelude::*;
 use std::io::{self, Write};
 use std::path::Path;
@@ -31,20 +32,25 @@ fn create_stored_archive() -> io::Result<Vec<u8>> {
     gzip.finish()
 }
 
-fn apply_archive(mount: &Path, url: &str) -> io::Result<bool> {
+fn archive_manifest(mount: &Path, url: &str) -> io::Result<Vec<u8>> {
     let mount = mount
         .to_str()
         .ok_or_else(|| io::Error::other("test mount is not UTF-8"))?;
-    let manifest = manifest_json(&[(mount, Some(url))], None)?;
+    manifest_json(&[(mount, Some(url))], None)
+}
+
+fn apply_archive(mount: &Path, url: &str) -> io::Result<bool> {
+    let manifest = archive_manifest(mount, url)?;
     Ok(run_guest_storage_apply_manifest_json(&manifest))
 }
 
-fn assert_corrupt_archive_rejected(bytes: &[u8]) -> io::Result<()> {
+fn check_archive(bytes: &[u8], check: impl Fn(&Path, bool)) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let archive = dir.path().join("archive.tar.gz");
     std::fs::write(&archive, bytes)?;
     let local_url = format!("file://{}", archive.display());
-    assert!(!apply_archive(&dir.path().join("local"), &local_url)?);
+    let local = dir.path().join("local");
+    check(&local, apply_archive(&local, &local_url)?);
 
     let server = MockServer::start();
     let response = server.mock(|when, then| {
@@ -53,14 +59,75 @@ fn assert_corrupt_archive_rejected(bytes: &[u8]) -> io::Result<()> {
             .header("content-type", "application/gzip")
             .body(bytes);
     });
-    // The HTTP body is complete even when the gzip trailer is absent: this is
-    // an archive-format failure.
-    assert!(!apply_archive(
-        &dir.path().join("remote"),
-        &server.url(ARCHIVE_PATH),
-    )?);
+    // The HTTP body is complete even when the gzip trailer is absent.
+    let remote = dir.path().join("remote");
+    check(&remote, apply_archive(&remote, &server.url(ARCHIVE_PATH))?);
     response.assert_calls(1);
+
+    let inline = dir.path().join("inline");
+    let source = format!("{STAGED_ARCHIVE_DIR}{ARCHIVE_PATH}");
+    let url = format!("file://{source}");
+    let manifest = archive_manifest(&inline, &url)?;
+    let input = inline_archives::encode_input(&manifest, &[(&source, bytes)])
+        .ok_or_else(|| io::Error::other("inline test archive exceeds the input limits"))?;
+    check(
+        &inline,
+        guest_storage_apply::run_storage_files_bytes(&input),
+    );
     Ok(())
+}
+
+fn assert_corrupt_archive_rejected(bytes: &[u8]) -> io::Result<()> {
+    check_archive(bytes, |mount, applied| {
+        assert!(!applied, "{}", mount.display())
+    })
+}
+
+const FILES: [(&str, &[u8]); 2] = [("first.txt", b"first"), ("second.txt", b"second")];
+
+fn split_archive() -> io::Result<Vec<u8>> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, content) in FILES {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(content.len() as u64);
+        tar.append_data(&mut header, path, content)?;
+    }
+    // End the first member after one header and its padded payload, before
+    // the next header. Only the second member contains tar end markers.
+    let raw = tar.into_inner()?;
+    let (first, rest) = raw.split_at(1024);
+    let mut bytes = Vec::new();
+    for part in [first, rest] {
+        let mut gzip = GzEncoder::new(&mut bytes, Compression::fast());
+        gzip.write_all(part)?;
+        gzip.finish()?;
+    }
+    Ok(bytes)
+}
+
+#[test]
+fn gzip_members_restore_the_same_files_as_a_single_member() -> io::Result<()> {
+    for archive in [create_tar_gz(&FILES)?, split_archive()?] {
+        check_archive(&archive, |mount, applied| {
+            assert!(applied, "{}", mount.display());
+            for (path, content) in FILES {
+                assert_eq!(std::fs::read(mount.join(path)).unwrap(), content);
+            }
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn gzip_members_require_a_valid_second_trailer() -> io::Result<()> {
+    let mut archive = split_archive()?;
+    let crc = archive.len() - 8;
+    archive[crc] ^= 1;
+    assert_corrupt_archive_rejected(&archive)?;
+    archive[crc] ^= 1;
+    archive.truncate(archive.len() - 6);
+    assert_corrupt_archive_rejected(&archive)
 }
 
 #[test]

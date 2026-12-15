@@ -31,8 +31,7 @@ const INLINE_TAR_BUFFER_BYTES: usize = 16 * 1024;
 /// one skipped/suppressed summary, including on failure. Displayed paths are
 /// escaped and capped at 256 bytes; safety checks use the unchanged paths.
 /// Consequently, `Ok(())` means that all accepted entries were processed and
-/// the enclosing gzip member passed validation,
-/// not that every archive entry was unpacked.
+/// every gzip member passed validation. Skipped entries may still be absent.
 ///
 /// # TOCTOU (documented, not mitigated)
 ///
@@ -73,11 +72,12 @@ pub(crate) fn extract_tar_gz_checked(
     validate_entry: impl FnMut(&Path, tar::EntryType, u64, &tar::Header) -> Result<(), DownloadError>,
 ) -> Result<(), DownloadError> {
     let (reader, http_body_read_failure) = source.into_parts();
+    // A gzip member boundary can fall anywhere in the same tar stream.
     match reader {
         ArchiveReader::Inline(bytes) => extract_tar(
             BufReader::with_capacity(
                 INLINE_TAR_BUFFER_BYTES,
-                flate2::bufread::GzDecoder::new(bytes),
+                flate2::bufread::MultiGzDecoder::new(bytes),
             ),
             http_body_read_failure,
             target,
@@ -86,7 +86,7 @@ pub(crate) fn extract_tar_gz_checked(
             validate_entry,
         ),
         ArchiveReader::Stream(reader) => extract_tar(
-            flate2::read::GzDecoder::new(reader),
+            flate2::read::MultiGzDecoder::new(reader),
             http_body_read_failure,
             target,
             concurrency,
@@ -252,8 +252,8 @@ fn extract_tar(
             .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure))?;
     }
 
-    // Tar iteration stops at its end marker before gzip necessarily reaches its
-    // trailer. Finish the same decoder to validate its CRC and uncompressed size.
+    // Tar iteration can stop before the last gzip trailer. Drain the same
+    // reader to validate every member's CRC and uncompressed size.
     let mut decoder = archive.into_inner();
     io::copy(&mut decoder, &mut io::sink())
         .map_err(|e| archive_error("Failed to finish gzip archive", e))?;

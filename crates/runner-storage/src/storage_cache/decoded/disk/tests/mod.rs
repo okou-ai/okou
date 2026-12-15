@@ -104,9 +104,9 @@ fn persisted_paths(
     let version_hash = hex::encode(Sha256::digest(version.as_bytes()));
     let name_hash = &name_hash[..16];
     let prefix = if rejected {
-        "decoded-rejected-p2-"
+        "decoded-rejected-p3-"
     } else {
-        "decoded-v2-"
+        "decoded-v3-"
     };
     let key = format!("{prefix}{}", &version_hash[..16]);
     (

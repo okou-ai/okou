@@ -108,7 +108,7 @@ fn existing_positive_entry_is_reused_without_republication() {
     let (entry, _) = persisted_paths(&home, "name", "v1", false);
     fs::create_dir_all(&entry).unwrap();
     fs::write(entry.join("data.bin"), b"hello").unwrap();
-    // Seed the persisted v2 schema independently from the publisher.
+    // Seed the persisted index independently from the publisher.
     let index = serde_json::to_vec(&serde_json::json!({
         "name": "name", "version": "v1", "compressed_bytes": 100,
         "files": [{

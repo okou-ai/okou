@@ -6,9 +6,9 @@ fn entry_dir(home: &HomePaths, name: &str, rejected: bool) -> PathBuf {
     home.storages_dir().join(short_digest(name)).join(format!(
         "{}{}",
         if rejected {
-            "decoded-rejected-p2-"
+            "decoded-rejected-p3-"
         } else {
-            "decoded-v2-"
+            "decoded-v3-"
         },
         short_digest(VERSION),
     ))
