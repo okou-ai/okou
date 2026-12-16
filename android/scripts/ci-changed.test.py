@@ -68,6 +68,7 @@ class ChangeSelectionTest(unittest.TestCase):
                          ".github/scripts/tests/release-r2-credential-mask-test.sh",
                          ".github/workflows/android-screenshots.yml",
                          ".node-version",
+                         "AGENTS.md",
                          "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",
                          "turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts",
                          "turbo/packages/api-contracts/src/validators/user-preferences.ts",

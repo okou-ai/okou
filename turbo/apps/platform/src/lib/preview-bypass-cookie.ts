@@ -137,13 +137,12 @@ export function buildPreviewBypassCookie(
 export function writePreviewBypassCookie(
   location: PreviewBypassCookieLocation,
   setCookie: (cookie: string) => void,
-): boolean {
+): void {
   const cookie = buildPreviewBypassCookie(location);
   if (!cookie) {
-    return false;
+    return;
   }
   setCookie(cookie);
-  return true;
 }
 
 export function capturePreviewBypassCookieFromLocation(): void {

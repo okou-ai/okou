@@ -157,10 +157,9 @@ function logDataKeyError(
 function reportDataKeyError(
   dataKey: ChatDatabaseDataKey,
   identity: ChatDatabaseIdentity,
-  operation: string,
   error: unknown,
 ): void {
-  logDataKeyError(dataKey, identity, operation, error);
+  logDataKeyError(dataKey, identity, "query.error", error);
   if (isAbortError(error)) {
     return;
   }
@@ -174,11 +173,16 @@ function reportDataKeyError(
     },
     tags: {
       "chat_database.dataset": dataKey.kind,
-      "chat_database.operation": operation,
+      "chat_database.operation": "query.error",
     },
     user: { id: identity.userId },
   });
-  captureSentryLogError("ChatDatabase", [operation, error, details, context]);
+  captureSentryLogError("ChatDatabase", [
+    "query.error",
+    error,
+    details,
+    context,
+  ]);
 }
 
 function mergeChatEventRows(
@@ -257,7 +261,7 @@ export class ChatDatabaseRuntime {
       effectiveSignal,
     );
     if (!result.ok) {
-      reportDataKeyError(dataKey, this.identity, "query.error", result.error);
+      reportDataKeyError(dataKey, this.identity, result.error);
       throw result.error;
     }
     L.debug("query.finish", {

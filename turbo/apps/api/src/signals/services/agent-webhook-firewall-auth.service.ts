@@ -742,16 +742,6 @@ type PreparedRefreshTokenContext = {
   readonly context: RefreshTokenContext;
 };
 
-type PrepareRefreshTokenContextResult =
-  | {
-      readonly ok: true;
-      readonly prepared: PreparedRefreshTokenContext;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "client-unconfigured" | "not-refreshable";
-    };
-
 type RefreshAccessTokenResult =
   | {
       readonly ok: true;
@@ -760,24 +750,9 @@ type RefreshAccessTokenResult =
     }
   | {
       readonly ok: false;
-      readonly reason:
-        | "client-unconfigured"
-        | "not-refreshable"
-        | "refresh-failed"
-        | "refresh-token-missing"
-        | "source-missing";
+      readonly sourceMissing?: true;
       readonly failureReason?: FirewallAuthFailureReason;
     };
-
-function refreshFailedResult(
-  failureReason?: FirewallAuthFailureReason,
-): RefreshAccessTokenResult {
-  return {
-    ok: false,
-    reason: "refresh-failed",
-    ...(failureReason ? { failureReason } : {}),
-  };
-}
 
 interface RefreshExpiredTokensArgs {
   readonly connectorCatalogSnapshot: ConnectorRuntimeAuthSelection;
@@ -1227,40 +1202,9 @@ function refreshInputSourceFromConnectorMetadata(
     : { kind: "variable", name: metadata.source.name };
 }
 
-function connectorRefreshInputSources(
-  accessMetadata: Extract<
-    ConnectorAuthMethodAccessMetadata,
-    { readonly kind: "refresh-token" }
-  >,
-): Record<string, RefreshInputSource> {
-  return Object.fromEntries(
-    Object.entries(accessMetadata.inputs).map(([inputName, metadata]) => {
-      return [inputName, refreshInputSourceFromConnectorMetadata(metadata)];
-    }),
-  );
-}
-
-function connectorRefreshOutputTargets(
-  accessMetadata: Extract<
-    ConnectorAuthMethodAccessMetadata,
-    { readonly kind: "refresh-token" }
-  >,
-): Record<string, RefreshOutputTarget> {
-  return Object.fromEntries(
-    Object.entries(accessMetadata.outputs).map(([outputName, metadata]) => {
-      return [
-        outputName,
-        metadata.target.kind === "connector-secret"
-          ? { kind: "secret", name: metadata.target.name }
-          : metadata.target,
-      ];
-    }),
-  );
-}
-
 function prepareRefreshTokenContext(
   args: RefreshAccessTokenArgs,
-): PrepareRefreshTokenContextResult {
+): PreparedRefreshTokenContext | null {
   const connectorSlug = args.accessSourceKey;
   const runtimeOutputSecrets = runtimeOutputSecretsForConnector({
     connectorSlug,
@@ -1268,13 +1212,13 @@ function prepareRefreshTokenContext(
     connectorAccessBySlug: args.connectorAccessBySlug,
   });
   if (Object.keys(runtimeOutputSecrets).length === 0) {
-    return { ok: false, reason: "not-refreshable" };
+    return null;
   }
 
   const connectorAccess = args.connectorAccessBySlug.get(connectorSlug);
   if (connectorAccess?.accessMetadata.kind !== "refresh-token") {
     L.debug(`${connectorSlug} does not use refresh-token access, skipping`);
-    return { ok: false, reason: "not-refreshable" };
+    return null;
   }
   const accessMetadata = connectorAccess.accessMetadata;
   const clientConfig = connectorAccess.runtimeMethod.method.client;
@@ -1285,22 +1229,32 @@ function prepareRefreshTokenContext(
     L.debug(
       `${connectorSlug} connector client not configured, skipping token refresh`,
     );
-    return { ok: false, reason: "client-unconfigured" };
+    return null;
   }
 
   return {
-    ok: true,
-    prepared: {
-      connectorId: connectorAccess.connectorId,
-      connectorSlug: connectorAccess.runtimeMethod.connectorSlug,
-      authMethodId: connectorAccess.runtimeMethod.authMethodId,
-      runtimeMethod: connectorAccess.runtimeMethod,
-      ...(authClient ? { authClient } : {}),
-      context: {
-        inputSources: connectorRefreshInputSources(accessMetadata),
-        outputTargets: connectorRefreshOutputTargets(accessMetadata),
-        runtimeOutputSecrets,
-      },
+    connectorId: connectorAccess.connectorId,
+    connectorSlug: connectorAccess.runtimeMethod.connectorSlug,
+    authMethodId: connectorAccess.runtimeMethod.authMethodId,
+    runtimeMethod: connectorAccess.runtimeMethod,
+    ...(authClient ? { authClient } : {}),
+    context: {
+      inputSources: Object.fromEntries(
+        Object.entries(accessMetadata.inputs).map(([inputName, metadata]) => {
+          return [inputName, refreshInputSourceFromConnectorMetadata(metadata)];
+        }),
+      ),
+      outputTargets: Object.fromEntries(
+        Object.entries(accessMetadata.outputs).map(([outputName, metadata]) => {
+          return [
+            outputName,
+            metadata.target.kind === "connector-secret"
+              ? { kind: "secret", name: metadata.target.name }
+              : metadata.target,
+          ];
+        }),
+      ),
+      runtimeOutputSecrets,
     },
   };
 }
@@ -1600,16 +1554,16 @@ const resolveRefreshPublicationLost$ = command(
       ),
     });
     if (!state) {
-      return { ok: false, reason: "source-missing" };
+      return { ok: false, sourceMissing: true };
     }
     if (state.needsReconnect) {
-      return refreshFailedResult("reconnect_required");
+      return { ok: false, failureReason: "reconnect_required" };
     }
     if (
       tokenExpiresAtNeedsRefresh(state.tokenExpiresAt) ||
       nonNullRuntimeOutputValues({ context: prepared.context, state }) === null
     ) {
-      return refreshFailedResult("upstream_provider");
+      return { ok: false, failureReason: "upstream_provider" };
     }
     return currentRefreshAccessResult({
       accessSourceKey: args.accessSourceKey,
@@ -1779,20 +1733,11 @@ function runtimeSecretsFromRefreshResult(args: {
 }
 
 function validateRefreshResultOutputs(args: {
-  readonly accessSourceKey: string;
   readonly context: RefreshTokenContext;
   readonly result: {
     readonly outputs: Readonly<Record<string, string | undefined>>;
   };
-}):
-  | {
-      readonly ok: true;
-      readonly outputs: readonly ValidatedRefreshOutput[];
-    }
-  | {
-      readonly ok: false;
-      readonly message: string;
-    } {
+}): readonly ValidatedRefreshOutput[] | null {
   const returnedSecretValues = new Set<string>();
   const outputs: ValidatedRefreshOutput[] = [];
   for (const [outputName, value] of Object.entries(args.result.outputs)) {
@@ -1801,10 +1746,7 @@ function validateRefreshResultOutputs(args: {
     }
     const target = args.context.outputTargets[outputName];
     if (!target) {
-      return {
-        ok: false,
-        message: `${args.accessSourceKey} token refresh returned undeclared output ${outputName}`,
-      };
+      return null;
     }
     if (target.kind === "secret") {
       returnedSecretValues.add(target.name);
@@ -1814,13 +1756,10 @@ function validateRefreshResultOutputs(args: {
 
   for (const secretName of requiredRuntimeOutputSecretNames(args.context)) {
     if (!returnedSecretValues.has(secretName)) {
-      return {
-        ok: false,
-        message: `${args.accessSourceKey} token refresh did not return required output for ${secretName}`,
-      };
+      return null;
     }
   }
-  return { ok: true, outputs };
+  return outputs;
 }
 
 const refreshStoredAccessToken$ = command(
@@ -1841,11 +1780,11 @@ const refreshStoredAccessToken$ = command(
       ),
     });
     if (!state) {
-      return { ok: false, reason: "source-missing" };
+      return { ok: false, sourceMissing: true };
     }
 
     if (isExpiredAwsSigninRefreshState(args.prepared, state)) {
-      return refreshFailedResult("reconnect_required");
+      return { ok: false, failureReason: "reconnect_required" };
     }
 
     if (
@@ -1874,11 +1813,7 @@ const refreshStoredAccessToken$ = command(
         },
       );
       return marked
-        ? {
-            ok: false,
-            reason: "refresh-token-missing",
-            failureReason: "reconnect_required",
-          }
+        ? { ok: false, failureReason: "reconnect_required" }
         : set(resolveRefreshPublicationLost$, args.refreshArgs, args.prepared);
     }
 
@@ -1980,16 +1915,20 @@ const refreshPreparedStoredAccessToken$ = command(
         failure,
       );
       return marked
-        ? refreshFailedResult(failure.failureReason)
+        ? {
+            ok: false,
+            ...(failure.failureReason
+              ? { failureReason: failure.failureReason }
+              : {}),
+          }
         : set(resolveRefreshPublicationLost$, refreshArgs, prepared);
     }
 
-    const outputValidation = validateRefreshResultOutputs({
-      accessSourceKey: refreshArgs.accessSourceKey,
+    const validatedOutputs = validateRefreshResultOutputs({
       context: prepared.context,
       result: refreshResult.value,
     });
-    if (!outputValidation.ok) {
+    if (!validatedOutputs) {
       L.warn(`${refreshArgs.accessSourceKey} token refresh output invalid`, {
         accessSourceKey: refreshArgs.accessSourceKey,
         orgId: refreshArgs.orgId,
@@ -2001,7 +1940,7 @@ const refreshPreparedStoredAccessToken$ = command(
         retryAttempted,
         attemptCount,
       });
-      return refreshFailedResult("upstream_provider");
+      return { ok: false, failureReason: "upstream_provider" };
     }
 
     const persistedSecrets = await set(
@@ -2011,7 +1950,7 @@ const refreshPreparedStoredAccessToken$ = command(
       state,
       {
         ...refreshResult.value,
-        validatedOutputs: outputValidation.outputs,
+        validatedOutputs,
       },
     );
     if (persistedSecrets === null) {
@@ -2045,13 +1984,13 @@ const refreshAccessTokenForSource$ = command(
     { set },
     args: RefreshAccessTokenArgs,
   ): Promise<RefreshAccessTokenResult> {
-    const preparation = prepareRefreshTokenContext(args);
-    if (!preparation.ok) {
-      return { ok: false, reason: preparation.reason };
+    const prepared = prepareRefreshTokenContext(args);
+    if (!prepared) {
+      return { ok: false };
     }
     return await set(refreshStoredAccessToken$, {
       refreshArgs: args,
-      prepared: preparation.prepared,
+      prepared,
     });
   },
 );
@@ -2210,41 +2149,6 @@ function connectorRuntimePlatformSecretName(
       );
 }
 
-function storedConnectorRuntimeSecretLookups(args: {
-  readonly secretConnectorMap: Record<string, string>;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly referencedKeys: Set<string>;
-  readonly connectorAccessBySlug: ReadonlyMap<
-    string,
-    BuiltinConnectorAccessState
-  >;
-}) {
-  return referencedMappedSecretEntries(args).flatMap(
-    ({ key, accessSourceKey, metadata }) => {
-      if (metadata.sourceType !== "connector") {
-        return [];
-      }
-      const connectorAccess = args.connectorAccessBySlug.get(accessSourceKey);
-      if (!connectorAccess) {
-        return [];
-      }
-      const secretName = connectorRuntimeSecretName(key, connectorAccess);
-      if (
-        !secretName ||
-        (connectorAccess.accessMetadata.kind === "refresh-token" &&
-          connectorRefreshMetadataHasRefreshableSecret(
-            connectorAccess.accessMetadata,
-            secretName,
-          ))
-      ) {
-        return [];
-      }
-      return [{ access: connectorAccess.access, key, secretName }];
-    },
-  );
-}
-
 interface ModelProviderRuntimeSecretForApiArgs {
   readonly runId?: string;
   readonly orgId: string;
@@ -2343,11 +2247,30 @@ const syncFirewallRuntimeSecrets$ = command(
     readonly reconnectRequiredProviderKeys: readonly string[];
   }> {
     if (args.body.secretConnectorMap) {
-      const lookups = storedConnectorRuntimeSecretLookups({
+      const lookups = referencedMappedSecretEntries({
         secretConnectorMap: args.body.secretConnectorMap,
         secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
         referencedKeys: args.referencedKeys,
-        connectorAccessBySlug: args.connectorAccessBySlug,
+      }).flatMap(({ key, accessSourceKey, metadata }) => {
+        if (metadata.sourceType !== "connector") {
+          return [];
+        }
+        const connectorAccess = args.connectorAccessBySlug.get(accessSourceKey);
+        if (!connectorAccess) {
+          return [];
+        }
+        const secretName = connectorRuntimeSecretName(key, connectorAccess);
+        if (
+          !secretName ||
+          (connectorAccess.accessMetadata.kind === "refresh-token" &&
+            connectorRefreshMetadataHasRefreshableSecret(
+              connectorAccess.accessMetadata,
+              secretName,
+            ))
+        ) {
+          return [];
+        }
+        return [{ access: connectorAccess.access, key, secretName }];
       });
       if (lookups.length > 0) {
         const namesByConnectorId = new Map<
@@ -2461,38 +2384,6 @@ function referencedConnectorSlugs(args: {
   return [...connectorSlugs];
 }
 
-function hasUnavailableAccessSource(args: {
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly referencedKeys: Set<string>;
-  readonly connectorAccessBySlug: ReadonlyMap<
-    string,
-    BuiltinConnectorAccessState
-  >;
-}): boolean {
-  return referencedMappedSecretEntries(args).some(
-    ({ key, accessSourceKey, metadata }) => {
-      if (metadata.sourceType === "model-provider") {
-        return (
-          modelProviderRuntimeSecretName({
-            key,
-            providerKey: accessSourceKey,
-            metadata,
-          }) === undefined
-        );
-      }
-      const connectorAccess = args.connectorAccessBySlug.get(accessSourceKey);
-      if (!connectorAccess) {
-        return true;
-      }
-      return metadata.sourceType === "platform-secret"
-        ? connectorRuntimePlatformSecretName(key, connectorAccess) === undefined
-        : connectorRuntimeSecretName(key, connectorAccess) === undefined;
-    },
-  );
-}
-
 function connectorAccessCredentialStatus(
   connectorAccess: BuiltinConnectorAccessState,
   nowSeconds: number,
@@ -2549,30 +2440,6 @@ function connectorSlugsWithReconnectRequiredStatus(args: {
     }
   }
   return [...reconnectRequiredConnectorSlugs];
-}
-
-function hasMissingUnresolvableSecrets(args: {
-  readonly secrets: Record<string, string>;
-  readonly referencedKeys: Set<string>;
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly connectorAccessBySlug: ReadonlyMap<
-    string,
-    BuiltinConnectorAccessState
-  >;
-}): boolean {
-  return [...args.referencedKeys].some((key) => {
-    return (
-      !Object.hasOwn(args.secrets, key) &&
-      !canResolveMissingAccessSecret({
-        key,
-        secretConnectorMap: args.secretConnectorMap,
-        secretConnectorMetadataMap: args.secretConnectorMetadataMap,
-        connectorAccessBySlug: args.connectorAccessBySlug,
-      })
-    );
-  });
 }
 
 function firewallAuthReferencedConnectorSlugs(args: {
@@ -2871,11 +2738,28 @@ const prepareFirewallAuthResolutionContext$ = command(
     }
     const { body, connectorAccessBySlug } = bindings;
     if (
-      hasUnavailableAccessSource({
+      referencedMappedSecretEntries({
         secretConnectorMap: body.secretConnectorMap,
         secretConnectorMetadataMap: body.secretConnectorMetadataMap,
         referencedKeys: referenced.secrets,
-        connectorAccessBySlug,
+      }).some(({ key, accessSourceKey, metadata }) => {
+        if (metadata.sourceType === "model-provider") {
+          return (
+            modelProviderRuntimeSecretName({
+              key,
+              providerKey: accessSourceKey,
+              metadata,
+            }) === undefined
+          );
+        }
+        const connectorAccess = connectorAccessBySlug.get(accessSourceKey);
+        if (!connectorAccess) {
+          return true;
+        }
+        return metadata.sourceType === "platform-secret"
+          ? connectorRuntimePlatformSecretName(key, connectorAccess) ===
+              undefined
+          : connectorRuntimeSecretName(key, connectorAccess) === undefined;
       })
     ) {
       return { ok: false, response: connectorNotConfigured() };
@@ -2910,12 +2794,16 @@ const prepareFirewallAuthResolutionContext$ = command(
         ),
       };
     }
-    const hasMissingSecrets = hasMissingUnresolvableSecrets({
-      secrets: args.secrets,
-      referencedKeys: referenced.secrets,
-      secretConnectorMap: body.secretConnectorMap,
-      secretConnectorMetadataMap: body.secretConnectorMetadataMap,
-      connectorAccessBySlug,
+    const hasMissingSecrets = [...referenced.secrets].some((key) => {
+      return (
+        !Object.hasOwn(args.secrets, key) &&
+        !canResolveMissingAccessSecret({
+          key,
+          secretConnectorMap: body.secretConnectorMap,
+          secretConnectorMetadataMap: body.secretConnectorMetadataMap,
+          connectorAccessBySlug,
+        })
+      );
     });
     const hasMissingVars = hasMissingFirewallVariables({
       vars,
@@ -3218,7 +3106,7 @@ const refreshSelectedTokens$ = command(async function refreshSelectedTokens(
           featureSwitchContext: context.featureSwitchContext,
         });
         if (!refreshResult.ok) {
-          if (refreshResult.reason === "source-missing") {
+          if (refreshResult.sourceMissing) {
             return { accessSourceKey, status: "source-missing" };
           }
           return {

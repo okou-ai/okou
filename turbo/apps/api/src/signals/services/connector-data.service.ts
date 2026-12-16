@@ -63,10 +63,7 @@ import {
   builtinConnectorTokenRevokeReadPlan,
   resolveStoredBuiltinConnectorRuntimeMethod,
 } from "./builtin-connector-credential-access.service";
-import {
-  connectorAccountFieldKeys,
-  type PreparedConnectorAccountDeletion,
-} from "./connector-account-lifecycle.service";
+import { connectorAccountFieldKeys } from "./connector-account-lifecycle.service";
 import {
   builtinAccountStatus,
   builtinAccountCredential,
@@ -120,13 +117,11 @@ import {
 import {
   prepareGoogleFormsWatchStopForConnector$,
   stopPreparedGoogleFormsWatches,
-  type PendingGoogleFormsWatchStop,
 } from "./google-forms-automation-watch.service";
 
 import {
   deletePreparedGoogleMeetSubscriptionIfUnadopted$,
   prepareGoogleMeetSubscriptionDeleteForConnector$,
-  type PendingGoogleMeetSubscriptionDelete,
 } from "./google-meet-automation-watch.service";
 
 import { workflowAutomationOwnerProjectionReadPlan } from "./workflow-automation-account-projection.service";
@@ -298,10 +293,8 @@ async function readConnectorRuntimeSlugSnapshot(
 
 async function settleConnectorCatalogSnapshot(
   promise: Promise<ConnectorRuntimeSelection>,
-  signal?: AbortSignal,
 ): Promise<ConnectorRuntimeSelection | null> {
-  const result = await settle(promise, signal);
-  signal?.throwIfAborted();
+  const result = await settle(promise);
   if (result.ok) {
     return result.value;
   }
@@ -313,26 +306,6 @@ async function settleConnectorCatalogSnapshot(
   });
   return null;
 }
-
-/**
- * External catalog availability must not turn persisted connector reads or
- * local cleanup into server failures. Callers use a missing snapshot to skip
- * runtime-dependent presentation and provider revocation only.
- */
-export const readStoredBuiltinConnectorRuntimeSnapshot$ = command(
-  async (
-    { get },
-    connectorSlugs: readonly ConnectorSlug[],
-    // Account deletion retains its enclosing post-read cancellation check
-    // by omitting this optional signal.
-    signal?: AbortSignal,
-  ): Promise<ConnectorRuntimeSelection | null> => {
-    return await settleConnectorCatalogSnapshot(
-      readConnectorRuntimeSlugSnapshot(get(db$), connectorSlugs),
-      signal,
-    );
-  },
-);
 
 function parseOauthScopes(value: string | null): string[] | null {
   return value ? oauthScopesSchema.parse(JSON.parse(value)) : null;
@@ -441,12 +414,25 @@ async function finalizeConnectorStateChangeAfterCommit(
 ): Promise<void> {
   let postCommitAbort = args.postCommitAbort;
   if (args.pendingTokenRevoke) {
+    const pending = args.pendingTokenRevoke;
+    // Provider revocation is best-effort; local cleanup still owns visible state.
     const revoked = await settleIncludingAbort(
-      revokePendingConnectorToken(
-        {
-          pending: args.pendingTokenRevoke,
-        },
-        signal,
+      bestEffort(
+        revokeConnectorAuthMethodAccessTokenWithMethod(
+          {
+            connectorSlug: pending.runtimeMethod.connectorSlug,
+            authMethodId: pending.runtimeMethod.authMethodId,
+            method: pending.runtimeMethod.method,
+            readEnv: optionalEnv,
+            loadInputs: () => {
+              return decryptConnectorRevokeInputs({
+                encryptedInputs: pending.encryptedInputs,
+                featureSwitchContext: pending.featureSwitchContext,
+              });
+            },
+          },
+          signal,
+        ),
       ),
     );
     if (!revoked.ok) {
@@ -713,31 +699,6 @@ async function decryptConnectorRevokeInputs(args: {
   return inputs;
 }
 
-async function revokePendingConnectorToken(
-  args: {
-    readonly pending: PendingBuiltinConnectorTokenRevoke;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  // Provider revocation is best-effort; local cleanup still owns visible state.
-  await bestEffort(
-    revokeConnectorAuthMethodAccessTokenWithMethod(
-      {
-        connectorSlug: args.pending.runtimeMethod.connectorSlug,
-        authMethodId: args.pending.runtimeMethod.authMethodId,
-        method: args.pending.runtimeMethod.method,
-        readEnv: optionalEnv,
-        loadInputs: () => {
-          return decryptConnectorRevokeInputs({
-            encryptedInputs: args.pending.encryptedInputs,
-            featureSwitchContext: args.pending.featureSwitchContext,
-          });
-        },
-      },
-      signal,
-    ),
-  );
-}
 type DeleteBuiltinConnectorLocalStateResult =
   | "missing"
   | {
@@ -786,9 +747,9 @@ const prepareBuiltinConnectorLocalDeletion$ = command(
     args: DeleteBuiltinConnectorLocalStateArgs,
     signal: AbortSignal,
   ) => {
-    const snapshot = await set(readStoredBuiltinConnectorRuntimeSnapshot$, [
-      args.connectorSlug,
-    ]);
+    const snapshot = await settleConnectorCatalogSnapshot(
+      readConnectorRuntimeSlugSnapshot(get(db$), [args.connectorSlug]),
+    );
     signal.throwIfAborted();
     const featureSwitchContext =
       snapshot === null
@@ -826,71 +787,6 @@ const prepareBuiltinConnectorLocalDeletion$ = command(
       pendingGoogleCalendarWatchStop,
       pendingGoogleMeetSubscriptionDelete,
       formsCleanup,
-    };
-  },
-);
-
-const finalizeBuiltinConnectorLocalDeletion$ = command(
-  async (
-    { set },
-    input: {
-      readonly args: DeleteBuiltinConnectorLocalStateArgs;
-      readonly deleteResult: {
-        readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-        readonly deletion: Extract<
-          PreparedConnectorAccountDeletion,
-          { kind: "ready" }
-        >;
-      };
-      readonly pendingGoogleCalendarWatchStop: PendingGoogleCalendarWatchStop | null;
-      readonly pendingGoogleMeetSubscriptionDelete: PendingGoogleMeetSubscriptionDelete | null;
-      readonly formsCleanup: PendingGoogleFormsWatchStop | null;
-      readonly postCommitAbort: unknown;
-    },
-    signal: AbortSignal,
-  ): Promise<DeleteBuiltinConnectorLocalStateResult> => {
-    const {
-      args,
-      deleteResult,
-      pendingGoogleCalendarWatchStop,
-      pendingGoogleMeetSubscriptionDelete,
-      formsCleanup,
-    } = input;
-    let postCommitAbort = input.postCommitAbort;
-    postCommitAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
-      pendingGoogleCalendarWatchStop,
-      signal,
-    );
-    if (pendingGoogleMeetSubscriptionDelete !== null) {
-      postCommitAbort ??= await stopBestEffortCleanup(() => {
-        return set(
-          deletePreparedGoogleMeetSubscriptionIfUnadopted$,
-          { pending: pendingGoogleMeetSubscriptionDelete },
-          signal,
-        );
-      }, signal);
-    }
-    if (formsCleanup !== null) {
-      postCommitAbort ??= await stopBestEffortCleanup(() => {
-        return stopPreparedGoogleFormsWatches(formsCleanup, signal);
-      }, signal);
-    }
-    await finalizeConnectorStateChangeAfterCommit(
-      {
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
-        postCommitAbort,
-      },
-      signal,
-    );
-    await set(reconcileAccountBoundAutomationWatches$, args, signal);
-    signal.throwIfAborted();
-    return {
-      kind: "deleted",
-      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
-      promotedDefaultConnectionId:
-        deleteResult.deletion.promotedDefaultConnectionId,
     };
   },
 );
@@ -1003,18 +899,41 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
       throwCapturedAbort(postCommitAbort);
       return deleteResult.kind;
     }
-    return await set(
-      finalizeBuiltinConnectorLocalDeletion$,
+    postCommitAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
+      pendingGoogleCalendarWatchStop,
+      signal,
+    );
+    if (pendingGoogleMeetSubscriptionDelete !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return set(
+          deletePreparedGoogleMeetSubscriptionIfUnadopted$,
+          { pending: pendingGoogleMeetSubscriptionDelete },
+          signal,
+        );
+      }, signal);
+    }
+    if (formsCleanup !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return stopPreparedGoogleFormsWatches(formsCleanup, signal);
+      }, signal);
+    }
+    await finalizeConnectorStateChangeAfterCommit(
       {
-        args,
-        deleteResult,
-        pendingGoogleCalendarWatchStop,
-        pendingGoogleMeetSubscriptionDelete,
-        formsCleanup,
+        userId: args.userId,
+        connectorSlug: args.connectorSlug,
+        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
         postCommitAbort,
       },
       signal,
     );
+    await set(reconcileAccountBoundAutomationWatches$, args, signal);
+    signal.throwIfAborted();
+    return {
+      kind: "deleted",
+      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
+      promotedDefaultConnectionId:
+        deleteResult.deletion.promotedDefaultConnectionId,
+    };
   },
 );
 
@@ -1460,9 +1379,7 @@ function connectorTokenOutputMetadataForAuthMethod(args: {
 
     case "manual":
     case "managed":
-    case "none": {
-      return undefined;
-    }
+    case "none":
     case "automatic": {
       return undefined;
     }

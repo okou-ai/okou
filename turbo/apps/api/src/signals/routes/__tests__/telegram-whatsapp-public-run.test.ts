@@ -6,7 +6,6 @@ import {
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -41,10 +40,6 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -402,12 +397,6 @@ describe("Telegram and WhatsApp public runs", () => {
       const actor = { ...bdd.user({ orgId }), orgId };
       const owner = await publicChatActor(context, {
         actor,
-        beforeWorkspaceCleanup: async () => {
-          await deleteFeatureSwitchesForUser(context, actor);
-        },
-      });
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.WhatsappIntegration]: true,
       });
 
       await agentPhone.postAgentPhoneInboundMessage({
@@ -497,12 +486,6 @@ describe("Telegram and WhatsApp public runs", () => {
       const actor = { ...bdd.user({ orgId }), orgId };
       const owner = await publicChatActor(context, {
         actor,
-        beforeWorkspaceCleanup: async () => {
-          await deleteFeatureSwitchesForUser(context, actor);
-        },
-      });
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.WhatsappIntegration]: true,
       });
 
       await agentPhone.postAgentPhoneInboundMessage({

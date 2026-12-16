@@ -163,6 +163,56 @@ async fn commit_dense(f: &Fixture, key: &str, byte: u8, time: &str) -> metadata:
     metadata
 }
 
+#[tokio::test]
+async fn byte_pressure_prefers_cold_large_images_but_keeps_recent_ones() {
+    use super::super::gc_pressure::{GcContinuation, GcTarget};
+
+    let f = Fixture::new().await;
+    let now = chrono::Utc::now();
+    let ago = |hours| (now - chrono::Duration::hours(hours)).to_rfc3339();
+    let small = f.image("small", &commit_dense(&f, "small", 1, &ago(72)).await);
+    let cold = f.image("cold", &commit_dense(&f, "cold", 2, &ago(48)).await);
+    let recent = f.image("recent", &commit_dense(&f, "recent", 3, &ago(12)).await);
+    let _collector = runner_host::lock::acquire(f.cache.routine_gc_lock_path())
+        .await
+        .unwrap();
+    let mut candidates = f.cache.gc_candidates(|| true).await.unwrap().unwrap();
+    // Scale only the discovery hints. Each victim still has to pass the real
+    // entry lock, generation, inode, timestamp and allocation checks.
+    for candidate in &mut candidates {
+        if candidate.cache_key == f.key("small") {
+            assert_eq!(
+                candidate.image_bytes,
+                small.metadata().unwrap().blocks() * 512
+            );
+        } else {
+            candidate.image_bytes = GIB;
+        }
+    }
+    let mut batch = GcContinuation::new(candidates, 0);
+    for victim in [&cold, &small] {
+        let outcome = f
+            .cache
+            .reclaim_gc_turn(
+                &mut batch,
+                || {
+                    if victim.exists() {
+                        GcTarget::FreeBytes(TEST_FS_TOTAL_BYTES)
+                    } else {
+                        GcTarget::Inactive
+                    }
+                },
+                false,
+                "filesystem_pressure",
+            )
+            .await
+            .unwrap();
+        assert!(!victim.exists());
+        assert_eq!(outcome.victim_attempts, 1);
+    }
+    assert!(recent.exists());
+}
+
 async fn assert_checkout_bytes(f: &Fixture, key: &str, expected: &[u8]) {
     let mut lease = f.lease(key).await;
     assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);

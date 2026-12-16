@@ -35,6 +35,8 @@ import { rehypeRewriteHandle } from "./uiw-nodes.ts";
  */
 declare module "hast" {
   interface Data {
+    /** Destination of a standalone link replaced by a card. */
+    cardUrl?: string;
     workflowRecap?: { card: WorkflowRecapCard; source: "chat" | "shared" };
     /** Set by `uiw-nodes`: the code a copy button copies. */
     copyCode?: string;
@@ -65,9 +67,9 @@ declare module "hast" {
 type MarkdownCard = NonNullable<Data["card"]>;
 
 interface MarkdownParseOptions {
+  /** Defer syntax highlighting while a code fence can still grow. */
+  readonly streaming?: boolean;
   readonly workflowRecap?: "chat" | "shared" | "mermaid";
-  /** Escape authored HTML tokens; code spans, fences and links keep their syntax. */
-  readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
   readonly footnotes?: boolean;
@@ -113,7 +115,10 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
   return (tree: Root): void => {
     tree.children = tree.children.map((node): RootContent => {
       const href = loneAnchorHref(node);
-      const card = href === undefined ? undefined : options.cards.get(href);
+      if (href === undefined) {
+        return node;
+      }
+      const card = options.cards.get(href);
       if (card === undefined) {
         return node;
       }
@@ -121,21 +126,11 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
         type: "element",
         tagName: "div",
         properties: {},
-        data: { card },
+        data: { card, cardUrl: href },
         children: [],
       };
     });
   };
-}
-
-/**
- * Neutralize raw HTML by escaping only `<`: a tag cannot start without it, so
- * escaping `<` alone stops tag injection. Leaving `>` intact preserves
- * Markdown block syntax that relies on a leading `>` — most importantly
- * blockquotes, which otherwise collapse into a literal `>` paragraph.
- */
-export function escapeHtmlTags(source: string): string {
-  return source.replace(/</g, "&lt;");
 }
 
 const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})/u;
@@ -158,26 +153,18 @@ function isMermaidCodeToken(token: Token): token is Tokens.Code {
 }
 
 function isClosedFence(raw: string): boolean {
-  const lines = raw.trimEnd().split("\n");
-  const firstLine = lines.shift();
-  if (firstLine === undefined) {
-    throw new Error("Marked Mermaid token is missing its opening fence");
-  }
-  const opening = FENCE_OPENING.exec(firstLine)?.[1];
+  const opening = FENCE_OPENING.exec(raw)?.[1];
   if (opening === undefined) {
-    throw new Error("Marked Mermaid token is missing its opening fence");
+    throw new Error("Marked code token is missing its opening fence");
   }
-  const closing = lines.at(-1);
-  if (closing === undefined) {
+  // Only the last line can close the fence. Avoid splitting the whole block on each delta.
+  const source = raw.trimEnd();
+  const newline = source.lastIndexOf("\n");
+  if (newline === -1) {
     return false;
   }
-  const trimmed = closing.replace(/^ {0,3}/u, "");
-  return (
-    trimmed.length >= opening.length &&
-    [...trimmed].every((character) => {
-      return character === opening[0];
-    })
-  );
+  const closing = /^ {0,3}(`+|~+)$/u.exec(source.slice(newline + 1))?.[1];
+  return closing?.startsWith(opening) ?? false;
 }
 
 function createMarkedRenderer(
@@ -185,14 +172,6 @@ function createMarkedRenderer(
   htmlBlocks: Map<string, HtmlPreviewBlock>,
 ): Renderer {
   const renderer = new Renderer();
-  if (options.escapeHtml) {
-    renderer.html = (token) => {
-      return escapeHtmlTags(token.text.replace(/&/g, "&amp;"));
-    };
-  }
-  if (!options.mermaid && !options.htmlPreview) {
-    return renderer;
-  }
   const renderCode = renderer.code.bind(renderer);
   renderer.code = (token) => {
     if (options.htmlPreview && token.lang?.trim() === "html-preview") {
@@ -208,8 +187,18 @@ function createMarkedRenderer(
         return `<div data-okou-html-preview="${slot}"></div>`;
       }
     }
+    const mermaid = options.mermaid && isMermaidCodeToken(token);
+    if (
+      options.streaming &&
+      !mermaid &&
+      token.lang &&
+      !isClosedFence(token.raw)
+    ) {
+      // Keep the block and copy control without running a Prism grammar on each delta.
+      return renderCode({ ...token, lang: "" });
+    }
     const html = renderCode(token);
-    if (!options.mermaid || !isMermaidCodeToken(token)) {
+    if (!mermaid) {
       return html;
     }
     if (!html.startsWith("<pre>")) {
@@ -755,7 +744,7 @@ export function parseMarkdownTree(
   const html = parser.parse(source, {
     async: false,
     renderer:
-      options.mermaid || options.escapeHtml || options.htmlPreview
+      options.mermaid || options.htmlPreview || options.streaming
         ? createMarkedRenderer(options, htmlBlocks)
         : null,
   });

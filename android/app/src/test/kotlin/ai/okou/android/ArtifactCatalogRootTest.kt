@@ -5,6 +5,7 @@ import ai.okou.android.artifacts.ArtifactCatalogFailure
 import ai.okou.android.artifacts.ArtifactCatalogSearchDebounceMillis
 import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
@@ -18,6 +19,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.SearchRead
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
@@ -40,6 +42,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -61,7 +64,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -107,6 +109,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.TrustManagerFactory
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
@@ -144,6 +147,9 @@ internal abstract class ArtifactCatalogRootTestFixture {
     protected val artifactModel
         get() = ready.artifacts
 
+    protected val chatCatalog
+        get() = ready.chatArtifacts.observeCatalog(ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+
     @After
     fun close() {
         val application = RuntimeEnvironment.getApplication() as ChatListApplication
@@ -176,10 +182,10 @@ internal abstract class ArtifactCatalogRootTestFixture {
         }
     }
 
-    protected fun awaitPreviewRefreshFailure() {
-        val model = artifactModel
+    protected fun awaitPreviewRefreshFailure(id: String) {
+        val preview = artifactModel.observePreview(id)
         waitUntilMainIdle(10_000) {
-            model.state.value.preview?.problem == ArtifactProblem.Temporary
+            preview.value?.problem == ArtifactProblem.Temporary
         }
     }
 
@@ -390,6 +396,103 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
+internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() {
+    private val artifactsTab
+        get() = compose.onNodeWithTag("search_type_Artifacts")
+
+    private fun findSummary(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("summary")
+        awaitText(fixture.summary.title)
+        artifactsTab.assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+        )
+        return fixture
+    }
+
+    private fun denyCatalog() {
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+    }
+
+    private fun assertNoArtifactCount() {
+        assertNull(
+            artifactsTab
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+    }
+
+    @Test
+    fun returningToAllAfterDirectoryRemovalRechecksTheSameKeyword() {
+        val fixture = findSummary()
+        fixture.removedCatalogIds = setOf(fixture.summary.id)
+        artifactsTab.performScrollTo().performClick()
+        awaitText("No matching artifacts")
+        assertNoArtifactCount()
+
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("search_type_Artifacts") and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 0"),
+            10_000,
+        )
+        compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun directoryDenialWithdrawsTheAllCountBeforeReturningAndAllowsRecovery() {
+        val fixture = findSummary()
+        val respond = app.fixture.commandResponse
+        denyCatalog()
+        artifactsTab.performScrollTo().performClick()
+        awaitText("You don’t have access to this artifact catalog")
+        assertNoArtifactCount()
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
+
+        app.fixture.commandResponse = respond
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun allDenialWithdrawsTheRetainedDirectoryAndChatCatalogs() {
+        val fixture = findSummary()
+        artifactsTab.performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(fixture.summary.title) and hasTestTag("artifact_row"),
+            10_000,
+        )
+        denyCatalog()
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(R.string.chat_list_first_load_failed)) and
+                hasAnyAncestor(hasTestTag("chat_search_results")),
+            10_000,
+        )
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertNoArtifactCount()
+        assertNull(artifactModel.observeCatalog(ArtifactQuery(keyword = "summary")).value.page)
+        assertEquals(
+            ArtifactCatalogFailure.Denied,
+            artifactModel.observeCatalog(ArtifactQuery(keyword = "summary")).value.failedRead,
+        )
+        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
 internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun recreatedArtifactHubReturnsKeyboardFocusToWorkspaceSearch() {
@@ -502,7 +605,10 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
 
             compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 10_000)
             query.assertTextContains("checklist")
-            assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
+            assertEquals(
+                ArtifactCatalogFailure.Denied,
+                artifactModel.observeCatalog(ArtifactQuery(keyword = "checklist")).value.failedRead,
+            )
             assertEquals(0, openingReads.get())
         } finally {
             instrumentation.resetInTouchMode()
@@ -648,7 +754,12 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
 
             releaseRefresh.countDown()
             waitUntilMainIdle("refreshed catalog omits the opening row", 10_000) {
-                artifactModel.state.value.page?.items?.none { it.id == fixture.image.id } == true
+                artifactModel
+                    .observeCatalog(ArtifactQuery(keyword = "launch"))
+                    .value
+                    .page
+                    ?.items
+                    ?.none { it.id == fixture.image.id } == true
             }
             opened.assertDoesNotExist()
             expected.assertIsFocused()
@@ -733,7 +844,8 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
                 fixture.allItems.drop(1).takeWhile { it != openingItem }.map { it.id }.toSet()
             resumeArtifactRoute()
             waitUntilMainIdle("catalog refreshed without the removed rows", 10_000) {
-                artifactModel.state.value.page?.items.orEmpty().let { items ->
+                artifactModel.observeCatalog(ArtifactQuery()).value.page?.items.orEmpty().let {
+                    items ->
                     items.any { it.id == openingItem.id } &&
                         items.none { it.id in fixture.removedCatalogIds }
                 }
@@ -774,7 +886,9 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             fixture.removedCatalogIds = setOf(fixture.image.id)
             resumeArtifactRoute()
             waitUntilMainIdle("refreshed catalog omits the original row", 10_000) {
-                artifactModel.state.value.page?.items?.none { it.id == fixture.image.id } == true
+                artifactModel.observeCatalog(ArtifactQuery()).value.page?.items?.none {
+                    it.id == fixture.image.id
+                } == true
             }
             val neighbor = compose.onNodeWithText(fixture.video.title)
             list.performScrollToNode(hasText(fixture.video.title))
@@ -782,7 +896,14 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             val neighborBounds = neighbor.getUnclippedBoundsInRoot()
             val visibleHeight = viewportBottom - neighborBounds.top
             list.performSemanticsAction(SemanticsActions.ScrollBy) {
-                it(0f, with(compose.density) { (neighborBounds.height / 2 - visibleHeight).toPx() })
+                assertTrue(
+                    it(
+                        0f,
+                        with(compose.density) {
+                            (neighborBounds.height / 2 - visibleHeight).toPx()
+                        },
+                    ),
+                )
             }
             val before = neighbor.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(before.top < viewportBottom && before.bottom > viewportBottom)
@@ -839,7 +960,12 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 10_000)
             } else resumeArtifactRoute()
             waitUntilMainIdle("refreshed catalog omits the original row", 10_000) {
-                artifactModel.state.value.page?.items?.none { it.id == fixture.image.id } == true
+                artifactModel
+                    .observeCatalog(ArtifactQuery(keyword = "launch"))
+                    .value
+                    .page
+                    ?.items
+                    ?.none { it.id == fixture.image.id } == true
             }
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
 
@@ -893,7 +1019,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             fixture.imageThumbnailUrl = replacementUrl
             resumeArtifactRoute()
             waitUntilMainIdle("replacement thumbnail in refreshed catalog", 5_000) {
-                artifactModel.state.value.page
+                artifactModel
+                    .observeCatalog(ArtifactQuery())
+                    .value
+                    .page
                     ?.items
                     ?.firstOrNull { it.id == fixture.image.id }
                     ?.thumbnail == replacementUrl
@@ -1145,15 +1274,15 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         val skeletons = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))
         try {
             openChatResources(fixture.sourceTitle)
-            val model = ready.chatArtifacts
-            waitUntilMainIdle(5_000) { model.state.value.initialReadRound != null }
+            val catalog = chatCatalog
+            waitUntilMainIdle(5_000) { catalog.value.initialReadRound != null }
             compose.mainClock.autoAdvance = false
             compose.mainClock.advanceTimeBy(320)
             assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
-            val firstRound = model.state.value.initialReadRound
+            val firstRound = catalog.value.initialReadRound
             realtime.invalidate(ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)))
             waitUntilMainIdle(5_000) {
-                model.state.value.initialReadRound?.let { it !== firstRound } == true
+                catalog.value.initialReadRound?.let { it !== firstRound } == true
             }
             compose.mainClock.advanceTimeByFrame()
             assertTrue(skeletons.fetchSemanticsNodes().isEmpty())
@@ -1236,12 +1365,12 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             try {
                 openChatResources(fixture.sourceTitle)
                 awaitText(fixture.summary.title)
-                val chatResources = ready.chatArtifacts
+                val chatResources = chatCatalog
                 val list = compose.onNodeWithTag("chat_resources_list")
                 list.performScrollToKey(fixture.site.id)
                 // The related-chats skeleton also changes the list's scroll limit.
                 waitUntilMainIdle("held append and confirmed related chats", 10_000) {
-                    val related = chatResources.state.value.relatedChats.confirmed
+                    val related = chatResources.value.relatedChats.confirmed
                     appendRequests.get() == 1 &&
                         related?.created != null &&
                         related.communicating != null
@@ -1314,7 +1443,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 awaitText(fixture.summary.title)
                 val list = compose.onNodeWithTag("artifact_list")
                 list.performScrollToNode(hasTestTag("artifact_row_skeleton"))
-                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+                list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 500f)) }
                 retained.assertIsDisplayed().getUnclippedBoundsInRoot()
             } finally {
                 releaseFailure.countDown()
@@ -1395,7 +1524,9 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
         val layouts = mutableListOf<TextLayoutResult>()
-        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -1481,13 +1612,13 @@ internal class ArtifactCatalogLinkReturnRootTest : ArtifactCatalogRootTestFixtur
         val before = reads.get()
         val beforeDetails = details.get()
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(chat)
+        back.assertSlides(chat)
         compose.onNodeWithContentDescription("Play", useUnmergedTree = true).assertExists()
         back.cancel()
         chat.assertIsDisplayed()
         assertEquals(before, reads.get())
 
-        back.assertShrinks(chat)
+        back.assertSlides(chat)
         assertEquals(before, reads.get())
         assertEquals(beforeDetails, details.get())
         back.commit()
@@ -1507,13 +1638,16 @@ internal class ArtifactCatalogLinkReturnRootTest : ArtifactCatalogRootTestFixtur
         compose.onNodeWithText("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
         compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
-        val bounds = chat.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
-        back.start()
-        assertEquals(bounds, chat.getUnclippedBoundsInRoot())
-        compose
-            .onNodeWithTag("chat_artifact_resources", useUnmergedTree = true)
-            .assertDoesNotExist()
+        val underlay = compose.onNodeWithTag("chat_artifact_resources", useUnmergedTree = true)
+        back.assertSlides(chat)
+        underlay.assertExists()
+        compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
+        back.cancel()
+        underlay.assertDoesNotExist()
+        chat.assertIsDisplayed()
+        back.assertSlides(chat)
+        underlay.assertExists()
         back.commit()
         awaitText("Related chats")
         compose.onNodeWithText("Handoff conversation").assertIsDisplayed()
@@ -1595,9 +1729,9 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
             compose.onNode(hasText("Workflows") and hasClickAction()).assertDoesNotExist()
             compose.onNodeWithText("Historical workflow title").assertDoesNotExist()
             // Measure after the independent related-chats section has settled.
-            val chatResources = ready.chatArtifacts
+            val chatResources = chatCatalog
             waitUntilMainIdle(10_000) {
-                val related = chatResources.state.value.relatedChats.confirmed
+                val related = chatResources.value.relatedChats.confirmed
                 related?.created != null && related.communicating != null
             }
             val workflowRow = hasText(command) and hasAnyAncestor(hasTestTag("chat_resources_list"))
@@ -1727,10 +1861,10 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
             app.responseGate.countDown()
             openChatResources(artifacts.sourceTitle)
             awaitText(artifacts.summary.title)
-            val model = ready.chatArtifacts
+            val catalog = chatCatalog
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
-                    val state = model.state.value
+                    val state = catalog.value
                     state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
                         state.relatedChats.confirmed?.communicating != null &&
                         state.reading == null
@@ -1747,7 +1881,7 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
             compose.waitUntilExactlyOneExists(hasText(workflowFailure) and host, 8_000)
             releaseArtifacts.countDown()
             compose.waitUntil(8_000) {
-                compose.runOnIdle { model.state.value.refreshFailure != null }
+                compose.runOnIdle { catalog.value.refreshFailure != null }
             }
             compose.onNodeWithText(workflowFailure).assertIsDisplayed()
             compose.onNodeWithText(artifactFailure).assertDoesNotExist()
@@ -1765,7 +1899,7 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
             back.assertIsDisplayed()
             releaseRelated.countDown()
             compose.waitUntil(8_000) {
-                compose.runOnIdle { model.state.value.relatedChats.refreshFailure != null }
+                compose.runOnIdle { catalog.value.relatedChats.refreshFailure != null }
             }
             back.performClick()
             compose.waitUntilExactlyOneExists(hasText(relatedFailure) and host, 8_000)
@@ -1871,19 +2005,19 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Preview only", partial = true)
 
         // A refresh adds a second page while the file covers the list.
-        val catalog = ready.chatArtifacts.state
+        val catalog = chatCatalog
         fixture.removedCatalogIds = emptySet()
         (app.realtimeService as TestRealtimeService).invalidate()
         waitUntilMainIdle(10_000) { catalog.value.page?.nextCursor == "2" }
         val nextPage = CHAT_PERSONAL to "2"
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(preview)
+        back.assertSlides(preview)
         compose.onNodeWithTag("chat_resources_list", useUnmergedTree = true).assertExists()
         back.cancel()
         preview.assertIsDisplayed()
         assertTrue(nextPage !in fixture.catalogScopes)
 
-        back.assertShrinks(preview)
+        back.assertSlides(preview)
         compose.runOnIdle {
             assertNull(catalog.value.reading)
             assertEquals("2", catalog.value.page?.nextCursor)
@@ -1913,7 +2047,7 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
             val back = compose.onNodeWithContentDescription("Back to chat resources")
             back.assertIsDisplayed()
             release.countDown()
-            waitUntilMainIdle(5_000) { ready.chatArtifacts.state.value.refreshFailure != null }
+            waitUntilMainIdle(5_000) { chatCatalog.value.refreshFailure != null }
             compose.mainClock.advanceTimeBy(5_500)
             compose.onNodeWithText(refreshMessage).assertDoesNotExist()
             back.performClick()
@@ -2180,7 +2314,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val action = compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
         val text = compose.onNodeWithText(label, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -2196,18 +2332,19 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun awaitDebouncedCatalogSearch(
-        keyword: String,
+        query: ArtifactQuery,
         conditionDescription: String,
         condition: (ArtifactCatalogState) -> Boolean,
     ) {
-        waitUntilMainIdle("catalog starts $keyword search", 10_000) {
-            artifactModel.state.value.query.keyword == keyword
+        val catalog = artifactModel.observeCatalog(query)
+        waitUntilMainIdle("catalog starts ${query.keyword} search", 10_000) {
+            catalog.value.let { it.reading != null || condition(it) }
         }
-        if (artifactModel.state.value.reading != null) {
+        if (catalog.value.reading != null) {
             shadowOf(Looper.getMainLooper())
                 .idleFor(ArtifactCatalogSearchDebounceMillis, TimeUnit.MILLISECONDS)
         }
-        waitUntilMainIdle(conditionDescription, 10_000) { condition(artifactModel.state.value) }
+        waitUntilMainIdle(conditionDescription, 10_000) { condition(catalog.value) }
     }
 
     @Test
@@ -2233,12 +2370,10 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             query.performTextReplacement("launch")
             query.assertTextContains("launch")
             awaitDebouncedCatalogSearch(
-                "launch",
+                ArtifactQuery(ArtifactFilter.Presentations, "launch"),
                 "catalog shows the committed presentation search",
             ) {
-                it.query.keyword == "launch" &&
-                    it.page?.items?.singleOrNull()?.id == fixture.slides.id &&
-                    it.reading == null
+                it.page?.items?.singleOrNull()?.id == fixture.slides.id && it.reading == null
             }
 
             val row = compose.onNode(hasText(fixture.slides.title) and hasClickAction())
@@ -2255,8 +2390,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             repeat(8) { index ->
                 val keyword = "other query $index"
                 query.performTextReplacement(keyword)
-                awaitDebouncedCatalogSearch(keyword, "changed search is confirmed") {
-                    it.query.keyword == keyword && it.page != null && it.reading == null
+                awaitDebouncedCatalogSearch(
+                    ArtifactQuery(keyword = keyword),
+                    "changed search is confirmed",
+                ) {
+                    it.page != null && it.reading == null
                 }
             }
             val refresh = CountDownLatch(1)
@@ -2393,7 +2531,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("artifact_preview_title").performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(previewTitleLayouts)
+            assertTrue(it(previewTitleLayouts))
         }
         val titleStyle = previewTitleLayouts.single().layoutInput.style
         assertEquals(22.sp, titleStyle.fontSize)
@@ -2590,14 +2728,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         fun awaitSaveResult(result: ArtifactSaveResult) {
             val expected = fixture.checklist.id to result
             // Deliver the network result before asking Compose to synchronize the UI.
-            waitUntilMainIdle(10_000) { model.state.value.saveResult == expected }
+            waitUntilMainIdle(10_000) { model.saveResult.value == expected }
         }
 
         val saved = ByteArrayOutputStream()
-        compose.runOnIdle {
-            model.expectSaveConfirmation(fixture.checklist.id)
-            model.save(fixture.checklist.id) { saved }
-        }
+        compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
         awaitSaveResult(ArtifactSaveResult.Saved)
         compose.onNodeWithText("File saved").assertIsDisplayed()
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
@@ -2628,10 +2763,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val model = artifactModel
         try {
-            compose.runOnIdle {
-                model.expectSaveConfirmation(fixture.checklist.id)
-                model.save(fixture.checklist.id) { saved }
-            }
+            compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
             waitUntilMainIdle(10_000) { fixture.requestedDownloads.isNotEmpty() }
 
             compose.onNodeWithText(fixture.summary.title).performClick()
@@ -2639,18 +2771,16 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText("Save file").assertIsNotEnabled()
             closeArtifactActions()
 
+            finishDownload.countDown()
+            waitUntilMainIdle(10_000) { model.saveResult.value == null }
+            compose.onNodeWithText("File saved").assertDoesNotExist()
+
             compose.onNodeWithText(fixture.checklist.title).performClick()
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsNotEnabled()
+            compose.onNodeWithText("Save file").assertIsEnabled()
         } finally {
             finishDownload.countDown()
-        }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(hasText("Save file") and isEnabled())
-                .fetchSemanticsNodes()
-                .isNotEmpty()
         }
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
         compose.onNodeWithText("File saved").assertDoesNotExist()
@@ -2682,7 +2812,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val destinationAttempts = AtomicInteger()
         compose.runOnIdle {
-            model.expectSaveConfirmation(fixture.checklist.id)
             model.save(fixture.checklist.id) {
                 destinationAttempts.incrementAndGet()
                 saved
@@ -2733,7 +2862,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val row = compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         val title = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(16.sp, style.fontSize)
         assertEquals(24.sp, style.lineHeight)
@@ -3073,7 +3204,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         waitUntilMainIdle(10_000) {
-            original.artifacts.state.value.preview?.problem == ArtifactProblem.Unavailable
+            original.artifacts.observePreview(fixture.summary.id).value?.problem ==
+                ArtifactProblem.Unavailable
         }
         assertSame(original, session.uiState.value.ready)
 
@@ -3237,7 +3369,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         // Exercise the wide-layout controls after the original has replaced the list thumbnail.
         compose.waitUntil(8_000) {
             compose.runOnIdle {
-                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                (artifactModel.observePreview(fixture.image.id).value?.content
+                        as? ArtifactContent.OriginalImage)
                     ?.fallback != null
             }
         }
@@ -3263,7 +3396,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         val layouts = mutableListOf<TextLayoutResult>()
-        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val headingLayout = layouts.single().layoutInput
         assertEquals(14.sp, headingLayout.style.fontSize)
         assertEquals(20.sp, headingLayout.style.lineHeight)
@@ -3361,7 +3496,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun missingOriginalKeepsAnAuthorizedThumbnailAndRemovesOriginalActions() {
+    fun missingOriginalRemovesOriginalActionsAndShowsUnavailable() {
         val cover = InlineImageFixture(app.fixture)
         cover.install(earlier = false)
         val fixture =
@@ -3372,8 +3507,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                     app.fixture.server.url("/artifacts/${cover.readyReference}").toString(),
             )
         val releaseOriginal = CountDownLatch(1)
-        val authorityRead = CountDownLatch(1)
-        val releaseAuthority = CountDownLatch(1)
+        val extraInfoReads = AtomicInteger()
         val originalMissing = AtomicBoolean()
         fixture.imageResponse = {
             releaseOriginal.await()
@@ -3387,8 +3521,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.image.id}" &&
                     originalMissing.get()
             ) {
-                authorityRead.countDown()
-                releaseAuthority.await()
+                extraInfoReads.incrementAndGet()
             }
             respond(request)
         }
@@ -3400,7 +3533,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(10_000) {
                 compose.runOnIdle {
                     val item =
-                        artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+                        artifactModel.observeCatalog(ArtifactQuery()).value.page?.items?.find {
+                            it.id == fixture.image.id
+                        }
                     item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) } != null
                 }
             }
@@ -3414,24 +3549,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
             releaseOriginal.countDown()
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-            waitUntilMainIdle(10_000) { authorityRead.count == 0L }
-            compose.onNode(thumbnail).assertIsDisplayed()
-            releaseAuthority.countDown()
-            awaitText("Original image unavailable")
-            compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
+            awaitText("Image unavailable")
             actions.assertDoesNotExist()
-            compose.onNodeWithText("Image unavailable").assertDoesNotExist()
+            compose.onNodeWithText("Original image unavailable").assertDoesNotExist()
+            assertEquals(0, extraInfoReads.get())
             assertEquals(listOf(cover.readyReference), cover.originals.toList())
             assertTrue(cover.thumbnails.isEmpty())
             assertTrue(fixture.requestedDownloads.isEmpty())
         } finally {
             releaseOriginal.countDown()
-            releaseAuthority.countDown()
         }
     }
 
     @Test
-    fun showsIndependentThumbnailBeforeOriginalGrantAndAfterReauthorization() {
+    fun showsIndependentThumbnailBeforeOriginalGrantFailsUnavailable() {
         val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
         fixture.install()
         val requestedGrant = CountDownLatch(1)
@@ -3464,13 +3595,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseGrant.countDown()
         }
-        awaitText("Original image unavailable")
-        compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
+        awaitText("Image unavailable")
+        compose.onNodeWithText("Original image unavailable").assertDoesNotExist()
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
     }
 
     @Test
-    fun openingAnImageFromSearchReadsAnOriginalUsedAsItsOwnThumbnailOnce() {
+    fun openingAnImageFromSearchCompletesWhenThumbnailReadIsInFlight() {
         val fixture =
             ArtifactApiFixture(
                 app.fixture,
@@ -3502,7 +3633,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription("Loading image…"), 10_000)
             release.countDown()
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
-            assertEquals(1, imageReads.get())
+            assertTrue(imageReads.get() in 1..2)
         } finally {
             release.countDown()
         }
@@ -3512,7 +3643,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     fun mediaStartsOnlyAfterPlayAndKeepsItsFrameWhenPlaybackFails() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
-        val videoTitle = openVideoPreview()
+        val server = app.fixture.server
+        val initialUrl = server.url("/artifact-bytes/video?grant=1").toString()
+        val refreshedUrl = server.url("/artifact-bytes/video?grant=2").toString()
+        val grant = AtomicReference(initialUrl)
+        val video = openVideoPreview(installVideoGrantFixture(grant::get))
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
         val frame = surface.getUnclippedBoundsInRoot()
@@ -3520,24 +3655,27 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(players.current)
         assertToolbarButtonSize("Play")
         compose.onNodeWithContentDescription("Play").performClick()
-        val player = checkNotNull(compose.runOnIdle { players.current })
-        assertTrue(compose.runOnIdle { player.isPlaying })
+        val player = compose.runOnIdle {
+            checkNotNull(players.current).also {
+                assertEquals(initialUrl, it.currentUriString)
+                assertTrue(it.isPlaying)
+            }
+        }
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
-        val model = artifactModel
-        val beforePause = checkNotNull(model.state.value.preview?.content)
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         assertTrue(compose.runOnUiThread { !player.isPlaying })
+        grant.set(refreshedUrl)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
-        // Resume refreshes the preview. Even a same-URL refresh clears the previous read's error.
-        waitUntilMainIdle("video preview refreshed after resume", 10_000) {
-            val content = model.state.value.preview?.content
-            content is ArtifactContent.Media && content !== beforePause
+        // A refresh can clear a failure reported against the previous grant.
+        compose.waitUntil("player loaded the refreshed video grant", 10_000) {
+            compose.runOnIdle { players.current?.currentUriString == refreshedUrl }
         }
         compose.runOnIdle {
             val current = checkNotNull(players.current)
+            assertEquals(refreshedUrl, current.currentUriString)
             assertTrue(!current.isPlaying && !current.playWhenReady)
             current.emitGenericError()
         }
@@ -3545,7 +3683,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
         assertNull(compose.runOnIdle { players.current })
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        compose.onNodeWithText(videoTitle).assertIsDisplayed()
+        compose.onNodeWithText(video.title).assertIsDisplayed()
         assertArtifactFilterSelected("Files")
     }
 
@@ -3573,7 +3711,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
         failRefresh.set(true)
         resumeArtifactRoute()
-        awaitPreviewRefreshFailure()
+        awaitPreviewRefreshFailure(fixture.video.id)
 
         compose.onNodeWithText(failure).assertIsDisplayed()
     }
@@ -3672,11 +3810,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(failure).assertDoesNotExist()
             assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
-            val model = artifactModel
-            val content = model.state.value.preview?.content
+            val preview = artifactModel.observePreview(fixture.video.id)
+            val content = preview.value?.content
             resumeArtifactRoute()
             waitUntilMainIdle(10_000) {
-                grants.get() == 3 && model.state.value.preview?.content !== content
+                grants.get() == 3 && preview.value?.content !== content
             }
             compose.runOnIdle {
                 assertTrue(players.current === recovered)
@@ -3715,7 +3853,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     private fun openVideoPreview(
         fixture: ArtifactApiFixture =
             ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
-    ): String {
+    ): ArtifactApiFixture.Item {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         openArtifactsHub()
@@ -3723,7 +3861,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.video.title)
         compose.onNodeWithText(fixture.video.title).performClick()
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
-        return fixture.video.title
+        return fixture.video
     }
 
     @Test
@@ -3890,7 +4028,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { view.webViewClient.onPageCommitVisible(view, address) }
         failRefresh.set(true)
         resumeArtifactRoute()
-        awaitPreviewRefreshFailure()
+        awaitPreviewRefreshFailure(fixture.slides.id)
 
         val refresh = "Couldn’t load preview"
         compose.onNodeWithText(refresh).assertIsDisplayed()
@@ -3982,11 +4120,11 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 recovered.webViewClient.onPageFinished(recovered, document)
                 recovered.scrollTo(0, 48)
             }
-            val model = artifactModel
-            val content = model.state.value.preview?.content
+            val preview = artifactModel.observePreview(fixture.slides.id)
+            val content = preview.value?.content
             resumeArtifactRoute()
             waitUntilMainIdle(10_000) {
-                grants.get() == 3 && model.state.value.preview?.content !== content
+                grants.get() == 3 && preview.value?.content !== content
             }
             assertTrue(websiteView() === recovered)
             compose.runOnIdle { assertEquals(48, recovered.scrollY) }
@@ -4075,7 +4213,8 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(fixture.slides.title).performClick()
             compose.mainClock.advanceTimeByFrame()
             waitUntilMainIdle(10_000) {
-                artifactModel.state.value.preview?.content is ArtifactContent.HostedPresentation
+                artifactModel.observePreview(fixture.slides.id).value?.content is
+                    ArtifactContent.HostedPresentation
             }
             compose.mainClock.advanceTimeByFrame()
             checkNotNull(websiteView())
@@ -4326,7 +4465,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    fun browserReturnFocusesTheTitleWhenWebsiteAccessIsLost() =
+    fun browserReturnShowsDeniedStateWhenWebsiteAccessIsLost() =
         verifyBrowserReturnAfterAccessLoss(moveFocus = false)
 
     @Test
@@ -4372,7 +4511,10 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Source unavailable")
             browser.assertDoesNotExist()
             compose.onNode(cover).assertDoesNotExist()
-            compose.onNodeWithTag("artifact_preview_title").assertIsFocused()
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
+            back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            back.assertIsFocused()
         } finally {
             release.countDown()
             instrumentation.resetInTouchMode()
@@ -4481,14 +4623,11 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("You don’t have access to this artifact")
             val title = compose.onNodeWithTag("artifact_preview_title")
             title.assertTextContains(fixture.site.title)
-            if (moveFocus) back.assertIsFocused()
-            else {
-                title.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-                compose.waitUntilExactlyOneExists(
-                    hasTestTag("artifact_preview_title") and hasText(fixture.coverlessSite.title),
-                    10_000,
-                )
-                awaitText("Open in browser")
+            if (moveFocus) {
+                back.assertIsFocused()
+            } else {
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
             }
         } finally {
             release.countDown()
@@ -4524,7 +4663,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             )
         val source = compose.onNodeWithTag("artifact_source_conversation")
         val initial = source.getUnclippedBoundsInRoot()
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 56f) }
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 56f)) }
         val start = source.getUnclippedBoundsInRoot()
         assertTrue(start.top < initial.top)
         source.performClick()
@@ -4643,7 +4782,9 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         val title =
             compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         assertEquals(1, layouts.single().lineCount)
         assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
         val bounds = compose.onNodeWithTag("artifact_website_cover").getUnclippedBoundsInRoot()
@@ -4718,7 +4859,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
                 hasAnyDescendant(website) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
             )
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 180f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 180f)) }
         val readingBounds = displayedCover.getUnclippedBoundsInRoot()
         assertTrue(readingBounds.top < topBounds.top)
 

@@ -49,10 +49,9 @@ export const cleanDiagnostics$ = command(
         .limit(1000);
       const removed = await db
         .delete(runDiagnostics)
-        .where(inArray(runDiagnostics.runId, batch))
-        .returning({ id: runDiagnostics.runId });
+        .where(inArray(runDiagnostics.runId, batch));
       signal.throwIfAborted();
-      if (removed.length < 1000) {
+      if ((removed.rowCount ?? 0) < 1000) {
         return;
       }
     }

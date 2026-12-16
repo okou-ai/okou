@@ -109,7 +109,6 @@ interface StartConcurrencyPurchaseArgs {
   readonly orgId: string;
   readonly quantity: number;
   readonly priceId: string;
-  readonly hasScheduledConcurrencyChange: boolean;
   readonly successUrl: string;
   readonly paymentMethod?: BillingPurchasePaymentMethod;
 }
@@ -234,10 +233,8 @@ function knownPriceIdsForTier(
 }
 
 /** Legacy prices remain available only for existing-subscription management. */
-export function activeLegacyPlanPriceId(
-  tier: SubscriptionCheckoutTier,
-): string | undefined {
-  return legacyPriceIdsForTier(tier)?.[0];
+export function activeLegacyPlanPriceId(): string | undefined {
+  return legacyPriceIdsForTier("pro")?.[0];
 }
 
 export function activeUsagePackPlanPriceId(
@@ -499,7 +496,6 @@ export const previewExistingBillingCreditPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: billing.customerId,
         subscriptionId: billing.subscriptionId,
       },
@@ -646,7 +642,6 @@ export const confirmExistingBillingCreditPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: billing.customerId,
         subscriptionId: billing.subscriptionId,
       },
@@ -836,7 +831,7 @@ export const completeCheckoutSession$ = command(
     const alreadyPaidSubscription =
       org.stripeSubscriptionId === subscription.id && org.tier === tier;
 
-    const [published] = await set(writeDb$)
+    const published = await set(writeDb$)
       .update(orgMetadata)
       .set({
         stripeSubscriptionId: subscription.id,
@@ -850,10 +845,9 @@ export const completeCheckoutSession$ = command(
           eq(orgMetadata.stripeCustomerId, customerId),
           eq(sql`${orgMetadata}::text`, org.billingSnapshot),
         ),
-      )
-      .returning({ orgId: orgMetadata.orgId });
+      );
     signal.throwIfAborted();
-    if (!published) {
+    if (!published.rowCount) {
       // Checkout/provider reads happen outside the write. A newer billing
       // transition owns the binding; the client can retry from current state.
       return { status: "pending" };
@@ -969,7 +963,6 @@ export const previewInitialConcurrencyPurchase$ = command(
         subscriptionId,
         priceId: args.priceId,
         quantity: args.quantity,
-        mode: "absolute",
         hasScheduledConcurrencyChange: false,
       },
       signal,

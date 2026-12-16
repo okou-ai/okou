@@ -73,7 +73,7 @@ class BrowserResponse<T> implements RunnerRpcResponseReader<T> {
 
   constructor(private readonly schema: ZodType<T>) {}
 
-  async read(chunk: unknown, _json: boolean, signal: AbortSignal) {
+  async read(chunk: unknown, signal: AbortSignal) {
     signal.throwIfAborted();
     if (!Buffer.isBuffer(chunk)) throw new RunnerRpcProtocolError();
     this.bytes += chunk.length;

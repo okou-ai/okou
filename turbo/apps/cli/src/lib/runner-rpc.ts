@@ -21,7 +21,7 @@ export type RunnerRpcLocalFailure =
   "cancelled" | "timed_out" | "transport" | "protocol";
 
 export interface RunnerRpcResponseReader<T> {
-  read(chunk: unknown, json: boolean, signal: AbortSignal): Promise<void>;
+  read(chunk: unknown, signal: AbortSignal): Promise<void>;
   finish(code: number | null, termination: NodeJS.Signals | null): void;
   fail(
     reason: RunnerRpcLocalFailure,
@@ -41,7 +41,6 @@ export async function invokeRunnerRpc<T>(
   method: string,
   params: Readonly<Record<string, unknown>>,
   response: RunnerRpcResponseReader<T>,
-  json = true,
   parentSignal?: AbortSignal,
 ): Promise<T> {
   const parentReason = () => {
@@ -113,8 +112,7 @@ export async function invokeRunnerRpc<T>(
     }),
   );
   try {
-    for await (const chunk of child.stdout)
-      await response.read(chunk, json, signal);
+    for await (const chunk of child.stdout) await response.read(chunk, signal);
     const exit = await closed;
     await drain;
     signal.throwIfAborted();

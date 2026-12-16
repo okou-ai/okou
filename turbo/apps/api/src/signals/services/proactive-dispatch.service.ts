@@ -215,10 +215,13 @@ const dispatchSlot$ = command(
       const advanced = await db
         .update(proactiveSchedules)
         .set(cursor)
-        .where(observedSlot(row, anchor))
-        .returning({ task: proactiveSchedules.task });
+        .where(observedSlot(row, anchor));
       signal.throwIfAborted();
-      return advanced.length ? (expired ? "expired" : "inactive") : "contended";
+      return (advanced.rowCount ?? 0)
+        ? expired
+          ? "expired"
+          : "inactive"
+        : "contended";
     }
     const chatThreadId = await set(proactiveThread$, candidate, anchor, signal);
     if (!chatThreadId) {
@@ -463,26 +466,28 @@ const recoverProactiveSchedules$ = command(
       )
       .limit(100);
     signal.throwIfAborted();
-    for (const row of paused) {
+    const updates = paused.flatMap((row) => {
       const next =
         row.nextRunAt ?? nextProactiveSlot(row, row.task, row.timezone, at);
-      if (!next) {
-        continue;
-      }
-      await db
-        .update(proactiveSchedules)
-        .set({ enabled: row.nextRunAt !== null, nextRunAt: next })
-        .where(
-          and(
-            scheduleOwner(row),
-            eq(proactiveSchedules.task, row.task),
-            eq(proactiveSchedules.preferenceRevision, row.preferenceRevision),
-            eq(proactiveSchedules.enabled, false),
-            row.nextRunAt
-              ? eq(proactiveSchedules.nextRunAt, row.nextRunAt)
-              : isNull(proactiveSchedules.nextRunAt),
-          ),
-        );
+      return next
+        ? [
+            sql`(${row.orgId}, ${row.userId}, ${row.task}, ${row.preferenceRevision}::integer, ${row.nextRunAt ? row.nextRunAt.toISOString() : null}::timestamp, ${row.nextRunAt !== null}::boolean, ${next.toISOString()}::timestamp)`,
+          ]
+        : [];
+    });
+    if (updates.length > 0) {
+      await db.execute(sql`WITH updates(org_id, user_id, task, preference_revision, expected_next_run_at, next_enabled, next_run_at) AS (
+        VALUES ${sql.join(updates, sql`, `)}
+      )
+      UPDATE ${proactiveSchedules} AS s
+      SET enabled = u.next_enabled, next_run_at = u.next_run_at
+      FROM updates AS u
+      WHERE s.org_id = u.org_id
+        AND s.user_id = u.user_id
+        AND s.task = u.task
+        AND s.preference_revision = u.preference_revision
+        AND NOT s.enabled
+        AND s.next_run_at IS NOT DISTINCT FROM u.expected_next_run_at`);
     }
     signal.throwIfAborted();
   },

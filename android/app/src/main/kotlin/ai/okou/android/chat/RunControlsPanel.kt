@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
@@ -29,7 +30,7 @@ internal class ConversationRunControls(
     val model: RunControlsModel,
     val threadId: String,
     val state: RunControlsState,
-    val confirmed: ConversationUiState?,
+    val history: ConversationUiState,
     displayedRunId: String?,
     val pending: List<RunControlIntent>,
     val presentation: ConversationContent,
@@ -52,7 +53,7 @@ internal class ConversationRunControls(
     fun skip(eventId: String): (() -> Unit)? {
         if (
             eventId in state.settledQueueInputs[threadId].orEmpty() ||
-                !confirmed.canSkipAutomation(threadId, eventId)
+                !history.canSkipAutomation(threadId, eventId)
         )
             return null
         val intent = pending.firstOrNull {
@@ -77,7 +78,9 @@ internal fun conversationRunControls(
 ): ConversationRunControls {
     val state by model.uiState.collectAsStateWithLifecycle()
     val historyState by
-        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
+        key(history, threadId) {
+            remember { history.observe(threadId) }.collectAsStateWithLifecycle()
+        }
     val output by history.output.state.collectAsStateWithLifecycle()
     val input = composer?.uiState?.collectAsStateWithLifecycle()
     val previews by
@@ -95,20 +98,18 @@ internal fun conversationRunControls(
         remember(state.pending, threadId) { state.pending.filter { it.threadId == threadId } }
     val hiddenQueueInputs = remember(state, threadId) { state.hiddenQueueInputs(threadId) }
     val presentation =
-        remember(confirmed?.transcript, output, threadId, previews, hiddenQueueInputs) {
-            conversationContent(
-                confirmed?.transcript,
-                output,
-                threadId,
-                previews,
-                hiddenQueueInputs,
-            )
-        }
+        rememberConversationContent(
+            confirmed?.transcript,
+            output,
+            threadId,
+            previews,
+            hiddenQueueInputs,
+        )
     return ConversationRunControls(
         model,
         threadId,
         state,
-        confirmed,
+        historyState,
         confirmed?.controlRunIds(output)?.lastOrNull(),
         pending,
         presentation,

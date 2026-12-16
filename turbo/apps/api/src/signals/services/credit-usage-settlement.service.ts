@@ -23,8 +23,8 @@ import {
   UsageSettlementSnapshotConflict,
   requiredSettlementDebit,
   type PreparedUsageBatch,
-  reportCommittedSettlementPricing,
 } from "./credit-usage-batch";
+import { priceUsageEvents } from "./credit-usage-pricing";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
@@ -128,11 +128,10 @@ const commitUsageBatch$ = command(
       const events = await tx
         .update(usageEvent)
         .set({ status: "processed", creditsCharged: 0, processedAt: at })
-        .where(claimWhere(orgId, batch.events))
-        .returning();
-      requireCompleteUsageClaim(batch.events.length, events.length);
-      Object.assign(work, { pendingEvents: events.length });
-      if (events.length === 0) {
+        .where(claimWhere(orgId, batch.events));
+      requireCompleteUsageClaim(batch.events.length, events.rowCount ?? 0);
+      Object.assign(work, { pendingEvents: events.rowCount ?? 0 });
+      if ((events.rowCount ?? 0) === 0) {
         return emptySettlementReceipt(work);
       }
       const { priced, charges } = financial;
@@ -224,7 +223,7 @@ export const settleOrgUsage$ = command(
     }
     const { result, startedAt } = outcome.value;
     if (result.work.pendingEvents) {
-      reportCommittedSettlementPricing(args.orgId, batch);
+      priceUsageEvents(batch.records, batch.prices, args.orgId);
     }
     return completeSettlementReceipt(result, startedAt);
   },

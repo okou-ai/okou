@@ -1,3 +1,5 @@
+import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeRequest } from "../services/pipe-grant";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
@@ -10,11 +12,11 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseAccessChangedEvent,
+  computerUseUpdateRequestedEvent,
   computerUseAccessRevokedEvent,
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
-  workspaceSkillsChangedEvent,
   type RealtimeSubscription,
   type BrowserSessionChangedPayload,
   type SessionOutputDelta,
@@ -90,6 +92,7 @@ function readLatency(data: unknown, timestamp: number): number | undefined {
 }
 
 interface ComputerUseHostTarget {
+  readonly supportedCapabilities?: readonly string[];
   readonly userId: string;
   readonly orgId: string;
   readonly hostId: string;
@@ -226,7 +229,7 @@ function getUserOrgChannelName(userId: string, orgId: string): string {
   return `user-org:${userId}:${orgId}`;
 }
 
-function getBuiltInGenerationEventName(generationId: string): string {
+export function getBuiltInGenerationEventName(generationId: string): string {
   return `built-in-generation:${generationId}`;
 }
 
@@ -386,6 +389,17 @@ function publishComputerUseHostEventSafely(
   payload: unknown,
   warningMessage: string,
 ): void {
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    waitUntil(
+      tapError(
+        nodeRequest(target, undefined, { name: event, data: payload }),
+        () => {
+          L.warn(warningMessage, { hostId: target.hostId });
+        },
+      ),
+    );
+    return;
+  }
   publishChannelEventSafely(
     computerUseHostChannelName(
       target.userId,
@@ -397,6 +411,26 @@ function publishComputerUseHostEventSafely(
     payload,
     warningMessage,
   );
+}
+
+// Only the server can publish to the current host generation. Never send
+// an executable, URL or installer arguments from the browser.
+export async function requestComputerUpdate(
+  target: ComputerUseHostTarget,
+  signal: AbortSignal,
+) {
+  const event = computerUseUpdateRequestedEvent;
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    return nodeRequest(target, signal, { name: event, data: null });
+  }
+  const channel = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  await ablyClient().channels.get(channel).publish(event, null);
+  return true;
 }
 
 /** Notify an online host immediately when its active workspaces change. */
@@ -435,12 +469,12 @@ export function publishComputerUseAccessRevokedSafely(
   );
 }
 
-// Each peer can write only its own SDP and read only its counterpart.
+// Each peer can publish only to the other peer's realtime channel.
 // No access to wake channels, other grants, or subsequent connections.
 export async function createNodeWebRtcTokens(
   pipeId: string,
   exp: number,
-  realtime?: {
+  realtime: {
     hostId: string;
     generation: number;
     orgId: string;
@@ -451,11 +485,10 @@ export async function createNodeWebRtcTokens(
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const key = new TextEncoder().encode(keySecret);
-  const sign = (publish: string, read: string) => {
+  const sign = (publish: string) => {
     return new SignJWT({
       "x-ably-capability": JSON.stringify({
         [publish]: ["publish"],
-        ...(realtime ? {} : { [read]: ["history"] }),
       }),
     })
       .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
@@ -463,21 +496,10 @@ export async function createNodeWebRtcTokens(
       .setExpirationTime(Math.min(exp, issuedAt + 30))
       .sign(key);
   };
-  const offer = realtime
-    ? `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`
-    : `okou-rtc-${pipeId}-offer`;
-  const answer = realtime
-    ? `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`
-    : `okou-rtc-${pipeId}-answer`;
-  const [client, host] = await Promise.all([
-    sign(offer, answer),
-    sign(answer, offer),
-  ]);
-  return {
-    client,
-    host,
-    ...(realtime ? { rtcChannels: { offer, answer } } : {}),
-  };
+  const offer = `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`;
+  const answer = `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`;
+  const [client, host] = await Promise.all([sign(offer), sign(answer)]);
+  return { client, host, rtcChannels: { offer, answer } };
 }
 
 export interface ComputerUsePipeWakePayload {
@@ -540,35 +562,6 @@ export async function createBuiltInGenerationRealtimeSubscription(
   };
 }
 
-async function createResultSubscription(
-  channelName: string,
-  eventName: string,
-  userId: string,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<RealtimeSubscription | undefined> {
-  const request = (async () => {
-    return await ablyClient().auth.createTokenRequest({
-      capability: { [channelName]: ["subscribe"] },
-      clientId: userId,
-      ttl: timeoutMs + 60_000,
-    });
-  })();
-  const token = await settle(awaitWithSignal(request, signal), signal);
-  if (!token.ok) {
-    // #38733: notification delivery is optional; the created operation remains readable.
-    L.warn("Unable to issue result subscription", {
-      channelName,
-    });
-    return undefined;
-  }
-  return {
-    channelName,
-    eventName,
-    tokenRequest: token.value,
-  };
-}
-
 export async function createRunnerGroupRealtimeToken(
   group: string,
 ): Promise<Ably.TokenRequest> {
@@ -620,7 +613,7 @@ export async function publishSessionOutputDelta(
   await ablyClient().channels.get(channelName).publish(delta.runId, delta);
 }
 
-function publishChatDatabaseSignal(
+export function publishChatDatabaseSignal(
   target: { readonly userId: string; readonly orgId: string },
   topic: string,
   payload: unknown = null,
@@ -655,20 +648,6 @@ export function publishWorkspacesChangedSafely(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, workspacesChangedEvent);
-}
-
-export function publishWorkspaceSkillsChangedSafely(
-  target: {
-    readonly userId: string;
-    readonly orgId: string;
-  },
-  workspaceId?: string,
-): Promise<void> {
-  return publishChatDatabaseSignal(
-    target,
-    workspaceSkillsChangedEvent,
-    workspaceId ? { workspaceId } : null,
-  );
 }
 
 /**
@@ -733,13 +712,6 @@ export function publishThreadListChanged(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, "threadListChanged");
-}
-
-export function publishThreadListChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  return publishThreadListChanged(target);
 }
 
 /**
@@ -815,68 +787,6 @@ export function publishChatThreadDetailChangedSafely(
 }
 
 /**
- * Notify the chat message background sync that a new row was appended. It
- * refreshes IndexedDB and forwards newly fetched rows into visible threads, so
- * derived UI state (e.g. rendered chat messages) updates live.
- *
- * `syncThroughSeqId` is an optional watermark for the last row appended by the
- * publishing mutation. Clients that have already cached that sequence can
- * skip a delayed duplicate notification. Omit it when the batch boundary is
- * not known; payload-less events retain the unconditional catch-up behavior.
- *
- * Best-effort: a failed publish must not fail the mutation that triggered it.
- */
-export function publishChatThreadMessageCreatedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly syncThroughSeqId?: number;
-}): Promise<void> {
-  return publishChatDatabaseSignal(
-    args,
-    `chatThreadMessageCreated:${args.threadId}`,
-    args.syncThroughSeqId === undefined
-      ? null
-      : { syncThroughSeqId: args.syncThroughSeqId },
-  );
-}
-
-/**
- * Notify open clients that settled usage for a chat thread changed (after run
- * completion or late usage settlement). Payload is intentionally empty — the
- * client re-fetches authoritative usage via `POST /api/chat-threads/:id/usage`.
- */
-export function publishChatThreadUsageChangedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-}): Promise<void> {
-  return publishChatDatabaseSignal(
-    args,
-    `chatThreadUsageChanged:${args.threadId}`,
-  );
-}
-
-/**
- * Notify a chat thread's UI that its linked automation set changed (created,
- * deleted, enabled, or disabled). The chat-thread header automation menu
- * subscribes to this topic and refetches its thread-scoped list.
- *
- * Best-effort: a failed publish must not fail the automation mutation that
- * triggers it. Payload is intentionally empty — the client re-fetches the
- * authoritative list on any delivery.
- */
-export function publishChatThreadAutomationsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  return publishUserSignal(
-    [userId],
-    `chatThreadAutomationsChanged:${threadId}`,
-  );
-}
-
-/**
  * Notify the user's chat threads that their connector permission grants
  * changed (allowed or denied from any client: chat permission card,
  * permission-allow page, or settings dialog). Chat threads subscribe to this
@@ -933,33 +843,6 @@ export function publishBrowserSessionChangedSafely(
   return publishUserSignal([userId], "browserSessionChanged", payload);
 }
 
-/**
- * Notify a chat thread's UI that its visible workflow set changed. The slash
- * workflow composer subscribes to this topic and refetches the authoritative
- * agent-scoped workflow list.
- *
- * Best-effort: a failed publish must not fail the workflow mutation that
- * triggers it.
- */
-export function publishChatThreadWorkflowsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  return publishUserSignal([userId], `chatThreadWorkflowsChanged:${threadId}`);
-}
-
-export function publishBuiltInGenerationChanged(
-  userId: string,
-  generationId: string,
-  payload: unknown,
-): Promise<void> {
-  return publishUserSignal(
-    [userId],
-    getBuiltInGenerationEventName(generationId),
-    payload,
-  );
-}
-
 /** Bound the provider operation itself; the durable job owns retries and cancellation. */
 const rewardProjectionClient = singleton(() => {
   return new Ably.Rest({
@@ -1011,11 +894,10 @@ export async function publishGetStartedProgressChanged(
 export async function publishOrgSignal(
   orgId: string,
   topic: string,
-  payload: unknown = null,
 ): Promise<void> {
   const client = ablyClient();
   const channel = client.channels.get(getOrgChannelName(orgId));
-  await channel.publish(topic, payload);
+  await channel.publish(topic, null);
   L.debug(`Published "${topic}" to org:${orgId}`);
 }
 
@@ -1121,17 +1003,35 @@ export function publishPhoneUseHint(
   return Promise.resolve();
 }
 
-export function createPhoneUseResultSubscription(
+export async function createPhoneUseResultSubscription(
   target: { orgId: string; userId: string; id: string },
   signal: AbortSignal,
-) {
-  return createResultSubscription(
-    phoneUseResultChannel(target.orgId, target.userId, target.id),
-    phoneUseResultChangedEvent,
+): Promise<RealtimeSubscription | undefined> {
+  const channelName = phoneUseResultChannel(
+    target.orgId,
     target.userId,
-    300_000,
-    signal,
+    target.id,
   );
+  const request = (async () => {
+    return await ablyClient().auth.createTokenRequest({
+      capability: { [channelName]: ["subscribe"] },
+      clientId: target.userId,
+      ttl: 360_000,
+    });
+  })();
+  const token = await settle(awaitWithSignal(request, signal), signal);
+  if (!token.ok) {
+    // #38733: notification delivery is optional; the created operation remains readable.
+    L.warn("Unable to issue result subscription", {
+      channelName,
+    });
+    return undefined;
+  }
+  return {
+    channelName,
+    eventName: phoneUseResultChangedEvent,
+    tokenRequest: token.value,
+  };
 }
 
 export function publishPhoneUseResultChanged(target: {

@@ -741,7 +741,6 @@ function ConcurrencyQuantityControl({
   autoFocus = false,
   disabled,
   label,
-  maximum = CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX,
   minimum = CONCURRENCY_SUBSCRIPTION_QUANTITY_MIN,
   onQuantityChange,
   quantity,
@@ -749,7 +748,6 @@ function ConcurrencyQuantityControl({
   autoFocus?: boolean;
   disabled: boolean;
   label: string;
-  maximum?: number;
   minimum?: number;
   onQuantityChange: (quantity: number | null) => void;
   quantity: number | null;
@@ -798,7 +796,7 @@ function ConcurrencyQuantityControl({
             if (
               Number.isInteger(nextQuantity) &&
               nextQuantity >= minimum &&
-              nextQuantity <= maximum
+              nextQuantity <= CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX
             ) {
               onQuantityChange(nextQuantity);
             }
@@ -810,7 +808,11 @@ function ConcurrencyQuantityControl({
           aria-label={i18n.t(($) => {
             return $.billing.concurrency.increaseAria;
           })}
-          disabled={(quantity !== null && quantity >= maximum) || disabled}
+          disabled={
+            (quantity !== null &&
+              quantity >= CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX) ||
+            disabled
+          }
           variant="quiet"
           size="icon-sm"
           className="rounded-r-lg disabled:opacity-40"
@@ -1740,10 +1742,8 @@ function usagePackMigrationStatusLabel(
 
 function UsagePackMigrationAvailability({
   migration,
-  onOpen,
 }: {
   readonly migration: UsagePackMigrationStateResponse | null;
-  readonly onOpen?: () => void;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
   if (!migration) {
@@ -1792,13 +1792,6 @@ function UsagePackMigrationAvailability({
               <ExternalLink size={13} strokeWidth={1.5} />
             </a>
           )}
-          {configurable && onOpen && (
-            <Button size="sm" className="h-8 text-xs" onClick={onOpen}>
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.action;
-              })}
-            </Button>
-          )}
         </div>
       </div>
     </section>
@@ -1843,6 +1836,9 @@ function UsagePackPricingFlowContent({
   const openMigrationPage = useSet(openBillingMigrationSubPage$);
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
+  if (modeLoadable.state === "loading") {
+    return <UsagePackPricingContent eligibility={null} />;
+  }
   if (modeLoadable.state !== "hasData") {
     return (
       <PricingStepContent
@@ -1850,24 +1846,16 @@ function UsagePackPricingFlowContent({
           return $.settings.dialog.sections.billing.title;
         })}
       >
-        {modeLoadable.state === "loading" ? (
-          <div
-            role="status"
-            className="flex-1 animate-pulse rounded-xl bg-muted/40"
-          />
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.loadError;
-            })}
-          </p>
-        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
       </PricingStepContent>
     );
   }
 
   const mode = modeLoadable.data;
-  const currentTier = apiTierToBillingTier(mode.status.tier);
   if (mode.kind === "migration-progress") {
     return (
       <PricingStepContent
@@ -1895,12 +1883,13 @@ function UsagePackPricingFlowContent({
   }
   return (
     <UsagePackPricingContent
-      checkoutAllowed={!mode.status.hasSubscription}
-      currentTier={currentTier}
-      grantedPlanCheckoutAllowed={
-        mode.status.subscriptionStatus === "atom_grant" ||
-        mode.status.subscriptionStatus === "invoice_grant"
-      }
+      eligibility={{
+        currentTier: apiTierToBillingTier(mode.status.tier),
+        checkoutAllowed: !mode.status.hasSubscription,
+        grantedPlanCheckoutAllowed:
+          mode.status.subscriptionStatus === "atom_grant" ||
+          mode.status.subscriptionStatus === "invoice_grant",
+      }}
       onReplaceCancellationWithPro={onReplaceCancellationWithPro}
     />
   );

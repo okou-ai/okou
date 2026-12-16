@@ -187,9 +187,9 @@ class ChatReadBindingsTest {
                         .create(FixtureApi::class.java)
                 repeat(2) { server.enqueue(MockResponse().setBody(wire("events").toString())) }
                 assertEquals(2, api.chatEvents("Bearer fixture").body()!!.events.size)
-                assertEquals("/api/chat-threads/events", server.takeRequest().path)
+                assertEquals("/api/chat-threads/events", server.requireRequest().path)
                 api.chatEvents("Bearer fixture", querySinceSeqId = 17)
-                val request = server.takeRequest()
+                val request = server.requireRequest()
                 assertEquals("/api/chat-threads/events?sinceSeqId=17", request.path)
                 assertEquals("Bearer fixture", request.getHeader("Authorization"))
             }
@@ -201,5 +201,7 @@ class ChatReadBindingsTest {
     private fun wire(name: String): JsonElement = wires.getValue(name)
 
     private inline fun <reified T> assertDecodeFails(value: JsonElement): SerializationException =
-        assertThrows(SerializationException::class.java) { json.decodeFromJsonElement<T>(value) }
+        assertThrows(SerializationException::class.java) {
+            val _ = json.decodeFromJsonElement<T>(value)
+        }
 }

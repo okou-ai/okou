@@ -6,7 +6,7 @@ const VERSION: &str = "v1";
 fn positive_dir(home: &HomePaths) -> PathBuf {
     home.storages_dir()
         .join(short_digest(NAME))
-        .join(format!("decoded-v2-{}", short_digest(VERSION)))
+        .join(format!("decoded-v3-{}", short_digest(VERSION)))
 }
 
 fn conflicting_plan(url: &str) -> StoragePlan {
@@ -37,6 +37,72 @@ async fn warm_positive(home: &HomePaths, cache: &decoded::DecodedCache) {
     write_cached_archive(home, NAME, VERSION, &tarball_bytes());
     write_storage_lock(home, NAME, VERSION);
     cache.warm_from_archive(NAME, VERSION).await.unwrap();
+}
+
+fn split_archive() -> Vec<u8> {
+    use std::io::Write;
+
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, content) in [
+        ("file.txt", "storage cache test file\n"),
+        ("second.txt", "second"),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, path, content.as_bytes())
+            .unwrap();
+    }
+    let raw = tar.into_inner().unwrap();
+    let (first_entry, rest) = raw.split_at(1024);
+    let mut bytes = Vec::new();
+    for part in [first_entry, rest] {
+        let mut gzip = flate2::write::GzEncoder::new(&mut bytes, flate2::Compression::fast());
+        gzip.write_all(part).unwrap();
+        gzip.finish().unwrap();
+    }
+    bytes
+}
+
+#[tokio::test]
+async fn gzip_members_replace_a_legacy_prefix_with_all_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let cache = decoded::DecodedCache::new(home.clone());
+    // A v2 entry can have valid hashes for just the first file.
+    warm_positive(&home, &cache).await;
+    let current = positive_dir(&home);
+    let legacy = current.with_file_name(format!("decoded-v2-{}", short_digest(VERSION)));
+    std::fs::rename(current, legacy).unwrap();
+    write_cached_archive(&home, NAME, VERSION, &split_archive());
+    assert!(cache.get_ready(NAME, VERSION).await.unwrap().is_none());
+    cache.warm_from_archive(NAME, VERSION).await.unwrap();
+    let ready = cache.get_ready(NAME, VERSION).await.unwrap().unwrap();
+    assert_eq!(ready.files.len(), 2);
+    assert_eq!(ready.files[0].path, "file.txt");
+    assert_eq!(ready.files[0].content, b"storage cache test file\n");
+    assert_eq!(ready.files[1].path, "second.txt");
+    assert_eq!(ready.files[1].content, b"second");
+    cache.shutdown().await;
+}
+
+#[tokio::test]
+async fn gzip_members_with_a_damaged_second_trailer_never_become_ready() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let cache = decoded::DecodedCache::new(home.clone());
+    let mut bytes = split_archive();
+    let crc = bytes.len() - 8;
+    let truncated = &bytes[..bytes.len() - 6];
+    write_cached_archive(&home, NAME, "truncated", truncated);
+    bytes[crc] ^= 1;
+    write_cached_archive(&home, NAME, "crc", &bytes);
+    for version in ["crc", "truncated"] {
+        write_storage_lock(&home, NAME, version);
+        assert!(cache.warm_from_archive(NAME, version).await.is_err());
+        assert!(cache.get_ready(NAME, version).await.unwrap().is_none());
+    }
+    cache.shutdown().await;
 }
 
 #[tokio::test]
@@ -202,7 +268,7 @@ async fn busy_or_later_published_positive_keeps_this_plans_warming() {
             Some(
                 lock::acquire(home.storage_lock_for_cache_key(
                     &short_digest(NAME),
-                    &format!("decoded-v2-{}", short_digest(VERSION)),
+                    &format!("decoded-v3-{}", short_digest(VERSION)),
                 ))
                 .await
                 .unwrap(),

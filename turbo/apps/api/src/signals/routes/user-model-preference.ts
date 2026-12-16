@@ -27,7 +27,7 @@ import {
 import { listAvailableRunModels } from "../services/run-models.service";
 
 import {
-  isCatalogFastServiceTierSupported,
+  isCatalogCodexServiceTierSupported,
   isCatalogRouteEffortSupported,
 } from "../services/model-route-capabilities.service";
 import {
@@ -93,9 +93,10 @@ function validatePriorityServiceTier(args: {
   if (
     (args.configuredRunModel.subscriptionOptions &&
       args.configuredRunModel.subscriptionOptions.serviceTier !== "priority") ||
-    !isCatalogFastServiceTierSupported(
+    !isCatalogCodexServiceTierSupported(
       args.catalog,
       args.configuredRunModel.model,
+      "fast",
       configuredRunModelProviderType(args.configuredRunModel),
     )
   ) {

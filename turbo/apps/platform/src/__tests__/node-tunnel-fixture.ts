@@ -44,7 +44,9 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly diagnostics?: LiveRunDiagnostics;
-  readonly respondToProbe?: boolean;
+  readonly onDiagnosticsOpen?: (
+    send: (frame: LiveRunDiagnostics) => void,
+  ) => void;
   readonly resources?: readonly unknown[];
   readonly bundleResourceGrant?: boolean;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
@@ -183,15 +185,11 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
           const { target } = openSchema.parse(header);
           if (target === "svc:agent" && options.diagnostics) {
             await stream.accept();
-            stream.send(
-              encoder.encode(JSON.stringify(options.diagnostics) + "\n"),
-            );
-            if (options.respondToProbe) {
-              const { value } = await stream.body().readable.getReader().read();
-              if (new TextDecoder().decode(value) === "?") {
-                stream.send(encoder.encode('"pong"\n'));
-              }
-            }
+            const send = (frame: LiveRunDiagnostics) => {
+              stream.send(encoder.encode(JSON.stringify(frame) + "\n"));
+            };
+            send(options.diagnostics);
+            options.onDiagnosticsOpen?.(send);
             return;
           }
           if (target === "svc:resources" && options.resources) {

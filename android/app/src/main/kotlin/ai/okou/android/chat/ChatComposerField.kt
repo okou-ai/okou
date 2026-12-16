@@ -90,6 +90,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -109,8 +110,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
@@ -148,6 +151,7 @@ internal class ComposerTextController(
 ) {
     var editingEnabled: Boolean = true
     var currentShortWindow: Boolean = false
+    var textLayout: () -> TextLayoutResult? = { null }
 
     private var pendingMentions: List<ComposerInlineMention>? = null
     private var editRevision by mutableIntStateOf(0)
@@ -170,6 +174,24 @@ internal class ComposerTextController(
         val current = model.uiState.value
         return if (current.entry(target).text == editor.text) current.mentions(target)
         else committed
+    }
+
+    fun handleMentionArrow(event: KeyEvent): Boolean {
+        if (event.key != Key.DirectionLeft && event.key != Key.DirectionRight) return false
+        if (!event.nativeKeyEvent.hasNoModifiers()) return false
+        val spans = liveMentions(emptyList())
+        if (spans.isEmpty()) return false
+        val selection = editor.selection
+        val layout = textLayout() ?: return false
+        if (selection.end > layout.layoutInput.text.length) return false
+        val backwardKey =
+            if (layout.getParagraphDirection(selection.end) == ResolvedTextDirection.Rtl)
+                Key.DirectionRight
+            else Key.DirectionLeft
+        val next =
+            moveAcrossMention(selection, spans, backward = event.key == backwardKey) ?: return false
+        editor.select(next)
+        return true
     }
 
     fun inputTransformationFor(branchShortWindow: Boolean): InputTransformation =
@@ -533,7 +555,6 @@ internal fun ChatComposerField(
     var dismissedSuggestionInput by
         remember(target.key) { mutableStateOf<ComposerDraftPosition?>(null) }
     LaunchedEffect(controller) {
-        var previousSelection = controller.editor.selection
         withContext(Dispatchers.Main.immediate) {
             snapshotFlow {
                 ComposerSnapshot(
@@ -545,24 +566,15 @@ internal fun ChatComposerField(
             }
                 .collect {
                     controller.synchronize()
-                    val currentText = controller.editor.text
                     val currentSelection = controller.editor.selection
                     val currentComposition = controller.editor.composition
                     val currentMentions = model.uiState.value.mentions(target)
                     val snapped =
-                        snapMentionSelection(
-                            currentSelection,
-                            currentComposition,
-                            currentMentions,
-                            previousSelection,
-                        )
+                        snapMentionSelection(currentSelection, currentComposition, currentMentions)
                     if (editingEnabled && snapped != currentSelection) {
                         controller.editor.select(snapped)
-                        previousSelection = snapped
-                    } else {
-                        previousSelection = currentSelection
                     }
-                    val position = ComposerDraftPosition(currentText, previousSelection)
+                    val position = controller.editor.draftPosition()
                     if (
                         editingEnabled &&
                             dismissedSuggestionInput != null &&
@@ -839,11 +851,10 @@ internal fun ChatComposerField(
         controller.synchronize()
         val editor = latestInput
         val previousText = editor.text
-        val previousSelection = editor.selection
         val spans = model.uiState.value.mentions(target)
         val updated = insertConversationFollowup(previousText, followup)
         if (updated.text == previousText) {
-            val snapped = snapMentionSelection(updated.selection, null, spans, previousSelection)
+            val snapped = snapMentionSelection(updated.selection, null, spans)
             editor.select(snapped)
         } else {
             editor.replace(updated.text, updated.selection)
@@ -1089,11 +1100,14 @@ internal fun ChatComposerField(
                                     }
                                     .onPreviewKeyEvent { event ->
                                         if (
-                                            !suggestionOpen ||
+                                            !editingEnabled ||
                                                 latestInput.composition != null ||
                                                 event.type != KeyEventType.KeyDown
                                         )
                                             return@onPreviewKeyEvent false
+                                        if (controller.handleMentionArrow(event))
+                                            return@onPreviewKeyEvent true
+                                        if (!suggestionOpen) return@onPreviewKeyEvent false
                                         if (event.key == Key.Escape) {
                                             dismissSuggestions()
                                             return@onPreviewKeyEvent true
@@ -1167,6 +1181,7 @@ internal fun ChatComposerField(
                                     .testTag("message_input")
                                     .semantics { contentDescription = editorDescription },
                             enabled = editingEnabled,
+                            onTextLayout = { controller.textLayout = it },
                             inputTransformation = branchInputTransformation,
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),

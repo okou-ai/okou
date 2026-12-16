@@ -188,12 +188,10 @@ internal class ArtifactPdfViewerTest {
                 OkouTheme {
                     if (visible.value) {
                         PdfViewerPage(
-                            preview = null,
-                            model = null,
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                             description = "Sample PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -228,12 +226,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                         onLockPagingChanged = { lockStates.add(it) },
                     )
                 }
@@ -277,12 +273,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -310,12 +304,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Old API PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -339,12 +331,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Corrupt PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -370,12 +360,12 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = previewState.value,
-                    model = null,
+                    source =
+                        localFile.value?.let(ViewerMediaSource::Local)
+                            ?: ViewerMediaSource.Artifact(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    localFile = localFile.value,
                 )
             }
         }
@@ -411,13 +401,11 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Links PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
-                        shareSnackbar = remember { SnackbarHostState() },
+                        chrome = ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }),
                     )
                 }
             }
@@ -496,12 +484,10 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = null,
-                    model = null,
+                    source = ViewerMediaSource.Local(LocalFileState.Ready(missing)),
                     description = "Deleted draft",
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    localFile = LocalFileState.Ready(missing),
                 )
             }
         }
@@ -529,12 +515,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Predictive Back PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -590,7 +574,7 @@ internal class ArtifactPdfViewerTest {
         val pdfFile = temporary.newFile("locked-async.pdf").apply { writeText("%PDF-locked") }
         val lateHandle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
         var wrongAttemptGate: CompletableDeferred<PdfDocument>? = null
-        var cancelAttemptGate: CompletableDeferred<PdfDocument>? = null
+        val cancelAttemptGate = CompletableDeferred<PdfDocument>()
         val cancelAttemptStarted = CompletableDeferred<Unit>()
         val opener = PdfDocumentOpener { _, _, password ->
             when (password) {
@@ -598,7 +582,7 @@ internal class ArtifactPdfViewerTest {
                 "wrong-pass" -> checkNotNull(wrongAttemptGate).await()
                 "slow-pass" -> {
                     cancelAttemptStarted.complete(Unit)
-                    withContext(NonCancellable) { checkNotNull(cancelAttemptGate).await() }
+                    withContext(NonCancellable) { cancelAttemptGate.await() }
                 }
                 else -> lateHandle.document
             }
@@ -612,12 +596,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Async Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -645,21 +627,24 @@ internal class ArtifactPdfViewerTest {
         compose.onNodeWithText("Unlock").assertIsEnabled()
 
         // Submit and dismiss while verification is still in flight -> cancels & closes late doc.
-        cancelAttemptGate = CompletableDeferred()
-        compose.onNodeWithText("Unlock").performClick()
-        compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
-        compose.onNodeWithText("Cancel").performClick()
-        compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
+        try {
+            compose.onNodeWithText("Unlock").performClick()
+            compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
 
-        cancelAttemptGate.complete(lateHandle.document)
-        compose.waitUntil(5_000) { lateHandle.closed.get() }
-        compose.waitForIdle()
-        assertTrue(
-            "Expected late PdfDocument closed when dismissed during unlock",
-            lateHandle.closed.get(),
-        )
-        compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
-        compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+            cancelAttemptGate.complete(lateHandle.document)
+            compose.waitUntil(5_000) { lateHandle.closed.get() }
+            compose.waitForIdle()
+            assertTrue(
+                "Expected late PdfDocument closed when dismissed during unlock",
+                lateHandle.closed.get(),
+            )
+            compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
+            compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+        } finally {
+            cancelAttemptGate.cancel()
+        }
     }
 
     @Test
@@ -687,12 +672,15 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = previewState.value,
-                        model = null,
+                        source =
+                            ViewerMediaSource.Artifact(
+                                previewState.value,
+                                model = null,
+                                localFile = localState.value,
+                            ),
                         description = item.title,
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = localState.value?.let(LocalFileState::Ready),
                     )
                 }
             }
@@ -767,8 +755,7 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = previewState.value,
-                    model = null,
+                    source = ViewerMediaSource.Artifact(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
@@ -812,12 +799,10 @@ internal class ArtifactPdfViewerTest {
                 OkouTheme {
                     if (mounted.value) {
                         PdfViewerPage(
-                            preview = null,
-                            model = null,
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                             description = "Dispose Race PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -876,12 +861,15 @@ internal class ArtifactPdfViewerTest {
                     CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                         OkouTheme {
                             PdfViewerPage(
-                                preview = previewState.value,
-                                model = model,
+                                source =
+                                    ViewerMediaSource.Artifact(
+                                        previewState.value,
+                                        model,
+                                        localFile = localState.value,
+                                    ),
                                 description = item.title,
                                 modifier = Modifier.fillMaxSize(),
                                 active = true,
-                                localFile = localState.value?.let(LocalFileState::Ready),
                             )
                         }
                     }
@@ -955,12 +943,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme(dark = darkMode.value) {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Themed PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -1007,12 +993,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Large PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }

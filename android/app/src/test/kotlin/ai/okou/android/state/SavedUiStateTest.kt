@@ -3,14 +3,19 @@ package ai.okou.android.state
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
+import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationAnchor
+import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
@@ -75,9 +80,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import okio.ByteString.Companion.decodeHex
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1134,6 +1142,114 @@ class HubArtifactNavigationTest {
             mounted = true
         }
         compose.onNodeWithText("Preview 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun documentChatOriginRoundTripsThroughSavedStateAndFiltersInvalidValues() {
+        val restoration = StateRestorationTester(compose)
+        val revision = "0123456789abcdef".decodeHex()
+        val hubOrigin =
+            ArtifactDocumentChatOrigin(
+                artifactId = "art-hub",
+                revision = revision,
+                openingFocus = "link:peer-chat",
+            )
+        val linkOrigin =
+            ArtifactDocumentChatOrigin(
+                artifactId = "art-inline",
+                revision = "rev-1".encodeUtf8(),
+                openingFocus = "link:inline-chat",
+            )
+        val expectedNav =
+            WorkspaceNavigation(
+                target = WorkspaceTarget.Chat("chat-1"),
+                artifacts =
+                    ArtifactsDestination(
+                        sourceId = "chat-1",
+                        searchResultId = "art-hub",
+                        documentOrigin = hubOrigin,
+                    ),
+            )
+        val validReturn =
+            ConversationLinkReturn(
+                navigation =
+                    WorkspaceNavigation(
+                        WorkspaceTarget.Chat("chat-a"),
+                        chatArtifactLink = "art-inline",
+                    ),
+                threadId = "chat-a",
+                source = ConversationLinkSource("key-1", ConversationAnchor("event-1", 12f)),
+                fromPreview = true,
+                documentOrigin = linkOrigin,
+            )
+        val filteredInMemoryReturn =
+            ConversationLinkReturn(
+                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-b")),
+                threadId = "chat-b",
+                source = ConversationLinkSource("key-2", null),
+                fromPreview = true,
+                documentOrigin =
+                    ArtifactDocumentChatOrigin(
+                        artifactId = "${ExternalImagePreviewPrefix}temp-1",
+                        revision = revision,
+                        openingFocus = "link:ignored",
+                    ),
+            )
+        val filteredOversizedFieldsReturn =
+            ConversationLinkReturn(
+                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-c")),
+                threadId = "chat-c",
+                source = ConversationLinkSource("key-3", null),
+                fromPreview = true,
+                documentOrigin =
+                    ArtifactDocumentChatOrigin(
+                        artifactId = "art-keep",
+                        revision = "x".repeat(80).encodeUtf8(),
+                        openingFocus = "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
+                    ),
+            )
+        var observedNav = WorkspaceNavigation()
+        var observedReturns = emptyList<ConversationLinkReturn>()
+        restoration.setContent {
+            var navigation by rememberWorkspaceNavigation()
+            var returns by rememberConversationLinkReturns()
+            SideEffect {
+                observedNav = navigation
+                observedReturns = returns
+            }
+            Button(
+                onClick = {
+                    navigation = expectedNav
+                    returns =
+                        listOf(validReturn, filteredInMemoryReturn, filteredOversizedFieldsReturn)
+                },
+            ) {
+                Text("Save document origins")
+            }
+        }
+
+        compose.onNodeWithText("Save document origins").performClick()
+        compose.runOnIdle {
+            val saved = Bundle()
+            InstrumentationRegistry.getInstrumentation()
+                .callActivityOnSaveInstanceState(compose.activity, saved)
+            SavedStatePolicy.verify(saved)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(expectedNav, observedNav)
+            assertEquals(3, observedReturns.size)
+            assertEquals(validReturn, observedReturns[0])
+            assertNull(observedReturns[1].documentOrigin)
+            assertEquals(
+                ArtifactDocumentChatOrigin(
+                    artifactId = "art-keep",
+                    revision = null,
+                    openingFocus = null,
+                ),
+                observedReturns[2].documentOrigin,
+            )
+        }
     }
 }
 

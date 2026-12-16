@@ -5,9 +5,21 @@ import { apiErrorSchema } from "./errors";
 const c = initContract();
 
 /**
- * Auth contract for /api/auth/me
+ * Authenticated identity checks
  */
 export const authContract = c.router({
+  debugMcp: {
+    method: "GET",
+    path: "/api/auth/debug-mcp",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ userId: string(), orgId: string() }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary: "Confirm current Staff membership for the Debug MCP caller",
+  },
   /**
    * GET /api/auth/me
    * Get current user information

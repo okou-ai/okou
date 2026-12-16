@@ -802,16 +802,6 @@ function handleRunlessRunnerTelemetry(
   return { status: 200 as const, body: { success: true } };
 }
 
-function networkTelemetryEvents(
-  entries: NonNullable<TelemetryBody["networkLogs"]>,
-  runId: string,
-  userId: string,
-) {
-  return entries.map(({ timestamp, ...rest }) => {
-    return { ...rest, _time: timestamp, runId, userId };
-  });
-}
-
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
 const runOperationAttributionColumns = Object.freeze({
   launchFramework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`.mapWith(
@@ -908,7 +898,9 @@ const telemetry$ = command(async ({ get }, signal: AbortSignal) => {
   if (body.networkLogs && body.networkLogs.length > 0) {
     telemetryBatches.push({
       dataset: getDatasetName(SANDBOX_TELEMETRY_NETWORK_DATASET),
-      events: networkTelemetryEvents(body.networkLogs, runId, auth.userId),
+      events: body.networkLogs.map(({ timestamp, ...rest }) => {
+        return { ...rest, _time: timestamp, runId, userId: auth.userId };
+      }),
     });
   }
 

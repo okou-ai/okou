@@ -25,7 +25,7 @@ use std::{
     sync::Arc,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::UnixStream,
     process::Command,
     task::JoinSet,
@@ -99,7 +99,14 @@ impl Worker {
         let (socket, child_socket) = Socket::pair()?;
         socket.set_nonblocking(true)?;
         let mut io = UnixStream::from_std(socket)?;
-        let mut child = Command::new(path)
+        let mut command = Command::new(path);
+        // A hot-swapped worker runs outside the signed application. Keep
+        // its exec PATH on the resident host's helpers until restart.
+        #[cfg(target_os = "macos")]
+        if let Ok(dir) = crate::doctor::mac::helpers() {
+            command.env("OKOU_NODE_WORKER_HELPERS", dir);
+        }
+        let mut child = command
             .arg("worker")
             .stdin(Stdio::from(OwnedFd::from(child_socket)))
             .stdout(Stdio::null())
@@ -139,10 +146,7 @@ impl Worker {
         }))
     }
 
-    pub(crate) async fn replacement(
-        &self,
-        candidate: impl Future<Output = Arc<Self>>,
-    ) -> Option<Arc<Self>> {
+    pub(crate) async fn while_alive<T>(&self, candidate: impl Future<Output = T>) -> Option<T> {
         tokio::select! {
             _ = self.mux.closed() => None,
             worker = candidate => Some(worker),
@@ -184,7 +188,11 @@ impl Worker {
         let (mut input, mut output) = tokio::io::split(&mut io);
         let (mut reader, mut writer) = tokio::io::split(stream);
         let send = async {
-            tokio::io::copy(&mut input, &mut writer).await?;
+            if scope == SCOPE_EXEC {
+                forward_exec_input(&mut input, &mut writer).await?;
+            } else {
+                tokio::io::copy(&mut input, &mut writer).await?;
+            }
             writer.shutdown().await
         };
         let receive = async {
@@ -197,6 +205,26 @@ impl Worker {
             result = &mut receive => result,
         }
     }
+}
+
+// A stalled child can exhaust the worker stream's window. While writes
+// block, poll the outer Yamux stream with no capacity just as exec does.
+// ForwardStream reports RST as an error, but a normal FIN must still let
+// the copy finish sending all buffered bytes.
+async fn forward_exec_input(
+    input: &mut (impl AsyncRead + Unpin),
+    writer: &mut (impl AsyncWrite + Unpin),
+) -> io::Result<()> {
+    let mut buf = Vec::with_capacity(8192);
+    while input.read_buf(&mut buf).await? != 0 {
+        tokio::select! {
+            biased;
+            result = writer.write_all(&buf) => result?,
+            Err(err) = input.read(&mut []) => return Err(err),
+        }
+        buf.clear();
+    }
+    Ok(())
 }
 
 pub async fn run() -> io::Result<()> {
@@ -352,7 +380,7 @@ mod tests {
         assert!(
             timeout(
                 std::time::Duration::from_secs(2),
-                worker.replacement(stalled)
+                worker.while_alive::<()>(stalled)
             )
             .await
             .unwrap()

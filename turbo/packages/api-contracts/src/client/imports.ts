@@ -28,6 +28,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "app-bootstrap",
+    contracts: ["appBootstrapContract"],
+    bindings: [],
+  },
+  {
     module: "artifact-access",
     contracts: ["artifactAccessContract"],
     bindings: [
@@ -1965,6 +1970,7 @@ export const clientContractImportManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

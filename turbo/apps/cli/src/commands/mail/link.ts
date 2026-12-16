@@ -62,10 +62,13 @@ ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its 
             ? { provider: "outlook" as const, outlookMessageId: draftId }
             : { gmailDraftId: draftId }),
         });
-        const reviewUrl = finalizeActionUrl(
-          new URL(result.mailDraftUrl),
-          opts.callbackPrompt,
-        );
+        const reviewUrl =
+          opts.callbackPrompt === undefined
+            ? result.mailDraftUrl
+            : finalizeActionUrl(
+                new URL(result.mailDraftUrl),
+                opts.callbackPrompt,
+              );
         console.log(
           `Return the exact review URL on its own line, separated from other text by blank lines. Example reply:\n\nYour email draft is ready to review and send.\n\n${reviewUrl}`,
         );

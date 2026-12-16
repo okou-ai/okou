@@ -37,16 +37,15 @@ internal data class ActionStatusNote(@get:StringRes val labelRes: Int, val error
 internal fun followupStatusCopy(
     followup: FollowupState,
     @StringRes sendingRes: Int? = null,
-    @StringRes unconfirmedRes: Int? = null,
+    @StringRes failedRes: Int? = null,
 ): ActionStatusNote? =
     when (followup) {
         FollowupState.Sending -> sendingRes?.let(::ActionStatusNote)
-        FollowupState.Unconfirmed -> unconfirmedRes?.let(::ActionStatusNote)
+        FollowupState.Failed -> failedRes?.let { ActionStatusNote(it, error = true) }
         FollowupState.Sent -> ActionStatusNote(R.string.conversation_action_followup_sent)
-        FollowupState.Refused,
         FollowupState.Rejected -> ActionStatusNote(R.string.chat_followup_rejected, error = true)
         FollowupState.Revoked -> ActionStatusNote(R.string.chat_followup_revoked, error = true)
-        else -> null
+        FollowupState.Idle -> null
     }
 
 @Composable
@@ -129,11 +128,11 @@ internal fun ConversationActionNote(
 }
 
 @Composable
-internal fun ConversationActionNote(note: ActionStatusNote, announced: Boolean = true) {
+internal fun ConversationActionNote(note: ActionStatusNote) {
     ConversationActionNote(
         stringResource(note.labelRes),
         error = note.error,
-        announced = announced,
+        announced = true,
     )
 }
 

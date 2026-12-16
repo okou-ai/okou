@@ -13,9 +13,8 @@ function record(value: unknown): Record<string, unknown> | null {
 export function publicAssistantBalanceError(
   event: Readonly<Record<string, unknown>>,
   modelProvider: string | null | undefined,
-  eventType: unknown = event.type,
 ): string | undefined {
-  if (eventType !== "assistant" || event.is_api_error_message !== true) {
+  if (event.type !== "assistant" || event.is_api_error_message !== true) {
     return undefined;
   }
   const content = record(event.message)?.content;
@@ -27,7 +26,7 @@ export function publicAssistantBalanceError(
     if (
       item?.type === "text" &&
       typeof item.text === "string" &&
-      isProviderBalanceErrorMessage(item.text, "claude-code")
+      isProviderBalanceErrorMessage(item.text)
     ) {
       return formatRunBalanceError({
         failureReason: "provider_insufficient_credits",

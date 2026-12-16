@@ -4,15 +4,15 @@ import type {
   ConcurrencyMemberUsage,
   QueueResponse,
 } from "@okouai/api-contracts/contracts/runs";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import {
   activePaidConcurrencySlots,
+  occupiesOrgSlot,
   cappedBaseConcurrencyLimit,
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
@@ -23,6 +23,7 @@ type RunningTaskItem = QueueResponse["runningTasks"][number];
 interface RunningRunRow {
   readonly id: string;
   readonly runUserId: string;
+  readonly userEmail: string | null;
   readonly startedAt: Date | null;
 }
 
@@ -40,7 +41,6 @@ function effectiveConcurrencyLimit(
   });
 }
 
-/** One `active_agent_runs` row is one occupied slot; see the admission count. */
 function concurrencyUsage(orgId: string): Computed<
   Promise<{
     readonly memberUsage: ConcurrencyMemberUsage[];
@@ -55,40 +55,23 @@ function concurrencyUsage(orgId: string): Computed<
       const db = get(db$);
       const active = count();
       const rows = await db
-        .select({ userId: activeAgentRuns.userId, active })
+        .select({
+          userId: activeAgentRuns.userId,
+          name: userCache.name,
+          email: userCache.email,
+          active,
+        })
         .from(activeAgentRuns)
-        .where(eq(activeAgentRuns.orgId, orgId))
-        .groupBy(activeAgentRuns.userId)
+        .leftJoin(userCache, eq(userCache.userId, activeAgentRuns.userId))
+        .where(occupiesOrgSlot(orgId))
+        .groupBy(activeAgentRuns.userId, userCache.name, userCache.email)
         .orderBy(desc(active), asc(activeAgentRuns.userId));
-      const users =
-        rows.length > 0
-          ? await db
-              .select({
-                userId: userCache.userId,
-                name: userCache.name,
-                email: userCache.email,
-              })
-              .from(userCache)
-              .where(
-                inArray(
-                  userCache.userId,
-                  rows.map((row) => {
-                    return row.userId;
-                  }),
-                ),
-              )
-          : [];
-      const displayNames = new Map(
-        users.map((user) => {
-          return [user.userId, user.name?.trim() || user.email] as const;
-        }),
-      );
 
       return {
         memberUsage: rows.map((row) => {
           return {
             userId: row.userId,
-            displayName: displayNames.get(row.userId) || "unknown",
+            displayName: row.name?.trim() || row.email || "unknown",
             active: row.active,
           };
         }),
@@ -104,56 +87,21 @@ function runningRunRows(orgId: string): Computed<Promise<RunningRunRow[]>> {
       .select({
         id: activeAgentRuns.runId,
         runUserId: activeAgentRuns.userId,
+        userEmail: userCache.email,
         startedAt: activeAgentRuns.startedAt,
       })
       .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.orgId, orgId),
-          eq(activeAgentRuns.status, "running"),
-        ),
-      )
+      .leftJoin(userCache, eq(userCache.userId, activeAgentRuns.userId))
+      .where(and(occupiesOrgSlot(orgId), eq(activeAgentRuns.status, "running")))
       .orderBy(asc(activeAgentRuns.startedAt));
   });
 }
 
-function userEmailMap(
-  runningRuns$: Computed<Promise<RunningRunRow[]>>,
-): Computed<Promise<ReadonlyMap<string, string>>> {
-  return computed(async (get): Promise<ReadonlyMap<string, string>> => {
-    const runningRuns = await get(runningRuns$);
-    const db = get(db$);
-    const userIds = [
-      ...new Set(
-        runningRuns.map((run) => {
-          return run.runUserId;
-        }),
-      ),
-    ];
-    const rows =
-      userIds.length > 0
-        ? await db
-            .select({ userId: userCache.userId, email: userCache.email })
-            .from(userCache)
-            .where(inArray(userCache.userId, userIds))
-        : [];
-    return new Map(
-      rows.map((row) => {
-        return [row.userId, row.email] as const;
-      }),
-    );
-  });
-}
-
-function runningTaskItem(
-  run: RunningRunRow,
-  userId: string,
-  emails: ReadonlyMap<string, string>,
-): RunningTaskItem {
+function runningTaskItem(run: RunningRunRow, userId: string): RunningTaskItem {
   const isOwner = run.runUserId === userId;
   return {
     runId: isOwner ? run.id : null,
-    userEmail: emails.get(run.runUserId) ?? "unknown",
+    userEmail: run.userEmail ?? "unknown",
     startedAt: run.startedAt?.toISOString() ?? null,
     isOwner,
   };
@@ -174,53 +122,15 @@ export function organizationTier(orgId: string): Computed<Promise<OrgTier>> {
   });
 }
 
-// Include pending and finishing runs: each still occupies an admission slot.
-// A detached run still counts, but never links to a thread outside this owner.
-function activeComputers(orgId: string, userId: string) {
-  return computed(async (get) => {
-    const rows = await get(db$)
-      .select({
-        runId: activeAgentRuns.runId,
-        threadId: chatThreads.id,
-        title: chatThreads.title,
-        createdAt: activeAgentRuns.createdAt,
-      })
-      .from(activeAgentRuns)
-      .leftJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, activeAgentRuns.chatThreadId),
-          eq(chatThreads.orgId, orgId),
-          eq(chatThreads.userId, userId),
-        ),
-      )
-      .where(
-        and(
-          eq(activeAgentRuns.orgId, orgId),
-          eq(activeAgentRuns.userId, userId),
-        ),
-      )
-      .orderBy(asc(activeAgentRuns.createdAt));
-    return rows.map(({ createdAt, ...row }) => {
-      return { ...row, activeSince: createdAt.toISOString() };
-    });
-  });
-}
-
 export function agentRunQueueStatus(args: {
   readonly userId: string;
   readonly orgId: string;
   readonly orgTier: OrgTier;
-  readonly computers: boolean;
 }): Computed<Promise<QueueResponse>> {
-  const computers$ = args.computers
-    ? activeComputers(args.orgId, args.userId)
-    : null;
   const usage$ = concurrencyUsage(args.orgId);
   const runningRuns$ = runningRunRows(args.orgId);
   const paidSlots$ = activePaidConcurrencySlots(args.orgId);
   const capabilities$ = orgPlanCapabilities(args.orgId);
-  const emails$ = userEmailMap(runningRuns$);
   return computed(async (get): Promise<QueueResponse> => {
     const [usage, runningRuns, paidSlots, capabilities] = await Promise.all([
       get(usage$),
@@ -228,7 +138,6 @@ export function agentRunQueueStatus(args: {
       get(paidSlots$),
       get(capabilities$),
     ]);
-    const myComputers = computers$ ? await get(computers$) : undefined;
     const { memberUsage } = usage;
     const limit = effectiveConcurrencyLimit(
       capabilities?.baseConcurrencyLimit ?? 0,
@@ -237,7 +146,6 @@ export function agentRunQueueStatus(args: {
     const active = memberUsage.reduce((total, member) => {
       return total + member.active;
     }, 0);
-    const emails = await get(emails$);
 
     return {
       concurrency: {
@@ -247,9 +155,8 @@ export function agentRunQueueStatus(args: {
         available: limit === 0 ? -1 : Math.max(0, limit - active),
         memberUsage,
       },
-      ...(myComputers ? { myComputers } : {}),
       runningTasks: runningRuns.map((run) => {
-        return runningTaskItem(run, args.userId, emails);
+        return runningTaskItem(run, args.userId);
       }),
     };
   });

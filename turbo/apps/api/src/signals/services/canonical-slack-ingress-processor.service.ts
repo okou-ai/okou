@@ -358,27 +358,6 @@ function persistedCanonicalSlackIngress(
   };
 }
 
-async function setCanonicalSlackThinkingStatus(args: {
-  readonly client: SlackClient;
-  readonly ingressId: string;
-  readonly channelId: string;
-  readonly threadTs: string;
-}): Promise<void> {
-  await tapError(
-    args.client.setThreadStatus(
-      args.channelId,
-      args.threadTs,
-      "is thinking...",
-    ),
-    (error) => {
-      L.warn("Failed to set canonical Slack thinking status", {
-        ingressId: args.ingressId,
-        error,
-      });
-    },
-  );
-}
-
 /**
  * The input waits for an org slot, not for the agent: replace the admission
  * "is thinking..." status with the wait notice. The launched run's progress
@@ -628,7 +607,6 @@ async function loadCanonicalSlackEnrichment(
     (async () => {
       const read = enrichMessageContent({
         messageContent,
-        files: undefined,
         client,
         userId: event.user,
         userInfoResolver,
@@ -707,12 +685,15 @@ const persistClaimedCanonicalSlackIngress$ = command(
     );
     signal.throwIfAborted();
     const client = createSlackClient(botToken);
-    await setCanonicalSlackThinkingStatus({
-      client,
-      ingressId,
-      channelId: ingress.channelId,
-      threadTs,
-    });
+    await tapError(
+      client.setThreadStatus(ingress.channelId, threadTs, "is thinking..."),
+      (error) => {
+        L.warn("Failed to set canonical Slack thinking status", {
+          ingressId,
+          error,
+        });
+      },
+    );
     signal.throwIfAborted();
     const userInfoResolver = client.createUserInfoResolver();
     const messageContent = event.text.trim();
@@ -806,7 +787,7 @@ export const processCanonicalSlackIngress$ = command(
     { set },
     args: { readonly ingressId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const claimPlan = ingressClaimWritePlan(args.ingressId, nowDate());
     const [claimed] = await db
@@ -814,12 +795,11 @@ export const processCanonicalSlackIngress$ = command(
       .set(claimPlan.values)
       .where(claimPlan.condition)
       .returning({
-        id: slackChatIngress.id,
         attemptCount: slackChatIngress.processingAttemptCount,
       });
     signal.throwIfAborted();
     if (!claimed) {
-      return false;
+      return;
     }
 
     const result = await settle(
@@ -835,7 +815,7 @@ export const processCanonicalSlackIngress$ = command(
           args.ingressId,
           signal,
         );
-        return false;
+        return;
       }
       set(
         scheduleSlackChannelChat$,
@@ -849,7 +829,7 @@ export const processCanonicalSlackIngress$ = command(
         },
         signal,
       );
-      return true;
+      return;
     }
 
     const failurePlan = ingressFailureWritePlan({
@@ -858,11 +838,10 @@ export const processCanonicalSlackIngress$ = command(
       error: result.error,
       currentTime: nowDate(),
     });
-    const [updated] = await db
+    const updated = await db
       .update(slackChatIngress)
       .set(failurePlan.values)
-      .where(failurePlan.condition)
-      .returning({ id: slackChatIngress.id });
+      .where(failurePlan.condition);
     signal.throwIfAborted();
     await tapError(
       set(clearCanonicalSlackIngressStatusIfIdle$, args.ingressId, signal),
@@ -874,7 +853,7 @@ export const processCanonicalSlackIngress$ = command(
       },
     );
     signal.throwIfAborted();
-    if (updated && failurePlan.status === "retryable") {
+    if (updated.rowCount && failurePlan.status === "retryable") {
       L.warn("Canonical Slack ingress will retry after transient failure", {
         ingressId: args.ingressId,
         attemptCount: claimed.attemptCount,
@@ -894,7 +873,7 @@ export const processCanonicalSlackIngress$ = command(
 );
 
 export const drainStaleCanonicalSlackIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const currentTime = nowDate();
     const staleBefore = new Date(
@@ -932,7 +911,7 @@ export const drainStaleCanonicalSlackIngress$ = command(
       .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    return await drainCanonicalIngressRows(
+    await drainCanonicalIngressRows(
       rows,
       (ingressId) => {
         return set(processCanonicalSlackIngress$, { ingressId }, signal);

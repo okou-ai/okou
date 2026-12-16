@@ -123,6 +123,7 @@ describe("remote tunnel routing", () => {
     exp: WELCOME.ticketExp,
     relayUrl: "wss://relay.example.com",
     webRtcToken: "signaling",
+    rtcChannels: { offer: "host", answer: "client" },
   };
 
   function connection(pipe: TunnelLink, signal = new AbortController().signal) {
@@ -168,36 +169,34 @@ describe("remote tunnel routing", () => {
       onStage(stage) {
         stages.push(stage);
       },
-      createPeer: () => {
-        const peer = new EventTarget();
-        return {
-          channel,
-          peer: Object.assign(peer, {
-            connectionState: "connected",
-            iceGatheringState: "complete",
-            localDescription: null,
-            iceConnectionState: "connected",
-            setLocalDescription() {
+      rtc: {
+        session: "session",
+        [Symbol.dispose]() {},
+        take() {
+          const peer = new EventTarget();
+          return {
+            channel,
+            peer: Object.assign(peer, {
+              connectionState: "connected",
+              iceConnectionState: "connected",
+              close: () => {
+                return channel.close();
+              },
+            }),
+            async start() {
+              peer.dispatchEvent(new Event("iceconnectionstatechange"));
+              channel.dispatchEvent(new Event("open"));
+            },
+            send(bytes) {
               queueMicrotask(() => {
-                peer.dispatchEvent(new Event("iceconnectionstatechange"));
-                channel.dispatchEvent(new Event("open"));
+                direct.onData(bytes);
               });
-              return new Promise<void>(() => {});
             },
-            setRemoteDescription: async () => {},
-            close: () => {
-              return channel.close();
-            },
-          }),
-          send(bytes) {
-            queueMicrotask(() => {
-              direct.onData(bytes);
-            });
-          },
-        };
+          };
+        },
       },
     });
-    expect(stages).toStrictEqual(["grant", "ice", "channel"]);
+    expect(stages).toStrictEqual(["grant", "trickle", "ice", "channel"]);
     await session.openStream("svc:exec");
     channel.dispatchEvent(new Event("close"));
     await session.closed;
@@ -206,14 +205,45 @@ describe("remote tunnel routing", () => {
     expect(pipe.node.controls).toHaveLength(0);
   });
 
+  it("releases the prepared peer and opens Pipe for a token-only grant", async () => {
+    const pipe = fakeNode((stream) => {
+      return stream.accept();
+    });
+    const stages: string[] = [];
+    const session = await openRelayTunnel({
+      ...connection(pipe),
+      grant: { ...grant, rtcChannels: undefined },
+      rtc: {
+        session: "session",
+        [Symbol.dispose]() {
+          stages.push("disposed");
+        },
+        take() {
+          throw new Error("Missing realtime channels");
+        },
+      },
+      onStage(stage) {
+        stages.push(stage);
+      },
+    });
+    await session.openStream("svc:meta");
+    expect(stages).toStrictEqual(["grant", "disposed", "relay"]);
+    expect(pipe.node.opens).toHaveLength(1);
+    session.close();
+  });
+
   it("uses Pipe and renews its ticket after direct setup fails", async () => {
     const pipe = fakeNode((stream) => {
       return stream.accept();
     });
     const session = await openRelayTunnel({
       ...connection(pipe),
-      createPeer() {
-        throw new Error("WebRTC unavailable");
+      rtc: {
+        session: "session",
+        [Symbol.dispose]() {},
+        take() {
+          throw new Error("WebRTC unavailable");
+        },
       },
     });
     await session.reauth("renewed");
@@ -228,9 +258,13 @@ describe("remote tunnel routing", () => {
     const pipe = fakeNode();
     const opening = openRelayTunnel({
       ...connection(pipe, controller.signal),
-      createPeer() {
-        controller.abort(new Error("cancelled"));
-        throw new Error("WebRTC unavailable");
+      rtc: {
+        session: "session",
+        [Symbol.dispose]() {},
+        take() {
+          controller.abort(new Error("cancelled"));
+          throw new Error("WebRTC unavailable");
+        },
       },
     });
     await expect(opening).rejects.toThrow("cancelled");

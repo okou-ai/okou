@@ -35,10 +35,7 @@ import {
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
-import {
-  publishThreadListChanged,
-  publishThreadListChangedSafely,
-} from "../external/realtime";
+import { publishThreadListChanged } from "../external/realtime";
 import { settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
@@ -393,18 +390,13 @@ export function claimableRetryableIngressCondition(
 
 export async function drainCanonicalIngressRows(
   rows: readonly { readonly id: string }[],
-  processOne: (ingressId: string) => Promise<boolean>,
+  processOne: (ingressId: string) => Promise<void>,
   signal: AbortSignal,
-): Promise<number> {
-  let processed = 0;
+): Promise<void> {
   for (const row of rows) {
-    const result = await settle(processOne(row.id), signal);
+    await settle(processOne(row.id), signal);
     signal.throwIfAborted();
-    if (result.ok && result.value) {
-      processed++;
-    }
   }
-  return processed;
 }
 
 export const resolveAndEnqueueIntegrationChatInput$ = command(
@@ -456,7 +448,6 @@ export interface ChannelChatThreadCommit {
     readonly userId: string;
     readonly orgId: string;
   };
-  readonly propagateThreadListError?: boolean;
 }
 
 export const publishCommittedChannelChatThread$ = command(
@@ -478,11 +469,7 @@ export const publishCommittedChannelChatThread$ = command(
       signal,
     );
     const owner = { userId: args.userId, orgId: args.orgId };
-    if (args.propagateThreadListError) {
-      await publishThreadListChanged(owner);
-    } else {
-      await publishThreadListChangedSafely(owner);
-    }
+    await publishThreadListChanged(owner);
     signal.throwIfAborted();
     await set(
       publishCommittedChatThreadEvents$,

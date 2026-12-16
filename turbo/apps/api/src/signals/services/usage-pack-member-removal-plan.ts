@@ -6,7 +6,7 @@ import {
 } from "@okouai/db/schema/usage-pack-subscription";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { usagePackCreditRefunds } from "@okouai/db/schema/usage-pack-credit-refund";
-import { and, eq, inArray, desc, ne, getTableColumns } from "drizzle-orm";
+import { and, eq, inArray, desc, getTableColumns } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object } from "zod";
 import { usagePackOverdraftTransferSql } from "@okouai/db/operations/usage-pack-overdraft-transfer";
@@ -124,28 +124,20 @@ function* loadUsagePackChangeContextForOrgPlan(
 function* invalidateUsagePackChangePreviewsPlan(args: {
   readonly orgId: string;
   readonly at: Date;
-  readonly reason: string;
-  readonly preservedChangeId?: string;
 }): FinancialPlan<void> {
   yield* usagePackSqlWrite(
     usagePackSqlUpdate(
       usagePackAllocationChanges,
       {
         status: "failed",
-        failureReason: args.reason,
+        failureReason: "member_removed",
         completedAt: args.at,
         updatedAt: args.at,
       },
-      args.preservedChangeId
-        ? and(
-            eq(usagePackAllocationChanges.orgId, args.orgId),
-            eq(usagePackAllocationChanges.status, "previewed"),
-            ne(usagePackAllocationChanges.id, args.preservedChangeId),
-          )
-        : and(
-            eq(usagePackAllocationChanges.orgId, args.orgId),
-            eq(usagePackAllocationChanges.status, "previewed"),
-          ),
+      and(
+        eq(usagePackAllocationChanges.orgId, args.orgId),
+        eq(usagePackAllocationChanges.status, "previewed"),
+      ),
     ),
   );
 }
@@ -191,7 +183,6 @@ function* activateExistingUsagePackRemovalPlan(
   yield* invalidateUsagePackChangePreviewsPlan({
     orgId: existing.orgId,
     at,
-    reason: "member_removed",
   });
   const refreshedContext = yield* memberRemovalContextPlan(
     context.subscription.id,
@@ -205,7 +196,7 @@ function* activateExistingUsagePackRemovalPlan(
 function* prepareUsagePackMemberCreditRefundsPlan(args: {
   readonly orgId: string;
   readonly userId: string;
-}): FinancialPlan<number> {
+}): FinancialPlan<void> {
   const at = yield* usagePackSqlClock();
   requireUsagePackOverdraftTransfer(
     yield* usagePackSqlRows(
@@ -222,11 +213,6 @@ function* prepareUsagePackMemberCreditRefundsPlan(args: {
       .getSQL(),
     usagePackSqlRow(getTableColumns(usagePackCreditGrants)),
   );
-  if (grants.length === 0) {
-    return 0;
-  }
-
-  let prepared = 0;
   for (const grant of grants) {
     const source = yield* loadRefundSourcePlan(grant);
     if (!source || source.status !== "available") {
@@ -238,7 +224,7 @@ function* prepareUsagePackMemberCreditRefundsPlan(args: {
     if (requestedAmountCents <= 0) {
       continue;
     }
-    const rows = yield* usagePackSqlRows(
+    yield* usagePackSqlWrite(
       usagePackSqlUpdate(
         usagePackCreditRefunds,
         {
@@ -251,13 +237,9 @@ function* prepareUsagePackMemberCreditRefundsPlan(args: {
           eq(usagePackCreditRefunds.creditGrantId, grant.id),
           eq(usagePackCreditRefunds.status, "available"),
         ),
-        { creditGrantId: usagePackCreditRefunds.creditGrantId },
       ),
-      usagePackSqlRow({ creditGrantId: usagePackCreditRefunds.creditGrantId }),
     );
-    prepared += rows.length;
   }
-  return prepared;
 }
 
 function* readRefundSourceByGrantIdPlan(
@@ -452,7 +434,6 @@ export function* prepareUsagePackMemberRemovalPlan(
   yield* invalidateUsagePackChangePreviewsPlan({
     orgId: args.orgId,
     at,
-    reason: "member_removed",
   });
   const [change] = yield* usagePackSqlRows(
     usagePackSqlInsert(

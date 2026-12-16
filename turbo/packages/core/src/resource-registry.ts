@@ -8,7 +8,10 @@ import {
   PRESENTATION_STATIC_HTML_INSTRUCTION,
   presentationDeliveryInstructions,
 } from "./presentation-generation-instructions";
-import type { PresentationOutputFormat } from "./presentation-output-format";
+import {
+  PRESENTATION_OUTPUT_FORMATS,
+  type PresentationOutputFormat,
+} from "./presentation-output-format";
 import {
   PRESENTATION_REVERSE_TEMPLATE_ARCHIVE_SHA256,
   PRESENTATION_REVERSE_TEMPLATE_RESOURCE_ID,
@@ -3038,28 +3041,47 @@ export function findPresentationReverseTemplateResource(
 // into the legacy multi-resource candidate slice (selectResourceCandidates) or
 // listTemplates.
 
-export interface PresentationRunbookPackage {
+interface PresentationStyle {
+  /** Published authoring packages. Omit for styles with both formats. */
+  readonly supportedFormats?: readonly PresentationOutputFormat[];
+  /** Several independently selectable scenes can share one HTML archive. */
+  readonly htmlResourceId?: string;
+  /** Fixed native palettes can have a different token from their HTML counterpart. */
+  readonly nativeColorSystem?: string;
   /** Picker template id (the legacy `template:html-ppt-*` id the user selects). */
   readonly templateId: string;
-  /** Pull id for the runbook archive; distinct from `templateId`. */
-  readonly resourceId: string;
-  readonly outputFormat: PresentationOutputFormat;
   /** Top-level directory inside the archive; also the runbook command prefix. */
   readonly slug: string;
   /** Default color-system token applied when the user selects no color system. */
   readonly defaultColorSystem: string;
+  /** When true, the template uses its own fixed palette and ignores legacy theme overrides. */
+  readonly fixedColorSystem?: boolean;
   /** Display name (relocated onto the package so runbook resolution no longer
    * needs the legacy `template:html-ppt-*` registry entry). */
   readonly name: string;
   /** Template description (relocated from the legacy template entry). */
   readonly description: string;
+}
+
+export interface PresentationRunbookPackage extends PresentationStyle {
+  /** Pull id for the runbook archive; distinct from `templateId`. */
+  readonly resourceId: string;
   readonly source: ResourceSourceRef;
+  readonly authoringFormat: PresentationOutputFormat;
+  readonly outputFormat: PresentationOutputFormat;
 }
 
 // Immutable archive digests used to locate each canonical storage and serve
 // older digest-pinned CLIs. Current CLIs download the storage HEAD, so these
 // intentionally do not track later presentation template publishes.
 const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
+  ambient: "d435cdbd67ce7389d66c12d31a454e4163ee497a8ad3ac821bb433382cd375de",
+  "bold-signal":
+    "76d1a744c7f790bb2c21430d2ab337bd1b25881bf00d5685f8d613b4a5e448f3",
+  "editorial-luxury":
+    "1f4723a6770950246eeed6b8e40fd41856c2c3b43be0b3651ffd0b145819e1f6",
+  "precision-minimal":
+    "aed0db65a0dd7991e41e12219aef597cf20b5e307fd75a8da7160621c4edeb2e",
   bloom: "732a602bf37d8f10d8be14c63fd7ae12de0591dae41f9661fd29aa8591bc6465",
   "blueprint-academy":
     "3f3cc69eb216990518ee46164ea0a69a370ce5714d566c0e995a98f8acd2a9d8",
@@ -3077,6 +3099,8 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
   "landing-consulting":
     "94781705145e5dff3595dd9e5c08fc0e8985c29737ecf664554a91d6ccc95482",
   lumina: "ee353d4ecefdbe8cda164bd6174baff75a549671c5d0f720b75eca31bf26c3bb",
+  mediterranean:
+    "588778280caca8b3ddb128950aeffc40054223a175debb16470c134c7adf6447",
   meridian: "37072fe02a4e4df34d064f39237f98895b5d6d7514857171aa6cb99cdf57209b",
   "mosaic-geometric":
     "8b6698813045d4cf52e26d5cd73ca6574529e58e1f2cc22a6db9de7b3b6a3a18",
@@ -3109,15 +3133,68 @@ function presentationRunbookArchiveSha256(slug: string): string {
   return sha256;
 }
 
+const AMBIENT_SCENES = [
+  {
+    slug: "ambient-tide",
+    title: "Ambient Tide",
+    token: "tide",
+    description:
+      "Silver particles ripple over deep navy. A continuous wave for ocean research, technology and opening keynotes.",
+  },
+  {
+    slug: "ambient-soundings",
+    title: "Ambient Soundings",
+    token: "depth",
+    description:
+      "Fine teal contour lines drift over a dark field. Serif headings suit geography, field reports and mapping.",
+  },
+  {
+    slug: "ambient-air",
+    title: "Ambient Air",
+    token: "mesh",
+    description:
+      "An ice-blue wave of dots moves across a white ground. Suits technical briefings, product metrics and research.",
+  },
+  {
+    slug: "ambient-voile",
+    title: "Ambient Voile",
+    token: "silk",
+    description:
+      "Fine threads of light cross on a plum ground. Suits fashion collections, textile design and performing arts.",
+  },
+  {
+    slug: "ambient-canopy",
+    title: "Ambient Canopy",
+    token: "leaf",
+    description:
+      "Layered leaf shadows drift across warm ivory. Serif type for design, nature and lifestyle stories.",
+  },
+  {
+    slug: "ambient-borealis",
+    title: "Ambient Borealis",
+    token: "aurora",
+    description:
+      "Green light curtains move across a midnight sky. Suits science talks, immersive events and cinematic launches.",
+  },
+  {
+    slug: "ambient-prism",
+    title: "Ambient Prism",
+    token: "prism",
+    description:
+      "Soft bands of spectral color cross a pale canvas. Suits photography, optical design and creative portfolios.",
+  },
+  {
+    slug: "ambient-groove",
+    title: "Ambient Groove",
+    token: "vinyl",
+    description:
+      "A rotating glint moves across a charcoal vinyl record. Suits music, audio products and cultural programmes.",
+  },
+];
+
 // Each entry maps a picker template id to its runbook package slug (the
 // presentation-final directory name) and the renderer's default color token.
-const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
-  readonly templateId: string;
-  readonly slug: string;
-  readonly defaultColorSystem: string;
-  readonly name: string;
-  readonly description: string;
-}[] = [
+const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-playful-launch",
     slug: "playful-launch",
@@ -3206,6 +3283,57 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
     description:
       "Expressive, eclectic and art-directed. Suits creative studios, campaigns and events for visually adventurous audiences. Mixed brush-letter accents, sticker labels, asterisks, photographic cut-ins and thin framing rules.",
   },
+  {
+    templateId: "template:html-ppt-mediterranean",
+    slug: "mediterranean",
+    defaultColorSystem: "riviera",
+    fixedColorSystem: true,
+    name: "Mediterranean Presentation",
+    description:
+      "Sunlit, editorial and architectural. Suits hospitality, travel, lifestyle and design brand decks seeking warm Mediterranean elegance. Warm Riviera cream grounds, vivid coral accents, high-contrast serif headlines, generous whitespace and full-bleed photography.",
+  },
+  {
+    templateId: "template:html-ppt-precision-minimal",
+    slug: "precision-minimal",
+    defaultColorSystem: "precision-minimal",
+    nativeColorSystem: "solis_ice",
+    fixedColorSystem: true,
+    name: "Precision Minimal Presentation",
+    description:
+      "Silver-white space, slate type and precise cobalt accents for industrial design, engineering reviews and executive reports.",
+  },
+  {
+    templateId: "template:html-ppt-bold-signal",
+    slug: "bold-signal",
+    defaultColorSystem: "bold-signal",
+    nativeColorSystem: "vermilion_obsidian",
+    fixedColorSystem: true,
+    name: "Bold Signal Presentation",
+    description:
+      "Carbon black, vivid orange and heavyweight condensed titles for product launches, growth reviews and fast-paced pitches.",
+  },
+  {
+    templateId: "template:html-ppt-editorial-luxury",
+    slug: "editorial-luxury",
+    defaultColorSystem: "editorial-luxury",
+    nativeColorSystem: "burgundy_ivory",
+    fixedColorSystem: true,
+    name: "Editorial Luxury Presentation",
+    description:
+      "Burgundy covers and warm parchment pages with fine serif type for luxury brands, hospitality and cultural storytelling.",
+  },
+  ...AMBIENT_SCENES.map((scene): PresentationStyle => {
+    return {
+      templateId: `template:html-ppt-${scene.slug}`,
+      slug: "ambient",
+      htmlResourceId: "template:html-ppt-ambient-runbook",
+      supportedFormats: ["html"],
+      defaultColorSystem: scene.token,
+      fixedColorSystem: true,
+      name: `${scene.title} Presentation`,
+      description: scene.description,
+    };
+  }),
   {
     templateId: "template:html-ppt-meridian",
     slug: "meridian",
@@ -3304,29 +3432,50 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
   },
 ];
 
+/** Select a real package before download. A failed native pull must never trigger conversion. */
+export function resolvePresentationRunbookPackage(
+  def: PresentationStyle,
+  outputFormat: PresentationOutputFormat,
+): PresentationRunbookPackage | undefined {
+  const formats = def.supportedFormats ?? PRESENTATION_OUTPUT_FORMATS;
+  const authoringFormat =
+    outputFormat === "pptx" && !formats.includes("pptx")
+      ? "html"
+      : outputFormat;
+  if (!formats.includes(authoringFormat)) {
+    return undefined;
+  }
+  const slug = authoringFormat === "pptx" ? `${def.slug}-native` : def.slug;
+  return {
+    ...def,
+    slug,
+    defaultColorSystem:
+      authoringFormat === "pptx"
+        ? (def.nativeColorSystem ?? def.defaultColorSystem)
+        : def.defaultColorSystem,
+    authoringFormat,
+    outputFormat,
+    resourceId:
+      authoringFormat === "html"
+        ? (def.htmlResourceId ?? `${def.templateId}-runbook`)
+        : `template:pptx-${def.slug}-runbook`,
+    // Native packages use their own current-archive HEAD.
+    source:
+      authoringFormat === "html"
+        ? privateR2ArchiveSource(
+            def.slug,
+            presentationRunbookArchiveSha256(def.slug),
+          )
+        : { path: slug },
+  };
+}
+
 function presentationRunbookPackages(
   outputFormat: PresentationOutputFormat,
 ): readonly PresentationRunbookPackage[] {
-  return PRESENTATION_RUNBOOK_PACKAGE_DEFS.map((def) => {
-    const slug = outputFormat === "pptx" ? `${def.slug}-native` : def.slug;
-    return {
-      ...def,
-      slug,
-      outputFormat,
-      resourceId:
-        outputFormat === "html"
-          ? `${def.templateId}-runbook`
-          : `template:pptx-${def.slug}-runbook`,
-      // Native packages use their own current-archive HEAD. They do not have
-      // historical digest anchors; an unpublished package remains unavailable.
-      source:
-        outputFormat === "html"
-          ? privateR2ArchiveSource(
-              def.slug,
-              presentationRunbookArchiveSha256(def.slug),
-            )
-          : { path: slug },
-    };
+  return PRESENTATION_RUNBOOK_PACKAGE_DEFS.flatMap((def) => {
+    const pkg = resolvePresentationRunbookPackage(def, outputFormat);
+    return pkg ? [pkg] : [];
   });
 }
 
@@ -3338,10 +3487,13 @@ const PRESENTATION_RUNBOOK_PACKAGES = {
   readonly PresentationRunbookPackage[]
 >;
 
+/** Only actual archives belong in the automatic selection catalog. */
 export function listPresentationRunbookPackages(
   outputFormat: PresentationOutputFormat = "html",
 ): readonly PresentationRunbookPackage[] {
-  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat];
+  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat].filter((pkg) => {
+    return pkg.authoringFormat === outputFormat;
+  });
 }
 
 /** Resolve a picker style to the package for the requested output format. */
@@ -3349,7 +3501,7 @@ export function findPresentationRunbookPackage(
   templateId: string,
   outputFormat: PresentationOutputFormat = "html",
 ): PresentationRunbookPackage | undefined {
-  return listPresentationRunbookPackages(outputFormat).find((pkg) => {
+  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat].find((pkg) => {
     return pkg.templateId === templateId;
   });
 }
@@ -3362,11 +3514,11 @@ export function findPresentationRunbookPackage(
 export function findPresentationRunbookResource(
   resourceId: string,
 ): RegistryEntry | undefined {
-  const pkg = Object.values(PRESENTATION_RUNBOOK_PACKAGES)
-    .flat()
-    .find((entry) => {
-      return entry.resourceId === resourceId;
-    });
+  const pkg = PRESENTATION_OUTPUT_FORMATS.flatMap(
+    listPresentationRunbookPackages,
+  ).find((entry) => {
+    return entry.resourceId === resourceId;
+  });
   if (!pkg) {
     return undefined;
   }
@@ -3613,6 +3765,20 @@ export function resolvePresentationRunbookColorToken(
   runbookPackage: PresentationRunbookPackage,
   colorSystemId: string | undefined,
 ): { readonly token: string } | { readonly error: "unknown-color-system" } {
+  if (runbookPackage.fixedColorSystem) {
+    const defaultId = `${COLOR_SYSTEM_ID_PREFIX}${runbookPackage.defaultColorSystem.replaceAll("_", "-")}`;
+    if (
+      !colorSystemId ||
+      colorSystemId === defaultId ||
+      (runbookPackage.nativeColorSystem !== undefined &&
+        colorSystemId ===
+          `color-system:${runbookPackage.slug.replace(/-native$/, "")}`) ||
+      findColorSystem(colorSystemId)
+    ) {
+      return { token: runbookPackage.defaultColorSystem };
+    }
+    return { error: "unknown-color-system" };
+  }
   if (!colorSystemId) {
     return { token: runbookPackage.defaultColorSystem };
   }
@@ -3636,26 +3802,34 @@ export function buildPresentationRunbookInstructionLines(args: {
 }): readonly string[] {
   const { runbookPackage: pkg, colorSystemToken } = args;
   const resourceDir =
-    pkg.outputFormat === "pptx"
+    pkg.authoringFormat === "pptx"
       ? "./generated/resources/pptx"
       : "./generated/resources";
   const packageDir = `${resourceDir}/${pkg.slug}`;
   return [
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
-    `Package output format: ${pkg.outputFormat.toUpperCase()}`,
+    pkg.authoringFormat === pkg.outputFormat
+      ? `Package output format: ${pkg.outputFormat.toUpperCase()}`
+      : "HTML-only template. Author in HTML and deliver PPTX.",
+    ...(pkg.slug === "ambient"
+      ? [
+          `Keep the selected Ambient scene "${colorSystemToken}" on every slide. Set data-color-system and inline color-systems/${colorSystemToken}.css in the shared shell.`,
+        ]
+      : []),
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",
-    `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. The message wins over the selected format preference.`,
+    `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. Keep the selected color system. The message wins over the selected format preference.`,
     `- Pull the selected package once: okou resource pull ${pkg.resourceId} --dir ${resourceDir}`,
-    "- If the selected package is unavailable, stop and report it; do not substitute another format, an HTML conversion, or a different source.",
+    "- If the selected package is unavailable, stop and report it; do not substitute another package or style.",
     `- Before preparing sources, planning slides, or authoring, read ${packageDir}/SKILL.md fully and follow its template, authoring, and verification instructions.`,
     ...presentationImageInstructions(args.imageGenerationEnabled),
-    ...(pkg.outputFormat === "html"
+    ...(pkg.authoringFormat === "html"
       ? [PRESENTATION_STATIC_HTML_INSTRUCTION]
       : []),
     ...presentationDeliveryInstructions({
       outputFormat: pkg.outputFormat,
+      authoringFormat: pkg.authoringFormat,
       hostCommand: args.hostCommand,
     }),
   ];

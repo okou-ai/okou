@@ -148,7 +148,11 @@ final class FailureRecoveryFixture: Sendable {
             request, method: "GET", path: "/api/web/file-url", query: ["file_id": $0.id])
         })
       else { throw URLError(.unsupportedURL) }
-      return try ChatHTTPResponse(json: ["url": file.url])
+      let download = try XCTUnwrap(URL(string: file.url, relativeTo: request.url)?.absoluteURL)
+      return try ChatHTTPResponse(json: [
+        "url": file.url, "downloadUrl": download.absoluteString, "publicUrl": nil,
+        "expiresAt": "2099-01-01T00:00:00Z"
+      ])
     case ("POST", "/api/uploads/prepare"):
       struct Upload: Decodable {
         let filename: String

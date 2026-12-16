@@ -672,9 +672,6 @@ function createAnnotationSessionSignals(viewport: AnnotationViewport) {
   const annotationSessionTarget$ = computed((get) => {
     return get(session$)?.target ?? null;
   });
-  const annotationSessionActive$ = computed((get) => {
-    return get(session$) !== null;
-  });
   const annotationDraft$ = computed((get) => {
     return get(session$)?.present ?? emptyAnnotation();
   });
@@ -763,7 +760,6 @@ function createAnnotationSessionSignals(viewport: AnnotationViewport) {
     signals: {
       annotationSessionTarget$,
       annotationResourceUrl$,
-      annotationSessionActive$,
       annotationDraft$,
       annotationTool$,
       annotationInk$,
@@ -1226,7 +1222,6 @@ function isTyping(doc: Document): boolean {
 interface AnnotationShortcutActions {
   readonly annotationOpenMarkId$: Computed<string | null>;
   readonly closeAnnotationEditor$: Command<void, []>;
-  readonly commitAnnotation$: Command<Promise<void>, [AbortSignal]>;
   readonly focusAnnotationPanel$: Command<void, []>;
   readonly nudgeAnnotationMark$: Command<void, [number, number]>;
   readonly redoAnnotation$: Command<void, []>;
@@ -1385,7 +1380,6 @@ export function createImageAnnotationSignals(
       ...history,
       ...content,
       ...geometry,
-      commitAnnotation$,
     }),
   };
 }

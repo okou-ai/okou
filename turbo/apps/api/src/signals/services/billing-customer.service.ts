@@ -148,6 +148,40 @@ export const getOrCreateStripeCustomer$ = command(
       orgId: args.orgId,
       ...stripePreviewMetadata(),
     };
+    // A previous Stripe success may not have reached the local binding. Search
+    // the durable remote identity before relying on Stripe's finite key cache.
+    const query = Object.entries(metadata)
+      .map(([key, value]) => {
+        const escaped = value
+          .replaceAll("\\", String.raw`\\`)
+          .replaceAll("'", String.raw`\'`);
+        return `metadata['${key}']:'${escaped}'`;
+      })
+      .join(" AND ");
+    const matches = await getStripeClient().customers.search({
+      query:
+        metadata.vm0_environment === "preview"
+          ? query
+          : `${query} AND -metadata['vm0_environment']:'preview'`,
+      limit: 2,
+    });
+    signal.throwIfAborted();
+    if (matches.has_more || matches.data.length > 1) {
+      throw new Error("Workspace Stripe customer binding is ambiguous");
+    }
+    const existing = matches.data[0];
+    if (existing) {
+      if (
+        (metadata.vm0_environment !== "preview" &&
+          existing.metadata.vm0_environment === "preview") ||
+        Object.entries(metadata).some(([key, value]) => {
+          return existing.metadata[key] !== value;
+        })
+      ) {
+        throw new Error("Workspace Stripe customer identity does not match");
+      }
+      return await set(publishStripeCustomer$, args, existing.id, signal);
+    }
     const prepared = await settle(
       getStripeClient().customers.create(
         { metadata },

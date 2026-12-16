@@ -1,3 +1,4 @@
+import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import type { Command } from "ccstate";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
@@ -40,7 +41,6 @@ import {
   BrandGoogleSlides,
 } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { ProgressRing } from "@okouai/ui/components/ui/progress-ring";
 import type {
   ChatThreadArtifactFile,
   ChatThreadArtifactGoogleDriveRecovery,
@@ -53,10 +53,7 @@ import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import type { PlatformConnectorAccountMutationIntent } from "../../signals/connector-domain.ts";
-import {
-  attachmentDownloadProgress$,
-  downloadAttachment$,
-} from "../../signals/attachment-download.ts";
+import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-artifact-export.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
@@ -183,11 +180,9 @@ export function ArtifactActionSeparator() {
 export function ArtifactActionTooltip({
   children,
   label,
-  side = "bottom",
 }: {
   children: ReactElement;
   label: string;
-  side?: "top" | "right" | "bottom" | "left";
 }) {
   const trigger = (children.props as { disabled?: boolean }).disabled ? (
     <span className="inline-flex">{children}</span>
@@ -198,7 +193,7 @@ export function ArtifactActionTooltip({
     <TooltipProvider delay={200}>
       <Tooltip>
         <TooltipTrigger render={trigger} />
-        <TooltipContent side={side}>
+        <TooltipContent side="bottom">
           <p className="text-xs">{label}</p>
         </TooltipContent>
       </Tooltip>
@@ -719,7 +714,6 @@ function GoogleDriveMenuItem({
 }
 
 type ArtifactDownloadMenuProps = {
-  align?: "center" | "end" | "start";
   ariaLabel?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   className?: string;
@@ -919,7 +913,6 @@ async function showMarkdownExportError(
 }
 
 export function ArtifactDownloadMenu({
-  align = "end",
   ariaLabel,
   artifactKind,
   className,
@@ -958,7 +951,6 @@ export function ArtifactDownloadMenu({
     useLastResolved(artifactPaywallLocked$) === true &&
     !authenticatedWebFile(url);
   const downloadPending = downloadLoadable.state === "loading";
-  const downloadPercent = useGet(attachmentDownloadProgress$).get(url) ?? null;
   const menuBusy = downloadPending || pdfExportPending || docxExportPending;
   const downloadName = artifactDownloadFilename(artifactKind, filename, url);
   const drive = useArtifactDriveMenu({
@@ -1015,9 +1007,9 @@ export function ArtifactDownloadMenu({
           }
         >
           {downloadPending ? (
-            <ProgressRing
+            <AttachmentDownloadProgress
               label={label}
-              percent={downloadPercent}
+              url={url}
               className={iconSize === 18 ? "size-4.5" : undefined}
             />
           ) : menuBusy ? (
@@ -1027,7 +1019,7 @@ export function ArtifactDownloadMenu({
           )}
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>
-      <DropdownMenuContent align={align} sideOffset={6} className="w-56">
+      <DropdownMenuContent align="end" sideOffset={6} className="w-56">
         <ArtifactDownloadMenuItem
           onDownload={startDownload}
           pending={downloadPending}

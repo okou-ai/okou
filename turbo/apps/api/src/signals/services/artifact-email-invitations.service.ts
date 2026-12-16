@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { artifacts } from "@okouai/db/schema/artifact";
 import {
   artifactEmailInvitations,
@@ -9,26 +9,42 @@ import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { db$, writeDb$ } from "../external/db";
 
+interface ShareTarget {
+  readonly artifactId: string;
+  readonly orgId: string;
+}
+
+function shareScope(
+  table: typeof artifactShares | typeof artifactEmailInvitations,
+  targets: readonly ShareTarget[],
+): SQL {
+  const byOrg = new Map<string, string[]>();
+  for (const { orgId, artifactId } of targets) {
+    const ids = byOrg.get(orgId) ?? [];
+    ids.push(artifactId);
+    byOrg.set(orgId, ids);
+  }
+  return (
+    or(
+      ...[...byOrg].map(([orgId, ids]) => {
+        return and(eq(table.orgId, orgId), inArray(table.artifactId, ids));
+      }),
+    ) ?? sql`false`
+  );
+}
+
 /** Consume invitations and publish grants atomically; a revoked invitation cannot be claimed. */
-export const claimArtifactEmailInvitations$ = command(
+const claimInvitations$ = command(
   async (
     { get, set },
-    args: {
-      readonly artifactId: string;
-      readonly orgId: string;
-      readonly userId: string;
-    },
+    args: { readonly targets: readonly ShareTarget[]; readonly userId: string },
     signal: AbortSignal,
   ) => {
+    const scope = shareScope(artifactEmailInvitations, args.targets);
     const [pending] = await get(db$)
       .select({ id: artifactEmailInvitations.id })
       .from(artifactEmailInvitations)
-      .where(
-        and(
-          eq(artifactEmailInvitations.artifactId, args.artifactId),
-          eq(artifactEmailInvitations.orgId, args.orgId),
-        ),
-      )
+      .where(scope)
       .limit(1);
     signal.throwIfAborted();
     if (!pending) {
@@ -52,8 +68,7 @@ export const claimArtifactEmailInvitations$ = command(
       WITH claimed AS (
         DELETE FROM ${artifactEmailInvitations}
         USING ${artifacts}
-        WHERE ${eq(artifactEmailInvitations.artifactId, args.artifactId)}
-          AND ${eq(artifactEmailInvitations.orgId, args.orgId)}
+        WHERE ${scope}
           AND ${inArray(artifactEmailInvitations.email, emails)}
           AND ${eq(artifacts.id, artifactEmailInvitations.artifactId)}
           AND ${eq(artifacts.orgId, artifactEmailInvitations.orgId)}
@@ -72,5 +87,55 @@ export const claimArtifactEmailInvitations$ = command(
           THEN 'editor' ELSE 'viewer' END
     `);
     signal.throwIfAborted();
+  },
+);
+
+export const claimArtifactEmailInvitations$ = command(
+  (
+    { set },
+    args: ShareTarget & { readonly userId: string },
+    signal: AbortSignal,
+  ) => {
+    return set(
+      claimInvitations$,
+      { targets: [args], userId: args.userId },
+      signal,
+    );
+  },
+);
+
+export const readArtifactViewerGrants$ = command(
+  async (
+    { get, set },
+    input: readonly ShareTarget[],
+    userId: string,
+    signal: AbortSignal,
+  ) => {
+    const targets = [
+      ...new Map(
+        input.map((target) => {
+          return [target.artifactId, target];
+        }),
+      ).values(),
+    ];
+    if (!targets.length) {
+      return new Set<string>();
+    }
+    await set(claimInvitations$, { targets, userId }, signal);
+    const rows = await get(db$)
+      .select({ id: artifactShares.artifactId })
+      .from(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.userId, userId),
+          shareScope(artifactShares, targets),
+        ),
+      );
+    signal.throwIfAborted();
+    return new Set(
+      rows.map((row) => {
+        return row.id;
+      }),
+    );
   },
 );

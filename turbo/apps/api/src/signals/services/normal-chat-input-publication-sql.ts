@@ -148,7 +148,11 @@ export interface NormalChatInputPublication {
   readonly relation?: ChatEventRelationSource;
   readonly threadLock?: SQL;
   readonly threadWrite?: SQL;
-  readonly preparation?: SQL;
+  readonly enqueuedClaim?: {
+    readonly gate: SQL;
+    readonly preparation: SQL;
+    readonly environment?: SQL;
+  };
   readonly listEvents: readonly NormalChatInputListEvent[];
   readonly writes: readonly NormalChatInputWrite[];
   readonly guards: readonly NormalChatInputGuard[];
@@ -216,13 +220,7 @@ export function normalChatInputPublicationSql(
     ),
   );
   if (plan.relation) {
-    ctes.push(
-      chatEventRelationInsertCte(
-        "normal_send_relations",
-        plan.relation,
-        sql`id`,
-      ),
-    );
+    ctes.push(chatEventRelationInsertCte(plan.relation, sql`id`));
   }
   if (plan.threadLock) {
     ctes.push(sql`normal_send_thread_lock AS (${plan.threadLock})`);
@@ -238,6 +236,16 @@ export function normalChatInputPublicationSql(
       return sql`${sql.identifier(name)} AS (${statement})`;
     }),
   );
+  if (plan.enqueuedClaim) {
+    ctes.push(sql`normal_send_enqueued_claim AS (${plan.enqueuedClaim.gate})`);
+  }
+  const enqueuedClaimExists = sql`EXISTS (SELECT 1 FROM normal_send_enqueued_claim)`;
+  const preparation = plan.enqueuedClaim
+    ? sql`CASE WHEN ${enqueuedClaimExists} THEN ${plan.enqueuedClaim.preparation} END`
+    : sql`NULL`;
+  const environment = plan.enqueuedClaim?.environment
+    ? sql`CASE WHEN ${enqueuedClaimExists} THEN ${plan.enqueuedClaim.environment} END`
+    : sql`NULL`;
   const guard = plan.guards.length
     ? sql`CASE ${sql.join(
         plan.guards.map(({ condition, token }) => {
@@ -253,6 +261,7 @@ export function normalChatInputPublicationSql(
       (SELECT claim_id FROM normal_send_queue) AS "claimId",
       (SELECT claim_expires_at::text FROM normal_send_queue) AS "claimExpiresAt",
       (SELECT queued_at::text FROM normal_send_queue) AS "queuedAt",
-      (${plan.preparation ?? sql`NULL`}) AS preparation,
+      (${preparation}) AS preparation,
+      (${environment}) AS environment,
       (${guard})::integer AS "atomicGuard"`;
 }

@@ -320,7 +320,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
@@ -376,7 +376,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
@@ -421,7 +421,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.any-changed == 'true' &&
@@ -518,7 +518,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.any-changed == 'true' &&
@@ -569,7 +569,7 @@ jobs:
       # Merge concurrent cases into a bounded pool per executable build ID.
       LLVM_PROFILE_FILE_NAME: crates-%b-%8m.profraw
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.coverage-needed == 'true'
     steps:
@@ -703,7 +703,7 @@ jobs:
     timeout-minutes: 10
     container:
       # Generation formats Rust output with the same toolchain as native checks.
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.ci-changed == 'true' ||
@@ -726,7 +726,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     # Full coverage already runs this assertion; keep only the fixture-only path.
     if: |
@@ -863,7 +863,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
       # Allow private tmpfs/user/mount namespaces for the constrained-home fixture.
       options: --cap-add=SYS_ADMIN --security-opt apparmor=unconfined
     needs: [detect]
@@ -909,7 +909,7 @@ jobs:
   nbd-cow-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: |
       needs.detect.outputs.metal-job-ref != '' && (
@@ -997,7 +997,7 @@ jobs:
   runner-rootfs-process-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: |
       needs.detect.outputs.metal-job-ref != '' && (
@@ -1298,7 +1298,7 @@ jobs:
   host-cpu-fairness-build:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs:
       - detect
       - runner-host-groups
@@ -1369,7 +1369,7 @@ jobs:
   host-cpu-fairness-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs:
       - detect
       - runner-test-prepare
@@ -1429,7 +1429,7 @@ jobs:
   guest-rpc-firecracker-build:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: needs.detect.outputs.metal-job-ref != '' && needs.detect.outputs.crates-runner-consumer-needed == 'true'
     strategy:

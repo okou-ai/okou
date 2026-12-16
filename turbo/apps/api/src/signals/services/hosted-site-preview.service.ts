@@ -14,7 +14,7 @@ import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { db$ } from "../external/db";
 import {
-  checkHostedSiteAccess$,
+  checkHostedSitePolicyAccess$,
   readHostedSitePolicy$,
 } from "./hosted-site-access.service";
 
@@ -84,8 +84,9 @@ const readableHostedSite$ = command(
     }
     if (policy.visibility !== "public") {
       const access = await set(
-        checkHostedSiteAccess$,
-        { siteId: row.site.id, userId: args.userId },
+        checkHostedSitePolicyAccess$,
+        policy,
+        args.userId,
         signal,
       );
       if (!access.allowed) {

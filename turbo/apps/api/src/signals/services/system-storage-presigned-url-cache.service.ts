@@ -65,7 +65,6 @@ export interface PresentationTemplatePreviewPresignedUrlRequest {
 export interface PrivateArtifactPreviewPresignedUrlRequest {
   readonly bucket: string;
   readonly objectKey: string;
-  readonly filename?: string;
 }
 
 interface StoragePresignedUrlRequest {
@@ -75,7 +74,6 @@ interface StoragePresignedUrlRequest {
   readonly storageVersionId: string;
   readonly resolvedOrgId: string | null;
   readonly publicEndpoint: boolean;
-  readonly filename?: string;
 }
 
 export interface StoragePresignedUrlResult {
@@ -174,7 +172,7 @@ export function privateArtifactPreviewPresignedUrlCacheKey(
         PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_CACHE_POLICY,
         request.bucket,
         request.objectKey,
-        request.filename ?? null,
+        null,
         env("R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID"),
         env("R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY"),
         env("S3_PUBLIC_ENDPOINT") ?? env("S3_ENDPOINT") ?? env("R2_ACCOUNT_ID"),
@@ -212,7 +210,6 @@ function privateArtifactPreviewRequest(
       .digest("hex"),
     resolvedOrgId: null,
     publicEndpoint: true,
-    ...(request.filename !== undefined ? { filename: request.filename } : {}),
   };
 }
 
@@ -236,7 +233,6 @@ function cacheSigningOptions(args: CacheSigningRequest) {
     ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
     : undefined;
   return {
-    filename: privatePreview ? args.request.filename : undefined,
     signingDate,
     responseCacheControl:
       args.request.bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
@@ -309,7 +305,7 @@ function storagePresignedUrlCacheValues(
     });
 }
 
-function storagePresignedUrlCacheConflictSet() {
+export function storagePresignedUrlCacheConflictSet() {
   return {
     scope: sql`excluded.scope`,
     bucket: sql`excluded.bucket`,

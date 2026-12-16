@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import android.os.Build
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -90,7 +89,6 @@ internal fun SettingsModal(
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     secure: Boolean = false,
-    handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
@@ -109,7 +107,7 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            if (!handleBackInContent) rememberSettingsModalBack(onBack, dismissible, confirmDismiss)
+            SettingsModalBackHandler(onBack, dismissible, confirmDismiss)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             if (fullScreen) {
                 val lightSystemBars = !LocalOkouDarkMode.current
@@ -149,11 +147,11 @@ internal fun SettingsModal(
                     } else content(true)
                 }
                 // Keep the paged body mounted when a child changes its feedback placement.
-                if (snackbar == null && !handleBackInContent) body()
+                if (snackbar == null) body()
                 else
                     BoxWithConstraints(propagateMinConstraints = true) {
                         body()
-                        snackbar?.invoke(maxWidth, false)
+                        snackbar(maxWidth, false)
                     }
             }
         }
@@ -212,13 +210,11 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            if (!handleBackInContent || onBack == null) {
-                rememberSettingsModalBack(
-                    onBack ?: onDismiss.takeIf { confirmDismiss != null },
-                    dismissible,
-                    confirmDismiss,
-                )
-            }
+            SettingsModalBackHandler(
+                onBack ?: onDismiss.takeIf { confirmDismiss != null },
+                dismissible,
+                confirmDismiss,
+            )
             CompositionLocalProvider(
                 LocalSettingsSheetExpanded provides
                     (sheetState.currentValue == SheetValue.Expanded),
@@ -230,39 +226,22 @@ internal fun SettingsModal(
 }
 
 @Composable
-internal fun rememberSettingsModalBack(
+private fun SettingsModalBackHandler(
     onBack: (() -> Unit)?,
     dismissible: Boolean,
     confirmDismiss: (() -> Boolean)?,
-    pageKey: Any? = null,
-    parentKey: Any? = null,
-    animate: Boolean = true,
-): WorkspacePredictiveBackState? {
-    val canSeek = pageKey != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+) {
     val imeVisible = onBack != null && WindowInsets.isImeVisible
     val keyboard = if (imeVisible) LocalSoftwareKeyboardController.current else null
-    val confirmNavigation: () -> Boolean = {
-        if (imeVisible) {
-            keyboard?.hide()
-            false
-        } else dismissible && confirmDismiss?.invoke() != false
+    if (onBack != null) {
+        SettingsDialogBackHandler {
+            if (imeVisible) {
+                keyboard?.hide()
+            } else if (dismissible && confirmDismiss?.invoke() != false) {
+                onBack()
+            }
+        }
     }
-    val spec =
-        if (canSeek && parentKey != null && onBack != null && dismissible)
-            WorkspacePredictiveBackSpec(parentKey, onBack, confirmNavigation = confirmNavigation)
-        else null
-    if (spec == null && onBack != null) {
-        SettingsDialogBackHandler { if (confirmNavigation()) onBack() }
-    }
-    if (!canSeek) return null
-    // The handler resolves the modal's ComponentDialog owner from the view tree.
-    // Keep its release state through the first composition of the parent page.
-    return rememberWorkspacePredictiveBack(
-        pageKey,
-        enabled = animate,
-        spec = spec,
-        durationMillis = WorkspacePageMotion.Compact.durationMillis,
-    )
 }
 
 @Composable

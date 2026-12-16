@@ -106,27 +106,40 @@ does not publish archives, run acceptance tests, or produce test evidence. No
 required gate or release job waits for this independent workflow, so it is outside
 the required iOS admission path.
 
-SwiftPM caches require an exact toolchain/destination and lockfile match. Compiler
-caches are isolated by the actual Xcode/SDK builds, architecture, and destination;
-Xcode validates individual compilation inputs when restoring a prior source
-revision's cache. Only the native CAS directory is cached, not built applications,
-test results, signing credentials, or the rest of DerivedData. Consumers still
-perform their required builds and tests. Main-owned caches are readable by PR and
-merge-group workflows; PR-scoped caches are not the shared baseline.
+The shared development R2 bucket (`R2_USER_STORAGES_BUCKET_NAME`) holds five
+caches under `ios-build-cache/v1/`. Simulator and Release each have locked
+SwiftPM sources and an Xcode compilation cache. Staging only stores compilations.
+The compiler payload contains `DerivedData/CompilationCache.noindex` alone.
+Signing inputs, applications, test results and promotion evidence stay separate.
 
-Staging and Release have separate compiler namespaces. The simulator warmer
-also builds Staging from trusted main when a matching seed is missing. Staging
-selects a seed by toolchain, lockfile and non-test Swift sources. An older seed
-from the same toolchain may supply individual matching compilations. GitHub
-scopes PR cache writes to the PR merge ref. Neither the archive nor the cache
-counts as release or test evidence. A cold PR still runs every required step.
+Each serialized main writer alternates between two objects per cache. It uploads
+to the inactive slot, checks the object identity and size, then publishes a small
+receipt in GitHub Actions Cache under `ios-r2-v1-`. The receipt records the
+input key, slot, upload time, size, ETag and SHA-256. The last published slot
+stays available while its replacement uploads. Warmers probe exact objects
+before skipping work. A new publication replaces the previous selection, so
+reverting a lockfile or toolchain can require a cold build.
 
-`IOS_BUILD_CACHE_ENABLED=true` selects Xcode's official compiler cache settings
-for warming and simulator validation. Both use Xcode 27.1, system Git with locked
-packages, and disabled IDE indexing. Simulator validation restores the shared
-cache before building and running all required tests. A missing cache still runs
-the complete cold build. Dispatch the main workflow after its initial merge to
-create the first shared baseline.
+The R2 lifecycle rule for `ios-build-cache/` expires objects 14 days after
+upload. Reads do not extend this period. When a main warmer finds an exact
+hit at least seven days old, it downloads, verifies and republishes that
+cache in the other slot without requiring a new compilation. Inactive caches
+can expire. A missing object triggers the normal cold build and refill path.
+
+Readers use the latest receipt. SwiftPM requires an exact toolchain, destination
+and lockfile match. Xcode can reuse compatible entries from previous revisions
+within the same target, Xcode/SDK builds and architecture. Staging selects an
+exact seed using the lockfile and non-test Swift sources. Xcode validates each
+compilation's inputs on replay. `IOS_BUILD_CACHE_ENABLED=true` enables the
+official compiler cache for both simulator validation and warming.
+
+The workflows use `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
+for cache access. Eligible CI readers authorize short-lived GETs before checkout.
+They verify the archive size and SHA-256 before unpacking into a temporary
+directory. Missing credentials, missing receipts and rejected downloads leave
+the build cold. Required builds, tests and archive validation still run. Run
+the persistent Release cache experiment on `main` so the seed shares the
+Release writer's concurrency group. The uncached baseline needs no R2 access.
 
 ## Immutable shared artifact storage
 

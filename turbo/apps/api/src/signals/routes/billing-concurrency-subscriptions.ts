@@ -29,10 +29,6 @@ const concurrencySubscriptionRouteOptions = {
   adminMessage: "Only org admins can manage cloud computer subscriptions",
 } as const;
 
-const BILLING_CHANGED_ERROR = [
-  409,
-  "Billing changed while updating your cloud computer subscription. Refresh and try again",
-] as const;
 const SUBSCRIPTION_NOT_FOUND_ERROR = [
   404,
   "Cloud computer subscription not found",
@@ -40,7 +36,6 @@ const SUBSCRIPTION_NOT_FOUND_ERROR = [
 
 function concurrencySubscriptionChangeError(
   reason:
-    | "billing_changed"
     | "not_found"
     | "canceling"
     | "invalid_quantity"
@@ -50,7 +45,6 @@ function concurrencySubscriptionChangeError(
   invalidQuantityMessage: string,
 ) {
   return statusErrorResponse(reason, {
-    billing_changed: BILLING_CHANGED_ERROR,
     not_found: SUBSCRIPTION_NOT_FOUND_ERROR,
     canceling: [
       400,
@@ -70,11 +64,10 @@ function concurrencySubscriptionChangeError(
 }
 
 function concurrencySubscriptionLifecycleError(
-  reason: "billing_changed" | "not_found" | "pending_update" | "plan_ending",
+  reason: "not_found" | "pending_update" | "plan_ending",
   messages: { readonly pendingUpdate: string; readonly planEnding: string },
 ) {
   return statusErrorResponse(reason, {
-    billing_changed: BILLING_CHANGED_ERROR,
     not_found: SUBSCRIPTION_NOT_FOUND_ERROR,
     pending_update: [409, messages.pendingUpdate],
     plan_ending: [409, messages.planEnding],

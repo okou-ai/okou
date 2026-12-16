@@ -1,6 +1,9 @@
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 
 interface OrgTierLimits {
+  readonly computerLimit: number;
+  readonly computerUpgradeTier: "pro" | "team" | null;
+  readonly reverificationAllowed: boolean;
   readonly planRank: number;
   readonly hostedSiteCustomDomainsAllowed: boolean;
   readonly baseConcurrencyLimit: number;
@@ -22,6 +25,9 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
 > = {
   "limited-free-1": {
     planRank: 0,
+    computerLimit: 1,
+    computerUpgradeTier: "pro",
+    reverificationAllowed: false,
     hostedSiteCustomDomainsAllowed: false,
     baseConcurrencyLimit: 2,
     canBuyConcurrency: false,
@@ -35,6 +41,9 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   pro: {
     planRank: 1,
+    computerLimit: 5,
+    computerUpgradeTier: "team",
+    reverificationAllowed: false,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 3,
     canBuyConcurrency: false,
@@ -48,6 +57,9 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   team: {
     planRank: 2,
+    computerLimit: 100,
+    computerUpgradeTier: null,
+    reverificationAllowed: true,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 10,
     canBuyConcurrency: true,

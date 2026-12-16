@@ -41,7 +41,6 @@ import {
   googleCalendarFetchJson,
   googleWatchFetchNoContent,
   hasEnabledWorkflowAutomationConsumer$,
-  type GoogleWatchResult,
 } from "./google-watch-http.service";
 import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
 import { db$, writeDb$ } from "../external/db";
@@ -93,9 +92,6 @@ type GoogleCalendarWatchReconcileResult =
     }
   | {
       readonly kind: "renewed";
-    }
-  | {
-      readonly kind: "stopped";
     }
   | {
       readonly kind: "failed";
@@ -239,33 +235,6 @@ function watchExpirationDate(
   return new Date(currentTime.getTime() + WATCH_TTL_SECONDS * 1000);
 }
 
-async function watchCalendarEvents(
-  args: {
-    readonly accessToken: string;
-    readonly calendarId: string;
-    readonly channelId: string;
-    readonly channelToken: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof calendarWatchResponseSchema>>> {
-  return await googleCalendarFetchJson(
-    calendarWatchResponseSchema,
-    args.accessToken,
-    `${calendarEventsUrl(args.calendarId)}/watch`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        id: args.channelId,
-        type: "web_hook",
-        address: googleCalendarWebhookUrl(),
-        token: args.channelToken,
-        params: { ttl: String(WATCH_TTL_SECONDS) },
-      }),
-    },
-    signal,
-  );
-}
-
 async function probeExactCalendarTarget(
   args: {
     readonly accessToken: string;
@@ -294,7 +263,6 @@ async function stopCalendarChannel(args: {
   readonly resourceId: string;
 }): Promise<boolean> {
   const result = await googleWatchFetchNoContent(
-    "Google Calendar",
     args.accessToken,
     calendarApiUrl("/channels/stop"),
     {
@@ -567,11 +535,10 @@ export const saveCalendarSyncProgress$ = command(
       readonly watchStateId: string;
       readonly events: readonly GoogleCalendarEvent[];
       readonly syncToken: string;
-      readonly currentTime?: Date;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const currentTime = args.currentTime ?? nowDate();
+    const currentTime = nowDate();
     await set(
       upsertCalendarEventSnapshots$,
       {
@@ -908,28 +875,6 @@ const publishGoogleCalendarWatch$ = command(
   },
 );
 
-const cleanupUnpublishedCalendarWatch$ = command(
-  async (
-    { get },
-    args: {
-      readonly accessToken: string;
-      readonly channel: GoogleCalendarChannelIdentity;
-    },
-  ): Promise<void> => {
-    const db = get(db$);
-    // A commit error is not proof that publication failed. Read authority first;
-    // failed reads leave the unreferenced channel to expire.
-    const [published] = await db
-      .select({ id: googleCalendarWatchStates.id })
-      .from(googleCalendarWatchStates)
-      .where(eq(googleCalendarWatchStates.channelId, args.channel.channelId))
-      .limit(1);
-    if (!published) {
-      await stopCalendarChannelWithLifecycleOwnership(args);
-    }
-  },
-);
-
 async function prepareCalendarWatchCandidate(
   args: {
     readonly accessToken: string;
@@ -970,8 +915,20 @@ async function prepareCalendarWatchCandidate(
 
   const channelId = randomUUID();
   const channelToken = mintChannelToken();
-  const watch = await watchCalendarEvents(
-    { ...target, channelId, channelToken },
+  const watch = await googleCalendarFetchJson(
+    calendarWatchResponseSchema,
+    target.accessToken,
+    `${calendarEventsUrl(target.calendarId)}/watch`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        id: channelId,
+        type: "web_hook",
+        address: googleCalendarWebhookUrl(),
+        token: channelToken,
+        params: { ttl: String(WATCH_TTL_SECONDS) },
+      }),
+    },
     signal,
   );
   signal.throwIfAborted();
@@ -988,7 +945,7 @@ async function prepareCalendarWatchCandidate(
 
 const ensureGoogleCalendarWatchForUserInternal$ = command(
   async (
-    { set },
+    { get, set },
     args: EnsureGoogleCalendarWatchArgs & {
       readonly allowStagedTarget?: boolean;
     },
@@ -1059,7 +1016,18 @@ const ensureGoogleCalendarWatchForUserInternal$ = command(
         signal,
       ),
       async () => {
-        await set(cleanupUnpublishedCalendarWatch$, cleanup);
+        // A commit error is not proof that publication failed. Read authority first;
+        // failed reads leave the unreferenced channel to expire.
+        const [published] = await get(db$)
+          .select({ id: googleCalendarWatchStates.id })
+          .from(googleCalendarWatchStates)
+          .where(
+            eq(googleCalendarWatchStates.channelId, cleanup.channel.channelId),
+          )
+          .limit(1);
+        if (!published) {
+          await stopCalendarChannelWithLifecycleOwnership(cleanup);
+        }
       },
     );
     signal.throwIfAborted();
@@ -1291,7 +1259,7 @@ const deleteInactiveCalendarWatch$ = command(
       .select({ id: workflowAutomations.id })
       .from(workflowAutomations)
       .where(enabledCalendarWatchConsumerCondition(args.state));
-    const [deleted] = await db
+    const deleted = await db
       .delete(googleCalendarWatchStates)
       .where(
         and(
@@ -1299,10 +1267,9 @@ const deleteInactiveCalendarWatch$ = command(
           eq(googleCalendarWatchStates.channelId, args.state.channelId),
           args.forceStop ? undefined : notExists(consumers),
         ),
-      )
-      .returning({ id: googleCalendarWatchStates.id });
+      );
     signal.throwIfAborted();
-    return deleted !== undefined;
+    return Boolean(deleted.rowCount);
   },
 );
 
@@ -1484,7 +1451,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
           channel: state,
         });
       }
-      return { kind: "stopped" };
+      return { kind: "unchanged" };
     }
 
     if (

@@ -241,6 +241,12 @@ export function clearPostHogUser(): void {
   });
 }
 
+export function captureKeyboardShortcut(shortcut: string): void {
+  runPostHog(() => {
+    posthog.capture("keyboard_shortcut_used", { shortcut });
+  });
+}
+
 export function captureTaskCompletedSuccessfully(): void {
   runPostHog(() => {
     posthog.capture("task_completed_successfully", { surface: "chat_thread" });

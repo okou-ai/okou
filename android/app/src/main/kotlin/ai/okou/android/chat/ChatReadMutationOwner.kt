@@ -137,6 +137,9 @@ internal class ChatReadMutationOwner(
             if (undoRequest == null) pending
             else
                 pending.withUndo(fromConversation, undoRequest.copy(phase = ChatUndoPhase.Applying))
+        // A new visit can start while the unread write waits for the old acknowledgement.
+        if (action == ChatRowAction.MarkUnread && undoRequest == null)
+            history.stopAutomaticRead(threadId)
         scope.launch {
             try {
                 val confirmation =
@@ -157,9 +160,9 @@ internal class ChatReadMutationOwner(
                                 else failRowUndo(undoRequest)
                                 return@launch
                             }
+                            // Undo is conditional on its target still being valid.
+                            history.stopAutomaticRead(threadId)
                         }
-                        // Let earlier acknowledgments finish before the unread intent is sent.
-                        if (action == ChatRowAction.MarkUnread) history.stopAutomaticRead(threadId)
                         writeReadIntent(threadId, intent, conversationId, priorProjection)
                     } finally {
                         finishReadBarrier(threadId, write)
@@ -198,7 +201,7 @@ internal class ChatReadMutationOwner(
                 }
                 if (undoRequest != null) {
                     if (confirmation.confirmed) dismissRowUndo(undoRequest)
-                    else failRowUndo(undoRequest)
+                    else if (unconfirmed) failRowUndo(undoRequest)
                 } else if (unconfirmed) {
                     mutable.value =
                         mutable.value.withRowFailure(

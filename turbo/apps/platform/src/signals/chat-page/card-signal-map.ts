@@ -18,7 +18,9 @@ export interface CardSignalsRegistry<Descriptor, Signals> {
 export function createCardSignalsRegistry<Descriptor, Signals>(
   keyOf: (descriptor: Descriptor) => string,
   create: (descriptor: Descriptor) => Signals,
-  subscription?: (signals: Signals) => Command<void, [AbortSignal]>,
+  subscription?:
+    | ((signals: Signals) => Command<void, [AbortSignal]>)
+    | Command<void, [AbortSignal]>,
 ): CardSignalsRegistry<Descriptor, Signals> {
   const internalSignalsByKey$ = state<ReadonlyMap<string, Signals>>(new Map());
 
@@ -37,12 +39,28 @@ export function createCardSignalsRegistry<Descriptor, Signals>(
   });
 
   const internalSubscribedKeys$ = state<ReadonlySet<string>>(new Set());
+  const internalSharedSubscribed$ = state(false);
   const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
     signal.throwIfAborted();
     if (!subscription) {
       return;
     }
     const registered = get(internalSignalsByKey$);
+    if (typeof subscription !== "function") {
+      if (registered.size === 0 || get(internalSharedSubscribed$)) {
+        return;
+      }
+      set(internalSharedSubscribed$, true);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(internalSharedSubscribed$, false);
+        },
+        { once: true },
+      );
+      set(subscription, signal);
+      return;
+    }
     // Keys only accumulate. Every subscribed key belongs to this map, so a
     // window update can skip all cards when no owner has released a key.
     if (get(internalSubscribedKeys$).size === registered.size) {

@@ -104,6 +104,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
         minSdk = 28
@@ -219,12 +220,11 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-// Stable variant configuration lets compilation outputs be reused across Git revisions.
+// Keep version and Git metadata out of Kotlin sources so compilation survives release bumps.
 @CacheableTask
 abstract class GenerateAppBuildConfig : DefaultTask() {
     @get:Input abstract val debuggable: Property<Boolean>
     @get:Input abstract val applicationId: Property<String>
-    @get:Input abstract val versionName: Property<String>
     @get:Input abstract val apiOrigin: Property<String>
     @get:Input abstract val webOrigin: Property<String>
     @get:Input abstract val clerkPublishableKey: Property<String>
@@ -242,7 +242,6 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
             public object BuildConfig {
                 public const val DEBUG: Boolean = ${debuggable.get()}
                 public const val APPLICATION_ID: String = "${applicationId.get()}"
-                public const val VERSION_NAME: String = "${versionName.get()}"
                 public const val API_ORIGIN: String = "${apiOrigin.get()}"
                 public const val WEB_ORIGIN: String = "${webOrigin.get()}"
                 public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
@@ -508,7 +507,6 @@ androidComponents.onVariants { variant ->
         tasks.register<GenerateAppBuildConfig>("generate${variantName}AppBuildConfig") {
             debuggable.set(variant.debuggable)
             applicationId.set(variant.applicationId)
-            versionName.set(appVersion)
             // Public client configuration, matching iOS. Keep secrets out of the APK.
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
@@ -582,6 +580,7 @@ dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
     implementation(libs.browser)
+    implementation(libs.webkit)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)

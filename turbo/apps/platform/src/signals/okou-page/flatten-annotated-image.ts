@@ -439,12 +439,6 @@ function drawMark(
   }
 }
 
-interface FlattenedAnnotatedImage {
-  readonly file: File;
-  readonly width: number;
-  readonly height: number;
-}
-
 /**
  * Renders `annotation` into a copy of the image at its **native** resolution.
  *
@@ -458,7 +452,7 @@ export async function flattenAnnotatedImage(
   annotation: ImageAnnotation,
   filename: string,
   signal: AbortSignal,
-): Promise<FlattenedAnnotatedImage> {
+): Promise<File> {
   const image = await loadImage(url, signal);
   signal.throwIfAborted();
 
@@ -512,11 +506,7 @@ export async function flattenAnnotatedImage(
     throw new Error("Failed to encode the annotated image");
   }
 
-  return {
-    file: new File([blob], annotatedImageFilename(filename), {
-      type: "image/png",
-    }),
-    width,
-    height,
-  };
+  return new File([blob], annotatedImageFilename(filename), {
+    type: "image/png",
+  });
 }

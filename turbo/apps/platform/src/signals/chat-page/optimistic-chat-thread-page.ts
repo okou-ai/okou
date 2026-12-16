@@ -6,7 +6,6 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -70,7 +69,7 @@ interface SendNewThreadMessageRequest {
   prompt: string;
   /** Undefined uses the composer selection; null resolves the member default. */
   modelSelection?: ModelProviderSelection | null;
-  generationTemplate: GenerationTemplateRequest | undefined;
+  generationTemplate?: GenerationTemplateRequest;
   generationTemplateTitleSnapshot?: string;
   editorDocument?: EditorDocumentSnapshot;
   routeSearchParams?: URLSearchParams;
@@ -100,7 +99,6 @@ function userMessageForNewThread(
   }
   const userMessage = request.editorDocument
     ? request.editorDocument.toMessageDocument({
-        selectedTemplate: generationTemplate,
         attachments: prepared.attachments,
       })
     : textToMessageDocument(
@@ -248,41 +246,8 @@ const routeMainChatThread$ = command(
   },
 );
 
-const mintOptimisticThreadWithEvent$ = command(
-  (
-    { set },
-    args: {
-      readonly threadId: string;
-      readonly eventId: string;
-      readonly projectId?: string;
-      readonly title?: string;
-      readonly selectedModel: string | null;
-      readonly serviceTier: "priority" | "ultrafast" | null;
-      readonly modelSettings: ModelSettings;
-      readonly workspace: ChatThreadWorkspace | null;
-    },
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    L.debug("optimistic thread minted", {
-      threadId: args.threadId,
-    });
-    set(registerOptimisticChatThreadEvent$, {
-      id: args.eventId,
-      kind: "created",
-      chatThreadId: args.threadId,
-      projectId: args.projectId,
-      title: args.title ?? null,
-      selectedModel: args.selectedModel,
-      modelSettings: args.modelSettings,
-      serviceTier: args.serviceTier,
-      workspace: args.workspace,
-    });
-  },
-);
-
 const mintNewThreadSubmission$ = command(
-  async (
+  (
     { set },
     request: Pick<
       SendNewThreadMessageRequest,
@@ -294,7 +259,7 @@ const mintNewThreadSubmission$ = command(
       readonly userMessage: UserMessageDocument;
     },
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): void => {
     signal.throwIfAborted();
     const { modelSelection, userMessage } = submission;
     set(
@@ -307,20 +272,20 @@ const mintNewThreadSubmission$ = command(
         }),
       ),
     );
-    await set(
-      mintOptimisticThreadWithEvent$,
-      {
-        threadId: identity.threadId,
-        eventId: identity.chatThreadEventId,
-        projectId: request.projectId,
-        title: request.title,
-        selectedModel: modelSelection.selectedModel,
-        modelSettings: modelSelection.modelSettings ?? {},
-        serviceTier: apiServiceTierFromSelection(modelSelection),
-        workspace: request.workspace ?? null,
-      },
-      signal,
-    );
+    L.debug("optimistic thread minted", {
+      threadId: identity.threadId,
+    });
+    set(registerOptimisticChatThreadEvent$, {
+      id: identity.chatThreadEventId,
+      kind: "created",
+      chatThreadId: identity.threadId,
+      projectId: request.projectId,
+      title: request.title ?? null,
+      selectedModel: modelSelection.selectedModel,
+      modelSettings: modelSelection.modelSettings ?? {},
+      serviceTier: apiServiceTierFromSelection(modelSelection),
+      workspace: request.workspace ?? null,
+    });
   },
 );
 
@@ -401,7 +366,6 @@ const clearSubmittedNewThreadDraft$ = command(
       readonly submittedInput: string;
       readonly submittedDocument: EditorDocumentSnapshot | null;
       readonly submittedAttachments: readonly ChatAttachment[];
-      readonly submittedTemplate: GenerationTemplateRequest | undefined;
     },
     signal: AbortSignal,
   ) => {
@@ -409,8 +373,7 @@ const clearSubmittedNewThreadDraft$ = command(
     const unchanged =
       get(draft.input$) === args.submittedInput &&
       set(draft.readEditorDocument$) === args.submittedDocument &&
-      get(draft.attachments$) === args.submittedAttachments &&
-      get(draft.generationTemplate$) === args.submittedTemplate;
+      get(draft.attachments$) === args.submittedAttachments;
     if (!unchanged) {
       return;
     }
@@ -468,7 +431,6 @@ const sendNewThreadMessage$ = command(
     const submittedInput = get(draft.input$);
     const submittedDocument = set(draft.readEditorDocument$);
     const submittedAttachments = get(draft.attachments$);
-    const submittedTemplate = get(draft.generationTemplate$);
     const resolved = await set(
       resolveNewThreadModelSelection$,
       request.modelSelection,
@@ -535,7 +497,7 @@ const sendNewThreadMessage$ = command(
       await sendChatEvent(createClient, sendBody, signal, direction);
       signal.throwIfAborted();
     }
-    await set(
+    set(
       mintNewThreadSubmission$,
       request,
       { threadId, clientEventId, chatThreadEventId },
@@ -554,7 +516,6 @@ const sendNewThreadMessage$ = command(
         submittedInput,
         submittedDocument,
         submittedAttachments,
-        submittedTemplate,
       },
       signal,
     );

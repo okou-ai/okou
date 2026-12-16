@@ -1,29 +1,119 @@
-//! Shared subscription-usage collection module and pre-init CLI helper.
+//! Isolated subscription-usage trigger module and pre-init CLI helper.
 //!
-//! Ordinary Runs can call [`collect_codex`] directly in-process with a
-//! [`CancellationToken`]. EphemeralTasks invoke the packaged rootfs entry point
-//! `/usr/local/bin/guest-agent subscription-usage codex`, dispatched before
-//! ordinary Guest Agent initialization via [`run_from_args`].
+//! EphemeralTasks invoke the packaged rootfs entry point
+//! `/usr/local/bin/guest-agent subscription-usage <provider>` (`codex`,
+//! `antigravity`, or `claude`), dispatched before ordinary Guest Agent
+//! initialization via [`run_from_args`], which runs the official provider CLI
+//! in an isolated workspace so the host MITM proxy observes and forwards the
+//! upstream response to the API.
 
+mod antigravity;
+mod claude;
 mod codex;
-mod mapping;
+mod process;
 mod workspace;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use guest_contracts::runtime_environment::TRUSTED_ROOTFS_ENVIRONMENT;
 use guest_contracts::subscription_usage::{
     SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS, SUBSCRIPTION_USAGE_EXIT_FAILED,
     SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
     SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID, SUBSCRIPTION_USAGE_FLAG_EXCLUDE_RESET_CREDIT_DETAILS,
-    SUBSCRIPTION_USAGE_FLAG_TIMEOUT_MS, SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES,
-    SUBSCRIPTION_USAGE_PROXY_CA_ENV, SubscriptionUsageFailureCode, SubscriptionUsageProvider,
-    SubscriptionUsageResult, SubscriptionUsageStatus, is_valid_account_id, is_valid_timeout_ms,
+    SUBSCRIPTION_USAGE_FLAG_TIMEOUT_MS, SUBSCRIPTION_USAGE_PROXY_CA_ENV, SubscriptionUsageProvider,
+    is_valid_account_id, is_valid_timeout_ms,
 };
 use tokio_util::sync::CancellationToken;
+
+use crate::workload_containment::WorkloadContainment;
+
+/// ExecutionContext feature flag requesting running-sandbox subscription-usage
+/// collection (including one background Codex or Claude Code usage probe during
+/// the turn).
+pub(crate) const SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG: &str = "_sandboxSubscriptionUsage";
+
+const RUNNING_SANDBOX_TRIGGER_TIMEOUT: Duration = Duration::from_secs(14);
+const RUNNING_SANDBOX_CLEANUP_GRACE: Duration = Duration::from_secs(1);
+
+pub(crate) fn has_test_codex_binary_override() -> bool {
+    process::has_test_binary_override(codex::TEST_CODEX_BIN_ENV)
+}
+
+pub(crate) fn has_test_claude_binary_override() -> bool {
+    process::has_test_binary_override(claude::TEST_CLAUDE_BIN_ENV)
+}
+
+/// Best-effort background subscription-usage trigger scoped to one running
+/// sandbox turn.
+///
+/// Spawns the isolated provider probe once in the background and ignores its
+/// output so the host MITM proxy observes the upstream usage response. Always
+/// call [`Self::cancel_and_cleanup`] before exiting the turn; `Drop` remains a
+/// synchronous cancellation safety net.
+pub(crate) struct BackgroundUsageTrigger {
+    cancel: CancellationToken,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl BackgroundUsageTrigger {
+    pub(crate) fn start_codex(containment: Option<WorkloadContainment>) -> Self {
+        let request = CodexSubscriptionUsageRequest {
+            account_id: None,
+            exclude_reset_credit_details: true,
+            timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
+            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+        };
+        Self::spawn(|cancel| async move {
+            let _ = codex::trigger(&request, containment.as_ref(), cancel).await;
+        })
+    }
+
+    pub(crate) fn start_claude(containment: Option<WorkloadContainment>) -> Self {
+        let request = ClaudeSubscriptionUsageRequest {
+            timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
+            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+        };
+        Self::spawn(|cancel| async move {
+            let _ = claude::trigger(&request, containment.as_ref(), cancel).await;
+        })
+    }
+
+    fn spawn<F, Fut>(build_task: F) -> Self
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(build_task(cancel.clone()));
+        Self {
+            cancel,
+            task: Some(task),
+        }
+    }
+
+    pub(crate) async fn cancel_and_cleanup(mut self) {
+        self.cancel.cancel();
+        if let Some(mut task) = self.task.take()
+            && tokio::time::timeout(RUNNING_SANDBOX_CLEANUP_GRACE, &mut task)
+                .await
+                .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for BackgroundUsageTrigger {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
 
 /// Trusted proxy CA environment variables forwarded to the isolated probe child.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,39 +138,12 @@ impl ProxyCaEnv {
         Self { entries }
     }
 
-    /// Construct explicit proxy CA environment overrides (used by callers with
-    /// an already-captured runtime environment or tests).
-    #[must_use]
-    pub fn from_overrides(
-        ssl_cert_file: Option<OsString>,
-        node_extra_ca_certs: Option<OsString>,
-        requests_ca_bundle: Option<OsString>,
-    ) -> Self {
-        let overrides = [
-            ("SSL_CERT_FILE", ssl_cert_file),
-            ("NODE_EXTRA_CA_CERTS", node_extra_ca_certs),
-            ("REQUESTS_CA_BUNDLE", requests_ca_bundle),
-        ];
-        let mut entries = Vec::with_capacity(SUBSCRIPTION_USAGE_PROXY_CA_ENV.len());
-        for (name, default) in TRUSTED_ROOTFS_ENVIRONMENT {
-            if let Some((_, value)) = overrides.iter().find(|(key, _)| key == name) {
-                let resolved = value
-                    .as_ref()
-                    .filter(|v| !v.is_empty())
-                    .cloned()
-                    .unwrap_or_else(|| OsString::from(*default));
-                entries.push((*name, resolved));
-            }
-        }
-        Self { entries }
-    }
-
     pub(crate) fn entries(&self) -> &[(&'static str, OsString)] {
         &self.entries
     }
 }
 
-/// Request options for a standalone Codex subscription-usage read.
+/// Request options for an isolated Codex subscription-usage probe.
 #[derive(Debug, Clone)]
 pub struct CodexSubscriptionUsageRequest {
     /// Optional selected ChatGPT workspace/account ID.
@@ -91,29 +154,64 @@ pub struct CodexSubscriptionUsageRequest {
     pub timeout: Duration,
     /// Trusted proxy CA environment passed to the isolated Codex child.
     pub proxy_ca_env: ProxyCaEnv,
-    /// Optional clock override for deterministic timestamp mapping in tests.
-    pub now: Option<DateTime<Utc>>,
 }
 
-impl Default for CodexSubscriptionUsageRequest {
-    fn default() -> Self {
-        Self {
-            account_id: None,
-            exclude_reset_credit_details: false,
-            timeout: Duration::from_millis(SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS),
-            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
-            now: None,
-        }
+/// Request options for an isolated Antigravity subscription-usage probe.
+#[derive(Debug, Clone)]
+pub struct AntigravitySubscriptionUsageRequest {
+    /// Wall-clock deadline for spawning and completing `agy usage --json`.
+    pub timeout: Duration,
+    /// Trusted proxy CA environment passed to the isolated `agy` child.
+    pub proxy_ca_env: ProxyCaEnv,
+}
+
+/// Request options for an isolated Claude Code subscription-usage probe.
+#[derive(Debug, Clone)]
+pub struct ClaudeSubscriptionUsageRequest {
+    /// Wall-clock deadline for spawning and completing `claude -p /usage`.
+    pub timeout: Duration,
+    /// Trusted proxy CA environment passed to the isolated `claude` child.
+    pub proxy_ca_env: ProxyCaEnv,
+}
+
+/// Trigger an isolated, bounded Antigravity `agy usage --json` invocation so
+/// the host MITM proxy observes the upstream Cloud Code responses.
+pub async fn collect_antigravity(
+    request: &AntigravitySubscriptionUsageRequest,
+    cancel: CancellationToken,
+) -> bool {
+    let timeout_ms = u64::try_from(request.timeout.as_millis()).unwrap_or(u64::MAX);
+    if !is_valid_timeout_ms(timeout_ms) {
+        return false;
     }
+
+    antigravity::trigger(request, cancel).await
 }
 
-/// Run an isolated, bounded Codex subscription-usage probe in-process.
+/// Trigger an isolated, bounded Claude Code `claude -p /usage` invocation so
+/// the host MITM proxy observes `GET https://api.anthropic.com/api/oauth/usage`.
+pub async fn collect_claude(
+    request: &ClaudeSubscriptionUsageRequest,
+    cancel: CancellationToken,
+) -> bool {
+    let timeout_ms = u64::try_from(request.timeout.as_millis()).unwrap_or(u64::MAX);
+    if !is_valid_timeout_ms(timeout_ms) {
+        return false;
+    }
+
+    claude::trigger(request, None, cancel).await
+}
+
+/// Trigger an isolated, bounded Codex `account/rateLimits/read` in-process so
+/// the host MITM proxy observes the upstream response.
 ///
-/// Always returns a bounded [`SubscriptionUsageResult`] without raw CLI output.
+/// Returns `true` when the app-server returned a well-formed JSON-RPC result,
+/// or `false` on invalid inputs, setup/spawn error, timeout, cancellation,
+/// protocol error, or RPC error.
 pub async fn collect_codex(
     request: &CodexSubscriptionUsageRequest,
     cancel: CancellationToken,
-) -> SubscriptionUsageResult {
+) -> bool {
     let timeout_ms = u64::try_from(request.timeout.as_millis()).unwrap_or(u64::MAX);
     if !is_valid_timeout_ms(timeout_ms)
         || request
@@ -121,14 +219,10 @@ pub async fn collect_codex(
             .as_deref()
             .is_some_and(|account_id| !is_valid_account_id(account_id))
     {
-        return SubscriptionUsageResult::error(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageFailureCode::InvalidRequest,
-            None,
-        );
+        return false;
     }
 
-    codex::collect(request, cancel).await
+    codex::trigger(request, None, cancel).await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -155,7 +249,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<ParsedCliI
         let flag = arg.to_str().ok_or(())?;
         match flag {
             SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID => {
-                if account_id.is_some() {
+                if provider != SubscriptionUsageProvider::Codex || account_id.is_some() {
                     return Err(());
                 }
                 let raw = iter.next().ok_or(())?;
@@ -166,7 +260,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<ParsedCliI
                 account_id = Some(value.to_string());
             }
             SUBSCRIPTION_USAGE_FLAG_EXCLUDE_RESET_CREDIT_DETAILS => {
-                if exclude_reset_credit_details {
+                if provider != SubscriptionUsageProvider::Codex || exclude_reset_credit_details {
                     return Err(());
                 }
                 exclude_reset_credit_details = true;
@@ -196,8 +290,8 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<ParsedCliI
 
 /// CLI entrypoint for `guest-agent subscription-usage <provider> [OPTIONS]`.
 ///
-/// Dispatched before ordinary Guest Agent initialization. Never echoes raw
-/// arguments or raw CLI output.
+/// Dispatched before ordinary Guest Agent initialization. Emits nothing on
+/// stdout and never echoes raw arguments or raw CLI output.
 pub fn run_from_args(args: impl IntoIterator<Item = OsString>) -> i32 {
     let parsed = match parse_cli_args(args) {
         Ok(parsed) => parsed,
@@ -207,21 +301,14 @@ pub fn run_from_args(args: impl IntoIterator<Item = OsString>) -> i32 {
         }
     };
 
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-    {
-        Ok(runtime) => runtime,
-        Err(_) => {
-            return emit_result(&SubscriptionUsageResult::error(
-                parsed.provider,
-                SubscriptionUsageFailureCode::SetupFailed,
-                None,
-            ));
-        }
+    else {
+        return SUBSCRIPTION_USAGE_EXIT_FAILED;
     };
 
-    let result = runtime.block_on(async move {
+    let outcome = runtime.block_on(async move {
         let cancel = CancellationToken::new();
         install_signal_cancellation(cancel.clone());
 
@@ -232,14 +319,31 @@ pub fn run_from_args(args: impl IntoIterator<Item = OsString>) -> i32 {
                     exclude_reset_credit_details: parsed.exclude_reset_credit_details,
                     timeout: Duration::from_millis(parsed.timeout_ms),
                     proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
-                    now: None,
                 };
                 collect_codex(&request, cancel).await
+            }
+            SubscriptionUsageProvider::Antigravity => {
+                let request = AntigravitySubscriptionUsageRequest {
+                    timeout: Duration::from_millis(parsed.timeout_ms),
+                    proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+                };
+                collect_antigravity(&request, cancel).await
+            }
+            SubscriptionUsageProvider::Claude => {
+                let request = ClaudeSubscriptionUsageRequest {
+                    timeout: Duration::from_millis(parsed.timeout_ms),
+                    proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+                };
+                collect_claude(&request, cancel).await
             }
         }
     });
 
-    emit_result(&result)
+    if outcome {
+        SUBSCRIPTION_USAGE_EXIT_SUCCESS
+    } else {
+        SUBSCRIPTION_USAGE_EXIT_FAILED
+    }
 }
 
 fn install_signal_cancellation(cancel: CancellationToken) {
@@ -271,46 +375,6 @@ fn install_signal_cancellation(cancel: CancellationToken) {
     {
         let _ = cancel;
     }
-}
-
-fn emit_result(result: &SubscriptionUsageResult) -> i32 {
-    let Some((encoded, exit_code)) =
-        encode_bounded_result(result, SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES)
-    else {
-        return SUBSCRIPTION_USAGE_EXIT_FAILED;
-    };
-
-    let mut stdout = io::stdout().lock();
-    if stdout.write_all(&encoded).is_err() || stdout.flush().is_err() {
-        return SUBSCRIPTION_USAGE_EXIT_FAILED;
-    }
-
-    exit_code
-}
-
-fn encode_bounded_result(
-    result: &SubscriptionUsageResult,
-    max_output_bytes: usize,
-) -> Option<(Vec<u8>, i32)> {
-    let (mut encoded, emitted_status) = match serde_json::to_vec(result) {
-        Ok(bytes) if bytes.len().saturating_add(1) <= max_output_bytes => (bytes, result.status),
-        _ => {
-            let fallback = SubscriptionUsageResult::error(
-                result.provider,
-                SubscriptionUsageFailureCode::OutputLimitExceeded,
-                None,
-            );
-            let bytes = serde_json::to_vec(&fallback).ok()?;
-            (bytes, SubscriptionUsageStatus::Error)
-        }
-    };
-    encoded.push(b'\n');
-
-    let exit_code = match emitted_status {
-        SubscriptionUsageStatus::Ok => SUBSCRIPTION_USAGE_EXIT_SUCCESS,
-        SubscriptionUsageStatus::Error => SUBSCRIPTION_USAGE_EXIT_FAILED,
-    };
-    Some((encoded, exit_code))
 }
 
 /// Helper for tests converting string slices into `OsString` arguments.
@@ -351,6 +415,51 @@ mod tests {
     }
 
     #[test]
+    fn parses_valid_antigravity_cli_arguments_and_rejects_codex_only_flags() {
+        let minimal = parse_cli_args(os_args(&["antigravity"])).unwrap();
+        assert_eq!(
+            minimal,
+            ParsedCliInvocation {
+                provider: SubscriptionUsageProvider::Antigravity,
+                account_id: None,
+                exclude_reset_credit_details: false,
+                timeout_ms: SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS,
+            }
+        );
+
+        let timed = parse_cli_args(os_args(&["antigravity", "--timeout-ms", "2000"])).unwrap();
+        assert_eq!(timed.provider, SubscriptionUsageProvider::Antigravity);
+        assert_eq!(timed.timeout_ms, 2_000);
+
+        assert!(parse_cli_args(os_args(&["antigravity", "--account-id", "acct_123"])).is_err());
+        assert!(
+            parse_cli_args(os_args(&["antigravity", "--exclude-reset-credit-details"])).is_err()
+        );
+    }
+
+    #[test]
+    fn parses_valid_claude_cli_arguments_and_rejects_codex_only_flags() {
+        let minimal = parse_cli_args(os_args(&["claude"])).unwrap();
+        assert_eq!(
+            minimal,
+            ParsedCliInvocation {
+                provider: SubscriptionUsageProvider::Claude,
+                account_id: None,
+                exclude_reset_credit_details: false,
+                timeout_ms: SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS,
+            }
+        );
+
+        let timed = parse_cli_args(os_args(&["claude", "--timeout-ms", "2000"])).unwrap();
+        assert_eq!(timed.provider, SubscriptionUsageProvider::Claude);
+        assert_eq!(timed.timeout_ms, 2_000);
+
+        assert!(parse_cli_args(os_args(&["claude", "--account-id", "acct_123"])).is_err());
+        assert!(parse_cli_args(os_args(&["claude", "--exclude-reset-credit-details"])).is_err());
+        assert!(parse_cli_args(os_args(&["claude", "--timeout-ms", "10"])).is_err());
+    }
+
+    #[test]
     fn rejects_invalid_or_duplicate_cli_arguments() {
         assert!(parse_cli_args(os_args(&[])).is_err());
         assert!(parse_cli_args(os_args(&["unknown"])).is_err());
@@ -378,36 +487,5 @@ mod tests {
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "500"])).is_err());
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "999999"])).is_err());
         assert!(parse_cli_args(os_args(&["codex", "--timeout-ms", "abc"])).is_err());
-    }
-
-    #[test]
-    fn encode_bounded_result_enforces_newline_inclusive_cap_and_error_exit_code() {
-        let ok = SubscriptionUsageResult::ok(
-            SubscriptionUsageProvider::Codex,
-            guest_contracts::subscription_usage::SubscriptionUsageSnapshot {
-                plan_type: Some("pro".to_string()),
-                usage: None,
-                credits: None,
-                reset_credits: None,
-            },
-        );
-        let serialized_len = serde_json::to_vec(&ok).unwrap().len();
-
-        // Exact cap including trailing newline succeeds with exit 0.
-        let (exact_bytes, exact_code) = encode_bounded_result(&ok, serialized_len + 1).unwrap();
-        assert_eq!(exact_code, SUBSCRIPTION_USAGE_EXIT_SUCCESS);
-        assert_eq!(exact_bytes.len(), serialized_len + 1);
-        assert!(exact_bytes.ends_with(b"\n"));
-
-        // One byte smaller triggers bounded fallback error AND exit 1 (never exit 0).
-        let (fallback_bytes, fallback_code) = encode_bounded_result(&ok, serialized_len).unwrap();
-        assert_eq!(fallback_code, SUBSCRIPTION_USAGE_EXIT_FAILED);
-        assert!(fallback_bytes.ends_with(b"\n"));
-        let decoded: SubscriptionUsageResult = serde_json::from_slice(&fallback_bytes).unwrap();
-        assert_eq!(decoded.status, SubscriptionUsageStatus::Error);
-        assert_eq!(
-            decoded.failure.map(|f| f.code),
-            Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
-        );
     }
 }

@@ -4,6 +4,7 @@ export type ModelSourceIdentity =
       readonly kind: "member";
       readonly accountId: string;
       readonly externalAccountId: string | null;
+      readonly subscriptionUsageDue?: boolean;
     };
 export type ModelSourceCredential =
   ModelSecretReference | ManagedModelKeyReference;

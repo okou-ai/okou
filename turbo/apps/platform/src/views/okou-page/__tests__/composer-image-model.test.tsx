@@ -105,7 +105,8 @@ test("The composer lists available image models by vendor priority", async () =>
   });
   click(picker);
   const options = await screen.findAllByRole("option");
-  expect(options).toHaveLength(expectedOptions.length);
+  expect(options).toHaveLength(expectedOptions.length + 1);
+  expect(options.at(-1)).toHaveAccessibleName("Off");
   for (const [index, [name, vendor]] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
     expect(

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.17](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.16...runner-provider-v0.28.17) (2026-12-16)
+
+## [0.28.16](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.15...runner-provider-v0.28.16) (2026-12-15)
+
+## [0.28.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.14...runner-provider-v0.28.15) (2026-12-15)
+
+## [0.28.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.13...runner-provider-v0.28.14) (2026-12-15)
+
 ## [0.28.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.12...runner-provider-v0.28.13) (2026-12-15)
 
 ## [0.28.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.11...runner-provider-v0.28.12) (2026-12-15)

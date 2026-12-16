@@ -1225,6 +1225,57 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class HistoryBaselineTest : HistoryCacheTestFixture() {
+    @Test
+    fun warmingReadsOnlyScopeMetadataInBoundedBatchesAndKeepsCandidateOrder() = runTest {
+        val driver = HistoryDriver()
+        val store = cache(driver)
+        store
+            .open(identity.copy(workspaceId = "other")) { true }
+            .use { lease ->
+                lease.saveHistory(history("other-only", 1..1), 1234)
+            }
+        val histories =
+            (101 downTo 1).map { history("thread-$it", it..it) }.associateBy { it.threadId }
+        val ids = histories.keys.toList()
+        store
+            .open(identity) { true }
+            .use { lease ->
+                lease.appendWarmedHistories(
+                    lease.historyBaselines(ids),
+                    histories.mapValues { it.value.rows },
+                    1234,
+                ) {
+                    null
+                }
+
+                suspend fun checkRead(candidates: List<String>, queries: Int) {
+                    driver.resetCounts()
+                    val baselines = lease.historyBaselines(candidates)
+                    assertEquals(queries, driver.scopeQueries.get())
+                    assertEquals(ReadWork(0, 0), driver.reads())
+                    assertEquals(candidates, baselines.keys.toList())
+                    assertEquals(
+                        candidates.map { histories[it]?.cursor },
+                        baselines.values.map { it.cursor },
+                    )
+                }
+
+                checkRead(ids.take(1), 1)
+                checkRead(ids, 1)
+                checkRead(listOf("other-only") + ids.take(99) + "missing", 1)
+                checkRead(ids.take(100) + List(898) { "missing-$it" } + ids.last(), 2)
+            }
+        store
+            .open(identity.copy(authorizationScope = "changed")) { true }
+            .use { lease ->
+                assertTrue(lease.historyBaselines(ids).values.all { it.cursor == null })
+            }
+    }
+}
+
 internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture() {
     protected fun cache(driver: SQLiteDriver, root: File = temporary.newFolder()): ChatCacheStore =
         ChatCacheStore(root, Dispatchers.IO) { file ->
@@ -1262,6 +1313,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         val insertFailure = AtomicReference<Exception?>()
 
         fun resetCounts() {
+            scopeQueries.set(0)
             queries.set(0)
             rows.set(0)
         }

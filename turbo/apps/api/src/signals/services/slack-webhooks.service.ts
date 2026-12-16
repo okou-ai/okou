@@ -20,7 +20,7 @@ import {
 } from "../../lib/slack-request-verification";
 import {
   buildAppHomeView,
-  buildErrorMessage,
+  buildNotConnectedErrorMessage,
   buildHelpMessage,
   buildLoginMessage,
   buildLoginPromptMessage,
@@ -60,7 +60,7 @@ import {
   findSlackChatThreadRoute$,
   slackSessionThreadTs,
 } from "./slack-chat-ingress.service";
-import { publishSlackAdminSignal$ } from "./slack-connect.service";
+import { publishOrgAdminSignal$ } from "./integration-oauth-callback";
 import {
   slackLinkSharedEventSchema,
   unfurlSlackArtifactLinks$,
@@ -191,7 +191,6 @@ interface SlackAgentRouteArgs {
   readonly slackUserId: string;
   readonly messageTs: string;
   readonly threadTs?: string;
-  readonly eventId: string;
   readonly isRetry: boolean;
 }
 
@@ -216,8 +215,8 @@ function emptyResponse(): Response {
   return new Response("", { status: 200 });
 }
 
-function textResponse(text: string): Response {
-  return new Response(text, { status: 200 });
+function okResponse(): Response {
+  return new Response("OK", { status: 200 });
 }
 
 function ephemeral(blocks: unknown[]): Response {
@@ -372,7 +371,6 @@ const decryptSlackBotToken$ = command(
       readonly installation: SlackInstallation;
       readonly userId?: string;
     },
-    signal?: AbortSignal,
   ): Promise<string> => {
     const context: FeatureSwitchContext = !args.installation.orgId
       ? {}
@@ -381,7 +379,6 @@ const decryptSlackBotToken$ = command(
             loadUserFeatureSwitchContext$,
             args.installation.orgId,
             args.userId,
-            signal,
           )
         : { orgId: args.installation.orgId };
     return await decryptPersistentSecretValue(
@@ -410,7 +407,6 @@ const postSlackConnectionNotice$ = command(
       channelType: args.channelType,
       slackUserId: args.slackUserId,
       threadTs,
-      text: "Please connect your account first",
       blocks: buildLoginPromptMessage(connectUrl),
     });
   },
@@ -638,26 +634,21 @@ const resolveSlackAgentRouteAdmission$ = command(
 );
 
 const cleanupWorkspaceInstallation$ = command(
-  async (
-    { set },
-    workspaceId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ set }, workspaceId: string, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const installation = await findSlackInstallation(db, workspaceId);
     signal.throwIfAborted();
     if (!installation) {
-      return false;
+      return;
     }
     await set(removeSlackWorkspaceInstallation$, workspaceId, signal);
     if (installation.orgId) {
       await set(
-        publishSlackAdminSignal$,
+        publishOrgAdminSignal$,
         { orgId: installation.orgId, topic: "slack:changed" },
         signal,
       );
     }
-    return true;
   },
 );
 
@@ -774,7 +765,7 @@ export const handleSlackCommands$ = command(
 
     if (subCommand === "disconnect") {
       if (!connection) {
-        return ephemeral(buildErrorMessage("You are not connected."));
+        return ephemeral(buildNotConnectedErrorMessage());
       }
       await deleteSlackConnection(db, connection.id);
       signal.throwIfAborted();
@@ -807,12 +798,11 @@ async function postSlackUserNotice(args: {
   readonly channelType: SlackChannelType;
   readonly slackUserId: string;
   readonly threadTs: string;
-  readonly ephemeralThreadTs?: string;
-  readonly text: string;
   readonly blocks?: SlackAnyBlock[];
 }): Promise<void> {
+  const text = "Please connect your account first";
   if (args.channelType === "dm") {
-    await args.client.postMessage(args.channelId, args.text, {
+    await args.client.postMessage(args.channelId, text, {
       threadTs: args.threadTs,
       blocks: args.blocks,
     });
@@ -822,8 +812,7 @@ async function postSlackUserNotice(args: {
   const result = await args.client.postEphemeral({
     channel: args.channelId,
     user: args.slackUserId,
-    threadTs: args.ephemeralThreadTs,
-    text: args.text,
+    text,
     blocks: args.blocks,
   });
   if (result.kind === "slack_error") {
@@ -1001,7 +990,7 @@ const handleSlackSessionStoppedEvent$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return textResponse("OK");
+    return okResponse();
   },
 );
 
@@ -1060,7 +1049,7 @@ const scheduleSlackLinkUnfurl$ = command(
         ),
       );
     }
-    return textResponse("OK");
+    return okResponse();
   },
 );
 
@@ -1108,23 +1097,6 @@ const processSlackArtifactSharingAction$ = command(
     await set(deliverChannelSharingInvitations$, result.invitations, signal);
   },
 );
-
-const scheduleCanonicalSlackIngress$ = command(({ set }, ingressId: string) => {
-  // Admission is durable and already acknowledged to Slack. Keep the
-  // processor alive if the request signal is cancelled afterward.
-  const backgroundSignal = new AbortController().signal;
-  waitUntil(
-    tapError(
-      set(processCanonicalSlackIngress$, { ingressId }, backgroundSignal),
-      (error) => {
-        L.error("Canonical Slack ingress background processing failed", {
-          ingressId,
-          error,
-        });
-      },
-    ),
-  );
-});
 
 export const handleSlackEvents$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<Response> => {
@@ -1187,7 +1159,6 @@ export const handleSlackEvents$ = command(
             slackUserId: agentEvent.user,
             messageTs: agentEvent.ts,
             ...(agentEvent.thread_ts ? { threadTs: agentEvent.thread_ts } : {}),
-            eventId: payload.event_id,
             isRetry: Boolean(retryNum),
           },
           signal,
@@ -1226,22 +1197,41 @@ export const handleSlackEvents$ = command(
             status: ingress.status,
           });
           if (ingress.status !== "processed") {
-            set(scheduleCanonicalSlackIngress$, ingress.id);
+            // Admission is durable and already acknowledged to Slack. Keep the
+            // processor alive if the request signal is cancelled afterward.
+            waitUntil(
+              tapError(
+                set(
+                  processCanonicalSlackIngress$,
+                  { ingressId: ingress.id },
+                  new AbortController().signal,
+                ),
+                (error) => {
+                  L.error(
+                    "Canonical Slack ingress background processing failed",
+                    {
+                      ingressId: ingress.id,
+                      error,
+                    },
+                  );
+                },
+              ),
+            );
           }
-          return textResponse("OK");
+          return okResponse();
         }
 
-        return textResponse("OK");
+        return okResponse();
       }
 
       if (retryNum) {
-        return textResponse("OK");
+        return okResponse();
       }
       set(handleEventCallback$, payload, signal);
-      return textResponse("OK");
+      return okResponse();
     }
 
-    return textResponse("OK");
+    return okResponse();
   },
 );
 

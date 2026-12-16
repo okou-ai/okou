@@ -39,24 +39,11 @@ export function resolveStripeSubscriptionSnapshot(
     UpsertOrgPlanEntitlementArgs,
     "orgId" | "stripeSubscriptionId" | "sourceMetadata"
   >,
-  existingOrgId: string | null = null,
 ): ResolvedStripeSubscriptionSnapshot {
   const sourceMetadata = stripAttributionMetadata(args.sourceMetadata ?? {});
-  const stripeSubscriptionId = args.stripeSubscriptionId ?? null;
-  if (!stripeSubscriptionId) {
-    return { stripeSubscriptionId: null, sourceMetadata };
-  }
-
-  if (!existingOrgId || existingOrgId === args.orgId) {
-    return { stripeSubscriptionId, sourceMetadata };
-  }
-
   return {
-    stripeSubscriptionId: null,
-    sourceMetadata: {
-      ...sourceMetadata,
-      stripeSubscriptionSnapshotSkipped: "duplicate_stripe_subscription_id",
-    },
+    stripeSubscriptionId: args.stripeSubscriptionId ?? null,
+    sourceMetadata,
   };
 }
 
@@ -74,6 +61,8 @@ export function orgPlanEntitlementValues(
     orgId: args.orgId,
     planKey: args.tier,
     planRank: limits.planRank,
+    computerLimit: limits.computerLimit,
+    reverificationAllowed: limits.reverificationAllowed,
     source: args.source,
     status: args.status ?? "active",
     baseConcurrencyLimit: limits.baseConcurrencyLimit,
@@ -170,7 +159,7 @@ export function usagePackSubscriptionEntitlementValues(args: {
 const DEFAULT_ENTITLEMENT_VALUE_COLUMNS = sql`
   plan_key, plan_rank, source, status, base_concurrency_limit,
   can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
-  restricted_built_in_models, workflow_webhook_trigger_allowed,
+  restricted_built_in_models, workflow_webhook_trigger_allowed, computer_limit, reverification_allowed,
   audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
   stripe_subscription_id, stripe_price_id, current_period_start,
   current_period_end, cancel_at, expires_at, source_metadata, updated_at
@@ -188,6 +177,7 @@ function defaultOrgPlanEntitlementValueRows(orgId: string): SQL[] {
       ${values.showUsagePack}::boolean, ${values.autoRechargeAllowed}::boolean,
       ${values.restrictedBuiltInModels}::boolean,
       ${values.workflowWebhookTriggerAllowed}::boolean,
+      ${values.computerLimit}::integer, ${values.reverificationAllowed}::boolean,
       ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
       ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
       ${values.stripePriceId},

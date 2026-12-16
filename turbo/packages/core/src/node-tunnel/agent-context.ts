@@ -3,3 +3,9 @@ import { contextSnapshotSchema } from "@okouai/api-contracts/validators/run-diag
 
 export { contextSnapshotSchema };
 export type ContextSnapshot = Infer<typeof contextSnapshotSchema>;
+
+// An opt-in byte keeps the original strict diagnostics frames for older viewers.
+export const LIVE_PROGRESS_REQUEST = 0x53;
+
+// A separate opt-in keeps strict diagnostics and popover-only viewers unchanged.
+export const RUN_ACTIVITY_REQUEST = 0x54;

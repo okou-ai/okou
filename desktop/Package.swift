@@ -13,9 +13,13 @@ let package = Package(
       name: "OkouCore",
       dependencies: [.product(name: "Sentry", package: "sentry-cocoa")],
       path: "Okou/Core"),
+    .target(
+      name: "ScreenClipboard",
+      path: "ScreenHelper",
+      exclude: ["Capture.swift", "Input.swift"]),
     .testTarget(
       name: "OkouCoreTests",
-      dependencies: ["OkouCore", .product(name: "Sentry", package: "sentry-cocoa")]),
+      dependencies: ["OkouCore", "ScreenClipboard", .product(name: "Sentry", package: "sentry-cocoa")]),
   ],
   swiftLanguageModes: [.v6]
 )

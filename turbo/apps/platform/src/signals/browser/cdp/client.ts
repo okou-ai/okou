@@ -43,7 +43,6 @@ interface Pending {
   settled: boolean;
   late?: (result: unknown) => void | Promise<void>;
 }
-export type SocketFactory = (url: string) => WebSocket;
 export interface CdpClient {
   readonly signal: AbortSignal;
   readonly opened: Promise<void>;
@@ -73,8 +72,6 @@ export interface CdpClient {
     params: Params<M>,
     sessionId?: string,
   ): void;
-  on(listener: (event: CdpEvent) => void): () => void;
-  onClose(listener: (error: CdpFault) => void): () => void;
   onEvent(listener: (event: CdpEvent) => void): () => void;
   onDisconnected(listener: (error: CdpFault) => void): () => void;
   close(fault?: CdpFault): void;
@@ -621,19 +618,13 @@ function observeDeadlines(
 export function createCdpClient(
   url: string,
   options: {
-    readonly factory?: SocketFactory;
     readonly role?: ConnectionRole;
   },
   signal: AbortSignal,
 ): CdpClient {
   signal.throwIfAborted();
-  const factory =
-    options.factory ??
-    ((endpoint: string) => {
-      return new WebSocket(endpoint);
-    });
   const connection: Connection = {
-    socket: factory(url),
+    socket: new WebSocket(url),
     opening: createDeferredPromise<void>({ rejection: "owner" }, signal),
     pending: new Map(),
     listeners: new Set(),
@@ -643,13 +634,13 @@ export function createCdpClient(
   };
   const wire = createWire(connection);
   const requests = createRequests(connection, wire, signal);
-  const on = (listener: (event: CdpEvent) => void) => {
+  const onEvent = (listener: (event: CdpEvent) => void) => {
     connection.listeners.add(listener);
     return () => {
       return connection.listeners.delete(listener);
     };
   };
-  const onClose = (listener: (fault: CdpFault) => void) => {
+  const onDisconnected = (listener: (fault: CdpFault) => void) => {
     connection.closeListeners.add(listener);
     return () => {
       return connection.closeListeners.delete(listener);
@@ -664,10 +655,8 @@ export function createCdpClient(
     signal,
     opened: connection.opening.promise,
     ...requests,
-    on,
-    onClose,
-    onEvent: on,
-    onDisconnected: onClose,
+    onEvent,
+    onDisconnected,
     close: wire.close,
   };
 }

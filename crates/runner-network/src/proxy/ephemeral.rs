@@ -35,6 +35,8 @@ pub struct EphemeralEgressRule {
     pub inject_headers: BTreeMap<String, Zeroizing<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub strip_headers: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub capture_response_body: bool,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -60,6 +62,7 @@ struct RegisterParams<'a> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct EgressPolicy<'a> {
     rules: &'a [EphemeralEgressRule],
 }
@@ -89,6 +92,10 @@ pub struct EphemeralEgressObservation {
     pub status: Option<u16>,
     #[serde(default)]
     pub retry_after_seconds: Option<u32>,
+    #[serde(default)]
+    pub response_body: Option<String>,
+    #[serde(default)]
+    pub response_body_truncated: Option<bool>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

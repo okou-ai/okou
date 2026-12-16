@@ -1,12 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.artifacts.ArtifactSavedFeedback
-import ai.okou.android.artifacts.AudioArtifactPreview
+import ai.okou.android.artifacts.ArtifactTextPreviewBody
+import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
@@ -18,34 +21,32 @@ import ai.okou.android.artifacts.PreviewAspectRatio
 import ai.okou.android.artifacts.PreviewLoading
 import ai.okou.android.artifacts.PreviewStatus
 import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.ViewerPagingFocus
+import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.openMailLink
+import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,12 +58,7 @@ import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class LocalFilePreviewKind {
@@ -176,9 +172,13 @@ internal fun ChatDraftPreviewViewer(
         }
     val startIndex = (visit.target as? ChatDraftPreviewTarget.Images)?.start ?: 0
     val scopeTitle =
-        if (visit.target is ChatDraftPreviewTarget.Images) {
-            stringResource(R.string.artifact_scope_unsent_images)
-        } else null
+        stringResource(
+            if (visit.target is ChatDraftPreviewTarget.Images) {
+                R.string.artifact_scope_unsent_images
+            } else {
+                R.string.chat_attachments
+            },
+        )
     LocalFileViewer(
         items = items,
         startIndex = startIndex,
@@ -236,70 +236,54 @@ internal fun LocalFileViewer(
     val activeUnavailable = selectedFile is LocalFileState.Unavailable
 
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val currentItems by rememberUpdatedState(items)
     val currentSelectedKey by rememberUpdatedState(selectedItem.accessKey)
+    val currentActiveReadyFile by rememberUpdatedState(activeReadyFile)
     val currentCanAccess by rememberUpdatedState(canAccess)
     fun targetFileFor(key: String): File? =
-        currentItems
-            .firstOrNull { it.accessKey == key }
-            ?.let { (it.file as? LocalFileState.Ready)?.file }
+        if (key == currentSelectedKey) currentActiveReadyFile
+        else
+            currentItems
+                .firstOrNull { it.accessKey == key }
+                ?.let { (it.file as? LocalFileState.Ready)?.file }
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
     val expandedState = rememberImageViewerExpanded()
-    var writing by remember { mutableStateOf(false) }
-    var sharingKey by remember { mutableStateOf<String?>(null) }
-    var pickerKey by rememberLocalFileSaveTarget()
-    var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
-    val snackbar = remember(selectedItem.accessKey) { SnackbarHostState() }
-    ArtifactSavedFeedback(snackbar, result?.takeIf { it.first == selectedItem.accessKey }) {
-        if (result === it) result = null
-    }
-
-    val save =
-        rememberLauncherForActivityResult(StartActivityForResult()) { response ->
-            val key = pickerKey
-            pickerKey = null
-            val uri = response.data?.data
-            if (
-                key != null &&
-                    currentItems.any { it.accessKey == key } &&
-                    response.resultCode == Activity.RESULT_OK &&
-                    uri?.scheme == "content"
-            ) {
-                writing = true
-                scope.launch {
-                    try {
-                        val targetFile = targetFileFor(key)
-                        val outcome =
-                            when {
-                                !currentCanAccess(key) -> ArtifactSaveResult.Denied
-                                targetFile == null -> ArtifactSaveResult.Failed
-                                else ->
-                                    copyLocalFile(targetFile) {
-                                        context.contentResolver.openOutputStream(uri, "wt")
-                                    }
-                            }
-                        if (
-                            outcome != ArtifactSaveResult.Saved ||
-                                (key == currentSelectedKey && canExport(key))
-                        ) {
-                            result = key to outcome
+    val pickerTargetState = rememberLocalFileSaveTarget()
+    val export =
+        rememberLocalPreviewExport(
+            activeKey = selectedItem.accessKey,
+            pickerTarget = pickerTargetState,
+            feedbackKey = selectedItem.accessKey,
+            canStartExport = ::canExport,
+            acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
+            writeSave = { key, uri ->
+                val targetFile = targetFileFor(key)
+                when {
+                    !currentCanAccess(key) -> ArtifactSaveResult.Denied
+                    targetFile == null -> ArtifactSaveResult.Failed
+                    else ->
+                        copyLocalFileToOutput(targetFile) {
+                            context.contentResolver.openDocumentOutputStream(uri)
                         }
-                    } finally {
-                        writing = false
-                    }
                 }
-            }
-        }
+            },
+            shouldPublishSaveResult = { key, outcome ->
+                outcome != ArtifactSaveResult.Saved || (key == currentSelectedKey && canExport(key))
+            },
+            shouldReportShareFailure = { key -> key == currentSelectedKey },
+        )
 
     val wide = listPaneWidth != null
     val wideDetail = wide && !expandedState.value
+    var pdfPagingLocked by
+        remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
     ImageViewerGroup(
         pager = pager,
         wide = wide,
         back = onBack,
         activeUnavailable = activeUnavailable,
+        lockPaging = selectedItem.kind == LocalFilePreviewKind.Pdf && pdfPagingLocked,
         overlayStart = listPaneWidth ?: 0.dp,
         activeKey = selectedItem.accessKey,
         expandedState = expandedState,
@@ -310,73 +294,44 @@ internal fun LocalFileViewer(
                 wide = wide,
                 expanded = fullWindow,
                 onExpand = toggle,
-                saveEnabled = sharingKey == null && !writing && pickerKey == null,
+                saveEnabled = export.enabled,
                 onSave =
                     activeReadyFile?.let {
                         {
-                            val saveKey = selectedItem.accessKey
-                            if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canExport(saveKey)
-                            ) {
-                                pickerKey = saveKey
-                                result = null
-                                try {
-                                    save.launch(
-                                        Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                            .addCategory(Intent.CATEGORY_OPENABLE)
-                                            .setType(selectedMediaType)
-                                            .putExtra(Intent.EXTRA_TITLE, selectedSafeFilename),
-                                    )
-                                } catch (_: ActivityNotFoundException) {
-                                    pickerKey = null
-                                    result = saveKey to ArtifactSaveResult.Failed
-                                }
-                            }
+                            export.save(
+                                selectedItem.accessKey,
+                                selectedSafeFilename,
+                                selectedMediaType,
+                            )
                         }
                     },
                 onShare =
-                    activeReadyFile?.let { targetFile ->
+                    activeReadyFile?.let {
                         {
                             val shareKey = selectedItem.accessKey
-                            if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canExport(shareKey)
-                            ) {
-                                sharingKey = shareKey
-                                result = null
-                                scope.launch {
-                                    try {
-                                        val shared =
-                                            shareOriginalFile(
-                                                context,
-                                                selectedSafeFilename,
-                                                selectedMediaType,
-                                            ) { copy ->
-                                                if (!canExport(shareKey)) {
-                                                    ArtifactSaveResult.Denied
-                                                } else {
-                                                    val copied =
-                                                        copyLocalFile(targetFile) {
-                                                            copy.outputStream()
-                                                        }
-                                                    if (canExport(shareKey)) copied
-                                                    else ArtifactSaveResult.Denied
+                            export.share(shareKey) {
+                                shareOriginalFile(
+                                    context,
+                                    selectedSafeFilename,
+                                    selectedMediaType,
+                                ) { copy ->
+                                    val targetFile = targetFileFor(shareKey)
+                                    when {
+                                        !currentCanAccess(shareKey) -> ArtifactSaveResult.Denied
+                                        targetFile == null -> ArtifactSaveResult.Failed
+                                        else -> {
+                                            val copied =
+                                                copyLocalFileToOutput(targetFile) {
+                                                    copy.outputStream()
                                                 }
+                                            when {
+                                                !currentCanAccess(shareKey) ->
+                                                    ArtifactSaveResult.Denied
+                                                targetFileFor(shareKey) == null ->
+                                                    ArtifactSaveResult.Failed
+                                                else -> copied
                                             }
-                                        if (shared != ArtifactSaveResult.Saved) {
-                                            result = shareKey to shared
                                         }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        result = shareKey to ArtifactSaveResult.Failed
-                                    } finally {
-                                        sharingKey = null
                                     }
                                 }
                             }
@@ -396,55 +351,54 @@ internal fun LocalFileViewer(
             remember(item.contentType, item.filename) {
                 normalizeExportMediaType(item.contentType, item.filename)
             }
-        val pageSaveResult = result?.second?.takeIf { result?.first == item.accessKey }
-        val pageSnackbar = snackbar.takeIf { index == selectedIndex }
-        val pageSharing = sharingKey == item.accessKey && index == selectedIndex
+        val pageSaveResult = export.saveResultFor(item.accessKey)
+        val pageSnackbar = export.snackbar.takeIf { index == selectedIndex }
+        val pageSharing = export.isSharing(item.accessKey) && index == selectedIndex
+        val pageSource = ViewerMediaSource.Local(pageFile)
+        val pageChrome =
+            ViewerPageChrome(
+                saveResult = pageSaveResult,
+                sharing = pageSharing,
+                shareSnackbar = pageSnackbar,
+            )
+        val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
         key(item.accessKey, item.kind) {
             when (item.kind) {
                 LocalFilePreviewKind.Image ->
                     ImageViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename.takeIf { it.isNotBlank() },
                         zoom = zoom,
                         viewer = viewer,
                         modifier = pageModifier,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
                     )
                 LocalFilePreviewKind.Pdf ->
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename,
                         modifier = pageModifier,
                         active = index == selectedIndex,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
+                        onLockPagingChanged = { locked ->
+                            if (index == selectedIndex) pdfPagingLocked = locked
+                        },
                     )
                 LocalFilePreviewKind.Video ->
                     VideoViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename,
                         modifier = pageModifier,
                         active = index == selectedIndex,
                         paging = pager.isScrollInProgress,
                         autoPlay = false,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
                     )
                 LocalFilePreviewKind.Audio ->
                     LocalAudioPreviewPage(
@@ -452,6 +406,8 @@ internal fun LocalFileViewer(
                         mediaType = pageMediaType,
                         size = item.size,
                         file = pageFile,
+                        active = index == selectedIndex,
+                        paging = pager.isScrollInProgress,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
@@ -464,10 +420,12 @@ internal fun LocalFileViewer(
                         mediaType = pageMediaType,
                         size = item.size,
                         file = pageFile,
+                        active = index == selectedIndex,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
+                        onFeedback = export::reportFeedback,
                         modifier = pageModifier,
                     )
             }
@@ -495,18 +453,16 @@ private fun LocalAudioPreviewPage(
     mediaType: String,
     size: Long?,
     file: LocalFileState,
+    active: Boolean,
+    paging: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     modifier: Modifier,
 ) {
-    val opened = rememberArtifactMediaOpened()
-    val position = rememberArtifactMediaPosition()
-    var playbackFailed by remember(file) { mutableStateOf(false) }
-    val readyFile = (file as? LocalFileState.Ready)?.file
     val loading = file is LocalFileState.Loading
-    val showUnavailable = file is LocalFileState.Unavailable || playbackFailed
+    val ready = file is LocalFileState.Ready
     val showLoading = rememberPreparationSkeleton(loading)
     ArtifactReadingPreviewFrame(
         header =
@@ -521,25 +477,30 @@ private fun LocalAudioPreviewPage(
         shareSnackbar = shareSnackbar,
         modifier = modifier,
     ) {
-        Box(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) {
-            when {
-                loading ->
+        val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
+        when {
+            loading ->
+                Box(surface) {
                     if (showLoading) {
-                        PreviewLoading(Modifier.fillMaxWidth().height(AudioPreviewHeight))
+                        PreviewLoading(
+                            Modifier.fillMaxWidth().height(AudioPreviewHeight),
+                            announce = active && LocalDestinationInteractive.current,
+                        )
                     }
-                showUnavailable || readyFile == null ->
+                }
+            !ready ->
+                Box(surface) {
                     PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
-                else ->
-                    AudioArtifactPreview(
-                        content = null,
-                        active = true,
-                        playerOpened = opened,
-                        playbackPosition = position,
-                        failed = playbackFailed,
-                        onPlaybackFailure = { playbackFailed = true },
-                        localFile = readyFile,
-                    )
-            }
+                }
+            else ->
+                AudioMediaPreview(
+                    source = ViewerMediaSource.Local(file),
+                    active = active,
+                    paging = paging,
+                    problem = null,
+                    mediaState = null,
+                    modifier = surface,
+                )
         }
     }
 }
@@ -588,18 +549,76 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
 }
 
 @Composable
+private fun rememberLocalMarkdownActions(
+    active: Boolean,
+    onFeedback: (CopyFeedbackNotice) -> Unit,
+): ArtifactDocumentActions {
+    val context = LocalContext.current
+    val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
+    val latestFeedback by rememberUpdatedState(onFeedback)
+    fun reportError(@StringRes message: Int) {
+        latestFeedback(CopyFeedbackNotice(message, isError = true))
+    }
+    return remember(context) {
+        ArtifactDocumentActions(
+            media =
+                ChatArtifactActions(
+                    open = { _, _ ->
+                        if (latestInteractive) reportError(R.string.artifact_link_unavailable)
+                    },
+                    restoreKey = null,
+                    restored = {},
+                    canOpenInlineMedia = false,
+                ),
+            links =
+                ConversationLinkActions(
+                    open = { link, _ ->
+                        if (!latestInteractive) return@ConversationLinkActions
+                        when (link) {
+                            is ConversationLink.Web ->
+                                if (!openWebLink(context, link.url)) {
+                                    reportError(R.string.browser_unavailable)
+                                }
+                            is ConversationLink.Mail ->
+                                if (!openMailLink(context, link.uri)) {
+                                    reportError(R.string.mail_app_unavailable)
+                                }
+                            is ConversationLink.Chat,
+                            is ConversationLink.Workflow ->
+                                reportError(R.string.conversation_link_unavailable)
+                        }
+                    },
+                    restoreKey = null,
+                    restored = {},
+                ),
+            code =
+                ConversationCodeActions(
+                    open = null,
+                    returning = null,
+                    restored = {},
+                    feedback = { if (latestInteractive) latestFeedback(it) },
+                    mermaid = null,
+                ),
+        )
+    }
+}
+
+@Composable
 private fun LocalDocumentPreviewPage(
     filename: String,
     mediaType: String,
     size: Long?,
     file: LocalFileState,
+    active: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    onFeedback: (CopyFeedbackNotice) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val interactiveActive = active && LocalDestinationInteractive.current
     var loadState by
         remember(file) {
             mutableStateOf<LocalDocumentLoadState>(
@@ -637,6 +656,10 @@ private fun LocalDocumentPreviewPage(
         }
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalDocumentLoadState.Loading)
+    val markdownActions =
+        if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
+            rememberLocalMarkdownActions(active = active, onFeedback = onFeedback)
+        } else null
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
@@ -653,15 +676,13 @@ private fun LocalDocumentPreviewPage(
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when (val state = loadState) {
             is LocalDocumentLoadState.Ready ->
-                SelectionContainer(surface) {
-                    val style = MaterialTheme.typography.bodyLarge
-                    val markup = state.markdown
-                    if (markup != null) {
-                        markup.Content(style, actions = null)
-                    } else {
-                        Text(state.text, Modifier.fillMaxWidth(), style = style)
-                    }
-                }
+                ArtifactTextPreviewBody(
+                    text = state.text,
+                    markdown = state.markdown,
+                    interactiveActive = interactiveActive,
+                    documentActions = markdownActions,
+                    modifier = surface,
+                )
             LocalDocumentLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(R.string.artifact_preview_unavailable) }
             LocalDocumentLoadState.Unsupported ->
@@ -669,35 +690,12 @@ private fun LocalDocumentPreviewPage(
             LocalDocumentLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {
-                        PreviewLoading(Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio))
+                        PreviewLoading(
+                            Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
+                            announce = interactiveActive,
+                        )
                     }
                 }
         }
     }
 }
-
-private suspend fun copyLocalFile(
-    file: File,
-    destination: () -> OutputStream?,
-): ArtifactSaveResult =
-    withContext(Dispatchers.IO) {
-        try {
-            file.inputStream().use { source ->
-                val sink = destination() ?: return@withContext ArtifactSaveResult.Failed
-                sink.use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val bytes = source.read(buffer)
-                        if (bytes < 0) break
-                        output.write(buffer, 0, bytes)
-                    }
-                }
-            }
-            ArtifactSaveResult.Saved
-        } catch (_: IOException) {
-            ArtifactSaveResult.Failed
-        } catch (_: SecurityException) {
-            ArtifactSaveResult.Denied
-        }
-    }

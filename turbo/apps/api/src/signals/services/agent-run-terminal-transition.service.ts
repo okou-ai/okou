@@ -255,24 +255,6 @@ function cancellationTerminalRunsSql(mode: RunnerCancellationMode): SQL {
     WHERE status IN ('pending', 'running')`;
 }
 
-function cancellationHardUpgradeCondition(
-  args: Pick<
-    CancelRunArgs,
-    "preserveExistingCancellation" | "runnerCancellationMode"
-  >,
-) {
-  return and(
-    eq(activeAgentRuns.runId, cancellationLockedRows.runId),
-    eq(cancellationLockedRows.status, "cancelled"),
-    !args.preserveExistingCancellation && args.runnerCancellationMode === "hard"
-      ? or(
-          isNull(cancellationLockedRows.runnerCancellationMode),
-          notInArray(cancellationLockedRows.runnerCancellationMode, ["hard"]),
-        )
-      : sql`false`,
-  );
-}
-
 function terminalAccountCleanupCondition(
   terminalCte: string,
   barriers: readonly string[],
@@ -489,16 +471,28 @@ export const commitRunCancellation$ = command(
     const terminal = writeDb
       .$with("cancellation_terminal_runs", {})
       .as(cancellationTerminalRunsSql(args.runnerCancellationMode));
-    const hardUpgrade = writeDb
-      .$with("cancellation_hard_upgrade")
-      .as(
-        writeDb
-          .update(activeAgentRuns)
-          .set({ runnerCancellationMode: "hard" })
-          .from(locked)
-          .where(cancellationHardUpgradeCondition(args))
-          .returning({ runId: activeAgentRuns.runId }),
-      );
+    const hardUpgrade = writeDb.$with("cancellation_hard_upgrade").as(
+      writeDb
+        .update(activeAgentRuns)
+        .set({ runnerCancellationMode: "hard" })
+        .from(locked)
+        .where(
+          and(
+            eq(activeAgentRuns.runId, cancellationLockedRows.runId),
+            eq(cancellationLockedRows.status, "cancelled"),
+            !args.preserveExistingCancellation &&
+              args.runnerCancellationMode === "hard"
+              ? or(
+                  isNull(cancellationLockedRows.runnerCancellationMode),
+                  notInArray(cancellationLockedRows.runnerCancellationMode, [
+                    "hard",
+                  ]),
+                )
+              : sql`false`,
+          ),
+        )
+        .returning({ runId: activeAgentRuns.runId }),
+    );
     const { ctes, released } = set(buildTerminalCleanupCtes$, {
       prefix: "cancellation",
       completedAt,

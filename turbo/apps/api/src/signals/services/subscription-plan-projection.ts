@@ -65,6 +65,8 @@ const PROJECTION_INSERT_KEYS = [
   "autoRechargeAllowed",
   "restrictedBuiltInModels",
   "workflowWebhookTriggerAllowed",
+  "computerLimit",
+  "reverificationAllowed",
   "audioLifetimeLimit",
   "audioDailyRateLimit",
   "audioDailyDurationSeconds",

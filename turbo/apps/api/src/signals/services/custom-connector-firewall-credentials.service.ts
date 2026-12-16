@@ -78,6 +78,7 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
       [args.customConnectorId, memberConnectorId],
     ]);
     const definitionPlan = customConnectorRuntimeDefinitionReadPlan({
+      userId: args.userId,
       orgId: args.orgId,
       connectorIds: [args.customConnectorId],
     });

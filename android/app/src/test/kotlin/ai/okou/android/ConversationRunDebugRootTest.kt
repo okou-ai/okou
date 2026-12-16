@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,8 +40,11 @@ import org.robolectric.annotation.GraphicsMode
 class ConversationRunDebugApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val settings = SettingsApiFixture(transport)
+    internal val fixtureReady = CountDownLatch(1)
 
     override fun onCreate() {
+        // MainActivity can warm history and read switches before the test method runs.
+        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         chatService = transport.service
         recoveryService = transport.service
         super.onCreate()
@@ -61,15 +67,15 @@ class ConversationRunDebugRootTest {
     @After
     fun closeTransport() {
         val application = app
-        compose.activityRule.scenario.close()
-        application.transport.close()
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
     }
 
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun debugSwitchDisabledHidesRunDebugLink() {
         app.settings.enabledFeatureSwitches = emptyList()
-        openPersonalChat(expectedText = "Native history reply")
+        openPersonalChat(hasText("Native history reply"))
         waitForDebugState(expected = false)
 
         compose.onNodeWithContentDescription("Copy reply").assertIsDisplayed()
@@ -128,7 +134,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = "Second steered reply")
+        openPersonalChat(hasText("Second steered reply"))
         waitForDebugState(expected = true)
 
         val debugButtons =
@@ -194,7 +200,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = app.getString(R.string.history_cancelled))
+        openPersonalChat(hasText(app.getString(R.string.history_cancelled)))
         waitForDebugState(expected = true)
 
         val debugButtons =
@@ -244,7 +250,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = "Partial streamed reply")
+        openPersonalChat(hasText("Partial streamed reply"))
         waitForDebugState(expected = true)
 
         val debugButton =
@@ -276,7 +282,7 @@ class ConversationRunDebugRootTest {
     @Test
     fun browserUnavailableShowsConversationSnackbar() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
-        openPersonalChat(expectedText = "Native history reply")
+        openPersonalChat(hasText("Native history reply"))
         waitForDebugState(expected = true)
 
         val shadowApp = shadowOf(app)
@@ -296,7 +302,7 @@ class ConversationRunDebugRootTest {
     @Test
     fun shareSelectionHidesRunDebugLinkAndDisablingDebugInSettingsRemovesItImmediately() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
-        openPersonalChat(expectedText = "Native history reply")
+        openPersonalChat(hasText("Native history reply"))
         waitForDebugState(expected = true)
         compose.onNodeWithContentDescription("View run logs").assertIsDisplayed()
 
@@ -326,9 +332,7 @@ class ConversationRunDebugRootTest {
         }
         compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Native history reply"), 10_000)
+        openPersonalChat(hasText("Native history reply"))
         compose.onAllNodesWithContentDescription("View run logs").assertCountEquals(0)
     }
 
@@ -349,7 +353,7 @@ class ConversationRunDebugRootTest {
             )
         app.transport.setHistoryEvents(CHAT_PERSONAL, listOf(promptEvent))
 
-        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        openPersonalChat(hasText(app.getString(R.string.conversation_processing)))
         waitForDebugState(expected = true)
 
         val debugButtons =
@@ -434,7 +438,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        openPersonalChat(hasText(app.getString(R.string.conversation_processing)))
         waitForDebugState(expected = false)
 
         compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
@@ -476,7 +480,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = "Run silent tool")
+        openPersonalChat(hasText("Run silent tool"))
         waitForDebugState(expected = true)
 
         val prompt = compose.onNodeWithTag("message_$promptId").getUnclippedBoundsInRoot()
@@ -542,7 +546,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        openPersonalChat(hasText(app.getString(R.string.conversation_processing)))
         waitForDebugState(expected = true)
 
         val debugButtons =
@@ -602,9 +606,7 @@ class ConversationRunDebugRootTest {
             ),
         )
 
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_finish_mark"), 10_000)
+        openPersonalChat(hasTestTag("conversation_finish_mark"))
         waitForDebugState(expected = true)
 
         val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
@@ -623,10 +625,11 @@ class ConversationRunDebugRootTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun openPersonalChat(expectedText: String) {
+    private fun openPersonalChat(expected: SemanticsMatcher) {
+        app.fixtureReady.countDown()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText(expectedText), 10_000)
+        compose.waitUntilExactlyOneExists(expected, 10_000)
     }
 
     private fun historyModel() = compose.runOnIdle {

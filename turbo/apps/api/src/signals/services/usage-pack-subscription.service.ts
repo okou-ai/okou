@@ -74,6 +74,7 @@ import {
   notInArray,
   or,
 } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
@@ -226,7 +227,6 @@ export interface CreateUsagePackCheckoutSessionArgs {
 }
 
 interface StartUsagePackPurchaseArgs extends CreateUsagePackCheckoutSessionArgs {
-  readonly promotionCodesEnabled: boolean;
   readonly promotionCode?: string;
   readonly supportsInAppPreview: boolean;
   readonly sourceSubscriptionId: string | null;
@@ -409,11 +409,10 @@ interface UsagePackLifecycleOutcome {
   readonly subscription?: UsagePackSubscriptionInput;
 }
 
-function positiveMetadataInteger(
+function positiveMetadataBonusCredits(
   metadata: Readonly<Record<string, string>>,
-  key: string,
 ): number | null {
-  const value = metadata[key];
+  const value = metadata.bonusCredits;
   if (!value || !/^[1-9]\d*$/.test(value)) {
     return null;
   }
@@ -459,10 +458,7 @@ function validateUsagePackPrice(
       `Usage pack Price ${stripePriceId} must expand an active Product`,
     );
   }
-  const bonusCredits = positiveMetadataInteger(
-    product.metadata,
-    "bonusCredits",
-  );
+  const bonusCredits = positiveMetadataBonusCredits(product.metadata);
   if (bonusCredits === null) {
     throw new Error(
       `Usage pack Product ${product.id} has invalid metadata.bonusCredits`,
@@ -623,25 +619,6 @@ function usagePackLineItems(
   });
 }
 
-const pendingUsagePackCheckoutContexts$ = command(
-  async function pendingUsagePackCheckoutContexts(
-    { get },
-    orgId: string,
-  ): Promise<readonly UsagePackContext[]> {
-    const db = get(db$);
-    return await loadUsagePackSubscriptionsWithAllocations(
-      db,
-      and(
-        eq(usagePackSubscriptions.orgId, orgId),
-        inArray(usagePackSubscriptions.subscriptionStatus, [
-          ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
-        ]),
-      ),
-      { orderByUpdatedAtDesc: true },
-    );
-  },
-);
-
 export interface PreparedPendingUsagePackCheckout {
   /** The Checkout-bearing rows whose Stripe Sessions were read below. */
   readonly fingerprint: string;
@@ -670,13 +647,22 @@ function hasCheckoutSession(context: UsagePackContext): boolean {
  */
 const preparePendingUsagePackCheckout$ = command(
   async function preparePendingUsagePackCheckout(
-    { set },
+    { get },
     args: CreateUsagePackCheckoutSessionArgs,
     customerId: string,
     signal: AbortSignal,
   ): Promise<PreparedPendingUsagePackCheckout> {
     const stripe = getStripeClient();
-    const contexts = await set(pendingUsagePackCheckoutContexts$, args.orgId);
+    const contexts = await loadUsagePackSubscriptionsWithAllocations(
+      get(db$),
+      and(
+        eq(usagePackSubscriptions.orgId, args.orgId),
+        inArray(usagePackSubscriptions.subscriptionStatus, [
+          ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
+        ]),
+      ),
+      { orderByUpdatedAtDesc: true },
+    );
     signal.throwIfAborted();
     const resolved: {
       readonly context: UsagePackContext;
@@ -726,39 +712,6 @@ const preparePendingUsagePackCheckout$ = command(
  * identical requests converge on one snapshot without any re-run.
  */
 
-type PreparedUsagePackPurchaseSnapshot =
-  | { readonly kind: "conflict" }
-  | { readonly kind: "redirect"; readonly url: string }
-  | { readonly kind: "snapshot"; readonly usagePackSubscriptionId: string };
-
-/**
- * One pass: provider reads, then one local commit. A concurrent request that
- * changed a Checkout-bearing row makes this one a deterministic conflict.
- */
-const prepareUsagePackPurchaseSnapshot$ = command(
-  async function prepareUsagePackPurchaseSnapshot(
-    { set },
-    args: CreateUsagePackCheckoutSessionArgs,
-    customerId: string,
-    signal: AbortSignal,
-  ): Promise<PreparedUsagePackPurchaseSnapshot> {
-    const prepared = await set(
-      preparePendingUsagePackCheckout$,
-      args,
-      customerId,
-      signal,
-    );
-    return pendingSnapshotResult(
-      await set(
-        writeUsagePackPendingSnapshots$,
-        { kind: "prepare-purchase", purchase: args, customerId, prepared },
-        signal,
-      ),
-      "prepare-purchase",
-    );
-  },
-);
-
 type UsagePackCheckoutCorrelation =
   "correlated" | "superseded" | "retired" | "changed";
 
@@ -800,11 +753,14 @@ const correlateUsagePackCheckout$ = command(
           isNull(usagePackSubscriptions.stripeCheckoutSessionId),
           isNull(usagePackSubscriptions.stripeSubscriptionId),
         ),
-      )
-      .returning({ id: usagePackSubscriptions.id });
-    if (correlated.length === 1) {
+      );
+    if ((correlated.rowCount ?? 0) === 1) {
       return "correlated";
     }
+    const replacementSub = alias(
+      usagePackSubscriptions,
+      "replacement_subscription",
+    );
     const [current] = await db
       .select({
         status: usagePackSubscriptions.subscriptionStatus,
@@ -814,6 +770,20 @@ const correlateUsagePackCheckout$ = command(
         customerId: usagePackSubscriptions.stripeCustomerId,
         planPriceId: usagePackSubscriptions.stripePlanPriceId,
         tier: usagePackSubscriptions.tier,
+        hasReplacement: exists(
+          new QueryBuilder()
+            .select({ one: sql`1` })
+            .from(replacementSub)
+            .where(
+              and(
+                eq(replacementSub.orgId, args.orgId),
+                ne(replacementSub.id, args.usagePackSubscriptionId),
+                inArray(replacementSub.subscriptionStatus, [
+                  ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
+                ]),
+              ),
+            ),
+        ),
       })
       .from(usagePackSubscriptions)
       .where(eq(usagePackSubscriptions.id, args.usagePackSubscriptionId));
@@ -834,54 +804,9 @@ const correlateUsagePackCheckout$ = command(
     ) {
       return "changed";
     }
-    const [replacement] = await db
-      .select({ id: usagePackSubscriptions.id })
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, args.orgId),
-          ne(usagePackSubscriptions.id, args.usagePackSubscriptionId),
-          inArray(usagePackSubscriptions.subscriptionStatus, [
-            ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
-          ]),
-        ),
-      )
-      .limit(1);
     // A replacement purchase retired it (superseded); otherwise stale
     // reconciliation retired it without a successor.
-    return replacement ? "superseded" : "retired";
-  },
-);
-
-/**
- * Correlate a Session created by the claim winner itself. Moving the claimed
- * snapshot back to a pending status goes through the pending-snapshot
- * transaction; no other pending snapshot can exist while the claim holds.
- */
-const correlateClaimedUsagePackCheckout$ = command(
-  async function correlateClaimedUsagePackCheckout(
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly usagePackSubscriptionId: string;
-      readonly sessionId: string;
-      readonly customerId: string;
-      readonly planPriceId: string;
-      readonly tier: CreateUsagePackCheckoutSessionArgs["tier"];
-    },
-  ): Promise<UsagePackCheckoutCorrelation> {
-    return pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "correlate-claim",
-        orgId: args.orgId,
-        rootId: args.usagePackSubscriptionId,
-        sessionId: args.sessionId,
-        customerId: args.customerId,
-        planPriceId: args.planPriceId,
-        tier: args.tier,
-      }),
-      "correlate-claim",
-    );
+    return current.hasReplacement ? "superseded" : "retired";
   },
 );
 
@@ -931,17 +856,27 @@ const createUsagePackCheckoutForSnapshot$ = command(
       await stripe.checkout.sessions.expire(session.id);
       throw new Error("Stripe checkout session did not return a URL");
     }
-    const correlationArgs = {
-      orgId: args.purchase.orgId,
-      usagePackSubscriptionId: args.usagePackSubscriptionId,
-      sessionId: session.id,
-      customerId: args.customerId,
-      planPriceId: args.purchase.planPriceId,
-      tier: args.purchase.tier,
-    };
     const correlation = args.fromClaim
-      ? await set(correlateClaimedUsagePackCheckout$, correlationArgs)
-      : await set(correlateUsagePackCheckout$, correlationArgs);
+      ? pendingSnapshotResult(
+          await set(writeUsagePackPendingSnapshots$, {
+            kind: "correlate-claim",
+            orgId: args.purchase.orgId,
+            rootId: args.usagePackSubscriptionId,
+            sessionId: session.id,
+            customerId: args.customerId,
+            planPriceId: args.purchase.planPriceId,
+            tier: args.purchase.tier,
+          }),
+          "correlate-claim",
+        )
+      : await set(correlateUsagePackCheckout$, {
+          orgId: args.purchase.orgId,
+          usagePackSubscriptionId: args.usagePackSubscriptionId,
+          sessionId: session.id,
+          customerId: args.customerId,
+          planPriceId: args.purchase.planPriceId,
+          tier: args.purchase.tier,
+        });
     if (correlation === "correlated") {
       return session.url;
     }
@@ -1040,7 +975,7 @@ const publishUsagePackPurchasePreview$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const [refreshed] = await db
+    const refreshed = await db
       .update(usagePackSubscriptions)
       .set({ updatedAt: args.issuedAt })
       .where(
@@ -1051,10 +986,9 @@ const publishUsagePackPurchasePreview$ = command(
           isNull(usagePackSubscriptions.stripeCheckoutSessionId),
           isNull(usagePackSubscriptions.stripeSubscriptionId),
         ),
-      )
-      .returning({ id: usagePackSubscriptions.id });
+      );
     signal.throwIfAborted();
-    return refreshed !== undefined;
+    return Boolean(refreshed.rowCount);
   },
 );
 
@@ -1166,7 +1100,7 @@ const createUsagePackPurchasePreview$ = command(
       items,
       {
         code: purchase.promotionCode,
-        showDiscounts: purchase.promotionCodesEnabled,
+        showDiscounts: purchase.supportsInAppPreview,
       },
       signal,
     );
@@ -1230,7 +1164,7 @@ const createUsagePackPurchasePreview$ = command(
               subtotalCents: quote.subtotalCents,
             }
           : {}),
-        ...(purchase.promotionCodesEnabled &&
+        ...(purchase.supportsInAppPreview &&
         !("appliedDiscounts" in quote && quote.appliedDiscounts?.length)
           ? { promotionCodesEnabled: true as const }
           : {}),
@@ -1272,7 +1206,6 @@ export const startUsagePackPurchase$ = command(
       ? await resolveBillingPurchaseRoute(
           {
             stripe: getStripeClient(),
-            supportsInAppPreview: true,
             customerId,
             subscriptionId: args.sourceSubscriptionId,
           },
@@ -1286,11 +1219,24 @@ export const startUsagePackPurchase$ = command(
     ) {
       return { status: "invalid_promotion" };
     }
-    const prepared = await set(
-      prepareUsagePackPurchaseSnapshot$,
+    const pendingCheckout = await set(
+      preparePendingUsagePackCheckout$,
       args,
       customerId,
       signal,
+    );
+    const prepared = pendingSnapshotResult(
+      await set(
+        writeUsagePackPendingSnapshots$,
+        {
+          kind: "prepare-purchase",
+          purchase: args,
+          customerId,
+          prepared: pendingCheckout,
+        },
+        signal,
+      ),
+      "prepare-purchase",
     );
     if (prepared.kind === "conflict") {
       return { status: "conflict" };
@@ -1353,28 +1299,6 @@ function checkoutAllocationsFromRows(
 interface UsagePackPurchaseSnapshot {
   readonly subscription: UsagePackSubscriptionRow;
   readonly allocations: readonly UsagePackCheckoutAllocation[];
-}
-
-function competingUsagePackPurchase(
-  subscriptions: readonly StripeSubscription[],
-  args: {
-    readonly orgId: string;
-    readonly sourceSubscriptionId: string | null;
-    readonly ownSubscriptionId: string | undefined;
-  },
-): boolean {
-  return subscriptions.some((candidate) => {
-    return (
-      candidate.id !== args.sourceSubscriptionId &&
-      candidate.metadata?.orgId === args.orgId &&
-      candidate.id !== args.ownSubscriptionId &&
-      candidate.items.data.some((item) => {
-        return tierForKnownPriceId(item.price.id) !== null;
-      }) &&
-      candidate.status !== "canceled" &&
-      candidate.status !== "incomplete_expired"
-    );
-  });
 }
 
 /**
@@ -1444,29 +1368,6 @@ const retireUsagePackPurchaseClaim$ = command(
       .set({ status: "inactive", updatedAt })
       .from(retired)
       .where(eq(usagePackAllocations.usagePackSubscriptionId, retired.id));
-  },
-);
-
-/**
- * Publish the winner's subscription to its claimed snapshot. A webhook that
- * already bound the same idempotent subscription counts as published.
- */
-const publishUsagePackPurchaseSubscription$ = command(
-  async function publishUsagePackPurchaseSubscription(
-    { set },
-    orgId: string,
-    usagePackSubscriptionId: string,
-    subscription: StripeSubscription,
-  ): Promise<boolean> {
-    return pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "publish-purchase",
-        orgId,
-        rootId: usagePackSubscriptionId,
-        subscription,
-      }),
-      "publish-purchase",
-    );
   },
 );
 
@@ -1648,10 +1549,17 @@ async function admitClaimedUsagePackPurchase(
     );
   });
   if (
-    competingUsagePackPurchase(subscriptions, {
-      orgId,
-      sourceSubscriptionId: preview.sourceSubscriptionId,
-      ownSubscriptionId: existingSummary?.id,
+    subscriptions.some((candidate) => {
+      return (
+        candidate.id !== preview.sourceSubscriptionId &&
+        candidate.metadata?.orgId === orgId &&
+        candidate.id !== existingSummary?.id &&
+        candidate.items.data.some((item) => {
+          return tierForKnownPriceId(item.price.id) !== null;
+        }) &&
+        candidate.status !== "canceled" &&
+        candidate.status !== "incomplete_expired"
+      );
     })
   ) {
     return { kind: "invalid" };
@@ -1666,7 +1574,6 @@ async function admitClaimedUsagePackPurchase(
   const route = await resolveBillingPurchaseRoute(
     {
       stripe,
-      supportsInAppPreview: true,
       customerId: preview.customerId,
       subscriptionId: preview.sourceSubscriptionId,
     },
@@ -1844,12 +1751,15 @@ const confirmUsagePackPurchaseSnapshot$ = command(
     }
     providerSignal.throwIfAborted();
     if (
-      !(await set(
-        publishUsagePackPurchaseSubscription$,
-        orgId,
-        preview.usagePackSubscriptionId,
-        subscription,
-      ))
+      !pendingSnapshotResult(
+        await set(writeUsagePackPendingSnapshots$, {
+          kind: "publish-purchase",
+          orgId,
+          rootId: preview.usagePackSubscriptionId,
+          subscription,
+        }),
+        "publish-purchase",
+      )
     ) {
       // Only reachable if stale-claim recovery retired this snapshot while the
       // winner was still running; the subscription was never paid here.
@@ -2247,50 +2157,6 @@ function validateUsagePackSubscriptionCorrelation(
     );
   }
 }
-
-const synchronizeUsagePackSubscriptionState$ = command(
-  async function synchronizeUsagePackSubscriptionState(
-    { set },
-    args: {
-      readonly usagePackSubscriptionId: string;
-      readonly checkoutSessionId?: string;
-      readonly subscription: UsagePackSubscriptionInput;
-    },
-  ): Promise<UsagePackContext> {
-    const context = await set(
-      loadUsagePackContextOwned$,
-      args.usagePackSubscriptionId,
-    );
-    validateUsagePackSubscriptionCorrelation(
-      context,
-      args.subscription,
-      args.usagePackSubscriptionId,
-    );
-    const shape = requireUsagePackSubscriptionShape(context, args.subscription);
-    if (
-      args.checkoutSessionId &&
-      context.subscription.stripeCheckoutSessionId &&
-      context.subscription.stripeCheckoutSessionId !== args.checkoutSessionId
-    ) {
-      throw new Error(
-        `Checkout Session ${args.checkoutSessionId} does not match the local usage pack snapshot`,
-      );
-    }
-
-    pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "synchronize",
-        orgId: context.subscription.orgId,
-        rootId: args.usagePackSubscriptionId,
-        checkoutSessionId: args.checkoutSessionId,
-        subscription: args.subscription,
-        shape,
-      }),
-      "synchronize",
-    );
-    return context;
-  },
-);
 
 function checkoutPendingSnapshotCounts(
   roots: readonly UsagePackSubscriptionRow[],
@@ -2714,10 +2580,29 @@ const handleUsagePackSubscriptionChanged$ = command(
       };
     }
 
-    await set(synchronizeUsagePackSubscriptionState$, {
+    const synchronizedContext = await set(
+      loadUsagePackContextOwned$,
       usagePackSubscriptionId,
-      subscription: currentSubscription,
-    });
+    );
+    validateUsagePackSubscriptionCorrelation(
+      synchronizedContext,
+      currentSubscription,
+      usagePackSubscriptionId,
+    );
+    const shape = requireUsagePackSubscriptionShape(
+      synchronizedContext,
+      currentSubscription,
+    );
+    pendingSnapshotResult(
+      await set(writeUsagePackPendingSnapshots$, {
+        kind: "synchronize",
+        orgId: synchronizedContext.subscription.orgId,
+        rootId: usagePackSubscriptionId,
+        subscription: currentSubscription,
+        shape,
+      }),
+      "synchronize",
+    );
     return {
       handled: true,
       orgId: context.subscription.orgId,
@@ -2756,7 +2641,7 @@ export const handleUsagePackSubscriptionDeleted$ = command(
   async function handleUsagePackSubscriptionDeleted(
     { set },
     subscription: Pick<UsagePackSubscriptionInput, "id" | "metadata">,
-  ): Promise<UsagePackLifecycleOutcome> {
+  ): Promise<string | null> {
     const usagePackSubscriptionId = await set(
       resolveUsagePackSubscriptionIdOwned$,
       {
@@ -2765,7 +2650,7 @@ export const handleUsagePackSubscriptionDeleted$ = command(
       },
     );
     if (!usagePackSubscriptionId) {
-      return { handled: false, orgId: null };
+      return null;
     }
     await set(
       reconcileUsagePackAllocationChangeSubscriptionDeleted$,
@@ -2793,7 +2678,7 @@ export const handleUsagePackSubscriptionDeleted$ = command(
       }),
       "delete",
     );
-    return { handled: true, orgId: context.subscription.orgId };
+    return context.subscription.orgId;
   },
 );
 
@@ -3040,21 +2925,6 @@ async function prepareUsagePackFulfillment(
   };
 }
 
-const usagePackInvoiceAlreadyFulfilled$ = command(
-  async function usagePackInvoiceAlreadyFulfilled(
-    { get },
-    invoiceId: string,
-    usagePackSubscriptionId: string,
-  ): Promise<boolean> {
-    return await usagePackInvoiceFulfillmentExists(
-      get(db$),
-      invoiceId,
-      usagePackSubscriptionId,
-      `Invoice ${invoiceId} is already bound to a different usage pack subscription`,
-    );
-  },
-);
-
 /** Another live subscription already holds the organization entitlement. */
 class DuplicateUsagePackEntitlement extends Error {}
 
@@ -3277,7 +3147,7 @@ const activateUsagePackPlanFromSubscription$ = command(
     { set },
     subscription: UsagePackSubscriptionInput,
     signal: AbortSignal,
-  ): Promise<UsagePackLifecycleOutcome> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const localId = await resolveUsagePackSubscriptionId(db, {
       stripeSubscriptionId: subscription.id,
@@ -3287,7 +3157,7 @@ const activateUsagePackPlanFromSubscription$ = command(
     });
     signal.throwIfAborted();
     if (!localId) {
-      return { handled: false, orgId: null };
+      return;
     }
     const [loaded] = await loadUsagePackSubscriptionsWithAllocations(
       db,
@@ -3296,7 +3166,7 @@ const activateUsagePackPlanFromSubscription$ = command(
     );
     signal.throwIfAborted();
     if (!loaded) {
-      return { handled: false, orgId: null };
+      return;
     }
     const local = loaded.subscription;
     const allocations = loaded.allocations.filter((allocation) => {
@@ -3323,7 +3193,6 @@ const activateUsagePackPlanFromSubscription$ = command(
     }
     // A losing duplicate stays unactivated; its paid invoice is refunded.
     signal.throwIfAborted();
-    return { handled: true, orgId: local.orgId, subscription };
   },
 );
 
@@ -3431,16 +3300,13 @@ const commitUsagePackFulfillment$ = command(
         const orgs = await tx
           .update(orgMetadata)
           .set(projection.orgValues)
-          .where(projection.orgWhere)
-          .returning({ orgId: orgMetadata.orgId });
-        if (orgs.length !== 1) {
-          await (async (): Promise<never> => {
-            const [org] = await tx
-              .select({ orgId: orgMetadata.orgId })
-              .from(orgMetadata)
-              .where(subscriptionOrgWhere(orgId, subscription));
-            return throwUsagePackOrgBillingMismatch(org, orgId, subscription);
-          })();
+          .where(projection.orgWhere);
+        if ((orgs.rowCount ?? 0) !== 1) {
+          const [org] = await tx
+            .select({ orgId: orgMetadata.orgId })
+            .from(orgMetadata)
+            .where(subscriptionOrgWhere(orgId, subscription));
+          return throwUsagePackOrgBillingMismatch(org, orgId, subscription);
         }
         const [owner] = await tx
           .select({ orgId: orgPlanEntitlements.orgId })
@@ -3507,7 +3373,7 @@ const commitOrRefundUsagePackFulfillment$ = command(
 
 export const handleUsagePackInvoicePaid$ = command(
   async (
-    { set },
+    { get, set },
     invoice: UsagePackInvoiceInput,
     signal: AbortSignal,
   ): Promise<UsagePackLifecycleOutcome> => {
@@ -3557,10 +3423,11 @@ export const handleUsagePackInvoicePaid$ = command(
       usagePackSubscriptionId,
     );
     signal.throwIfAborted();
-    const fulfilled = await set(
-      usagePackInvoiceAlreadyFulfilled$,
+    const fulfilled = await usagePackInvoiceFulfillmentExists(
+      get(db$),
       invoice.id,
       usagePackSubscriptionId,
+      `Invoice ${invoice.id} is already bound to a different usage pack subscription`,
     );
     signal.throwIfAborted();
     if (fulfilled) {
@@ -3636,11 +3503,6 @@ export const handleUsagePackInvoicePaid$ = command(
     return { handled: true, orgId: reconciledContext.subscription.orgId };
   },
 );
-
-interface ReconcileUsagePackSubscriptionResult {
-  readonly reconciled: number;
-  readonly orgIds: readonly string[];
-}
 
 interface RetireReconciledUsagePackSnapshotArgs {
   readonly orgId: string;
@@ -3850,12 +3712,11 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
     candidate: UsagePackSubscriptionRow,
     pendingSnapshotStaleBefore: Date,
     signal: AbortSignal,
-  ): Promise<ReconcileUsagePackSubscriptionResult> => {
+  ): Promise<void> => {
     const stripe = getStripeClient();
-    const orgIds = new Set<string>();
     const claim = await set(resolveStaleClaim$, candidate, signal);
     if (claim.kind === "retired") {
-      return { reconciled: 0, orgIds: [] };
+      return;
     }
     let subscriptionId = claim.subscriptionId;
     if (!subscriptionId && !candidate.stripeCheckoutSessionId) {
@@ -3870,7 +3731,7 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return { reconciled: 0, orgIds: [] };
+      return;
     }
     if (!subscriptionId && candidate.stripeCheckoutSessionId) {
       const session = (await stripe.checkout.sessions.retrieve(
@@ -3891,7 +3752,7 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
           );
           signal.throwIfAborted();
         }
-        return { reconciled: 0, orgIds: [] };
+        return;
       }
       subscriptionId = stripeObjectId(session.subscription);
       if (!subscriptionId) {
@@ -3915,12 +3776,9 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
           `Usage pack Checkout Session ${session.id} lost its local correlation`,
         );
       }
-      if (checkoutOutcome.orgId) {
-        orgIds.add(checkoutOutcome.orgId);
-      }
     }
     if (!subscriptionId) {
-      return { reconciled: 0, orgIds: [...orgIds] };
+      return;
     }
 
     const subscription = (await stripe.subscriptions.retrieve(
@@ -3937,14 +3795,11 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
         `Usage pack subscription ${subscriptionId} lost its local correlation`,
       );
     }
-    if (syncOutcome.orgId) {
-      orgIds.add(syncOutcome.orgId);
-    }
     if (
       subscription.status === "canceled" ||
       subscription.status === "incomplete_expired"
     ) {
-      return { reconciled: 0, orgIds: [...orgIds] };
+      return;
     }
 
     const invoices = await stripe.invoices.list({
@@ -3955,7 +3810,7 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
     signal.throwIfAborted();
     const invoice = invoices.data[0] as UsagePackInvoiceInput | undefined;
     if (!invoice) {
-      return { reconciled: 0, orgIds: [...orgIds] };
+      return;
     }
     const invoiceOutcome = await set(
       handleUsagePackInvoicePaid$,
@@ -3968,10 +3823,6 @@ const reconcileUsagePackSubscriptionCandidate$ = command(
         `Paid usage pack invoice ${invoice.id} lost its local correlation`,
       );
     }
-    if (invoiceOutcome.orgId) {
-      orgIds.add(invoiceOutcome.orgId);
-    }
-    return { reconciled: 1, orgIds: [...orgIds] };
   },
 );
 
@@ -3979,19 +3830,12 @@ export const reconcileUsagePackSubscriptions$ = command(
   async (
     { set },
     signal: AbortSignal,
-  ): Promise<
-    ReconcileUsagePackSubscriptionResult & {
-      readonly emptyCancellations: readonly EmptyUsagePackCancellation[];
-    }
-  > => {
+  ): Promise<readonly EmptyUsagePackCancellation[]> => {
     signal.throwIfAborted();
     const db = set(writeDb$);
 
-    const subscriptionChanges = await set(
-      reconcileUsagePackSubscriptionChanges$,
-      signal,
-    );
-    const allocationChanges = await set(
+    await set(reconcileUsagePackSubscriptionChanges$, signal);
+    const emptyCancellations = await set(
       reconcileUsagePackAllocationChanges$,
       signal,
     );
@@ -4061,12 +3905,6 @@ export const reconcileUsagePackSubscriptions$ = command(
       .limit(100);
     signal.throwIfAborted();
 
-    const orgIds = new Set([
-      ...subscriptionChanges.orgIds,
-      ...allocationChanges.orgIds,
-    ]);
-    let reconciled =
-      subscriptionChanges.reconciled + allocationChanges.reconciled;
     for (const candidate of candidates) {
       const result = await settle(
         set(
@@ -4085,18 +3923,9 @@ export const reconcileUsagePackSubscriptions$ = command(
           stripeCheckoutSessionId: candidate.stripeCheckoutSessionId,
           error: result.error,
         });
-        continue;
-      }
-      reconciled += result.value.reconciled;
-      for (const orgId of result.value.orgIds) {
-        orgIds.add(orgId);
       }
     }
-    return {
-      reconciled,
-      orgIds: [...orgIds],
-      emptyCancellations: allocationChanges.emptyCancellations,
-    };
+    return emptyCancellations;
   },
 );
 

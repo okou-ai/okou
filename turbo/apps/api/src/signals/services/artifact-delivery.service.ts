@@ -57,7 +57,6 @@ function decodeDeliveryRecordResult(
 /** Registry entries identify an alias; publication access still requires its live policy. */
 export function artifactDeliveryRecord(
   layout: LinkLayout,
-  kind: "file" | "html",
   alias: string,
   signal: AbortSignal,
 ) {
@@ -66,7 +65,7 @@ export function artifactDeliveryRecord(
       get(
         readArtifactSharePolicyObject(
           deliveryRegistryBucket(),
-          artifactDeliveryKey(linkLayoutSegment(layout), kind, alias),
+          artifactDeliveryKey(linkLayoutSegment(layout), "html", alias),
           signal,
         ),
       ),
@@ -108,12 +107,11 @@ export const readArtifactDeliveryRecord$ = command(
 /** Immutable alias ownership survives revocation; only the share policy changes. */
 export const registerArtifactDelivery$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly alias: string;
       readonly targetKind: "file" | "html";
       readonly record: ArtifactDeliveryRecord;
-      readonly reuseExisting?: boolean;
     },
     signal: AbortSignal,
   ) => {
@@ -154,40 +152,26 @@ export const registerArtifactDelivery$ = command(
       }
     }
     const body = JSON.stringify(record);
-    let previous = args.reuseExisting
-      ? await set(
-          readArtifactDeliveryRecord$,
-          {
-            layout: linkLayoutFromSegment(record.publicBrand),
-            kind: args.targetKind,
-            alias: args.alias,
-          },
-          signal,
-        )
-      : null;
-    signal.throwIfAborted();
-    if (!previous) {
-      const written = await settle(
-        get(writeArtifactSharePolicyObject(bucket, key, body, null, signal)),
-        signal,
-      );
-      if (written.ok) {
-        return;
-      }
-      if (
-        !(written.error instanceof Error) ||
-        written.error.name !== "PreconditionFailed"
-      ) {
-        throw written.error;
-      }
-      const existing = await get(
-        readArtifactSharePolicyObject(bucket, key, signal),
-      );
-      signal.throwIfAborted();
-      previous = artifactDeliveryRecordSchema.parse(
-        JSON.parse(existing.buffer.toString("utf8")),
-      );
+    const written = await settle(
+      get(writeArtifactSharePolicyObject(bucket, key, body, null, signal)),
+      signal,
+    );
+    if (written.ok) {
+      return;
     }
+    if (
+      !(written.error instanceof Error) ||
+      written.error.name !== "PreconditionFailed"
+    ) {
+      throw written.error;
+    }
+    const existing = await get(
+      readArtifactSharePolicyObject(bucket, key, signal),
+    );
+    signal.throwIfAborted();
+    const previous = artifactDeliveryRecordSchema.parse(
+      JSON.parse(existing.buffer.toString("utf8")),
+    );
     if (JSON.stringify(previous) !== body) {
       throw new ArtifactDeliveryAliasConflict(
         "Artifact delivery alias is already allocated",
@@ -225,34 +209,6 @@ export const registerLegacyArtifactFile$ = command(
           key: args.key,
           filename: args.filename,
           contentType: args.contentType,
-        },
-      },
-      signal,
-    );
-  },
-);
-
-export const registerLegacyHostedSite$ = command(
-  (
-    { set },
-    args: {
-      readonly alias: string;
-      readonly layout: LinkLayout;
-      readonly pointerKey: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    return set(
-      registerArtifactDelivery$,
-      {
-        alias: args.alias,
-        targetKind: "html",
-        record: {
-          version: 1,
-          kind: "legacy-site",
-          audience: "public",
-          publicBrand: linkLayoutSegment(args.layout),
-          pointerKey: args.pointerKey,
         },
       },
       signal,

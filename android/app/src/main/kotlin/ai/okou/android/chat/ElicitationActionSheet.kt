@@ -31,9 +31,10 @@ private class ElicitationTextEditor(val initial: String, present: Boolean) {
 
 @Composable
 internal fun ElicitationActionSheet(
-    entry: ElicitationEntry,
+    entry: FollowupState,
     editor: ElicitationEditor,
     model: ElicitationActionModel,
+    onDismiss: () -> Unit = { model.dismiss(editor.request) },
 ) {
     val request = editor.request
     val schema = request.payload.schema
@@ -73,15 +74,12 @@ internal fun ElicitationActionSheet(
         if (editor.showValidation)
             validateElicitationDraft(schema, editor.draft + currentText()).issues
         else emptyMap()
-    val locked = entry.operation == ElicitationOperation.Responding
-    val unconfirmed = entry.receipt == ElicitationReceipt.Unconfirmed
+    val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
-    val check = stringResource(R.string.conversation_action_check_status)
-    val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = request.payload.title ?: stringResource(R.string.elicitation_title),
-        onDismiss = dismiss,
+        onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,
         dismissible = !locked,
@@ -90,25 +88,17 @@ internal fun ElicitationActionSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = elicitationFormStatusLabels,
-                status = { if (!locked || unconfirmed) ElicitationStatus(entry) },
+                status = { if (!locked) ElicitationStatus(entry) },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
-                    confirmLabel =
-                        when {
-                            unconfirmed -> check
-                            locked -> submitting
-                            else -> submit
-                        },
-                    confirm = {
-                        if (unconfirmed) model.check(request)
-                        else model.submit(request, currentText())
-                    },
-                    cancel = dismiss,
-                    confirmEnabled = entry.canRespond || unconfirmed && entry.operation == null,
+                    confirmLabel = if (locked) submitting else submit,
+                    confirm = { model.submit(request, currentText()) },
+                    cancel = onDismiss,
+                    confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
-                    confirmLayoutLabels = listOf(submit, submitting, check),
-                    keepConfirmFocusWhilePending = entry.operation != null,
+                    confirmLayoutLabels = listOf(submit, submitting),
+                    keepConfirmFocusWhilePending = locked,
                 )
             }
         },
@@ -123,7 +113,7 @@ internal fun ElicitationActionSheet(
                     value = editor.draft[name],
                     text = inputs[name]?.state,
                     required = name in schema.required,
-                    enabled = entry.receipt == ElicitationReceipt.Pending && !locked,
+                    enabled = entry.canSend,
                     issue = issues[name],
                     change = { model.edit(request, name, it) },
                     toggleOption = { option, checked ->
@@ -135,10 +125,4 @@ internal fun ElicitationActionSheet(
     }
 }
 
-private val elicitationFormStatusLabels =
-    listOf(
-        R.string.elicitation_submitted,
-        R.string.elicitation_unconfirmed,
-        R.string.conversation_action_check_failed,
-        R.string.elicitation_write_failed,
-    )
+private val elicitationFormStatusLabels = listOf(R.string.elicitation_write_failed)

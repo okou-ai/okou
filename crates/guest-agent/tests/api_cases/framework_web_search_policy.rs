@@ -190,3 +190,49 @@ fn build_runtime(
         process_control_endpoint: None,
     })
 }
+
+#[tokio::test]
+async fn live_progress_flag_loads_todo_write_for_claude() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    common::ensure_canonical_workspace_for_test()?;
+    let root = tempfile::tempdir()?;
+    let real_mock = common::build_and_locate_mock()?;
+    for enabled in [false, true] {
+        let case_root = root.path().join(format!("todo-{enabled}"));
+        std::fs::create_dir_all(&case_root)?;
+        let env_path = case_root.join("env.txt");
+        let wrapper_path = case_root.join("record-env");
+        std::fs::write(
+            &wrapper_path,
+            "#!/bin/sh\nprintf '%s\\n' \"${CLAUDE_CODE_ENABLE_TODO_TOOLS-unset}\" \"${CLAUDE_CODE_ENABLE_TASKS-unset}\" > \"$TEST_ARGS_PATH\"\nexec \"$TEST_REAL_MOCK\" \"$@\"\n",
+        )?;
+        std::fs::set_permissions(&wrapper_path, std::fs::Permissions::from_mode(0o700))?;
+        let mut runtime = build_runtime(
+            &case_root,
+            "claude-code",
+            &wrapper_path,
+            &real_mock,
+            &env_path,
+            None,
+            None,
+        )?;
+        if enabled {
+            runtime
+                .config
+                .feature_flags
+                .insert("agentLiveProgress".to_string(), true);
+        }
+
+        let result =
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await?;
+        assert_eq!(result.exit_code, common::CLEAN_EXIT);
+        let expected = if enabled {
+            ["1", "0"]
+        } else {
+            ["unset", "unset"]
+        };
+        assert_eq!(common::native_cli::read_args(&env_path)?, expected);
+    }
+    Ok(())
+}

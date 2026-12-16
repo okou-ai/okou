@@ -89,9 +89,6 @@ const allocatePreparedUpload$ = command(
         contentType,
         size,
         purpose: bodyResult.data.purpose,
-        uploadProtocol: multipart
-          ? { kind: "multipart-v1" }
-          : { kind: "fixed-size-put-v1", size },
       },
       signal,
     );
@@ -196,7 +193,7 @@ const prepareUploadInner$ = command(
         bucket,
         s3Key,
         contentType,
-        { usePublicEndpoint: true, metadata, contentLength: size },
+        { metadata, contentLength: size },
         signal,
       ),
     );

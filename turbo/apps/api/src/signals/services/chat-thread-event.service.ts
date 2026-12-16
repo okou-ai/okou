@@ -57,38 +57,9 @@ function chatThreadIdentitySql(chatThreadId: string | SQL): SQL {
     : chatThreadId;
 }
 
-function initialThreadEventPlan(
-  kind: ChatThreadEventKind,
-  eventId: string | undefined,
-  archived: boolean | undefined,
-) {
-  const id = eventId ?? randomUUID();
-  if (!archived) {
-    return {
-      count: 1,
-      id: sql`${id}::uuid`,
-      kind: sql`${kind}::chat_thread_event_kind`,
-      sequence: sql`last_seq_id`,
-      source: sql.empty(),
-    };
-  }
-  if (kind !== "created") {
-    throw new Error("Only a created thread can be initially archived");
-  }
-  return {
-    count: 2,
-    id: sql`CASE WHEN initial_event.ordinal = 0 THEN ${id}::uuid ELSE ${randomUUID()}::uuid END`,
-    kind: sql`CASE WHEN initial_event.ordinal = 0 THEN 'created'::chat_thread_event_kind ELSE 'archived'::chat_thread_event_kind END`,
-    sequence: sql`last_seq_id - 1 + initial_event.ordinal`,
-    source: sql`CROSS JOIN (VALUES (0), (1)) AS initial_event(ordinal)`,
-  };
-}
-
 /** Pure writes for a creation owner that publishes other rows in the same statement. */
 export function chatThreadEventInsertPlan(
   args: Omit<ChatThreadEventAppend, "chatThreadId"> & {
-    /** Publish a creation and its archive in the same ordered event batch. */
-    readonly initiallyArchived?: boolean;
     readonly chatThreadId: string | SQL;
   },
   source?: {
@@ -96,12 +67,7 @@ export function chatThreadEventInsertPlan(
     readonly reservationSource?: SQL;
   },
 ) {
-  const event = initialThreadEventPlan(
-    args.kind,
-    args.eventId,
-    args.initiallyArchived,
-  );
-  const eventCount = event.count;
+  const id = args.eventId ?? randomUUID();
   const reservationSource =
     source?.reservationSource ?? sql.identifier("reserved");
   const chatThreadId: SQL = chatThreadIdentitySql(args.chatThreadId);
@@ -111,12 +77,12 @@ export function chatThreadEventInsertPlan(
       : sql`(SELECT ${chatThreads.orgId} FROM ${chatThreads}
           WHERE ${chatThreads.id} = ${chatThreadId}::uuid AND ${chatThreads.userId} = ${args.userId})`;
   const reservationInput = source
-    ? sql`SELECT ${args.userId}, ${orgId}, ${eventCount} WHERE ${source.gate}`
-    : sql`VALUES (${args.userId}, ${orgId}, ${eventCount})`;
+    ? sql`SELECT ${args.userId}, ${orgId}, 1 WHERE ${source.gate}`
+    : sql`VALUES (${args.userId}, ${orgId}, 1)`;
   const reservation = sql`INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
       ${reservationInput}
       ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + ${eventCount}
+      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + 1
       RETURNING last_seq_id`;
   const insertion = sql`INSERT INTO ${chatThreadEvents} (
       id, user_id, org_id, seq_id, chat_thread_id, kind, project_id,
@@ -124,9 +90,9 @@ export function chatThreadEventInsertPlan(
       pin_order, muted, hidden, selected_model, model_settings, model_settings_patch,
       service_tier, workspace, created_at
     ) SELECT
-      ${event.id},
-      ${args.userId}, ${orgId}, ${event.sequence},
-      ${chatThreadId}::uuid, ${event.kind},
+      ${id}::uuid,
+      ${args.userId}, ${orgId}, last_seq_id,
+      ${chatThreadId}::uuid, ${args.kind}::chat_thread_event_kind,
       ${args.projectId ?? null}::uuid,
       ${args.title ?? null}, ${args.pinOrder ?? null}, ${args.muted ?? null}, ${args.hidden ?? null},
       ${args.selectedModel ?? null},
@@ -135,7 +101,7 @@ export function chatThreadEventInsertPlan(
       ${args.serviceTier ?? null},
       ${args.workspace === undefined || args.workspace === null ? null : JSON.stringify(args.workspace)}::jsonb,
       COALESCE(${args.createdAt ? args.createdAt.toISOString() : null}::timestamp, timezone('UTC', now()))
-    FROM ${reservationSource} ${event.source}
+    FROM ${reservationSource}
     ON CONFLICT (id) DO NOTHING
     RETURNING id`;
   return { reservation, insertion };

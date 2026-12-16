@@ -1,8 +1,28 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { readSandboxActivity$ } from "../services/activity-panel.service";
+import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
-import { and, eq, exists, gt, lte } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  lte,
+  inArray,
+  isNotNull,
+  ne,
+  or,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { sandboxNodes as nodes } from "@okouai/db/schema/sandbox-node";
+import {
+  sandboxNodes as nodes,
+  sandboxPorts as ports,
+} from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -13,12 +33,13 @@ import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
-  contextClientGrant,
+  sandboxClientGrant,
   createHostPipeGrant,
   pipeRelayUrl,
 } from "../services/pipe-grant";
 
 const LEASE_SECONDS = 60;
+const RELAY_SECONDS = 300;
 const offerBody$ = bodyResultOf(nodeTunnelContract.offerSandbox);
 const releaseBody$ = bodyResultOf(nodeTunnelContract.releaseSandbox);
 const unavailable = () => {
@@ -30,7 +51,7 @@ const occupied = {
     error: {
       code: "SANDBOX_NODE_BUSY",
       message:
-        "This Sandbox already has a publisher or the previous lease expired.",
+        "This service already has a publisher or its previous lease expired.",
     },
   },
 } as const;
@@ -41,6 +62,10 @@ function ownedRun(auth: { orgId: string; userId: string }, runId: string) {
     eq(runs.orgId, auth.orgId),
     eq(runs.userId, auth.userId),
     eq(runs.status, "running"),
+    inArray(runs.triggerSource, [...sandboxNodeSources]),
+    isNotNull(runs.chatThreadId),
+    isNotNull(runs.runnerId),
+    isNotNull(runs.runnerHeartbeatGeneration),
   );
 }
 
@@ -71,11 +96,14 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!assignment?.runnerId || assignment.generation === null) {
     return unavailable();
   }
-  const contextOnly =
-    targets.length === 1 && targets[0] === "svc:agent:context";
+  const tcpTarget =
+    targets.length === 1 && targets[0]?.startsWith("tcp://")
+      ? targets[0]
+      : undefined;
+  const tcpPort = tcpTarget ? Number(tcpTarget.split(":").at(-1)) : undefined;
   const grant = createHostPipeGrant({
     // Bound existing streams as well as new opens. The relay closes at expiry.
-    ...(contextOnly ? { maxTtlSeconds: 300 } : {}),
+    maxTtlSeconds: RELAY_SECONDS,
     orgId: auth.orgId,
     userId: auth.userId,
   });
@@ -85,39 +113,47 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     nodeId,
     runnerId: assignment.runnerId,
     runnerGeneration: assignment.generation,
-    targets,
     pipeId,
     pipeExp: exp,
-    // Keep older API instances from handing this relay to a user during rollout.
-    claimed: true,
+    claimed: tcpPort === undefined,
     leaseUntil: new Date(instant + LEASE_SECONDS * 1000),
   };
+  // The original agent slot stays isolated from independently owned TCP leases.
+  const table = tcpPort === undefined ? nodes : ports;
   const result = previousPipeId
     ? await db
-        .update(nodes)
-        .set(values)
+        .update(table)
+        .set({ ...values, ...(tcpPort === undefined ? { targets } : {}) })
         .where(
           and(
-            eq(nodes.runId, runId),
-            eq(nodes.nodeId, nodeId),
-            eq(nodes.pipeId, previousPipeId),
-            eq(nodes.runnerId, assignment.runnerId),
-            eq(nodes.runnerGeneration, assignment.generation),
-            gt(nodes.leaseUntil, new Date(instant)),
+            eq(table.runId, runId),
+            tcpPort === undefined ? undefined : eq(ports.port, tcpPort),
+            eq(table.nodeId, nodeId),
+            eq(table.pipeId, previousPipeId),
+            eq(table.runnerId, assignment.runnerId),
+            eq(table.runnerGeneration, assignment.generation),
+            gt(table.leaseUntil, new Date(instant)),
           ),
         )
-        .returning({ id: nodes.nodeId })
-    : await db
-        .insert(nodes)
-        .values({ ...values, runId })
-        .onConflictDoUpdate({
-          target: nodes.runId,
-          set: values,
-          setWhere: lte(nodes.leaseUntil, new Date(instant)),
-        })
-        .returning({ id: nodes.nodeId });
+    : tcpPort === undefined
+      ? await db
+          .insert(nodes)
+          .values({ ...values, runId, targets })
+          .onConflictDoUpdate({
+            target: nodes.runId,
+            set: { ...values, targets },
+            setWhere: lte(nodes.leaseUntil, new Date(instant)),
+          })
+      : await db
+          .insert(ports)
+          .values({ ...values, runId, port: tcpPort })
+          .onConflictDoUpdate({
+            target: [ports.runId, ports.port],
+            set: values,
+            setWhere: lte(ports.leaseUntil, new Date(instant)),
+          });
   signal.throwIfAborted();
-  if (!result.length) {
+  if (!result.rowCount) {
     return occupied;
   }
   return {
@@ -150,13 +186,107 @@ const release$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (auth.tokenType !== "agent" || !auth.runId) {
     return unavailable();
   }
-  await set(writeDb$)
+  const db = set(writeDb$);
+  await db
+    .delete(ports)
+    .where(
+      and(eq(ports.runId, auth.runId), eq(ports.nodeId, body.data.nodeId)),
+    );
+  signal.throwIfAborted();
+  await db
     .delete(nodes)
     .where(
       and(eq(nodes.runId, auth.runId), eq(nodes.nodeId, body.data.nodeId)),
     );
   signal.throwIfAborted();
   return { status: 200 as const, body: { ok: true as const } };
+});
+
+const portBody$ = bodyResultOf(nodeTunnelContract.openSandboxPort);
+const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
+  const body = await get(portBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const { port } = body.data;
+  // PostgreSQL treats UUIDs case-insensitively. Match the Guest's canonical audience.
+  const runId = body.data.runId.toLowerCase();
+  if (
+    auth.tokenType !== "agent" ||
+    !auth.runId ||
+    auth.runId.toLowerCase() === runId
+  ) {
+    return unavailable();
+  }
+  const db = set(writeDb$);
+  const instant = now();
+  // One conditional write authorizes both live Runs and consumes the pending relay.
+  const [offer] = await db
+    .update(ports)
+    .set({ claimed: true })
+    .where(
+      and(
+        eq(ports.runId, runId),
+        eq(ports.port, port),
+        eq(ports.claimed, false),
+        gt(ports.leaseUntil, new Date(instant)),
+        gt(ports.pipeExp, Math.floor(instant / 1000)),
+        exists(
+          db
+            .select({ id: runs.runId })
+            .from(runs)
+            .where(ownedRun(auth, auth.runId)),
+        ),
+        exists(
+          db
+            .select({ id: runs.runId })
+            .from(runs)
+            .where(
+              and(
+                ownedRun(auth, runId),
+                eq(runs.runnerId, ports.runnerId),
+                eq(runs.runnerHeartbeatGeneration, ports.runnerGeneration),
+              ),
+            ),
+        ),
+      ),
+    )
+    .returning({
+      nodeId: ports.nodeId,
+      pipeId: ports.pipeId,
+      exp: ports.pipeExp,
+    });
+  signal.throwIfAborted();
+  const issuedAt = Math.floor(now() / 1000);
+  if (!offer || offer.exp <= issuedAt) {
+    return unavailable();
+  }
+  const nodeId = `sandbox:${runId}:${offer.nodeId}`;
+  const ticket = signNodeTicket(
+    {
+      nodeId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      maxTtlSeconds: offer.exp - issuedAt,
+      scope: [`tcp://127.0.0.1:${port}`],
+    },
+    issuedAt,
+  );
+  return {
+    status: 200 as const,
+    body: {
+      authorization: { ...ticket, nodeId, localPort: null },
+      grant: sandboxClientGrant(
+        auth.orgId,
+        auth.userId,
+        offer.pipeId,
+        offer.exp,
+      ),
+    },
+  };
 });
 
 const contextBody$ = bodyResultOf(nodeTunnelContract.openAgentContext);
@@ -168,19 +298,59 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const { runId } = body.data;
+  const runId = body.data.runId.toLowerCase();
+  const peer = auth.tokenType === "agent";
+  if (peer && (!auth.runId || auth.runId.toLowerCase() === runId)) {
+    return unavailable();
+  }
   const db = set(writeDb$);
   const instant = now();
-  // Consume only the built-in context offer. Keep claimed=true across API versions.
+  const input = alias(chatEvents, "queued_input");
+  // An agent-initiated Run inherits eligibility from the original queued
+  // prompt. Background parents can send chat messages but cannot grant it.
+  const inherited = exists(
+    db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .innerJoin(input, eq(input.id, chatEvents.revokesEventId))
+      .where(
+        and(eq(chatEvents.id, runs.runId), eq(input.sourceNodeAccess, true)),
+      ),
+  );
+  const source = peer
+    ? exists(
+        db
+          .select({ id: runs.runId })
+          .from(runs)
+          .where(
+            and(
+              ownedRun(auth, auth.runId),
+              or(ne(runs.triggerSource, "agent"), inherited),
+            ),
+          ),
+      )
+    : undefined;
+  // Keep the exact offer identity for the Guest audience as we consume
+  // the targets. Never let a concurrent rotation substitute a different pipe.
+  const pending = alias(nodes, "pending");
   const [offer] = await db
     .update(nodes)
     .set({ targets: [] })
+    .from(pending)
     .where(
       and(
         eq(nodes.runId, runId),
-        eq(nodes.targets, ["svc:agent:context"]),
+        eq(pending.runId, nodes.runId),
+        eq(pending.pipeId, nodes.pipeId),
+        source,
+        or(
+          eq(nodes.targets, ["svc:agent:context"]),
+          peer ? eq(nodes.targets, ["svc:agent"]) : undefined,
+        ),
         gt(nodes.leaseUntil, new Date(instant)),
         gt(nodes.pipeExp, Math.floor(instant / 1000)),
+        // Old API instances can still issue hour-long manual offers.
+        lte(nodes.pipeExp, Math.floor(instant / 1000) + RELAY_SECONDS),
         exists(
           db
             .select({ id: runs.runId })
@@ -199,13 +369,17 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       nodeId: nodes.nodeId,
       pipeId: nodes.pipeId,
       exp: nodes.pipeExp,
+      targets: pending.targets,
     });
   signal.throwIfAborted();
   const issuedAt = Math.floor(now() / 1000);
   if (!offer || offer.exp <= issuedAt) {
     return unavailable();
   }
-  const nodeId = `context:${runId}:${offer.nodeId}:${offer.pipeId}`;
+  const nodeId =
+    offer.targets[0] === "svc:agent:context"
+      ? `context:${runId}:${offer.nodeId}:${offer.pipeId}`
+      : `sandbox:${runId}:${offer.nodeId}`;
   const ticket = signNodeTicket(
     {
       nodeId,
@@ -220,7 +394,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       authorization: { ...ticket, nodeId, localPort: null },
-      grant: contextClientGrant(
+      grant: sandboxClientGrant(
         auth.orgId,
         auth.userId,
         offer.pipeId,
@@ -230,6 +404,36 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const activityBody$ = bodyResultOf(nodeTunnelContract.sandboxActivity);
+const activity$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
+  if (auth.tokenType !== "agent" || !auth.runId) {
+    return unavailable();
+  }
+  const body = await get(activityBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const flags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
+    return unavailable();
+  }
+  const current = await set(
+    readSandboxActivity$,
+    { runId: auth.runId, orgId: auth.orgId, userId: auth.userId },
+    body.data,
+    signal,
+  );
+  return { status: 200 as const, body: { current } };
+});
+
 const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
@@ -237,12 +441,21 @@ const hostAuth = {
 } as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
   {
+    route: nodeTunnelContract.sandboxActivity,
+    handler: authRoute(hostAuth, activity$),
+  },
+  {
+    route: nodeTunnelContract.openSandboxPort,
+    handler: authRoute(hostAuth, openPort$),
+  },
+  {
     route: nodeTunnelContract.openAgentContext,
     handler: authRoute(
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        accept: ["session"],
+        accept: ["session", "agent"],
+        requiredCapability: "chat-event:write",
       },
       openContext$,
     ),

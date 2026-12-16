@@ -6,7 +6,7 @@ import { wechatUpdatesSchema } from "@okouai/api-contracts/contracts/wechat-prot
 import { wechatConnections } from "@okouai/db/schema/wechat";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { verifyWechatGatewaySignature } from "../../lib/wechat-gateway-verification";
+import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { request$ } from "../context/hono";
 import { writeDb$ } from "../external/db";
 import {
@@ -25,12 +25,12 @@ const authenticatedBody$ = computed(async (get) => {
   if (
     raw.length > 2_100_000 ||
     !secret ||
-    !verifyWechatGatewaySignature(
+    !verifyTimestampedHmacHex({
       secret,
-      req.raw.headers.get("x-wechat-timestamp"),
-      req.raw.headers.get("x-wechat-signature"),
-      raw,
-    )
+      timestamp: req.raw.headers.get("x-wechat-timestamp"),
+      signature: req.raw.headers.get("x-wechat-signature"),
+      body: raw,
+    })
   ) {
     return null;
   }
@@ -122,7 +122,7 @@ const deliver$ = command(async ({ get, set }, signal: AbortSignal) => {
       JSON.stringify({ ...body.updates, retries: {} }),
     );
     signal.throwIfAborted();
-    const [saved] = await db
+    const saved = await db
       .update(wechatConnections)
       .set({
         pendingBatchCiphertext: batchCiphertext,
@@ -136,10 +136,9 @@ const deliver$ = command(async ({ get, set }, signal: AbortSignal) => {
           eq(wechatConnections.status, connection.status),
           isNull(wechatConnections.pendingBatchCiphertext),
         ),
-      )
-      .returning({ id: wechatConnections.id });
+      );
     signal.throwIfAborted();
-    if (!saved) {
+    if (!saved.rowCount) {
       // Another request owns this batch, or the binding changed. Retain the
       // Workflows checkpoint until its next attempt observes the live binding.
       return Response.json({ active: true, retryAfterMs: 1000 });

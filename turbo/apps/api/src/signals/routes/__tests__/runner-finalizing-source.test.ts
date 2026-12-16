@@ -26,9 +26,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createRunnerDispatchTransport } from "../../../runner-dispatch-transport.node";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -306,14 +304,9 @@ function createRunnerRegistry(group: string) {
       readonly activeReuseProducers?: readonly ActiveReuseProducer[];
       readonly mode?: RunnerHeartbeatBody["mode"];
       readonly ingressServiceActive?: boolean;
-      readonly reply?: (args: {
-        readonly envelope: DispatchEnvelope;
-        readonly bytes: string;
-        readonly rawBytes: Buffer;
-        readonly encoding: string | null;
-        readonly runnerId: string;
-        readonly heartbeatGeneration: number;
-      }) => Response | Promise<Response>;
+      readonly disposition?: (
+        envelope: DispatchEnvelope,
+      ) => "busy" | "rejected";
     } = {},
   ): Promise<RegisteredRunner> {
     const runnerId = options.runnerId ?? randomUUID();
@@ -352,26 +345,20 @@ function createRunnerRegistry(group: string) {
             encoding,
           };
           dispatches.push(captured);
-          if (options.reply) {
-            const response = await options.reply({
-              ...captured,
+          const disposition = options.disposition?.(envelope) ?? "accepted";
+          if (disposition === "accepted") {
+            acceptedByRunId.set(envelope.executionContext.runId, captured);
+            acceptedRunOrder.push(envelope.executionContext.runId);
+          }
+          return HttpResponse.json(
+            {
               runnerId,
               heartbeatGeneration,
-            });
-            if (response.status === 200) {
-              acceptedByRunId.set(envelope.executionContext.runId, captured);
-              acceptedRunOrder.push(envelope.executionContext.runId);
-            }
-            return response;
-          }
-          acceptedByRunId.set(envelope.executionContext.runId, captured);
-          acceptedRunOrder.push(envelope.executionContext.runId);
-          return HttpResponse.json({
-            runnerId,
-            heartbeatGeneration,
-            runId: envelope.executionContext.runId,
-            disposition: "accepted",
-          });
+              runId: envelope.executionContext.runId,
+              disposition,
+            },
+            { status: disposition === "busy" ? 429 : 200 },
+          );
         },
       ),
     );
@@ -658,19 +645,8 @@ async function addPersonalCodexProvider(actor: ApiTestUser): Promise<void> {
   );
 }
 
-function withFailedTlsWarmup<T>(origins: Set<string>, send: () => Promise<T>) {
-  const transport = createRunnerDispatchTransport({
-    warmOrigin(origin) {
-      origins.add(origin);
-      throw new Error("TLS preconnect unavailable");
-    },
-    observe() {},
-  });
-  return withRunnerDispatchTransport(transport, send);
-}
-
 describe("Independent finalizing resource dispatch", () => {
-  it("dispatches to the exact sandbox holder despite a failed TLS hint for the previous host", async () => {
+  it("dispatches to the exact sandbox holder over the previous host", async () => {
     const fixture = await setupTerminalPredecessor("completed", true);
     mockNow(fixture.clock + 2500);
     const holder = await fixture.registry.registerRunner({
@@ -686,20 +662,11 @@ describe("Independent finalizing resource dispatch", () => {
       ],
     });
 
-    const origins = new Set<string>();
-    const next = await withFailedTlsWarmup(origins, () => {
-      return fixture.launchChatRun({
-        threadId: fixture.predecessor.threadId,
-        prompt: "Continue on the current sandbox holder",
-      });
+    const next = await fixture.launchChatRun({
+      threadId: fixture.predecessor.threadId,
+      prompt: "Continue on the current sandbox holder",
     });
 
-    expect(origins).toStrictEqual(
-      new Set([
-        `https://${fixture.runnerA.hostname}`,
-        `https://${holder.hostname}`,
-      ]),
-    );
     expect(next.dispatch.envelope.runnerId).toBe(holder.runnerId);
     await expect(
       fixture.readRunStatus(next.threadId, next.runId),
@@ -964,21 +931,74 @@ describe("Independent finalizing resource dispatch", () => {
         }),
       ]);
 
-      const origins = new Set<string>();
-      const next = await withFailedTlsWarmup(origins, () => {
-        return fixture.launchChatRun({
-          threadId: fixture.predecessor.threadId,
-          prompt: "Continue on dispatchable Home holder",
-        });
+      const next = await fixture.launchChatRun({
+        threadId: fixture.predecessor.threadId,
+        prompt: "Continue on dispatchable Home holder",
       });
       const status = await fixture.readRunStatus(next.threadId, next.runId);
 
-      expect(origins).toStrictEqual(new Set([`https://${runnerC.hostname}`]));
       expect(status).toBe("running");
       expect(next.dispatch.envelope.runnerId).toBe(runnerC.runnerId);
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         runnerC.heartbeatGeneration,
       );
+    },
+  );
+
+  it.each([
+    { sinceCompletionMs: 2500, delayMs: 0, expected: "Home" },
+    // The completion bridge expires 500 ms into these two offers.
+    { sinceCompletionMs: 1000, delayMs: 499, expected: "finalizing" },
+    { sinceCompletionMs: 1000, delayMs: 600, expected: "Home" },
+    { sinceCompletionMs: 2500, delayMs: 2100, expected: "capacity" },
+  ] as const)(
+    "selects by $expected when the exact Sandbox rejects after $delayMs ms",
+    async ({ sinceCompletionMs, delayMs, expected }) => {
+      const fixture = await setupTerminalPredecessor("completed", true);
+      const startedAt = fixture.clock + sinceCompletionMs;
+      mockNow(startedAt);
+      const held = {
+        reuseKey: fixture.reuseKey,
+        lastCompletedAt: fixture.completedAtIso,
+      };
+      const source = {
+        profile: DEFAULT_PROFILE,
+        sourceRunId: fixture.predecessor.runId,
+      };
+      const [exact, home, cold] = await Promise.all([
+        fixture.registry.registerRunner({
+          heldSandboxStates: [{ ...held, reusableSandbox: source }],
+          disposition: () => {
+            mockNow(startedAt + delayMs);
+            return "rejected";
+          },
+        }),
+        fixture.registry.registerRunner({
+          maxConcurrent: 1,
+          heldHomeStates: [
+            { ...held, homeCaches: [{ ...source, homeAffinityVersion: 1 }] },
+          ],
+        }),
+        fixture.registry.registerRunner(LARGE_RUNNER_CAPACITY),
+      ]);
+
+      const next = await fixture.launchChatRun({
+        threadId: fixture.predecessor.threadId,
+        prompt: "Continue after the exact holder declines",
+      });
+      expect(exact.dispatches).toHaveLength(1);
+      const owners = {
+        finalizing: fixture.runnerA,
+        Home: home,
+        capacity: cold,
+      };
+      expect(next.dispatch.envelope.runnerId).toBe(owners[expected].runnerId);
+      expect(next.dispatch.envelope.notAfter).toBe(
+        exact.dispatches[0]?.envelope.notAfter,
+      );
+      await expect(
+        fixture.readRunStatus(next.threadId, next.runId),
+      ).resolves.toBe("running");
     },
   );
 
@@ -1045,19 +1065,11 @@ describe("Independent finalizing resource dispatch", () => {
           heartbeatGeneration: 8,
           hostname: fixture.runnerA.hostname,
           maxConcurrent: 1,
-          reply: ({ envelope, runnerId, heartbeatGeneration }) => {
+          disposition: (envelope) => {
             if (envelope.preferredHomeCheckout) {
               mockNow(envelope.preferredHomeCheckout.waitUntil + 1);
             }
-            return HttpResponse.json(
-              {
-                runnerId,
-                heartbeatGeneration,
-                runId: envelope.executionContext.runId,
-                disposition: "busy",
-              },
-              { status: 429 },
-            );
+            return "busy";
           },
         }),
         fixture.registry.registerRunner({

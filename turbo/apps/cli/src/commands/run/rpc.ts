@@ -90,7 +90,7 @@ class RunUsageResponse implements RunnerRpcResponseReader<RunUsageCliOutcome> {
       }
     | undefined;
 
-  async read(chunk: unknown, _json: boolean, signal: AbortSignal) {
+  async read(chunk: unknown, signal: AbortSignal) {
     signal.throwIfAborted();
     if (!Buffer.isBuffer(chunk)) invalid();
     this.total += chunk.length;

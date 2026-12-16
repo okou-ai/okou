@@ -1,11 +1,17 @@
+import { publishSandbox } from "../sandbox-node";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { it, expect } from "vitest";
+import { dirname, join } from "node:path";
+import { it, expect, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { piControlFixture } from "../../../test/fixtures/pi-control";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
-import { runDiagnosticsSchema } from "@okouai/api-contracts/validators/run-diagnostics";
+import {
+  liveRunDiagnosticsSchema,
+  runDiagnosticsSchema,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   type ContextSource,
   contextService,
@@ -13,7 +19,7 @@ import {
   acpContextService,
 } from "../agent-context";
 import { testContext } from "../../../test/cli-context";
-testContext();
+const fixture = testContext();
 
 async function withContextStream(
   context: ContextSource,
@@ -245,3 +251,451 @@ it("passes the most recent ACP window to the local node and stops on malformed f
   expect(controller.signal.aborted).toBe(true);
   input.destroy();
 });
+
+it.for([
+  {
+    runtime: "Codex",
+    claude: false,
+    session: (home: string, thread: string) => {
+      return join(
+        home,
+        "sessions",
+        "2026",
+        "12",
+        "11",
+        `rollout-2026-12-11T01-02-03-${thread}.jsonl`,
+      );
+    },
+    line: { type: "compacted", payload: {} },
+  },
+  {
+    runtime: "Claude Code",
+    claude: true,
+    session: (home: string, thread: string) => {
+      return join(
+        home,
+        "projects",
+        CANONICAL_WORKING_DIR.replaceAll("/", "-"),
+        thread + ".jsonl",
+      );
+    },
+    line: { type: "system", subtype: "compact_boundary" },
+  },
+])(
+  "sends only the latest $runtime subagents and plan to opted-in viewers and keeps them out of completion diagnostics",
+  async ({ claude, session, line }, { onTestFinished }) => {
+    const home = await mkdtemp(join(tmpdir(), "live-agents-"));
+    const input = new PassThrough();
+    const controller = new AbortController();
+    const thread = randomUUID();
+    const path = session(home, thread);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(line) + "\n");
+    const context = contextService(home, thread, claude, input);
+    onTestFinished(async () => {
+      controller.abort();
+      input.destroy();
+      await rm(home, { recursive: true, force: true });
+    });
+    context.start(controller.signal);
+    const agent = {
+      id: 0,
+      name: "Ada",
+      task: "review",
+      status: "completed",
+      elapsed: 42,
+      activity: null,
+    };
+    const plan = {
+      steps: [{ step: "Inspect", status: "inProgress" }],
+      truncated: false,
+    };
+    input.write(
+      JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
+    );
+    input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
+    let enabled = false;
+    const frames = new PassThrough({ objectMode: true });
+    const writing = context.stream(
+      controller.signal,
+      (chunk) => {
+        frames.write(chunk);
+        return Promise.resolve();
+      },
+      () => {
+        return enabled;
+      },
+    );
+    try {
+      const iterator = frames[Symbol.asyncIterator]();
+      const read = async () => {
+        const frame: Buffer = (await iterator.next()).value;
+        return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
+      };
+      const legacy = await read();
+      expect(legacy.subagents).toBeUndefined();
+      expect(legacy.plan).toBeUndefined();
+      enabled = true;
+      const current = await read();
+      expect(current.subagents).toEqual([agent]);
+      expect(current.plan).toEqual(plan);
+      expect(
+        runDiagnosticsSchema.safeParse({ subagents: current.subagents })
+          .success,
+      ).toBe(false);
+      expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
+    } finally {
+      controller.abort();
+      frames.destroy();
+      await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+    }
+  },
+);
+
+it("streams Pi live subagents only to opted-in viewers and keeps them out of completion diagnostics", async ({
+  onTestFinished,
+}) => {
+  const runDir = await mkdtemp(join(tmpdir(), "pi-agents-context-"));
+  const controller = new AbortController();
+  onTestFinished(async () => {
+    controller.abort();
+    await rm(runDir, { recursive: true, force: true });
+  });
+
+  const agentDir = join(runDir, "1");
+  const stdoutPath = join(agentDir, "stdout");
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(agentDir, "task"),
+    JSON.stringify({
+      handle: "00000000-0000-4000-8000-000000000001",
+      pid: 4242,
+      name: "Reviewer",
+      task: "Check test coverage",
+    }),
+  );
+  await writeFile(
+    stdoutPath,
+    JSON.stringify({ type: "agent_start" }) +
+      "\n" +
+      JSON.stringify({
+        type: "tool_execution_start",
+        toolCallId: "t1",
+        toolName: "bash",
+        args: { command: "SECRET_COMMAND" },
+      }) +
+      "\n",
+  );
+
+  const context = piContextService(() => {
+    return {
+      tokens: 120,
+      contextWindow: 1000,
+      systemPrompt: "sys",
+      messages: [{ role: "user", content: "hi" }],
+    };
+  }, runDir);
+  context.start(controller.signal);
+
+  let enabled = false;
+  const frames = new PassThrough({ objectMode: true });
+  const writing = context.stream(
+    controller.signal,
+    (chunk) => {
+      frames.write(chunk);
+      return Promise.resolve();
+    },
+    () => {
+      return enabled;
+    },
+  );
+
+  try {
+    const iterator = frames[Symbol.asyncIterator]();
+    const read = async () => {
+      const frame: Buffer = (await iterator.next()).value;
+      return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
+    };
+
+    const legacy = await read();
+    expect(legacy.context?.runtime).toBe("pi");
+    expect(legacy.subagents).toBeUndefined();
+    expect(legacy.plan).toBeUndefined();
+
+    enabled = true;
+    let live = await read();
+    while (!live.subagents) {
+      live = await read();
+    }
+    expect(live.subagents).toEqual([
+      {
+        id: 0,
+        name: "Reviewer",
+        task: "Check test coverage",
+        status: "running",
+        activity: "command",
+        elapsed: expect.any(Number),
+      },
+    ]);
+    expect(live.plan).toBeUndefined();
+    expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
+    expect(
+      runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
+    ).toBe(false);
+
+    await appendFile(
+      stdoutPath,
+      JSON.stringify({
+        type: "tool_execution_end",
+        toolCallId: "t1",
+        toolName: "bash",
+        isError: false,
+      }) +
+        "\n" +
+        JSON.stringify({
+          type: "message_end",
+          message: { role: "assistant", stopReason: "stop" },
+        }) +
+        "\n" +
+        JSON.stringify({ type: "agent_end" }) +
+        "\n",
+    );
+    await rm(agentDir, { recursive: true, force: true });
+
+    let finished = await read();
+    while (finished.subagents?.[0]?.status !== "completed") {
+      finished = await read();
+    }
+    expect(finished.subagents).toEqual([
+      {
+        id: 0,
+        name: "Reviewer",
+        task: "Check test coverage",
+        status: "completed",
+        activity: null,
+        elapsed: expect.any(Number),
+      },
+    ]);
+  } finally {
+    controller.abort();
+    frames.destroy();
+    await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+  }
+});
+
+it("streams Antigravity live subagents and plan only to opted-in viewers and rejects malformed plan frames", async ({
+  onTestFinished,
+}) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "agy-agents-context-"));
+  const input = new PassThrough();
+  const controller = new AbortController();
+  const sessionId = randomUUID();
+  const subagentId = randomUUID();
+  onTestFinished(async () => {
+    controller.abort();
+    input.destroy();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  const subagentsDir = join(
+    dataDir,
+    "brain",
+    sessionId,
+    ".system_generated",
+    "subagents",
+  );
+  const logsDir = join(
+    dataDir,
+    "brain",
+    subagentId,
+    ".system_generated",
+    "logs",
+  );
+  await mkdir(subagentsDir, { recursive: true });
+  await mkdir(logsDir, { recursive: true });
+  await writeFile(
+    join(subagentsDir, `${subagentId}.json`),
+    JSON.stringify({
+      conversationId: subagentId,
+      subagentDescriptor: { role: "Codebase Researcher", typeName: "explorer" },
+      state: "SUBAGENT_STATE_ALIVE",
+      spawnStepIndex: 2,
+    }),
+  );
+  await writeFile(
+    join(logsDir, "transcript.jsonl"),
+    JSON.stringify({
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      tool_calls: [
+        { name: "run_command", args: { CommandLine: "SECRET_COMMAND" } },
+      ],
+    }) + "\n",
+  );
+
+  const context = acpContextService(
+    input,
+    () => {
+      return controller.abort();
+    },
+    controller.signal,
+    { dataDir, sessionId, pollIntervalMs: 5 },
+  );
+  const frame = {
+    runtime: "antigravity",
+    input: 64,
+    window: 4096,
+    bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
+  };
+  const plan = {
+    steps: [
+      { step: "Inspect", status: "completed" },
+      { step: "Patch", status: "inProgress" },
+    ],
+    truncated: false,
+  };
+  input.write(JSON.stringify(frame) + "\n");
+  input.write(JSON.stringify({ plan }) + "\n");
+  context.start(controller.signal);
+
+  let enabled = false;
+  const frames = new PassThrough({ objectMode: true });
+  const writing = context.stream(
+    controller.signal,
+    (chunk) => {
+      frames.write(chunk);
+      return Promise.resolve();
+    },
+    () => {
+      return enabled;
+    },
+  );
+
+  try {
+    const iterator = frames[Symbol.asyncIterator]();
+    const read = async () => {
+      const chunk: Buffer = (await iterator.next()).value;
+      return liveRunDiagnosticsSchema.parse(JSON.parse(chunk.toString()));
+    };
+
+    const legacy = await read();
+    expect(legacy.context).toEqual(frame);
+    expect(legacy.subagents).toBeUndefined();
+    expect(legacy.plan).toBeUndefined();
+
+    enabled = true;
+    let live = await read();
+    while (!live.subagents?.length || !live.plan) {
+      live = await read();
+    }
+    expect(live.subagents).toEqual([
+      {
+        id: 0,
+        name: "Codebase Researcher",
+        task: "explorer",
+        status: "running",
+        activity: "command",
+        elapsed: expect.any(Number),
+      },
+    ]);
+    expect(live.plan).toEqual(plan);
+    expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
+    expect(
+      runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
+    ).toBe(false);
+    expect(runDiagnosticsSchema.safeParse({ plan: live.plan }).success).toBe(
+      false,
+    );
+
+    // Extra fields on a plan frame must still abort the publisher.
+    input.write(JSON.stringify({ plan, explanation: "private" }) + "\n");
+    await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+    expect(controller.signal.aborted).toBe(true);
+  } finally {
+    controller.abort();
+    frames.destroy();
+    await writing.catch(() => {});
+  }
+});
+
+it(
+  "shares one lazy five-second activity feed and replays the last panel to a new viewer",
+  { timeout: 12000 },
+  async () => {
+    const node = await piControlFixture();
+    vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    const requests: unknown[] = [];
+    const panel = {
+      tasks: [{ id: "collect", label: "Collect data", status: "inProgress" }],
+      connectors: [],
+      connections: [],
+    };
+    const current = {
+      revision: "a",
+      nativePlan: false,
+      applied: { sequence: 1, index: 0 },
+      panel,
+    };
+    fixture.use(
+      http.post(
+        "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+        async ({ request }) => {
+          requests.push(await request.json());
+          return HttpResponse.json({
+            current: requests.length === 1 ? current : null,
+          });
+        },
+      ),
+    );
+    const lifetime = new AbortController();
+    const publishing = publishSandbox(
+      {
+        ports: [],
+        context: piContextService(() => {
+          return {
+            systemPrompt: "",
+            messages: [],
+            tokens: 1,
+            contextWindow: 128,
+          };
+        }),
+        log: console.error,
+        ready: () => {
+          return undefined;
+        },
+      },
+      lifetime.signal,
+    );
+    try {
+      await node.register();
+      const popover = node.connect("S");
+      expect((await popover.next(undefined)).panel).toBeUndefined();
+      expect(requests).toHaveLength(0);
+      const first = node.connect("T");
+      async function readPanel(viewer: typeof first) {
+        for (;;) {
+          const frame = await viewer.next(undefined);
+          if (frame.panel) return frame.panel;
+        }
+      }
+      expect(await readPanel(first)).toStrictEqual(panel);
+      const second = node.connect("T");
+      expect(await readPanel(second)).toStrictEqual(panel);
+      expect(requests).toHaveLength(1);
+      first.socket.destroy();
+      expect(await readPanel(second)).toStrictEqual(panel);
+      expect(requests).toStrictEqual([
+        { nativePlan: false },
+        { nativePlan: false, previous: current },
+      ]);
+      second.socket.destroy();
+    } finally {
+      lifetime.abort();
+      await publishing.catch((error: unknown) => {
+        if (!(error instanceof Error && error.name === "AbortError"))
+          throw error;
+      });
+    }
+  },
+);

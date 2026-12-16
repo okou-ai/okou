@@ -26,7 +26,9 @@ internal object PackagedBuildCommit {
         }
 }
 
-internal fun installedVersionCode(context: Context): Long {
+internal data class InstalledVersion(val name: String, val code: Long)
+
+internal fun readInstalledVersion(context: Context): InstalledVersion {
     val packageInfo =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.packageManager.getPackageInfo(
@@ -36,5 +38,8 @@ internal fun installedVersionCode(context: Context): Long {
         } else {
             @Suppress("DEPRECATION") context.packageManager.getPackageInfo(context.packageName, 0)
         }
-    return PackageInfoCompat.getLongVersionCode(packageInfo)
+    return InstalledVersion(
+        checkNotNull(packageInfo.versionName),
+        PackageInfoCompat.getLongVersionCode(packageInfo),
+    )
 }

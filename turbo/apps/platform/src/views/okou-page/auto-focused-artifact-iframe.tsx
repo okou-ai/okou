@@ -2,7 +2,7 @@ import type { ComponentPropsWithoutRef, ReactEventHandler } from "react";
 
 type AutoFocusedArtifactIframeProps = Omit<
   ComponentPropsWithoutRef<"iframe">,
-  "ref"
+  "ref" | "onLoad"
 > & {
   focusKey: string;
   focusOnMount: boolean;
@@ -11,12 +11,10 @@ type AutoFocusedArtifactIframeProps = Omit<
 export function AutoFocusedArtifactIframe({
   focusKey,
   focusOnMount,
-  onLoad,
   tabIndex,
   ...props
 }: AutoFocusedArtifactIframeProps) {
   const handleLoad: ReactEventHandler<HTMLIFrameElement> = (event) => {
-    onLoad?.(event);
     deferIframeFocus(event.currentTarget, focusKey, focusOnMount, "load");
   };
 

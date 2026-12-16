@@ -1,3 +1,7 @@
+import {
+  AccessSelect,
+  type AccessOption,
+} from "../components/access-select.tsx";
 import type {
   WorkflowAccess,
   WorkflowAccessUpdate,
@@ -11,16 +15,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Loader2, LockKeyhole, Users, type LucideIcon } from "lucide-react";
+import { Loader2, LockKeyhole, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -68,7 +67,7 @@ export function useWorkflowAccessDescription(detail: WorkflowDetailResponse) {
 
 function workflowAudienceOptions(
   orgLabel: string,
-): readonly WorkflowAccessOption<WorkflowAudience>[] {
+): readonly AccessOption<WorkflowAudience>[] {
   return [
     {
       value: "private",
@@ -94,7 +93,7 @@ function workflowAudienceOptions(
   ];
 }
 
-function workflowRoleOptions(): readonly WorkflowAccessOption<WorkflowRole>[] {
+function workflowRoleOptions(): readonly AccessOption<WorkflowRole>[] {
   return [
     {
       value: "viewer",
@@ -183,7 +182,7 @@ export function WorkflowSharingControl({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <WorkflowAccessSelect<WorkflowAudience>
+      <AccessSelect<WorkflowAudience>
         value={access.visibility}
         disabled={disabled}
         saving={saving}
@@ -204,7 +203,7 @@ export function WorkflowSharingControl({
         }}
       />
       {access.visibility === "organization" && (
-        <WorkflowAccessSelect<WorkflowRole>
+        <AccessSelect<WorkflowRole>
           value={access.organizationRole}
           disabled={disabled}
           ariaLabel={t(($) => {
@@ -222,111 +221,6 @@ export function WorkflowSharingControl({
       )}
       <WorkflowPrivateConfirmation detail={detail} />
     </div>
-  );
-}
-
-interface WorkflowAccessOption<T extends string> {
-  readonly value: T;
-  readonly label: string;
-  readonly description: string;
-  readonly Icon?: LucideIcon;
-}
-
-function WorkflowAccessSelect<T extends string>({
-  value,
-  options,
-  ariaLabel,
-  triggerClassName,
-  disabled,
-  saving = false,
-  onChange,
-}: {
-  readonly value: T;
-  readonly options: readonly WorkflowAccessOption<T>[];
-  readonly ariaLabel: string;
-  readonly triggerClassName: string;
-  readonly disabled: boolean;
-  readonly saving?: boolean;
-  readonly onChange: (value: T) => void;
-}) {
-  const items = options.map(({ value: itemValue, label }) => {
-    return { value: itemValue, label };
-  });
-  const current = options.find((option) => {
-    return option.value === value;
-  });
-  const CurrentIcon = current?.Icon;
-
-  return (
-    <Select<T>
-      items={items}
-      disabled={disabled}
-      value={value}
-      onValueChange={(next) => {
-        if (next) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={ariaLabel}
-        aria-description={current?.description}
-        aria-busy={saving || undefined}
-        className={triggerClassName}
-      >
-        {saving ? (
-          <Loader2
-            size={16}
-            aria-hidden="true"
-            className="shrink-0 animate-spin text-muted-foreground"
-          />
-        ) : (
-          CurrentIcon && (
-            <CurrentIcon
-              size={16}
-              aria-hidden="true"
-              className="shrink-0 text-muted-foreground"
-            />
-          )
-        )}
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end" className="min-w-60">
-        {options.map(({ value: itemValue, Icon, label, description }) => {
-          const text = (
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm leading-5">{label}</span>
-              <span className="block text-xs leading-4 text-muted-foreground">
-                {description}
-              </span>
-            </span>
-          );
-          return (
-            <SelectItem
-              key={itemValue}
-              value={itemValue}
-              label={label}
-              aria-label={label}
-              aria-description={description}
-              className="items-start"
-            >
-              {Icon ? (
-                <span className="flex items-start gap-2">
-                  <Icon
-                    size={16}
-                    aria-hidden="true"
-                    className="mt-0.5 shrink-0 text-muted-foreground"
-                  />
-                  {text}
-                </span>
-              ) : (
-                text
-              )}
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
   );
 }
 

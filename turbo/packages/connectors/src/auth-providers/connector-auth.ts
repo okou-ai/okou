@@ -3,7 +3,6 @@ import {
   type ConnectorDeviceAuthStartOptions,
   type ConnectorAuthCodeGrantConfig,
   type ConnectorExternalCodeGrantConfig,
-  type ConnectorOpenIdAuthGrantConfig,
 } from "@okouai/connectors/connector-config";
 import {
   connectorAuthClientIdentity,
@@ -23,7 +22,6 @@ import type {
   ConnectorAuthProviderRefreshResult,
   DeviceAuthConnectorAuthProvider,
   ExternalCodeConnectorAuthProvider,
-  OpenIdAuthConnectorAuthProvider,
   RefreshTokenAccessProvider,
   TokenRevokeProvider,
 } from "./types";
@@ -37,7 +35,7 @@ import {
   type OAuthDeviceAuthPollResultBase,
   type OAuthDeviceAuthStartResult,
 } from "./provider-flow-types";
-import { providerEnvFromObject, type ProviderEnv } from "./provider-env";
+import type { ProviderEnv } from "./provider-env";
 import { authorizationScopesFromUrl } from "./oauth/scope";
 import {
   CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS,
@@ -151,7 +149,6 @@ export type {
   ConnectorAuthProviderMethodContract,
 };
 export type { ProviderEnv };
-export { providerEnvFromObject };
 
 export type ConnectorAuthProviderAccessTokenRevokeResult =
   { readonly status: "revoked" } | { readonly status: "unsupported" };
@@ -238,13 +235,6 @@ export type ConnectorAuthProviderRegistryCapability = {
   readonly access?: RuntimeRefreshTokenAccessProvider["kind"];
   readonly revoke?: RuntimeTokenRevokeProvider["kind"];
 };
-
-export type ConnectorAuthProviderRegistryCapabilities = Readonly<
-  Record<
-    string,
-    Readonly<Record<string, ConnectorAuthProviderRegistryCapability>>
-  >
->;
 
 export const CONNECTOR_GENERIC_AUTH_CAPABILITY_VERSIONS = {
   manualGrant: 1,
@@ -396,11 +386,6 @@ function connectorAuthProviderRegistrationCapability(
       connectorAuthProviderRequiredConfigurationNames(contract),
   };
 }
-
-type MutableConnectorAuthProviderRegistryCapabilities = Record<
-  string,
-  Record<string, ConnectorAuthProviderRegistryCapability>
->;
 
 function connectorAuthProviderRegistryEntry<
   ConnectorSlug extends ConnectorAuthProviderConnectorSlug,
@@ -648,23 +633,6 @@ function deviceAuthProviderEntry<
   });
 }
 
-function openIdAuthProviderEntry<
-  ConnectorSlug extends
-    ConnectorAuthProviderConnectorSlugByGrantKind<"openid-auth">,
-  AuthMethodId extends ConnectorAuthProviderAuthMethodIdByGrantKind<
-    ConnectorSlug,
-    "openid-auth"
-  >,
->(
-  connectorSlug: ConnectorSlug,
-  authMethodId: AuthMethodId,
-  provider: OpenIdAuthConnectorAuthProvider<ConnectorSlug, AuthMethodId>,
-): RuntimeAuthProviderRegistration {
-  return connectorAuthProviderRegistryEntry(connectorSlug, authMethodId, {
-    grant: provider.grant,
-  });
-}
-
 function deviceAuthRefreshProviderEntry<
   ConnectorSlug extends
     ConnectorAuthProviderConnectorSlugByGrantKind<"device-auth"> &
@@ -712,33 +680,6 @@ function externalCodeRefreshProviderEntry<
   return connectorAuthProviderRegistryEntry(connectorSlug, authMethodId, {
     grant: provider.grant,
     access: provider.access,
-  });
-}
-
-function externalCodeRefreshTokenRevokeProviderEntry<
-  ConnectorSlug extends
-    ConnectorAuthProviderConnectorSlugByGrantKind<"external-code"> &
-      ConnectorAuthProviderConnectorSlugByAccessKind<"refresh-token">,
-  AuthMethodId extends ConnectorAuthProviderAuthMethodIdByGrantKind<
-    ConnectorSlug,
-    "external-code"
-  > &
-    ConnectorAuthProviderAuthMethodIdByAccessKind<
-      ConnectorSlug,
-      "refresh-token"
-    >,
->(
-  connectorSlug: ConnectorSlug,
-  authMethodId: AuthMethodId,
-  provider: ExternalCodeConnectorAuthProvider<ConnectorSlug, AuthMethodId> & {
-    readonly access: RefreshTokenAccessProvider<ConnectorSlug, AuthMethodId>;
-    readonly revoke: TokenRevokeProvider<ConnectorSlug, AuthMethodId>;
-  },
-): RuntimeAuthProviderRegistration {
-  return connectorAuthProviderRegistryEntry(connectorSlug, authMethodId, {
-    grant: provider.grant,
-    access: provider.access,
-    revoke: provider.revoke,
   });
 }
 
@@ -1054,10 +995,14 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
     "api",
     nintendoStoreProvider,
   ),
-  externalCodeRefreshTokenRevokeProviderEntry(
+  connectorAuthProviderRegistryEntry(
     "nintendo-switch-parental-controls",
     "api",
-    nintendoSwitchParentalControlsProvider,
+    {
+      grant: nintendoSwitchParentalControlsProvider.grant,
+      access: nintendoSwitchParentalControlsProvider.access,
+      revoke: nintendoSwitchParentalControlsProvider.revoke,
+    },
   ),
   authCodeRefreshProviderEntry("notion", "oauth", notionProvider),
   authCodeRefreshTokenRevokeProviderEntry(
@@ -1085,7 +1030,9 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeTokenRevokeProviderEntry("slack", "oauth", slackProvider),
   deviceAuthRefreshProviderEntry("slock", "oauth", slockProvider),
   authCodeRefreshProviderEntry("spotify", "oauth", spotifyProvider),
-  openIdAuthProviderEntry("steam", "openid", steamProvider),
+  connectorAuthProviderRegistryEntry("steam", "openid", {
+    grant: steamProvider.grant,
+  }),
   authCodeRefreshProviderEntry("strava", "oauth", stravaProvider),
   authCodeRefreshProviderEntry("stripe", "oauth", stripeProvider),
   deviceAuthProviderEntry("stripe", "cli", stripeCliProvider),
@@ -1118,17 +1065,6 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
 const CONNECTOR_AUTH_METHOD_PROVIDER_REGISTRY = buildRuntimeProviderRegistry(
   CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES,
 );
-
-export function getConnectorAuthProviderRegistryCapabilities(): ConnectorAuthProviderRegistryCapabilities {
-  const capabilities: MutableConnectorAuthProviderRegistryCapabilities = {};
-  for (const registration of CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES) {
-    const methodCapabilities = capabilities[registration.connectorSlug] ?? {};
-    methodCapabilities[registration.authMethodId] =
-      connectorAuthProviderRegistryCapability(registration.entry);
-    capabilities[registration.connectorSlug] = methodCapabilities;
-  }
-  return capabilities;
-}
 
 export function getConnectorAuthProviderRegistrationCapabilities(): readonly ConnectorAuthProviderRegistrationCapability[] {
   return CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES.map((registration) => {
@@ -1164,14 +1100,12 @@ interface RuntimeAuthCodeExchangeArgs {
 }
 
 interface RuntimeOpenIdAuthorizeArgs {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
   readonly returnTo: string;
   readonly realm: string;
   readonly state: string;
 }
 
 interface RuntimeOpenIdVerifyArgs {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
   readonly callbackParams: Readonly<Record<string, string>>;
   readonly expectedReturnTo: string;
   readonly expectedRealm: string;
@@ -1303,7 +1237,6 @@ export async function buildConnectorOpenIdAuthAuthorizationUrlWithMethod(
     RuntimeOpenIdAuthorizeArgs,
     string | AuthUrlResult | Promise<string | AuthUrlResult>
   >(provider.buildAuthUrl, {
-    openIdAuthGrant: args.method.grant,
     returnTo: args.returnTo,
     realm: args.realm,
     state: args.state,
@@ -1374,7 +1307,6 @@ export async function verifyConnectorOpenIdAuthCallbackWithMethod(
   >(
     provider.verifyCallback,
     {
-      openIdAuthGrant: args.method.grant,
       callbackParams: args.callbackParams,
       expectedReturnTo: args.expectedReturnTo,
       expectedRealm: args.expectedRealm,

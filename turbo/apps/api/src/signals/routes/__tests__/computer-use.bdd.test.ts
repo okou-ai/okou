@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -215,6 +216,7 @@ describe("desktop computer-use runtime", () => {
     const member = createBddApi(context).user({ orgRole: "org:member" });
     const startedAt = now();
     mockNow(startedAt);
+    await publicPlanLifecycle(context, member).update("active");
     const office = await api.startComputerUseHost(member, {
       hostName: "Office Mac",
     });
@@ -275,6 +277,8 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
 
+      const launcher = await createRunLauncher(context, member);
+      await publicPlanLifecycle(context, member).update("active");
       await api.startComputerUseHost(member, {
         hostName: "Other Desktop",
         supportedCapabilities: ["apps.list"],
@@ -284,7 +288,6 @@ describe("desktop computer-use runtime", () => {
         supportedCapabilities: ["app.state", "node.tunnel.v2"],
       });
 
-      const launcher = await createRunLauncher(context, member);
       const run = await launcher.launch();
 
       mockClerkMembership(context, member, "org:member");

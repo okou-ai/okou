@@ -1,5 +1,4 @@
 import {
-  resolveRouteReasoningEffort,
   withModelReasoningEffort,
   type ModelSettings,
   type ModelSettingsPatch,
@@ -9,8 +8,6 @@ import { badRequestMessage } from "../../lib/error";
 import type { ModelCatalog } from "./model-catalog.service";
 import {
   catalogModelReasoningEffort,
-  catalogRouteDefaultEffort,
-  catalogRouteEfforts,
   isCatalogRouteEffortSupported,
 } from "./model-route-capabilities.service";
 
@@ -63,32 +60,4 @@ export function resolveChatReasoningEffort(args: {
     modelSettings,
     modelSettingsPatch,
   };
-}
-
-/** Adapt the preference to the route selected for this run, without rewriting it. */
-export function resolveReasoningEffortForDispatch(args: {
-  readonly catalog: ModelCatalog;
-  readonly selectedModel: string | null | undefined;
-  /** The selected route's provider type (`built-in` or a personal subscription). */
-  readonly modelProviderType: string | null | undefined;
-  readonly effort: ReasoningEffort | undefined;
-  readonly piExecution: boolean;
-  readonly runtimeProviderType: string | null | undefined;
-}): ReasoningEffort | undefined {
-  return resolveRouteReasoningEffort({
-    model: args.selectedModel,
-    effort: args.effort,
-    efforts: catalogRouteEfforts(
-      args.catalog,
-      args.selectedModel,
-      args.modelProviderType,
-    ),
-    defaultEffort: catalogRouteDefaultEffort(
-      args.catalog,
-      args.selectedModel,
-      args.modelProviderType,
-    ),
-    piExecution: args.piExecution,
-    runtimeProviderType: args.runtimeProviderType,
-  });
 }

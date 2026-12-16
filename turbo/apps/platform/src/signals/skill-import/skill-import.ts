@@ -116,7 +116,6 @@ export function createSkillImportSignals(options: SkillImportOptions) {
   return {
     session$,
     imported$,
-    reloadImported$,
     copyPrompt$,
     promptDisplayed$,
     watch$,

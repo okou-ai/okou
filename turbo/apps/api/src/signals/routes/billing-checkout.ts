@@ -1,6 +1,3 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
@@ -371,26 +368,6 @@ const confirmUsagePackPurchaseForOrg$ = command(
   },
 );
 
-const purchaseFeatures$ = createUserFeatureSwitchContext(
-  organizationAuthContext$,
-);
-
-function invalidPromotion(code: string | undefined, enabled: boolean) {
-  return !!code && !enabled;
-}
-
-const subscriptionPromotionsEnabled$ = command(
-  async ({ get }, previewEnabled: boolean) => {
-    return (
-      previewEnabled &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(purchaseFeatures$),
-      )
-    );
-  },
-);
-
 const rateLimitedBillingRoute = { rateLimitClerk: true } as const;
 
 const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
@@ -470,12 +447,7 @@ const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
       );
     }
 
-    const promotionCodesEnabled = await set(
-      subscriptionPromotionsEnabled$,
-      previewEnabled,
-    );
-    signal.throwIfAborted();
-    if (invalidPromotion(body.promotionCode, promotionCodesEnabled)) {
+    if (body.promotionCode && !previewEnabled) {
       return badRequestMessage("Promotion codes are unavailable");
     }
     const result = await set(
@@ -487,7 +459,6 @@ const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
         allocations,
         successUrl: body.successUrl,
         cancelUrl: body.cancelUrl,
-        promotionCodesEnabled,
         promotionCode: body.promotionCode,
         supportsInAppPreview: previewEnabled,
         sourceSubscriptionId: metadata?.stripeSubscriptionId ?? null,
@@ -562,7 +533,6 @@ const usagePackPaymentPreviewToken$ = command(
           operation: args.operation,
           operationId: args.operationId,
           returnUrl: args.returnUrl,
-          useWriteDb: true,
         },
         signal,
       );
@@ -624,7 +594,7 @@ const usagePackManagementGetAuthed$ = command(
       usagePackManagement$,
       auth.orgId,
       get(queryOf(billingUsagePackManagementContract.get)).pricing ===
-        "renewal" && (await set(subscriptionPromotionsEnabled$, true)),
+        "renewal",
       signal,
     );
     signal.throwIfAborted();
@@ -805,8 +775,6 @@ export const billingCheckoutRoutes: readonly RouteEntry[] = [
       const result = await set(
         confirmUsagePackAllocationChange$,
         {
-          orgId: auth.orgId,
-          changeId,
           paymentMethod: revalidated.paymentMethod,
           prepared,
         },
@@ -860,19 +828,14 @@ export const billingCheckoutRoutes: readonly RouteEntry[] = [
       if (memberValidation === "members_changed") {
         return badRequestMessage(MEMBERS_CHANGED_MESSAGE);
       }
-      const promotionCodesEnabled = await set(
-        subscriptionPromotionsEnabled$,
-        previewEnabled,
-      );
-      signal.throwIfAborted();
-      if (invalidPromotion(body.promotionCode, promotionCodesEnabled)) {
+      if (body.promotionCode && !previewEnabled) {
         return badRequestMessage("Promotion codes are unavailable");
       }
       const result = await set(
         previewUsagePackSubscriptionChange$,
         {
           orgId: auth.orgId,
-          promotionCodesEnabled,
+          supportsInAppPreview: previewEnabled,
           promotionCode: body.promotionCode,
           targetTier: body.targetTier,
           memberUsagePacks: body.memberUsagePacks,
@@ -948,7 +911,6 @@ export const billingCheckoutRoutes: readonly RouteEntry[] = [
           orgId: auth.orgId,
           changeId: body.changeId,
           paymentMethod: revalidated.paymentMethod,
-          promotionsEnabled: await set(subscriptionPromotionsEnabled$, true),
         },
         signal,
       );

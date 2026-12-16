@@ -1,12 +1,11 @@
+import { canCreateCustomConnector$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { ComputersDirectory } from "./computers-directory.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
 import { activeRoute$ } from "../../signals/active-route.ts";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
 import {
-  computerSidebarEnabled$,
   directoryNode,
   dashboardConnection$,
 } from "../../signals/remote-node.ts";
@@ -15,10 +14,7 @@ import {
   closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
-import {
-  terminalConnection$,
-  terminalEnabled$,
-} from "../../signals/remote-terminal.ts";
+import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -224,7 +220,6 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
@@ -238,7 +233,6 @@ function ConnectorsDirectoryToolbar() {
           <div className="min-w-0 overflow-x-auto @max-md:w-full">
             <ConnectorsScopeSegment />
           </div>
-          {remote && sidebar && <AddNodeDialog />}
         </div>
         {!remote && <DirectoryControls />}
       </div>
@@ -370,7 +364,7 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
+  const canCreate = useLastResolved(canCreateCustomConnector$);
   const categoryCounts = discoveryCategoryCounts(catalog);
   const categories = categoryFilterSections(
     connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
@@ -392,7 +386,6 @@ function DirectoryControls() {
       )}
       <div className="flex min-w-0 items-center gap-2 [&>button]:max-w-1/2">
         <ConnectorDirectorySearch
-          id="connector-directory-search"
           label={t(($) => {
             return scope === "connected"
               ? $.connectors.catalog.scope.searchConnected
@@ -404,7 +397,7 @@ function DirectoryControls() {
           onChange={setSearch}
         />
         {scope === "connected" ? null : scope === "custom" ? (
-          isAdmin ? (
+          canCreate ? (
             <NewCustomConnectorButton />
           ) : null
         ) : (
@@ -621,8 +614,6 @@ function categoryFilterSections(
 }
 
 interface ConnectorsBrowseModel {
-  /** Whether the catalog response has arrived; an empty list is not an answer. */
-  readonly ready: boolean;
   readonly showShelves: boolean;
   /**
    * The chosen category's connectors, or null when no category is open. The
@@ -648,7 +639,6 @@ function buildConnectorsBrowseModel({
   headLabel,
   search,
   categoryFilter,
-  ready,
 }: {
   readonly catalogItems: readonly DirectoryCatalogItem[];
   readonly categoryMetadata: ConnectorCategoryLabels;
@@ -657,7 +647,6 @@ function buildConnectorsBrowseModel({
   readonly headLabel: string;
   readonly search: string;
   readonly categoryFilter: string | null;
-  readonly ready: boolean;
 }): ConnectorsBrowseModel {
   const filtered = search.trim().length > 0 || categoryFilter !== null;
   const sectionsOf = (
@@ -675,28 +664,24 @@ function buildConnectorsBrowseModel({
   // result away. Inside a category that discarded pass groups and shelves the
   // whole category -- the largest holds over a thousand connectors -- on every
   // render of the page.
-  const layout =
-    !ready || filtered
-      ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
-      : buildConnectorShelves({
-          // Shelves cover the whole catalog, connected included: a connector this
-          // workspace already has is still the answer to "what talks to Slack",
-          // and its card says so by showing the account instead of an add button.
-          sections: sectionsOf(catalogItems),
-          categoryCounts,
-          headLabel,
-          // The page's card grid is three wide, so six is two whole rows.
-          previewSize: 6,
-        });
+  const layout = filtered
+    ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
+    : buildConnectorShelves({
+        // Shelves cover the whole catalog, connected included: a connector this
+        // workspace already has is still the answer to "what talks to Slack",
+        // and its card says so by showing the account instead of an add button.
+        sections: sectionsOf(catalogItems),
+        categoryCounts,
+        headLabel,
+        // The page's card grid is three wide, so six is two whole rows.
+        previewSize: 6,
+      });
   return {
-    ready,
     // Shelves need something to shelve: a catalog too small for any category to
     // fill one falls through to the plain list.
-    showShelves: ready && !filtered && layout.shelves.length > 0,
+    showShelves: !filtered && layout.shelves.length > 0,
     categoryConnectors:
-      ready && categoryFilter !== null && catalogItems.length > 0
-        ? catalogItems
-        : null,
+      categoryFilter !== null && catalogItems.length > 0 ? catalogItems : null,
     layout,
   };
 }
@@ -708,7 +693,6 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -732,24 +716,22 @@ function ConnectorCatalogHeader() {
             })}
           </h1>
           {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
-          {!(sidebar && remote) && (
-            <p className="mt-0.5 grid text-sm text-muted-foreground">
-              <span
-                aria-hidden={remote}
-                className="col-start-1 row-start-1 aria-hidden:invisible"
-              >
-                {catalogDescription}
-              </span>
-              <span
-                aria-hidden={!remote}
-                className="col-start-1 row-start-1 aria-hidden:invisible"
-              >
-                {t(($) => {
-                  return $.remoteControlSetup.catalogDescription;
-                })}
-              </span>
-            </p>
-          )}
+          <p className="mt-0.5 grid text-sm text-muted-foreground">
+            <span
+              aria-hidden={remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {catalogDescription}
+            </span>
+            <span
+              aria-hidden={!remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {t(($) => {
+                return $.remoteControlSetup.catalogDescription;
+              })}
+            </span>
+          </p>
         </div>
       </div>
     </header>
@@ -869,7 +851,6 @@ function BuiltinDirectoryPanel() {
     }),
     search,
     categoryFilter,
-    ready: true,
   });
 
   if (browse.showShelves) {
@@ -998,9 +979,8 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
-  const enabled = useLastResolved(computerSidebarEnabled$);
+  const enabled = useLastResolved(computersEnabled$);
   const dashboard = useGet(dashboardConnection$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
@@ -1013,9 +993,12 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
     isRemoteAccessScope(scope) &&
     (sidebar || (!desktopId && !terminalId))
   ) {
-    const terminal = terminalEnabled ? terminalId : undefined;
-    const id = terminal ?? desktopId ?? dashboard;
-    const initial = terminal ? "terminal" : desktopId ? "desktop" : "dashboard";
+    const id = terminalId ?? desktopId ?? dashboard;
+    const initial = terminalId
+      ? "terminal"
+      : desktopId
+        ? "desktop"
+        : "dashboard";
     return (
       <>
         <SplitPane
@@ -1030,7 +1013,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
                 key={initial + id}
                 initial={initial}
                 connectionId={id}
-                panel={directoryNode}
+                slot={directoryNode}
                 onClose={close}
               />
             ) : null,
@@ -1042,20 +1025,19 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
       </>
     );
   }
-  const panel =
-    terminalEnabled && terminalId ? (
-      <StandaloneTerminal
-        key={terminalId}
-        connectionId={terminalId}
-        popout={sidebar}
-      />
-    ) : desktopId ? (
-      <StandaloneDesktop
-        key={desktopId}
-        connectionId={desktopId}
-        popout={sidebar}
-      />
-    ) : null;
+  const panel = terminalId ? (
+    <StandaloneTerminal
+      key={terminalId}
+      connectionId={terminalId}
+      popout={sidebar}
+    />
+  ) : desktopId ? (
+    <StandaloneDesktop
+      key={desktopId}
+      connectionId={desktopId}
+      popout={sidebar}
+    />
+  ) : null;
   if (panel) {
     if (!sidebar) {
       return panel;

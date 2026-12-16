@@ -46,7 +46,6 @@ import {
 } from "../services/connector-action-resolver.service";
 import {
   getConnectorRuntimeConnector,
-  type ConnectorRuntimeConnector,
   type ConnectorRuntimeSelection,
 } from "../services/connector-catalog-runtime.service";
 import {
@@ -102,16 +101,6 @@ type CallbackBaseState = {
 };
 
 type ConnectorCallbackQuery = Readonly<Record<string, string | undefined>>;
-
-function callbackRequestedOauthScopes(
-  storedScopes: string | null,
-  resolvedMethod: ResolvedConnectorActionMethod,
-): readonly string[] {
-  return resolveOAuthRequestedScopeSnapshot(
-    storedScopes,
-    connectorGrantScopes(resolvedMethod.method.grant),
-  );
-}
 
 function redirectWithError(
   origin: string,
@@ -185,49 +174,22 @@ async function exchangeTokenForConnector(args: {
   });
 }
 
-async function verifyOpenIdForConnector(
-  args: {
-    readonly resolvedMethod: ResolvedConnectorActionMethod;
-    readonly callbackParams: Readonly<Record<string, string>>;
-    readonly expectedReturnTo: string;
-    readonly expectedRealm: string;
-  },
-  signal: AbortSignal,
-): Promise<ConnectorAuthProviderGrantResult> {
-  return await verifyConnectorOpenIdAuthCallbackWithMethod(
-    {
-      connectorSlug: args.resolvedMethod.connectorSlug,
-      authMethodId: args.resolvedMethod.authMethodId,
-      method: args.resolvedMethod.method,
-      callbackParams: args.callbackParams,
-      expectedReturnTo: args.expectedReturnTo,
-      expectedRealm: args.expectedRealm,
-    },
-    signal,
-  );
-}
-
 function resolveConnectorWithGrant(args: {
   readonly snapshot: ConnectorRuntimeSelection;
   readonly connectorSlug: ConnectorSlug;
   readonly grantKind: "auth-code" | "openid-auth";
   readonly origin: string;
-}):
-  | { readonly ok: true; readonly connector: ConnectorRuntimeConnector }
-  | { readonly ok: false; readonly response: Response } {
+}): Response | null {
   const connector = getConnectorRuntimeConnector(
     args.snapshot,
     args.connectorSlug,
   );
   if (!connector) {
-    return {
-      ok: false,
-      response: redirectWithError(
-        args.origin,
-        args.connectorSlug,
-        "Unknown connector slug",
-      ),
-    };
+    return redirectWithError(
+      args.origin,
+      args.connectorSlug,
+      "Unknown connector slug",
+    );
   }
   if (
     ![...connector.methods.values()].some((runtimeMethod) => {
@@ -235,16 +197,13 @@ function resolveConnectorWithGrant(args: {
     })
   ) {
     const label = args.grantKind === "auth-code" ? "auth-code" : "OpenID auth";
-    return {
-      ok: false,
-      response: redirectWithError(
-        args.origin,
-        args.connectorSlug,
-        `${args.connectorSlug} connector does not use an ${label} grant`,
-      ),
-    };
+    return redirectWithError(
+      args.origin,
+      args.connectorSlug,
+      `${args.connectorSlug} connector does not use an ${label} grant`,
+    );
   }
-  return { ok: true, connector };
+  return null;
 }
 
 const claimStoredOAuthStateForCallback$ = command(
@@ -312,9 +271,9 @@ function resolveStoredCallbackState(args: {
       orgId: args.storedState.orgId,
     },
     resolvedMethod,
-    oauthRequestedScopes: callbackRequestedOauthScopes(
+    oauthRequestedScopes: resolveOAuthRequestedScopeSnapshot(
       args.storedState.oauthRequestedScopes,
-      resolvedMethod,
+      connectorGrantScopes(resolvedMethod.method.grant),
     ),
     account: args.storedState.accountMutation,
     insertConnectionId:
@@ -581,9 +540,11 @@ async function exchangeAndValidateCallbackGrant(
   const { stored, resolvedState } = args;
   const token =
     args.grantKind === "openid-auth"
-      ? await verifyOpenIdForConnector(
+      ? await verifyConnectorOpenIdAuthCallbackWithMethod(
           {
-            resolvedMethod: resolvedState.resolvedMethod,
+            connectorSlug: resolvedState.resolvedMethod.connectorSlug,
+            authMethodId: resolvedState.resolvedMethod.authMethodId,
+            method: resolvedState.resolvedMethod.method,
             callbackParams: openIdCallbackParamsFromQuery(args.query),
             expectedReturnTo: stored.redirectUri,
             expectedRealm: storedOpenIdRealm(
@@ -760,9 +721,9 @@ const handleConnectorCallback$ = command(
     ) {
       return invalidStateRedirectResponse(args.origin, args.connectorSlug);
     }
-    const connectorResult = resolveConnectorWithGrant(args);
-    if (!connectorResult.ok) {
-      return connectorResult.response;
+    const grantError = resolveConnectorWithGrant(args);
+    if (grantError) {
+      return grantError;
     }
     const state = args.query.state;
     if (args.grantKind === "auth-code") {

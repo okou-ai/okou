@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.102.0](https://github.com/okou-ai/okou/compare/ios-v0.101.0...ios-v0.102.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add eight Ambient scenes and three paired styles ([#56968](https://github.com/okou-ai/okou/issues/56968)) ([7750314](https://github.com/okou-ai/okou/commit/7750314de2bd6401fc32e74acab18e62c5a09953))
+
+## [0.101.0](https://github.com/okou-ai/okou/compare/ios-v0.100.0...ios-v0.101.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### CI
+
+* move ios swiftpm and xcode build caches to r2 ([#56888](https://github.com/okou-ai/okou/issues/56888)) ([92067c5](https://github.com/okou-ai/okou/commit/92067c56c4970cf02594fa1cd546b4f55247d30a))
+
+## [0.100.0](https://github.com/okou-ai/okou/compare/ios-v0.99.1...ios-v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
+
+
+### Documentation
+
+* consolidate coding practices and retire repository agent skills ([#56676](https://github.com/okou-ai/okou/issues/56676)) ([1d311e8](https://github.com/okou-ai/okou/commit/1d311e8572ba2c70d3b0541fb181a3f3c3d7d615))
+
+## [0.99.0](https://github.com/okou-ai/okou/compare/ios-v0.98.0...ios-v0.99.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+* start chats from computers and mention them in messages ([#56526](https://github.com/okou-ai/okou/issues/56526)) ([f0a432e](https://github.com/okou-ai/okou/commit/f0a432ee5e7f9de50d6a949fedaef920c9c941f6))
+
 ## [0.98.0](https://github.com/okou-ai/okou/compare/ios-v0.97.0...ios-v0.98.0) (2026-12-15)
 
 

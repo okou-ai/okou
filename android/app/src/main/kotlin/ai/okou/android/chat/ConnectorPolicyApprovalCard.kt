@@ -1,0 +1,326 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouFormActions
+import ai.okou.android.R
+import ai.okou.android.SettingsSheet
+import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
+import ai.okou.android.chat.ConnectorConversationAction.Permissions
+import ai.okou.android.chat.ConnectorConversationAction.Policy
+import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorPolicyMenuRow
+import ai.okou.android.connectors.CustomConnectorMark
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+internal fun ConnectorPolicyApprovalCard(
+    id: String,
+    request: ConnectorConversationRequest,
+    action: Policy,
+    cards: ConversationActionCards?,
+    modifier: Modifier,
+) {
+    val model = cards?.connectors?.policy
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val entry = model.activeEntry(id, request)
+    if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
+    val title =
+        when (action) {
+            is MemberApproval -> R.string.chat_connector_member_approval
+            is Permissions -> R.string.chat_connector_review_permissions
+        }
+    val phase = entry?.phase ?: Phase.Initial
+    val followup = entry?.followup ?: FollowupState.Idle
+    val hasDetails = entry?.member != null || !entry?.permissions.isNullOrEmpty()
+    ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
+        when (action) {
+            is MemberApproval -> {
+                val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
+                if (name != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (action.custom) {
+                            CustomConnectorMark(
+                                id = action.connector,
+                                displayName = name,
+                                iconDataUrl = entry?.branding?.customIconDataUrl,
+                                size = 24.dp,
+                            )
+                        } else {
+                            entry?.branding?.icon?.let { ConnectorMark(it, 24.dp) }
+                        }
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                entry?.member?.let { member ->
+                    ConversationActionText(member.label)
+                    member.identity?.let { ConversationActionText(it) }
+                    if (!member.enabled && !followup.isReceipt) {
+                        ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                    }
+                    if (member.reconnectRequired) {
+                        ConversationActionNote(
+                            stringResource(R.string.connector_needs_auth),
+                            error = true,
+                            announced = true,
+                        )
+                    }
+                }
+            }
+            is Permissions -> {
+                if (action.batch) {
+                    ConversationActionText(
+                        stringResource(R.string.chat_connector_permission_count, action.items.size),
+                    )
+                } else {
+                    val item = action.items.single()
+                    ConversationActionText(
+                        entry?.permissions?.singleOrNull()?.connectorLabel ?: item.slug,
+                    )
+                    ConversationActionText(permissionName(item.name))
+                    listOfNotNull(action.method, action.path)
+                        .joinToString(" ")
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { ConversationActionText(it) }
+                    action.reason?.let { ConversationActionText(it) }
+                }
+                if (
+                    phase == Phase.Ready &&
+                        followup == FollowupState.Idle &&
+                        request.prompt == null &&
+                        entry?.needsPolicyChange == false
+                ) {
+                    ConversationActionText(
+                        stringResource(
+                            if (action.allow) R.string.chat_connector_already_allowed
+                            else R.string.chat_connector_already_denied,
+                        ),
+                    )
+                }
+            }
+        }
+        val button =
+            when (action) {
+                is MemberApproval ->
+                    if (entry?.needsPolicyChange == true) R.string.conversation_action_allow_hour
+                    else R.string.conversation_action_continue
+                is Permissions -> R.string.chat_connector_review
+            }
+        val permissionsFocus =
+            if (action is Permissions) {
+                rememberCardOverlayFocus(
+                    cards,
+                    id,
+                    busy =
+                        phase == Phase.Reading ||
+                            phase == Phase.Applying ||
+                            followup == FollowupState.Sending,
+                    enabled =
+                        followup == FollowupState.Idle &&
+                            (phase == Phase.Ready || phase == Phase.ApplyFailed),
+                )
+            } else {
+                null
+            }
+        ConnectorCardFooter(
+            id,
+            phase,
+            followup,
+            hasDetails,
+            applied = R.string.chat_connector_saved,
+            button = button,
+            focusRequester = permissionsFocus?.requester,
+        ) {
+            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+                model.retryFollowup(id)
+            } else {
+                when (action) {
+                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                    is Permissions ->
+                        permissionsFocus?.open(ConversationCardOverlay.Permissions(id, request))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConnectorPolicyApprovalStore.activeEntry(
+    id: String,
+    request: ConnectorConversationRequest,
+): ConnectorPolicyApprovalStore.Entry? {
+    LifecycleResumeEffect(id, this, request) {
+        activate(id, request)
+        onPauseOrDispose { deactivate(id) }
+    }
+    val entry by
+        remember(this, id) { observeEntry(id) }
+            .collectAsStateWithLifecycle(remember(this, id) { currentEntry(id) })
+    return entry
+}
+
+@Composable
+internal fun PermissionReviewSheet(
+    action: Permissions,
+    entry: ConnectorPolicyApprovalStore.Entry,
+    onDismiss: () -> Unit,
+    onConfirm: (PermissionDuration?) -> Unit,
+) {
+    var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
+    val duration = entry.selectedDuration ?: chosenDuration
+    val busy = entry.phase == Phase.Applying
+    val reading = entry.phase == Phase.Reading
+    val needed = entry.needsPolicyChange
+    val canConfirm = needed || entry.request.prompt != null
+    val continueLabel = stringResource(R.string.conversation_action_continue)
+    val changeLabel =
+        stringResource(
+            if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
+        )
+    val savingLabel = stringResource(R.string.settings_saving)
+    val status =
+        when {
+            busy -> null
+            entry.phase == Phase.Reading -> ActionStatusNote(R.string.conversation_action_checking)
+            entry.phase == Phase.ApplyFailed ->
+                ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+            else -> null
+        }
+    SettingsSheet(
+        title = stringResource(R.string.chat_connector_review_permissions),
+        onDismiss = onDismiss,
+        fullScreenInShortWindow = true,
+        dismissible = !busy,
+        pinActions = true,
+        actionStatusHeight = conversationFormFooterAllowance(),
+        actions = {
+            ConversationFormFooter(
+                statusLabels = permissionFormStatusLabels,
+                status = { status?.let { ConversationActionNote(it) } },
+            ) {
+                OkouFormActions(
+                    cancelLabel =
+                        stringResource(
+                            if (canConfirm) R.string.settings_cancel else R.string.updates_close,
+                        ),
+                    confirmLabel =
+                        when {
+                            busy -> savingLabel
+                            needed -> changeLabel
+                            else -> continueLabel.takeIf { canConfirm }
+                        },
+                    cancel = onDismiss,
+                    confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
+                    confirmEnabled = !busy && !reading,
+                    cancelEnabled = !busy,
+                    confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
+                    keepConfirmFocusWhilePending = busy,
+                )
+            }
+        },
+    ) {
+        for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
+            val group = rows.first()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                ConnectorMark(group.icon, 24.dp)
+                Text(group.connectorLabel, style = MaterialTheme.typography.titleMedium)
+            }
+            for (row in rows) {
+                Text(permissionName(row.permission.name))
+                row.description?.let { ConversationActionText(it) }
+                row.allowed?.let {
+                    ConversationActionText(
+                        stringResource(
+                            if (it) R.string.chat_connector_currently_allowed
+                            else R.string.chat_connector_currently_denied,
+                        ),
+                    )
+                }
+                row.grant?.expiresAt?.let { expiry ->
+                    val formatted =
+                        DateUtils.formatDateTime(
+                            LocalContext.current,
+                            expiry.toEpochMilliseconds(),
+                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+                        )
+                    ConversationActionText(
+                        stringResource(R.string.chat_connector_grant_expires, formatted),
+                    )
+                }
+            }
+        }
+        action.reason?.let { ConversationActionText(it) }
+        listOfNotNull(action.method, action.path)
+            .joinToString(" ")
+            .takeIf { it.isNotEmpty() }
+            ?.let { ConversationActionText(it) }
+        if (action.allow && needed) {
+            ConnectorPolicyMenuRow(
+                enabled = !busy && !reading && entry.selectedDuration == null,
+                supportingContent = { Text(stringResource(duration.label())) },
+                items = { close ->
+                    PermissionDuration.entries.map { option ->
+                        WorkspaceMenuItem(
+                            stringResource(option.label()),
+                            selected = option == duration,
+                            key = option,
+                        ) {
+                            close()
+                            chosenDuration = option
+                        }
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.chat_connector_access_duration))
+            }
+        }
+    }
+}
+
+private val permissionFormStatusLabels =
+    listOf(
+        R.string.conversation_action_checking,
+        R.string.chat_connector_apply_failed,
+    )
+
+private fun PermissionDuration.label(): Int =
+    when (this) {
+        PermissionDuration.Hour -> R.string.chat_connector_duration_hour
+        PermissionDuration.Day -> R.string.chat_connector_duration_day
+        PermissionDuration.Week -> R.string.chat_connector_duration_week
+        PermissionDuration.Always -> R.string.chat_connector_duration_always
+    }
+
+@Composable
+private fun permissionName(name: String): String =
+    if (name == "__unknown__") stringResource(R.string.chat_connector_other_endpoints) else name

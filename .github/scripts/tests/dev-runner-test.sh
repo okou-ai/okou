@@ -19,6 +19,8 @@ setup_test_root() {
 
   mkdir -p \
     "${root}/scripts" \
+    "${root}/turbo" \
+    "${root}/.github/scripts/artifacts" \
     "${root}/.github/scripts/runner" \
     "${root}/.certs" \
     "${root}/crates/runner" \
@@ -37,6 +39,30 @@ RUNNER_DEFAULT_GROUP=vm0/local-test
 OFFICIAL_RUNNER_SECRET=test-secret
 ENV
 
+  cat >"${root}/bin/git" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" == "rev-parse HEAD" ]] || exit 1
+echo 0123456789abcdef0123456789abcdef01234567
+SH
+  cat >"${root}/bin/pnpm" <<'SH'
+#!/usr/bin/env bash
+[[ "$PWD" == */turbo && "$*" == "--filter @okouai/cli build" ]] || exit 1
+touch cli-built
+SH
+  chmod +x "${root}/bin/"{git,pnpm}
+  cat >"${root}/.github/scripts/artifacts/build-okou-cli-artifact.sh" <<'SH'
+set -eu
+test -f turbo/cli-built
+test "$1" = 0123456789abcdef0123456789abcdef01234567
+echo cli >"$2/package.tgz"
+echo manifest >"$2/manifest.json"
+SH
+  cat >"${root}/.github/scripts/artifacts/smoke-okou-cli-artifact.sh" <<'SH'
+set -eu
+test -s "$1"
+test "${CLI_SMOKE_RESULT:-ok}" = ok
+SH
+
   cat >"${root}/scripts/cf-ssh.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -47,6 +73,13 @@ printf '%s\n' "$command" >>"${CF_SSH_LOG:?}"
 case "$command" in
   "uname -m")
     printf '%s\n' "${REMOTE_ARCH:?}"
+    ;;
+  *"df -B1 --output=avail"*)
+    if [[ -f "$SERVICE_STOP_LOG" ]]; then
+      echo "${FREE_AFTER_BUILD:-79456903168}"
+    else
+      echo "${FREE_BEFORE_BUILD:-96636764160}"
+    fi
     ;;
   *"service stop"*)
     printf '%s\n' "$command" >>"${SERVICE_STOP_LOG:?}"
@@ -127,16 +160,19 @@ if [ -z "$target" ]; then
 fi
 [ "$profile" = release ]
 if [[ "${packages[*]}" == runner ]]; then
+  grep -qx cli "$GUEST_CLI_PATH"
+  grep -qx manifest "$GUEST_CLI_MANIFEST_PATH"
   while IFS= read -r path_env; do
     [ -s "${!path_env}" ]
   done < <(jq -r '.[].pathEnv' runner/guest-binaries.json)
 fi
 
 printf '%s\n' "$original_args" >>"${CARGO_LOG:?}"
-mkdir -p "target/${target}/release"
+output_dir="${CARGO_TARGET_DIR:-target}/${target}/release"
+mkdir -p "$output_dir"
 for bin in "${packages[@]}"; do
-  printf '%s\n' "$bin" >"target/${target}/release/${bin}"
-  chmod +x "target/${target}/release/${bin}"
+  printf '%s\n' "$bin" >"$output_dir/${bin}"
+  chmod +x "$output_dir/${bin}"
 done
 SH
   chmod +x "${root}/bin/cargo"
@@ -150,6 +186,7 @@ run_deploy() {
   local root="${TMPDIR}/${name}"
   setup_test_root "$root"
 
+  CARGO_TARGET_DIR="" \
   REMOTE_ARCH="$remote_arch" \
     CF_SSH_LOG="${root}/cf-ssh.log" \
     SERVICE_STOP_LOG="${root}/service-stop.log" \
@@ -158,7 +195,7 @@ run_deploy() {
     "$@" "${root}/scripts/dev-runner.sh" deploy
 }
 
-run_deploy arm64-success aarch64 env >"${TMPDIR}/arm64-success.out" 2>"${TMPDIR}/arm64-success.err"
+run_deploy arm64-success aarch64 env CARGO_TARGET_DIR="$TMPDIR/arm-target" >"${TMPDIR}/arm64-success.out" 2>"${TMPDIR}/arm64-success.err"
 grep -q -- "--target aarch64-unknown-linux-musl" "${TMPDIR}/arm64-success/cargo.log" || fail "expected ARM64 cargo target"
 grep -q "service stop" "${TMPDIR}/arm64-success/service-stop.log" || fail "expected ARM64 service stop"
 
@@ -170,7 +207,7 @@ gc_command=$(grep " gc --keep-latest 3$" "${TMPDIR}/x86-success/cf-ssh.log")
 [[ "$gc_command" != *"R2_"* ]] || fail "gc should not receive R2 credentials"
 build_command=$(grep " build --profile vm0/default$" "${TMPDIR}/x86-success/cf-ssh.log")
 [[ "$build_command" == *"R2_ACCOUNT_ID="* ]] || fail "build should retain R2 credentials"
-grep -q " service wait-running --name local-test --timeout-secs 120$" "${TMPDIR}/x86-success/cf-ssh.log" || fail "expected readiness command"
+grep -q " service wait-running --name local-test --timeout-secs 120 --check-health$" "${TMPDIR}/x86-success/cf-ssh.log" || fail "expected readiness command"
 start_line=$(grep -n " service start " "${TMPDIR}/x86-success/cf-ssh.log" | cut -d: -f1)
 readiness_line=$(grep -n " service wait-running " "${TMPDIR}/x86-success/cf-ssh.log" | cut -d: -f1)
 [ "$start_line" -lt "$readiness_line" ] || fail "readiness should follow service start"
@@ -179,6 +216,25 @@ grep -q "\[runner\] Done! Runner service local-test deployed to dev-host" "${TMP
 if grep -q '^4$' "${TMPDIR}/x86-success.out"; then
   fail "readiness capacity should not be printed"
 fi
+
+if run_deploy disk-full x86_64 env FREE_BEFORE_BUILD=47685378048 >"${TMPDIR}/disk.out" 2>"${TMPDIR}/disk.err"; then
+  fail "expected low disk space to block deployment"
+fi
+grep -q "74 GiB" "${TMPDIR}/disk.err" || fail "expected disk requirement"
+[ ! -f "${TMPDIR}/disk-full/service-stop.log" ] || fail "must preserve the existing service"
+
+if run_deploy image-filled-disk x86_64 env FREE_AFTER_BUILD=79456903167 >"${TMPDIR}/image.out" 2>"${TMPDIR}/image.err"; then
+  fail "expected insufficient space after image creation to block startup"
+fi
+grep -q "74 GiB" "${TMPDIR}/image.err" || fail "expected a second disk check"
+if grep -q " service start " "${TMPDIR}/image-filled-disk/cf-ssh.log"; then
+  fail "must not start a runner without sandbox capacity"
+fi
+
+if run_deploy cli-failed x86_64 env CLI_SMOKE_RESULT=failed >"${TMPDIR}/cli.out" 2>"${TMPDIR}/cli.err"; then
+  fail "expected CLI smoke failure to block deployment"
+fi
+[ ! -f "${TMPDIR}/cli-failed/service-stop.log" ] || fail "must verify CLI before stopping the runner"
 
 if run_deploy readiness-inactive x86_64 env READINESS_RESULT=inactive >"${TMPDIR}/readiness-inactive.out" 2>"${TMPDIR}/readiness-inactive.err"; then
   fail "expected inactive Runner readiness to fail"

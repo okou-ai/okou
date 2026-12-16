@@ -11,12 +11,6 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { settle } from "../utils.ts";
 
 const linkReload$ = state(0);
-const reloadSlackConnectStatus$ = command(({ set }) => {
-  set(linkReload$, (value) => {
-    return value + 1;
-  });
-  set(reloadSlackOrg$);
-});
 
 interface SlackConnectWorkspaceStatus {
   readonly workspaceName?: string | null;
@@ -116,7 +110,10 @@ export const initSlackConnectPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const owner = get(authenticatedSessionKey$);
-    set(reloadSlackConnectStatus$);
+    set(linkReload$, (value) => {
+      return value + 1;
+    });
+    set(reloadSlackOrg$);
     const pending = get(slackConnectStatus$);
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
     const result = await settle(pending, signal);

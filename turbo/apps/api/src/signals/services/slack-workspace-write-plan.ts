@@ -69,19 +69,6 @@ export function slackConnectionValues(args: SlackWorkspaceConnection) {
       workspace,
       or(user, eq(slackOrgConnections.slackUserId, args.slackUserId)),
     ),
-    values: {
-      slackUserId: args.slackUserId,
-      slackWorkspaceId: args.workspaceId,
-      userId: args.userId,
-    },
-    conflict: {
-      target: [
-        slackOrgConnections.slackUserId,
-        slackOrgConnections.slackWorkspaceId,
-      ],
-      set: { userId: args.userId },
-      setWhere: user,
-    },
     staleWhere: and(
       workspace,
       user,

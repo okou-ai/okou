@@ -155,7 +155,10 @@ internal class ModelUsageSettings(
     }
 
     fun synchronizeAfterSessionFailure() {
-        if (authorized()) return
+        if (!authorized()) clearUsage()
+    }
+
+    fun clearUsage() {
         visible = false
         revision++
         readJob?.cancel()

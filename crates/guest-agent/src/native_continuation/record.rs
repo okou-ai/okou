@@ -9,6 +9,8 @@ pub(super) struct Record {
     pub kind: Option<String>,
     pub session_id: Option<String>,
     pub id: Option<String>,
+    /// Only an explicit JSON null is a root. Missing or malformed parents stay None.
+    pub parent_id: Option<Option<Box<str>>>,
     pub version: Option<u64>,
     pub message: Message,
     pub payload: Payload,
@@ -48,6 +50,7 @@ enum Key {
     Kind,
     SessionId,
     Id,
+    ParentId,
     Version,
     Message,
     Payload,
@@ -67,6 +70,7 @@ enum Field<'a> {
     Message(&'a mut Message),
     Payload(&'a mut Payload),
     Text(&'a mut Option<String>),
+    ParentId(&'a mut Option<Option<Box<str>>>),
     Version(&'a mut Option<u64>),
     Content(&'a mut bool),
     Ignore,
@@ -79,6 +83,7 @@ impl Field<'_> {
                 Key::Kind => Field::Text(&mut record.kind),
                 Key::SessionId => Field::Text(&mut record.session_id),
                 Key::Id => Field::Text(&mut record.id),
+                Key::ParentId => Field::ParentId(&mut record.parent_id),
                 Key::Version => Field::Version(&mut record.version),
                 Key::Message => Field::Message(&mut record.message),
                 Key::Payload => Field::Payload(&mut record.payload),
@@ -121,6 +126,7 @@ impl<'de> DeserializeSeed<'de> for Field<'_> {
             Self::Message(value) => **value = Message::default(),
             Self::Payload(value) => **value = Payload::default(),
             Self::Text(value) => **value = None,
+            Self::ParentId(value) => **value = None,
             Self::Version(value) => **value = None,
             Self::Content(value) => **value = false,
             Self::Ignore => {}
@@ -137,6 +143,9 @@ impl<'de> Visitor<'de> for Field<'_> {
     }
 
     fn visit_unit<E>(self) -> Result<(), E> {
+        if let Self::ParentId(parent) = self {
+            *parent = Some(None);
+        }
         Ok(())
     }
 
@@ -165,6 +174,7 @@ impl<'de> Visitor<'de> for Field<'_> {
     fn visit_str<E>(self, value: &str) -> Result<(), E> {
         match self {
             Self::Text(text) => *text = Some(value.to_owned()),
+            Self::ParentId(parent) => *parent = Some(Some(value.into())),
             Self::Content(nonempty) => *nonempty = !value.trim().is_empty(),
             _ => {}
         }

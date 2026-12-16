@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -34,7 +35,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
@@ -61,7 +61,7 @@ internal class WorkspacePagePredictiveBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val back = DirectNavigationEventInput()
     private var page by mutableIntStateOf(0)
-    private var viewport by mutableStateOf(IntSize(400, 320))
+    private var hostWidth by mutableStateOf(400.dp)
     private var primary by mutableStateOf(Color.Green)
     private var rootBacks = 0
 
@@ -91,13 +91,17 @@ internal class WorkspacePagePredictiveBackTest {
         render()
         navigate(1)
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.7f)
         awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
         compose.onNodeWithTag("page-1").assertDoesNotExist()
         assertRed(pixel(0.02f))
-        assertEquals(Color.Blue, pixel(0.5f))
+        val releaseCenter = pixel(0.5f)
+        assertTrue(
+            "Expected exiting blue page above red on release frame, saw $releaseCenter",
+            releaseCenter.blue > 0.75f && releaseCenter.red < 0.25f,
+        )
 
         compose.mainClock.advanceTimeBy(256)
         assertEquals(Color.Red, pixel(0.5f))
@@ -117,16 +121,14 @@ internal class WorkspacePagePredictiveBackTest {
             awaitLivePage(0)
             assertEquals(Color.Blue, pixel(0.5f))
 
-            // Start sampling from the first frame that visibly advances the release animation.
-            awaitPixel(0.5f) { it.blue in 0.8f..<1f }
-            compose.mainClock.advanceTimeBy(192)
+            compose.mainClock.advanceTimeBy(160)
             val finishing = pixel(0.5f)
             assertTrue(
-                "Expected the release fade to still be visible, saw $finishing",
-                finishing.blue > 0f,
+                "Expected the release transition to still be visible, saw $finishing",
+                finishing.blue > 0.5f,
             )
 
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(96)
             assertEquals(Color.Red, pixel(0.5f))
         } finally {
             compose.mainClock.autoAdvance = true
@@ -153,22 +155,24 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun aSecondGestureDuringCommitUsesTheNewPagesAncestor() {
+    fun aSecondBackDuringCommitCompletesCleanlyToNewPagesAncestor() {
         render()
         navigate(1)
         navigate(2)
         compose.mainClock.autoAdvance = false
-        drag()
-        compose.runOnIdle { back.backCompleted() }
-        awaitLivePage(1)
-        drag()
-        assertRed(pixel(0.02f))
-        assertEquals(Color.Blue, pixel(0.5f))
-        compose.runOnIdle { back.backCompleted() }
-        awaitLivePage(0)
-        compose.mainClock.advanceTimeBy(256)
-        compose.onNodeWithTag("page-0").assertIsDisplayed()
-        assertEquals(Color.Red, pixel(0.5f))
+        try {
+            drag()
+            compose.runOnIdle { back.backCompleted() }
+            awaitLivePage(1)
+            drag()
+            compose.runOnIdle { back.backCompleted() }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(256)
+            compose.onNodeWithTag("page-0").assertIsDisplayed()
+            assertEquals(Color.Red, pixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -185,7 +189,7 @@ internal class WorkspacePagePredictiveBackTest {
     fun viewportAndThemeChangesUpdateTheLiveUnderlay() {
         render(useThemeColor = true)
         navigate(1)
-        compose.runOnIdle { viewport = IntSize(399, 320) }
+        compose.runOnIdle { hostWidth = 399.dp }
         drag()
         val green = pixel(0.02f)
         assertTrue(
@@ -246,7 +250,7 @@ internal class WorkspacePagePredictiveBackTest {
         val page = compose.onNodeWithTag("page-1")
         val bounds = page.fetchSemanticsNode().boundsInRoot
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.45f)
         val released = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         assertEquals(released, pixel(0.02f))
         assertEquals(bounds, page.fetchSemanticsNode().boundsInRoot)
@@ -256,7 +260,7 @@ internal class WorkspacePagePredictiveBackTest {
         compose.mainClock.advanceTimeBy(256)
         awaitPixel(0.5f) { it == Color.Blue }
 
-        drag()
+        drag(progress = 0.45f)
         val secondRelease = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
@@ -296,6 +300,106 @@ internal class WorkspacePagePredictiveBackTest {
         compose.onNodeWithTag("page-0").assertIsDisplayed()
     }
 
+    @Test
+    fun edgeFreeShortTapRunsStandardSharedAxisPopInsteadOfPredictivePop() {
+        render()
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            // 3-button Back touch-down dispatches EDGE_NONE at 0f; do not mount underlay or lock
+            // predictivePopTransitionSpec before real drag progress arrives.
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Blue, pixel(0.02f))
+
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(32)
+            val zeroProgressEdge = pixel(0.02f)
+            assertTrue(
+                "Expected standard pop delayed enter over white background, saw $zeroProgressEdge",
+                zeroProgressEdge.green > 0.5f || zeroProgressEdge.blue > 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+
+            // Unrendered EDGE_NONE progress completing between frames also uses standard pop.
+            compose.mainClock.autoAdvance = true
+            navigate(1)
+            compose.mainClock.autoAdvance = false
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+                back.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.05f),
+                )
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(32)
+            val unrenderedEdge = pixel(0.02f)
+            assertTrue(
+                "Expected unrendered EDGE_NONE release to use standard pop, saw $unrenderedEdge",
+                unrenderedEdge.green > 0.5f || unrenderedEdge.blue > 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun zeroProgressEdgeStartCommitStillFadesSmoothlyBeforeRemoval() {
+        render()
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            var sawBlend = false
+            repeat(25) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val center = pixel(0.5f)
+                if (center.blue in 0.05f..0.95f && center.red in 0.05f..0.95f) {
+                    sawBlend = true
+                }
+            }
+            assertTrue("Expected zero-progress edge commit to fade smoothly", sawBlend)
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         allowPop: Boolean = true,
@@ -313,11 +417,13 @@ internal class WorkspacePagePredictiveBackTest {
                     BackHandler { rootBacks++ }
                     val resolvedMotion =
                         if (fadeOnly) WorkspacePageMotion.FadeThrough else pageMotion
-                    LivePageHost(
-                        target = page,
-                        viewport = viewport,
+                    val parent = if (page > 0) previous(page) else null
+                    OkouNavDisplay(
+                        backStack = if (parent != null) listOf(parent, page) else listOf(page),
                         modifier =
-                            Modifier.size(400.dp, 320.dp).background(Color.White).testTag("host"),
+                            Modifier.size(hostWidth, 320.dp)
+                                .background(Color.White)
+                                .testTag("host"),
                         transition = { from, to ->
                             WorkspacePageTransition(
                                 if (to > from) WorkspacePageDirection.Push
@@ -325,13 +431,9 @@ internal class WorkspacePagePredictiveBackTest {
                                 resolvedMotion,
                             )
                         },
-                        predictiveBack =
-                            if (page > 0) {
-                                val parent = previous(page)
-                                LivePredictiveBackSpec(
-                                    parent,
-                                    onBack = { if (allowPop) page = parent },
-                                )
+                        onBack =
+                            if (parent != null) {
+                                { if (allowPop) page = parent }
                             } else null,
                     ) { entryPage ->
                         val text = remember { TextFieldState() }

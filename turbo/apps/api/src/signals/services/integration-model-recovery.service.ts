@@ -13,7 +13,7 @@ import { logger } from "../../lib/log";
 import { settle } from "../utils";
 import {
   publishChatThreadDetailChangedSafely,
-  publishThreadListChangedSafely,
+  publishThreadListChanged,
 } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
@@ -289,7 +289,6 @@ export const saveIntegrationModelChoice$ = command(
         threadId: recovery.threadId,
         patch: { model: args.model },
         codexServiceTier: { kind: "set", value: null },
-        emitServiceTierEvent: true,
         expectedModelState: args.expectedModelState,
       },
       signal,
@@ -306,7 +305,7 @@ export const saveIntegrationModelChoice$ = command(
     }
     await publishChatThreadDetailChangedSafely(args.userId, recovery.threadId);
     signal.throwIfAborted();
-    await publishThreadListChangedSafely({
+    await publishThreadListChanged({
       userId: args.userId,
       orgId: args.orgId,
     });

@@ -64,9 +64,6 @@ def ssh(arguments):
         return 7
     if MODE == "missing-claim-time" and request["action"] == "claim":
         del request["runCreatedAt"]
-    if MODE in ("slow-claim-retirement", "short-claim-budget") and request["action"] == "claim":
-        # Model a reconciliation request arriving with two seconds for host work.
-        request["claimBudget"] = 7
     # Map the remote tmpfs into this endpoint's isolated filesystem.
     state_root = ROOT / "missing" if MODE == "missing-state-root" else ROOT
     arguments = ["TMPDIR=" + str(state_root) if a == "TMPDIR=/dev/shm" else a for a in arguments]
@@ -76,10 +73,15 @@ def ssh(arguments):
         stdout=subprocess.PIPE,
         start_new_session=True,
     )
-    if request["action"] == "claim":
-        record("claim-servers", process.pid)
     detached = False
     try:
+        if request["action"] == "claim":
+            if MODE in ("slow-claim-retirement", "short-claim-budget"):
+                # Model a reconciliation request arriving with two seconds for host work.
+                request["claimBudget"] = 7
+                record("short-claim-servers", process.pid)
+            else:
+                record("claim-servers", process.pid)
         process.stdin.write(json.dumps(request).encode())
         process.stdin.close()
         if MODE == "claim-wait-loss" and request["action"] == "claim" and once():

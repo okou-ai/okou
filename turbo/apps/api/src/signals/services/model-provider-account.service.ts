@@ -984,20 +984,23 @@ export const upsertPersonalModelProviderAccount$ = command(
         ? await set(prepareClaudeAccountIdentities$, args, signal)
         : null;
     signal.throwIfAborted();
-    const [provider] = await db
-      .select(providerColumns)
+    const rows = await db
+      .select({
+        provider: providerColumns,
+        account: modelProviderAccounts,
+      })
       .from(modelProviders)
+      .leftJoin(
+        modelProviderAccounts,
+        eq(modelProviderAccounts.modelProviderId, modelProviders.id),
+      )
       .where(logicalProviderIdentityCondition(args))
-      .limit(1);
+      .orderBy(asc(modelProviderAccounts.id));
     signal.throwIfAborted();
-    const accounts = provider
-      ? await db
-          .select()
-          .from(modelProviderAccounts)
-          .where(eq(modelProviderAccounts.modelProviderId, provider.id))
-          .orderBy(modelProviderAccounts.id)
-      : [];
-    signal.throwIfAborted();
+    const provider = rows[0]?.provider;
+    const accounts = rows.flatMap((row) => {
+      return row.account ? [row.account] : [];
+    });
     const prepared = preparedPersonalAccountPublication(
       {
         ...args,
@@ -1219,24 +1222,21 @@ function disconnectionIdentityValues(
     return {};
   }
   return {
-    externalAccountId: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.externalAccountId}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.externalAccountId} END`,
-    accountEmail: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.accountEmail}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.accountEmail} END`,
-    workspaceName: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.workspaceName}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.workspaceName} END`,
+    externalAccountId: personalAccountIdentityPublicationValue(
+      hydrated,
+      "externalAccountId",
+      modelProviderAccounts.externalAccountId,
+    ),
+    accountEmail: personalAccountIdentityPublicationValue(
+      hydrated,
+      "accountEmail",
+      modelProviderAccounts.accountEmail,
+    ),
+    workspaceName: personalAccountIdentityPublicationValue(
+      hydrated,
+      "workspaceName",
+      modelProviderAccounts.workspaceName,
+    ),
   };
 }
 
@@ -1535,13 +1535,7 @@ export interface PersonalSubscriptionCredentialScope {
   readonly runId?: string;
 }
 
-/** One non-locking statement for the exact account and its whole ciphertext
- * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
-export function personalSubscriptionAccountCiphertextsReadPlan(
-  args: Omit<PersonalSubscriptionCredentialScope, "featureSwitchContext"> & {
-    readonly sourceId: string;
-  },
-) {
+function personalSubscriptionCiphertextsReadPlan(where: SQL | undefined) {
   return {
     columns: {
       account: modelProviderAccounts,
@@ -1558,14 +1552,26 @@ export function personalSubscriptionAccountCiphertextsReadPlan(
         modelProviderAccounts.id,
       ),
     },
-    where: and(
+    where,
+  };
+}
+
+/** One non-locking statement for the exact account and its whole ciphertext
+ * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
+export function personalSubscriptionAccountCiphertextsReadPlan(
+  args: Omit<PersonalSubscriptionCredentialScope, "featureSwitchContext"> & {
+    readonly sourceId: string;
+  },
+) {
+  return personalSubscriptionCiphertextsReadPlan(
+    and(
       eq(modelProviderAccounts.id, args.sourceId),
       personalSubscriptionAccountAccessCondition(args.runId),
       eq(modelProviderAccounts.orgId, args.orgId),
       eq(modelProviderAccounts.userId, args.userId),
       eq(modelProviderAccounts.type, args.type),
     ),
-  };
+  );
 }
 
 export interface PersonalSubscriptionAccountCiphertexts {
@@ -1584,29 +1590,14 @@ export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
   readonly userId: string;
   readonly accountIds: readonly string[];
 }) {
-  return {
-    columns: {
-      account: modelProviderAccounts,
-      secret: {
-        name: modelProviderAccountSecrets.name,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      },
-    },
-    from: modelProviderAccounts,
-    join: {
-      table: modelProviderAccountSecrets,
-      on: eq(
-        modelProviderAccountSecrets.modelProviderAccountId,
-        modelProviderAccounts.id,
-      ),
-    },
-    where: and(
+  return personalSubscriptionCiphertextsReadPlan(
+    and(
       inArray(modelProviderAccounts.id, [...args.accountIds]),
       personalSubscriptionAccountAccessCondition(),
       eq(modelProviderAccounts.orgId, args.orgId),
       eq(modelProviderAccounts.userId, args.userId),
     ),
-  };
+  );
 }
 
 export function personalSubscriptionAccountsCiphertextsByIdFromRows(

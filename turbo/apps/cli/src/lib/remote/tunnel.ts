@@ -1,7 +1,6 @@
 import { uuid } from "zod";
 import { decodeSandboxTokenPayload } from "../api/config";
 import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
-import { RTCPeerConnection } from "werift";
 import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
@@ -9,6 +8,7 @@ import type {
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
+  claimSandboxTarget,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
 } from "../api/domains/node-tunnel";
@@ -40,6 +40,33 @@ export interface CliTunnel {
   close(reason: string): void;
 }
 
+// A Sandbox offer is already waiting. Never wake a device or retry a consumed grant.
+export async function openSandboxTunnel(
+  runId: string,
+  target: number | "svc:agent",
+): Promise<CliTunnel> {
+  const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
+  if (!source.success) throw new Error("Use --run-id from a running Sandbox.");
+  const { authorization, grant } = await claimSandboxTarget(runId, target);
+  const session = await dialGuestRelay(source.data)({
+    grant,
+    ticket: authorization.ticket,
+    expectedNodeId: authorization.nodeId,
+    client: CLIENT,
+    signal: AbortSignal.timeout(15_000),
+  });
+  return {
+    session,
+    ticket: () => {
+      return authorization.ticket;
+    },
+    thread: {},
+    close(reason) {
+      session.close(reason);
+    },
+  };
+}
+
 export async function openCliTunnel(options: {
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
@@ -59,20 +86,6 @@ export async function openCliTunnel(options: {
 
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
   const session = await openWokenRelayTunnel({
-    createPeer(stun, label) {
-      const peer = new RTCPeerConnection({
-        iceServers: [{ urls: stun }],
-        compatibility: "standard",
-      });
-      const channel = peer.createDataChannel(label);
-      return {
-        peer,
-        channel,
-        send: (data) => {
-          return channel.send(Buffer.from(data));
-        },
-      };
-    },
     ...base,
     ticket,
     ...(runId ? { dial: dialGuestRelay(runId) } : {}),

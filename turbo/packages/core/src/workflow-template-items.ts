@@ -8,8 +8,7 @@ export interface WorkflowTemplateItem {
   // the full sentence; the chat landing card gets a 176px column beside its
   // thumbnail, which holds two lines and no more.
   readonly shortDescription: string;
-  // Persona group used to organize the template picker. One of
-  // WORKFLOW_TEMPLATE_CATEGORIES.
+  // Persona group used to organize the template picker.
   readonly category: string;
   // Connector slugs shown as icons on the card. The catalog is curated by hand;
   // the picker filters these to entries with an icon. Every slug listed here
@@ -22,20 +21,6 @@ export interface WorkflowTemplateItem {
   readonly connectorSlugs: readonly ConnectorSlug[];
   readonly promptGuidance: string;
 }
-
-// Ordered persona groups for the template picker. "Everyone" leads and holds the
-// generic starter template; the rest mirror the onboarding personas.
-export const WORKFLOW_TEMPLATE_CATEGORIES: readonly string[] = [
-  "Everyone",
-  "Engineering",
-  "Product",
-  "Data",
-  "Marketing",
-  "Sales",
-  "Support",
-  "CEO",
-  "Operations",
-];
 
 // Built-in workflow templates. Each entry compiles into promptGuidance that
 // instructs the agent to build a workflow (via the workflow-setup skill) rather

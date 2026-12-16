@@ -224,54 +224,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
     }
 
     @Test
-    fun unifiedMac404ReconcilesExternalAllowDenyPermanentRejectionAndReadFailure() = runTest {
-        // Case 1: concurrent external ALLOW -> Continued with 1 follow-up.
-        withFixture { fixture ->
-            fixture.unifiedAccess = true
-            fixture.servicePolicies = unifiedPolicies()
-            fixture.beforeServiceGrant = {
-                fixture.servicePolicies =
-                    unifiedPolicies(
-                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                        (fixture.clock.now() + 10.minutes).toString(),
-                    )
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(listOf(request.actionId), fixture.sends.map { it.clientEventId })
-            assertEquals(
-                listOf(Triple(request.deviceId, RemoteDeviceAccessTarget.MAC, request.threadId)),
-                fixture.serviceGrants,
-            )
-        }
-
-        // Case 2: concurrent external DENY -> recoverable Unavailable -> Ready on ASK.
-        withFixture { fixture ->
-            val macReq = request.copy(callbackPrompt = null)
-            fixture.unifiedAccess = true
-            fixture.servicePolicies = unifiedPolicies()
-            fixture.beforeServiceGrant = {
-                fixture.servicePolicies =
-                    unifiedPolicies(RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY)
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
-            fixture.model.activate(macReq)
-            runCurrent()
-            fixture.model.allow(macReq)
-            runCurrent()
-            assertEquals(Status.Unavailable, fixture.status(macReq))
-
-            fixture.servicePolicies = unifiedPolicies()
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(macReq))
-        }
-
-        // Case 3: still ASK after 404 -> permanent ApprovalState.Unavailable.
+    fun unifiedMac404MarksUnavailableAndTransientErrorStaysRetryable() = runTest {
         withFixture { fixture ->
             val macReq = request.copy(callbackPrompt = null)
             fixture.unifiedAccess = true
@@ -288,57 +241,17 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             )
         }
 
-        // Case 4: directory read fails during 404 reconciliation -> ApprovalFailed.
         withFixture { fixture ->
             val macReq = request.copy(callbackPrompt = null)
             fixture.unifiedAccess = true
             fixture.servicePolicies = unifiedPolicies()
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = { throw ApiFailure.Http(500, null, "Server error", null) }
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
+            fixture.beforeServiceGrant = { throw ApiFailure.Http(500, null, "Server error", null) }
             fixture.model.activate(macReq)
             runCurrent()
             fixture.model.allow(macReq)
-            advanceTimeBy(60_000)
             runCurrent()
             assertEquals(Status.ApprovalFailed, fixture.status(macReq))
-        }
-    }
-
-    @Test
-    fun unifiedMac404SettlesCapturedReceiptEvenIfGrantWasRevokedBeforeDirectoryRefresh() = runTest {
-        withFixture { fixture ->
-            val grantGate = CompletableDeferred<Unit>()
-            fixture.unifiedAccess = true
-            fixture.servicePolicies = unifiedPolicies()
-            fixture.beforeServiceGrant = {
-                grantGate.await()
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
-            fixture.model.activate(request)
-            runCurrent()
-
-            fixture.model.allow(request)
-            runCurrent()
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Sent)
-            runCurrent()
-            fixture.history.value = ConversationUiState()
-            runCurrent()
-            grantGate.complete(Unit)
-            runCurrent()
-
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(
-                ApprovalState.Idle,
-                fixture.model.state.value.entries[request.key]?.approval,
-            )
-            assertEquals(
-                FollowupState.Sent,
-                fixture.model.state.value.entries[request.key]?.followup,
-            )
-            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.model.currentState(macReq, fixture.clock.now()).canAllow)
         }
     }
 
@@ -361,14 +274,17 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             advanceTimeBy(60_000)
             runCurrent()
 
-            assertEquals(Status.FollowupUnconfirmed, fixture.status(request))
+            val failed = fixture.model.currentState(request, fixture.clock.now())
+            assertTrue(failed.directoryFailed)
+            assertFalse(failed.canAllow)
+            assertFalse(failed.canContinue)
             assertEquals(DirectoryStatus.Failed, fixture.model.state.value.directoryStatus)
             val entry = checkNotNull(fixture.model.state.value.entries[request.key])
             assertEquals(ApprovalState.Idle, entry.approval)
-            assertEquals(FollowupState.Unconfirmed, entry.followup)
+            assertEquals(FollowupState.Idle, entry.followup)
             assertTrue(fixture.sends.isEmpty())
 
-            // Re-entering after connectivity returns verifies grant and sends follow-up once.
+            // Re-entering after connectivity returns refreshes the grant and enables Continue.
             fixture.readDirectory = {
                 fixture.directory(
                     "Build Mac",
@@ -379,6 +295,10 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             }
             fixture.model.deactivate(request)
             fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Status.Allowed, fixture.status(request))
+            assertTrue(fixture.model.currentState(request, fixture.clock.now()).canContinue)
+            fixture.model.continueAccess(request)
             runCurrent()
             assertEquals(Status.Continued, fixture.status(request))
             assertEquals(1, fixture.serviceGrants.size)
@@ -519,12 +439,12 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             assertEquals(baselineCount, emissions.size)
 
-            // Refusing cardA's follow-up then receiving an authoritative history receipt reconciles
+            // Failing cardA's follow-up then receiving an authoritative history receipt reconciles
             // directly in observe(cardA) without Compose locals.
             fixture.beforeSend = { throw ApiFailure.Http(403, null, null, null) }
             fixture.model.allow(cardA)
             runCurrent()
-            assertEquals(Status.FollowupRefused, emissions.last().status)
+            assertEquals(Status.FollowupFailed, emissions.last().status)
 
             fixture.history.value =
                 historyWithInput(cardA.threadId, cardA.actionId, FollowupDelivery.Sent)
@@ -609,43 +529,45 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
     }
 
     @Test
-    fun serviceReconciliationReadFailureStillSettlesCapturedReceipt() = runTest {
-        for (notFound in listOf(false, true)) {
-            withFixture { fixture ->
-                val writeGate = CompletableDeferred<Unit>()
-                fixture.unifiedAccess = true
-                fixture.servicePolicies = unifiedPolicies()
-                fixture.beforeServiceGrant = {
-                    writeGate.await()
-                    fixture.readDirectory = { throw ApiFailure.Http(500, null, "error", null) }
-                    if (notFound) throw ApiFailure.Http(404, null, "Not found", null)
-                }
-                fixture.model.activate(request)
-                runCurrent()
+    fun deactivationBeforeQueuedDirectoryRefreshNeverSticksLoadingAndCoalescesSiblings() = runTest {
+        withFixture { fixture ->
+            val macReq = request.copy(callbackPrompt = null)
+            val siblingReq = macReq.copy(actionId = "55555555-5555-4555-8555-555555555555")
+            fixture.unifiedAccess = true
+            fixture.servicePolicies = unifiedPolicies()
 
-                fixture.model.allow(request)
-                runCurrent()
-                fixture.history.value =
-                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-                runCurrent()
-                fixture.model.deactivate(request)
-                fixture.history.value = ConversationUiState()
-                runCurrent()
-                writeGate.complete(Unit)
-                advanceTimeBy(60_000)
-                runCurrent()
+            // Activating and immediately deactivating before the queued refresh starts must not
+            // stick directoryStatus at Loading or issue a directory read.
+            fixture.model.activate(macReq)
+            fixture.model.deactivate(macReq)
+            runCurrent()
+            assertEquals(DirectoryStatus.Initial, fixture.model.state.value.directoryStatus)
+            assertEquals(0, fixture.directoryReads)
 
-                assertEquals(Status.FollowupRevoked, fixture.status(request))
-                assertEquals(
-                    ApprovalState.Idle,
-                    fixture.model.state.value.entries[request.key]?.approval,
-                )
-                assertEquals(
-                    FollowupState.Revoked,
-                    fixture.model.state.value.entries[request.key]?.followup,
-                )
-                assertTrue(fixture.sends.isEmpty())
-            }
+            // Activating two cards in the same frame coalesces into a single directory read.
+            fixture.model.activate(macReq)
+            fixture.model.activate(siblingReq)
+            runCurrent()
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+            assertEquals(1, fixture.directoryReads)
+            fixture.model.deactivate(siblingReq)
+
+            // Invalidation queued right before deactivating while a 204 approval finishes must let
+            // refreshDirectoryNow() settle to Ready instead of sticking at Loading.
+            val grantGate = CompletableDeferred<Unit>()
+            fixture.beforeServiceGrant = { grantGate.await() }
+            fixture.model.allow(macReq)
+            runCurrent()
+            assertEquals(Status.Approving, fixture.status(macReq))
+
+            fixture.directoryChanges.emit(Unit)
+            fixture.model.deactivate(macReq)
+            grantGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+            assertEquals(Status.Allowed, fixture.status(macReq))
+            assertEquals(2, fixture.directoryReads)
         }
     }
 }

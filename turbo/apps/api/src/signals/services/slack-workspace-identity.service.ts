@@ -170,7 +170,10 @@ export const removeSlackWorkspaceInstallation$ = command(
   async ({ set }, workspaceId: string, signal: AbortSignal) => {
     const db = set(writeDb$);
     const [installation] = await db
-      .select()
+      .select({
+        orgId: slackOrgInstallations.orgId,
+        slackWorkspaceName: slackOrgInstallations.slackWorkspaceName,
+      })
       .from(slackOrgInstallations)
       .where(eq(slackOrgInstallations.slackWorkspaceId, workspaceId))
       .limit(1);
@@ -188,16 +191,16 @@ export const removeSlackWorkspaceInstallation$ = command(
             isNull(slackOrgConnections.orgId),
           ),
         );
-      signal.throwIfAborted();
+    } else {
+      await db
+        .delete(slackOrgConnections)
+        .where(
+          and(
+            eq(slackOrgConnections.slackWorkspaceId, workspaceId),
+            isNull(slackOrgConnections.orgId),
+          ),
+        );
     }
-    await db
-      .delete(slackOrgConnections)
-      .where(
-        and(
-          eq(slackOrgConnections.slackWorkspaceId, workspaceId),
-          isNull(slackOrgConnections.orgId),
-        ),
-      );
     signal.throwIfAborted();
     await db
       .delete(slackOrgInstallations)

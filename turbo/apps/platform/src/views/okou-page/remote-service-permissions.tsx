@@ -6,36 +6,33 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  PopoverItem,
+  PopoverClose,
   Tooltip,
   TooltipProvider,
   TooltipContent,
   TooltipTrigger,
-  Dialog,
-  DialogTrigger,
-  DialogHeader,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogBody,
 } from "@okouai/ui";
-import { SlidersHorizontal } from "lucide-react";
-import { useGet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
+import { toast } from "@okouai/ui/components/ui/sonner";
+import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
-  currentServiceAction,
+  controlPolicy,
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { PermissionPolicyToggle } from "./components/settings/permission-policy-toggle.tsx";
 import {
-  PermissionAllowDurationDropdown,
   permissionDurationLabel,
+  allowDurationMenuLabel,
 } from "./components/settings/permissions-dialog.tsx";
 
 export function serviceLabel(service: RemoteServicePolicy["service"]) {
@@ -67,281 +64,220 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
     }
   }
 }
-export function consistent(services: RemoteServicePolicy[], time: number) {
-  const first = services[0];
-  return (
-    first &&
-    services.every((item) => {
-      const action = currentServiceAction(item, time);
-      return (
-        action === currentServiceAction(first, time) &&
-        (action !== "allow" || first.expiresAt === item.expiresAt)
-      );
-    })
-  );
+
+export function serviceGroupLabel(service: "control" | "forward") {
+  return i18n.t(($) => {
+    return service === "forward"
+      ? $.remoteDevices.usage.network
+      : $.remoteDevices.serviceControl;
+  });
 }
 
-export function serviceSummary(
-  services: RemoteServicePolicy[],
-  time: number,
-  unified?: boolean,
-) {
-  const policy = services[0];
-  if (unified && policy && consistent(services, time)) {
-    const action = currentServiceAction(policy, time);
-    if (action === "allow") {
-      return permissionDurationLabel({
-        expiresAt: policy.expiresAt,
-        selected: undefined,
-      });
-    }
+export function serviceSummary(services: RemoteServicePolicy[], time: number) {
+  const policy = controlPolicy(services, time);
+  if (!policy) {
     return i18n.t(($) => {
-      return action === "deny"
-        ? $.connectors.permissions.actions.deny
-        : $.remoteDevices.ask;
+      return $.remoteDevices.off;
     });
   }
-  const allowed = services.filter((policy) => {
-    return currentServiceAction(policy, time) === "allow";
-  }).length;
-  return i18n.t(
-    ($) => {
-      return $.remoteDevices.serviceCount;
-    },
-    { allowed, total: services.length },
-  );
+  const { action } = policy;
+  if (action === "partial") {
+    return i18n.t(($) => {
+      return $.remoteDevices.accessStillActive;
+    });
+  }
+  if (action === "allow") {
+    return policy.expiresAt
+      ? permissionDurationLabel({
+          expiresAt: policy.expiresAt,
+          selected: undefined,
+        })
+      : i18n.t(($) => {
+          return $.remoteDevices.alwaysAllowed;
+        });
+  }
+  return i18n.t(($) => {
+    return action === "deny" ? $.remoteDevices.blocked : $.remoteDevices.ask;
+  });
 }
 
-function ServiceRow({
-  policy,
-  batch,
-  mixed,
-  pending,
-  change,
-}: {
-  readonly policy: RemoteServicePolicy;
-  readonly batch?: "mac" | "all";
-  readonly mixed?: boolean;
-  readonly pending: boolean;
-  readonly change: (body: RemoteServiceChange) => void;
-}) {
-  const { t } = useTranslation();
-  const { expiresAt } = policy;
-  const service = batch ?? policy.service;
-  const label = batch
-    ? t(($) => {
-        return $.remoteDevices.agentAccess;
-      })
-    : serviceLabel(policy.service);
-  const action = mixed ? "mixed" : currentServiceAction(policy, now());
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex flex-wrap items-center justify-between gap-2 py-3"
-    >
-      <span className="text-sm font-medium">{label}</span>
-      <div className="flex flex-wrap items-center gap-2">
-        {action === "allow" && (
-          <PermissionAllowDurationDropdown
-            permission={label}
-            label={permissionDurationLabel({ expiresAt, selected: undefined })}
-            selected={undefined}
-            allowAlwaysActive={!expiresAt}
-            saving={pending}
-            onSelect={(expiresIn) => {
-              change({ service, action: "allow", expiresIn });
-            }}
-          />
-        )}
-        <Button
-          size="xs"
-          variant={action === "ask" ? "outline" : "quiet"}
-          disabled={pending || action === "ask"}
-          aria-pressed={action === "ask"}
-          onClick={() => {
-            change({ service, action: "ask" });
-          }}
-        >
-          {t(($) => {
-            return $.remoteDevices.ask;
-          })}
-        </Button>
-        <PermissionPolicyToggle
-          policy={action}
-          disabled={pending}
-          onAllow={() => {
-            if (action !== "allow") {
-              change({ service, action: "allow", expiresIn: "1h" });
-            }
-          }}
-          onDeny={() => {
-            if (action !== "deny") {
-              change({ service, action: "deny" });
-            }
-          }}
-        />
-      </div>
-    </div>
-  );
-}
+type DeviceProps = { readonly device: RemoteDeviceDirectoryItem };
 
-export function ServiceDialogContent({
+export function ServiceChoices({
   device,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-}) {
+  inline,
+}: DeviceProps & { readonly inline?: boolean }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
-  const first = device.services?.[0];
-  const batch = device.batchAccess
-    ? "all"
-    : device.unifiedAccess
-      ? "mac"
-      : undefined;
-  function change(body: RemoteServiceChange) {
-    detach(save(device.id, body, signal), Reason.DomCallback);
+  const save = useSet(updateRemoteDeviceAccess$);
+  const time = now();
+  const policy = controlPolicy(device.services ?? [], time);
+  if (!policy) {
+    return null;
   }
+  const { action } = policy;
+  const service = device.unifiedAccess ? "mac" : "control";
+  async function change(body: RemoteServiceChange) {
+    const [outcome] = await Promise.allSettled([save(device.id, body, signal)]);
+    if (outcome.status === "rejected" && !signal.aborted) {
+      const error: unknown = outcome.reason;
+      toast.error(
+        t(($) => {
+          return error instanceof ApiError &&
+            error.code === "REVOCATION_PENDING"
+            ? $.remoteDevices.revocationPending
+            : $.remoteDevices.saveFailed;
+        }),
+      );
+    }
+  }
+  const choices = ["ask", "1h", "24h", "7d", "always", "deny"] as const;
   return (
-    <DialogContent maxWidth="lg">
-      <DialogHeader>
-        <DialogTitle>{device.displayName}</DialogTitle>
-        <DialogDescription>
+    <>
+      {device.unifiedAccess && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
           {t(($) => {
-            return batch
-              ? $.remoteDevices.macAccessScope
-              : $.remoteDevices.accessScope;
+            return $.remoteDevices.macAccessScope;
           })}
-        </DialogDescription>
-      </DialogHeader>
-      <DialogBody>
-        <div className="divide-y divide-divider">
-          {batch && first && (
-            <ServiceRow
-              policy={first}
-              batch={batch}
-              mixed={device.services && !consistent(device.services, now())}
-              pending={pending}
-              change={change}
-            />
-          )}
-          {!device.unifiedAccess &&
-            device.services?.map((policy) => {
-              return (
-                <ServiceRow
-                  key={policy.service}
-                  policy={policy}
-                  pending={pending}
-                  change={change}
-                />
-              );
-            })}
-        </div>
-        {!device.unifiedAccess && (
-          <p className="text-xs text-muted-foreground">
-            {t(($) => {
-              return device.batchAccess
-                ? $.remoteDevices.fileAccessWarning
-                : device.managed
-                  ? $.remoteDevices.managedHelp
-                  : $.remoteDevices.serviceHelp;
-            })}
-          </p>
-        )}
-        {result.state === "hasError" && (
-          <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return result.error instanceof ApiError &&
-                result.error.code === "REVOCATION_PENDING"
-                ? $.remoteDevices.revocationPending
-                : $.remoteDevices.saveFailed;
-            })}
-          </p>
-        )}
-      </DialogBody>
-    </DialogContent>
+        </p>
+      )}
+      {choices.map((value) => {
+        const selected =
+          value === "always"
+            ? action === "allow" && !policy.expiresAt
+            : value === action;
+        const text =
+          value === "ask"
+            ? t(($) => {
+                return action === "allow" || action === "partial"
+                  ? $.remoteDevices.stopAndAsk
+                  : $.remoteDevices.ask;
+              })
+            : value === "deny"
+              ? t(($) => {
+                  return $.remoteDevices.blockAccess;
+                })
+              : allowDurationMenuLabel(value);
+        const label = (
+          <>
+            {text}
+            {selected && <Check className="ml-auto" size={16} aria-hidden />}
+          </>
+        );
+        const className =
+          value === "deny"
+            ? "mt-1 border-t border-divider text-destructive"
+            : undefined;
+        function select() {
+          const body: RemoteServiceChange =
+            value === "ask" || value === "deny"
+              ? { service, action: value }
+              : { service, action: "allow", expiresIn: value };
+          detach(change(body), Reason.DomCallback);
+        }
+        return inline ? (
+          <PopoverClose
+            key={value}
+            render={<PopoverItem className={className} />}
+            disabled={pending}
+            onClick={select}
+          >
+            {label}
+          </PopoverClose>
+        ) : (
+          <DropdownMenuItem
+            key={value}
+            disabled={pending}
+            className={className}
+            onClick={select}
+          >
+            {label}
+          </DropdownMenuItem>
+        );
+      })}
+    </>
+  );
+}
+
+export function ServiceMenu({
+  device,
+  trigger,
+}: DeviceProps & { readonly trigger: React.ReactElement }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={trigger}
+        disabled={!controlPolicy(device.services ?? [], now())}
+      />
+      <DropdownMenuContent align="end" className="w-64">
+        <ServiceChoices device={device} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 export function ServicePermissionButton({
   device,
   summary,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly summary: string;
-}) {
+}: DeviceProps & { readonly summary: string }) {
   const { t } = useTranslation();
   return (
-    <Dialog>
-      <TooltipProvider delay={200}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DialogTrigger
-                render={
-                  <Button
-                    variant="quiet"
-                    size="icon-xs"
-                    disabled={!device.services?.length}
-                    aria-label={t(
-                      ($) => {
-                        return $.connectors.card.managePermissionsFor;
-                      },
-                      { connector: device.displayName },
-                    )}
-                    aria-description={summary}
-                  />
-                }
-              >
-                <SlidersHorizontal size={15} aria-hidden />
-              </DialogTrigger>
-            }
-          />
-          <TooltipContent side="top">
-            {t(($) => {
-              return $.connectors.card.managePermissions;
-            })}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-      <ServiceDialogContent device={device} />
-    </Dialog>
+    <TooltipProvider delay={200}>
+      <Tooltip>
+        <ServiceMenu
+          device={device}
+          trigger={
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="quiet"
+                  size="icon-xs"
+                  aria-label={t(
+                    ($) => {
+                      return $.connectors.card.managePermissionsFor;
+                    },
+                    { connector: device.displayName },
+                  )}
+                  aria-description={summary}
+                >
+                  <SlidersHorizontal size={15} aria-hidden />
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent side="top">
+          {t(($) => {
+            return $.connectors.card.managePermissions;
+          })}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
 export function ServicePolicyControl({
   device,
   fullWidth,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly fullWidth: boolean;
-}) {
-  const { t } = useTranslation();
+}: DeviceProps & { readonly fullWidth: boolean }) {
   return (
-    <Dialog>
-      <DialogTrigger
-        render={
-          <Button
-            variant="outline"
-            size="sm"
-            className={
-              fullWidth
-                ? undefined
-                : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
-            }
-            disabled={!device.services?.length}
-          />
-        }
-      >
-        {t(($) => {
-          return device.ownerAccess || device.unifiedAccess
-            ? $.remoteDevices.agentAccess
-            : $.connectors.card.managePermissions;
-        })}
-      </DialogTrigger>
-      <ServiceDialogContent device={device} />
-    </Dialog>
+    <ServiceMenu
+      device={device}
+      trigger={
+        <Button
+          variant="outline"
+          size="sm"
+          className={
+            fullWidth
+              ? "justify-between"
+              : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
+          }
+        >
+          {serviceSummary(device.services ?? [], now())}
+          <ChevronDown aria-hidden size={14} />
+        </Button>
+      }
+    />
   );
 }

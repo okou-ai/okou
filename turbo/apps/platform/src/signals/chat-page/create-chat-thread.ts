@@ -1,3 +1,4 @@
+import { createRunActivity } from "./run-activity.ts";
 import { createLiveDiagnostics } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
@@ -12,7 +13,6 @@ import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat
 import type {
   ChatThreadDraft,
   UserMessageDocument,
-  UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -471,19 +471,6 @@ function createModelSelectionForSend({
   );
 }
 
-function createThreadOwnedSignals(
-  threadId: string,
-  sidebar: Pick<
-    ThreadSidebarSignals,
-    "editingAutomation$" | "closeEditingAutomation$"
-  >,
-) {
-  return {
-    headerAutomations: createHeaderAutomationSignals(threadId, sidebar),
-    copyEvent$,
-  };
-}
-
 const copyEvent$ = command(
   async (_ctx, payload: ChatClipboardPayload, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -598,50 +585,6 @@ interface UserMessagePartRegistries {
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
 }
 
-const registerUserMessageRenderPart$ = command(
-  (
-    { set },
-    part: Exclude<UserMessagePart, { type: "additional_info" | "voice" }>,
-    registries: UserMessagePartRegistries,
-  ): UserMessageRenderPart => {
-    if (isChatRunReference(part)) {
-      return { type: "source", kind: "chat", part };
-    }
-    switch (part.type) {
-      case "automation": {
-        return { type: "automation", part };
-      }
-      case "model": {
-        return { type: "model", part };
-      }
-      case "source": {
-        return part.kind === "mcp"
-          ? { type: part.type, kind: "mcp", part }
-          : { type: part.type, kind: "external", part };
-      }
-      case "file": {
-        const attachment = {
-          filename: part.filenameSnapshot,
-          url: canonicalUserMessageFileUrl(part.annotatedFileId ?? part.fileId),
-          contentType: part.annotatedFileId ? "image/png" : part.contentType,
-        };
-        return {
-          type: part.type,
-          part,
-          signals: set(registries.artifactCardSignals.register$, {
-            ...attachment,
-            kind: classifyChatAttachment(attachment),
-          }),
-        };
-      }
-      case "feedback": {
-        return { type: part.type, part };
-      }
-    }
-    return { type: "inline", part };
-  },
-);
-
 function chatEventUserMessage(
   event: ChatEvent,
 ): UserMessageDocument | undefined {
@@ -673,7 +616,55 @@ const registerUserMessageRenderDocument$ = command(
         if (part.type === "additional_info" || part.type === "voice") {
           return [];
         }
-        const rendered = set(registerUserMessageRenderPart$, part, registries);
+        let rendered: UserMessageRenderPart;
+        if (isChatRunReference(part)) {
+          rendered = { type: "source", kind: "chat", part };
+        } else {
+          switch (part.type) {
+            case "automation": {
+              rendered = { type: "automation", part };
+              break;
+            }
+            case "model": {
+              rendered = { type: "model", part };
+              break;
+            }
+            case "source": {
+              rendered =
+                part.kind === "mcp"
+                  ? { type: part.type, kind: "mcp", part }
+                  : { type: part.type, kind: "external", part };
+              break;
+            }
+            case "file": {
+              const attachment = {
+                filename: part.filenameSnapshot,
+                url: canonicalUserMessageFileUrl(
+                  part.annotatedFileId ?? part.fileId,
+                ),
+                contentType: part.annotatedFileId
+                  ? "image/png"
+                  : part.contentType,
+              };
+              rendered = {
+                type: part.type,
+                part,
+                signals: set(registries.artifactCardSignals.register$, {
+                  ...attachment,
+                  kind: classifyChatAttachment(attachment),
+                }),
+              };
+              break;
+            }
+            case "feedback": {
+              rendered = { type: part.type, part };
+              break;
+            }
+            default: {
+              rendered = { type: "inline", part };
+            }
+          }
+        }
         const context = readSuggestionContext(
           readableDocument.parts[index - 1],
         );
@@ -982,8 +973,8 @@ function createCardRefRegistrar(
 interface EventBodyIdentity {
   readonly content: string;
   readonly workflowRecap?: "chat" | "mermaid";
-  /** The same text and ID can switch from a streaming URL tail to final. */
-  readonly requireUrlTerminator: boolean;
+  /** Finalizing the same text can complete a URL or enable code highlighting. */
+  readonly streaming: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
@@ -1008,7 +999,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
   return (
     entry?.content === body.content &&
     entry.workflowRecap === body.workflowRecap &&
-    entry.requireUrlTerminator === body.requireUrlTerminator &&
+    entry.streaming === body.streaming &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
@@ -1039,6 +1030,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         );
       }
       const tree = parseMarkdownTree(plan.treeSource, {
+        streaming: plan.body.streaming,
         workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
@@ -1082,7 +1074,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         sourceLinks: plan.body.mailDraftBatchEnabled
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
-              plan.body.requireUrlTerminator && !/\s$/u.test(plan.body.content),
+              plan.body.streaming && !/\s$/u.test(plan.body.content),
             )
           : [],
       });
@@ -1151,7 +1143,7 @@ function planEventTreeUpdates(
         event.eventType === "output.message" && startsWithWorkflowRecap(content)
           ? recapView
           : undefined,
-      requireUrlTerminator: streaming,
+      streaming,
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
         content.includes("/mail/drafts/batch"),
@@ -2527,7 +2519,6 @@ interface MessageCommandsDeps {
   readonly sendEvent$: ChatEventSignals["sendEvent$"];
   readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
   readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
-  readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
@@ -2538,7 +2529,6 @@ function createThreadSubmitMessageSignal({
   cancelDraftSync$,
   flushDraftClear$,
   sendEvent$,
-  forward,
   onOptimisticSend,
 }: MessageCommandsDeps) {
   const optimisticCreateUnsettled$ =
@@ -2589,7 +2579,6 @@ function createThreadSubmitMessageSignal({
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
       const document = submission.editorDocument.toMessageDocument({
-        selectedTemplate: submission.generationTemplate,
         attachments: result.attachments,
       });
       const userMessage = document ? trimUserMessageForSend(document) : null;
@@ -2603,7 +2592,7 @@ function createThreadSubmitMessageSignal({
         modelSelection.selection,
       );
       await Promise.all([
-        forward ? Promise.resolve() : set(flushDraftClear$, signal),
+        set(flushDraftClear$, signal),
         set(
           sendEvent$,
           {
@@ -2618,7 +2607,6 @@ function createThreadSubmitMessageSignal({
             ...(features[FeatureSwitchKey.RealAgentInPreview]
               ? { realAgentInPreview: true }
               : {}),
-            ...(forward ? { source: forward } : {}),
             ...(onOptimisticSend
               ? {
                   onOptimisticSend: () => {
@@ -2728,6 +2716,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
+    runActivity: events.runActivity,
     diagnostics: events.diagnostics,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
@@ -2756,7 +2745,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
-  readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
   readonly connector: ComposerSignals["connector"];
@@ -2767,7 +2755,6 @@ interface ChatThreadComposerContext {
   readonly threadMeta$: Computed<ThreadMeta | null>;
   /** A dialog composer that leaves the thread's saved draft untouched. */
   readonly inPlace?: boolean;
-  readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
@@ -2790,17 +2777,15 @@ function createChatThreadComposerSignals(
     connector: options.connector,
     draft: {
       signals: options.draft,
-      load$: options.forward ? noOpComposerDraftAction$ : options.loadDraft$,
-      save$: options.forward
-        ? noOpComposerDraftAction$
-        : options.queueDraftSync$,
+      load$: options.loadDraft$,
+      save$: options.queueDraftSync$,
     },
     eventSignals: options.chatEvents,
     followup: options.followup,
     threadId: options.chatEvents.threadId,
     voiceDraftTarget: `thread:${options.chatEvents.threadId}`,
     singleLineOnMobile: true,
-    forwardComposer: options.forward !== undefined || options.inPlace,
+    forwardComposer: options.inPlace,
     modelSelection$: composerModelSelection$,
     selectedModelOauthAvailable$: modelSelection.selectedModelOauthAvailable$,
     setModelSelection$: modelSelection.setModelSelection$,
@@ -2833,29 +2818,26 @@ function createThreadComposerSignalsWithContext(
   chatEvents: ChatEventSignals,
   context: ChatThreadComposerContext,
   draft: DraftSignals,
-  persistence: ThreadDraftPersistence,
+  persistence?: ThreadDraftPersistence,
 ): ComposerSignals {
   const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
-    context.inPlace
-      ? {
-          queueDraftSync$: noOpComposerDraftAction$,
-          cancelDraftSync$: command(() => {
-            return undefined;
-          }),
-          flushDraftClear$: noOpComposerDraftAction$,
-          loadDraft$: noOpComposerDraftAction$,
-        }
-      : persistence;
+    persistence ?? {
+      queueDraftSync$: noOpComposerDraftAction$,
+      cancelDraftSync$: command(() => {
+        return undefined;
+      }),
+      flushDraftClear$: noOpComposerDraftAction$,
+      loadDraft$: noOpComposerDraftAction$,
+    };
   const messageActions = createThreadMessageActions({
     threadId,
     modelSelectionForSend$,
     queuedEvents$: chatEvents.queuedEvents$,
     liveRunIds$: chatEvents.liveRunIds$,
     draft,
-    forward: context.forward,
     onOptimisticSend: context.onOptimisticSend,
     cancelDraftSync$,
     flushDraftClear$,
@@ -2879,40 +2861,8 @@ function createThreadComposerSignalsWithContext(
             chatEvents,
             context.threadMeta$,
           ),
-    forward: context.forward,
     inPlace: context.inPlace === true,
   });
-}
-
-/**
- * Creates the public composer signals for a chat thread.
- *
- * @public
- */
-export function createThreadComposerSignals(
-  threadId: string,
-  chatEvents: ChatEventSignals,
-  options: {
-    readonly forward?: ChatForwardContext;
-    readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
-    readonly inPlace?: boolean;
-  } = {},
-): ComposerSignals {
-  const threadMeta$ = createThreadMeta(threadId);
-  const draft = createDraftSignals();
-  const threadDraft$ = createRemoteChatThreadDraft(threadId);
-  return createThreadComposerSignalsWithContext(
-    threadId,
-    chatEvents,
-    {
-      threadMeta$,
-      forward: options.forward,
-      onOptimisticSend: options.onOptimisticSend,
-      inPlace: options.inPlace,
-    },
-    draft,
-    createThreadDraftPersistence(threadId, draft, threadDraft$),
-  );
 }
 
 /**
@@ -2952,10 +2902,16 @@ export function createInPlaceThreadComposerSignals(
   onOptimisticSend: (submission: ComposerSubmission) => void,
 ) {
   const chatEvents = createChatEventSignals(threadId);
-  const composer = createThreadComposerSignals(threadId, chatEvents, {
-    onOptimisticSend,
-    inPlace: true,
-  });
+  const composer = createThreadComposerSignalsWithContext(
+    threadId,
+    chatEvents,
+    {
+      threadMeta$: createThreadMeta(threadId),
+      onOptimisticSend,
+      inPlace: true,
+    },
+    createDraftSignals(),
+  );
   const setup$ = command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     set(composer.setup$, signal);
@@ -3019,7 +2975,6 @@ export function createChatPanelSignals(
   persistence: ThreadDraftPersistence,
 ): ChatPanelSignals {
   const chatEvents = createChatEventSignals(threadId);
-  const threadDraft$ = createRemoteChatThreadDraft(threadId);
   const threadMeta$ = createThreadMeta(threadId);
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
@@ -3063,8 +3018,17 @@ export function createChatPanelSignals(
     liveRunId$: messagePipeline.liveRunId$,
     sendEvent$: chatEvents.sendEvent$,
   });
-  const messages: MessageListSignals = messagePipeline;
-  const threadOwned = createThreadOwnedSignals(threadId, messages.sidebar);
+  const messages: MessageListSignals = {
+    ...messagePipeline,
+    runActivity: createRunActivity(chatEvents, messagePipeline, activity),
+  };
+  const threadOwned = {
+    headerAutomations: createHeaderAutomationSignals(
+      threadId,
+      messages.sidebar,
+    ),
+    copyEvent$,
+  };
   const feedback = createChatThreadFeedbackSignals(
     threadId,
     composer.feedback,
@@ -3093,7 +3057,6 @@ export function createChatPanelSignals(
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {
     threadId,
-    threadDraft$,
     threadMeta$,
     optimisticCreateUnsettled$,
     ...threadMetadata,

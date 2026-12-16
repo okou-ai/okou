@@ -78,11 +78,13 @@ pub async fn run_node_service(
     });
 
     let mut capabilities = supported_capabilities();
+    if let Some(exe) = &service
+        && crate::update::supports_remote_update(&options.config_path, exe)
+    {
+        capabilities.push("node.update.v1".into());
+    }
     #[cfg(target_os = "linux")]
-    if ["DISPLAY", "WAYLAND_DISPLAY"]
-        .iter()
-        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
-        || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
+    if crate::node::screen::greeter_socket().is_some() || crate::doctor::linux::session().is_some()
     {
         node.native_screen.send_replace(true);
         capabilities.push("node.screen.v2".to_string());
@@ -92,9 +94,25 @@ pub async fn run_node_service(
         capabilities.push("node.webrtc.managed.v1".to_string());
     }
     let os_version = os_version_string();
+    #[cfg(not(target_os = "macos"))]
     let permissions = HostPermissions {
         accessibility: false,
         screen_recording: false,
+    };
+
+    #[cfg(target_os = "macos")]
+    let permissions = {
+        if let Err(error) = crate::doctor::mac::register_host().await {
+            tracing::warn!(%error, "Cannot register Okou Node.app with Launch Services");
+        }
+        refresh_screen(&node, &mut capabilities).await
+    };
+    let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
+        Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
+        Err(err) => {
+            tracing::warn!(%err, "Service diagnostics unavailable");
+            None
+        }
     };
 
     let register_body = HostRegisterBody {
@@ -139,8 +157,14 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    // Start Ably presence + realtime wake/revocation subscription.
-    let mut ably_sub = {
+    if registration.rendezvous {
+        capabilities.push("node.rendezvous.v1".to_string());
+    }
+    // Retire legacy registration after pre-rendezvous APIs stop serving
+    // and are excluded from production rollback.
+    let mut ably_sub = if registration.rendezvous {
+        None
+    } else {
         let api_for_token = api.clone();
         let host_id_for_ably = host_id.clone();
         let mut config = SubscribeConfig::new(
@@ -182,13 +206,17 @@ pub async fn run_node_service(
         return Ok(());
     }
 
+    // A request lives only as long as this registration. Foreground nodes
+    // have no service manager to restart them and never advertise updates.
+    let update_requested = Arc::new(tokio::sync::Notify::new());
     let updates = service.map(|exe| {
-        let host = node.clone();
+        let requests = update_requested.clone();
+        let config = options.config_path.clone();
         let stop = runtime_cancel.clone();
         tokio::spawn(async move {
             tokio::select! {
                 _ = stop.cancelled() => {}
-                result = crate::update::supervise(exe, host) => if let Err(error) = result {
+                result = crate::update::supervise(exe, config, requests) => if let Err(error) = result {
                     tracing::warn!(%error, "Node updates unavailable");
                 }
             }
@@ -197,7 +225,8 @@ pub async fn run_node_service(
 
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially.
-    let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
+    let use_heartbeat = !registration.rendezvous && (!uses_presence || ably_sub.is_none());
+    let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") {
         let api_hb = api.clone();
         let node_hb = node.clone();
         let host_id_hb = host_id.clone();
@@ -210,10 +239,21 @@ pub async fn run_node_service(
         let fatal_hb = fatal_tx.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
+            #[cfg(target_os = "macos")]
+            let mut published = (caps_hb.clone(), perms_hb.clone());
             loop {
                 tokio::select! {
                     _ = cancel_hb.cancelled() => break,
                     _ = interval.tick() => {
+                        #[cfg(target_os = "macos")]
+                        let (caps_hb, perms_hb) = {
+                            let mut caps = caps_hb.clone();
+                            let perms = refresh_screen(&node_hb, &mut caps).await;
+                            if !use_heartbeat && published.0 == caps && published.1 == perms {
+                                continue;
+                            }
+                            (caps, perms)
+                        };
                         let runtime_body = HostRuntimeBody {
                             installation_id: installation_id_hb.clone(),
                             connection_generation: generation,
@@ -223,8 +263,18 @@ pub async fn run_node_service(
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
                         };
-                        match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
-                            Ok(_) => {}
+                        let result = if use_heartbeat {
+                            api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
+                        } else {
+                            api_hb.publish_state(&host_id_hb, &runtime_body).await
+                        };
+                        match result {
+                            Ok(_) => {
+                                #[cfg(target_os = "macos")]
+                                {
+                                    published = (caps_hb, perms_hb);
+                                }
+                            }
                             Err(err) if is_fatal_authority(&err) => {
                                 *fatal_hb.lock().await = Some(err.to_string());
                                 cancel_hb.cancel();
@@ -242,10 +292,44 @@ pub async fn run_node_service(
         None
     };
 
-    // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
-    // termination, and presence transitions.
+    // A generation uses one control transport for both wakes and revocation.
     let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
-    if let Some(mut sub) = ably_sub {
+    if registration.rendezvous {
+        let serve = async {
+            let mut delay = 1;
+            loop {
+                match api.rendezvous(&host_id, generation).await {
+                    Ok(credentials) => {
+                        let mut connection =
+                            crate::node::rendezvous::Connection::start(credentials);
+                        loop {
+                            match connection.next(&node, &mut wakes, true).await {
+                                "ready" => {
+                                    delay = 1;
+                                    let _ = running.set_connected(true);
+                                }
+                                "updateRequested" => update_requested.notify_one(),
+                                "disconnected" => {
+                                    let _ = running.set_connected(false);
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    Err(err) if is_fatal_authority(&err) => {
+                        *fatal_tx.lock().await = Some(err.to_string());
+                        break;
+                    }
+                    Err(_) => {}
+                }
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(30);
+            }
+        };
+        tokio::select! {()=runtime_cancel.cancelled()=>{},()=serve=>{}}
+        let _ = running.set_connected(false);
+    } else if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
                 _ = runtime_cancel.cancelled() => break,
@@ -267,6 +351,8 @@ pub async fn run_node_service(
                                 } else {
                                     node.revoke_all();
                                 }
+                            } else if msg.name.as_deref() == Some("updateRequested") {
+                                update_requested.notify_one();
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 wakes.dispatch(&msg.data, |_, name, sender| {
                                     sub.subscribe_transient(name, sender);
@@ -306,6 +392,7 @@ pub async fn run_node_service(
         runtime_cancel.cancelled().await;
     }
 
+    drop(diagnostics);
     runtime_cancel.cancel();
     if let Some(updates) = updates {
         let _ = updates.await;
@@ -332,6 +419,20 @@ pub async fn run_node_service(
         return Err(fatal);
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> HostPermissions {
+    let state = crate::doctor::mac::screen().await.unwrap_or_default();
+    state.update(&node.native_screen);
+    capabilities.retain(|key| key != "node.screen.v2");
+    if state.available() {
+        capabilities.push("node.screen.v2".into());
+    }
+    HostPermissions {
+        accessibility: state.accessibility,
+        screen_recording: state.recording,
+    }
 }
 
 pub fn supported_capabilities() -> Vec<String> {

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { uuid } from "zod";
-import { linkLayoutSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 
 import { env } from "../../lib/env";
@@ -24,9 +23,9 @@ import {
 import {
   allocatePrivateArtifact$,
   completePrivateArtifact$,
+  type PrivateArtifactRecord,
   privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
-  type PrivateArtifactUploadProtocol,
 } from "./private-artifact-storage.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 
@@ -45,7 +44,6 @@ export const allocateUploadedArtifact$ = command(
       readonly purpose?: "artifact";
       readonly id?: string;
       readonly variant?: string;
-      readonly uploadProtocol?: PrivateArtifactUploadProtocol;
     },
     signal: AbortSignal,
   ) => {
@@ -60,8 +58,6 @@ export const allocateUploadedArtifact$ = command(
     return {
       ...artifact,
       bucket: env("R2_USER_ARTIFACTS_BUCKET_NAME"),
-      // Persisted link-layout marker; stored files without it are legacy.
-      storageMetadata: { publicBrand: linkLayoutSegment(artifact.layout) },
     };
   },
 );
@@ -87,7 +83,6 @@ export const preparePresignedUploadedArtifact$ = command(
         artifact.key,
         args.contentType,
         {
-          usePublicEndpoint: true,
           metadata: artifact.metadata,
         },
         signal,
@@ -118,6 +113,83 @@ interface UploadedArtifactIdentity {
   readonly runId?: string;
   readonly resolvePrivateUrl?: boolean;
 }
+
+/** Batch-resolve persisted thumbnail metadata from `artifacts` for one owner's files. */
+export const uploadedArtifactPreviewImageUrls$ = command(
+  async (
+    { get },
+    args: {
+      readonly ids: readonly string[];
+      readonly userId: string;
+      readonly orgId: string | undefined;
+    },
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, string | null>> => {
+    const result = new Map<string, string | null>();
+    if (!args.orgId) {
+      return result;
+    }
+    const validIds = [
+      ...new Set(
+        args.ids.filter((id) => {
+          return uuid().safeParse(id).success;
+        }),
+      ),
+    ];
+    if (validIds.length === 0) {
+      return result;
+    }
+    const db = get(db$);
+    const rows = await db
+      .select({
+        kind: artifacts.kind,
+        entityId: artifacts.entityId,
+        imageFileId: imageArtifacts.fileId,
+        thumbnail: artifacts.thumbnail,
+        sourceUrl: artifacts.sourceUrl,
+      })
+      .from(artifacts)
+      .leftJoin(
+        imageArtifacts,
+        and(
+          eq(artifacts.kind, "image"),
+          eq(imageArtifacts.id, artifacts.entityId),
+        ),
+      )
+      .where(
+        and(
+          eq(artifacts.authorUserId, args.userId),
+          eq(artifacts.orgId, args.orgId),
+          isNull(artifacts.deletedAt),
+          isNotNull(artifacts.thumbnail),
+          or(
+            and(
+              eq(artifacts.kind, "file"),
+              inArray(artifacts.entityId, validIds),
+            ),
+            and(
+              eq(artifacts.kind, "image"),
+              inArray(imageArtifacts.fileId, validIds),
+            ),
+          ),
+        ),
+      )
+      .orderBy(desc(artifacts.updatedAt));
+    signal.throwIfAborted();
+    for (const row of rows) {
+      const fileId = row.kind === "file" ? row.entityId : row.imageFileId;
+      if (!fileId || result.has(fileId)) {
+        continue;
+      }
+      const thumbnailUrl = row.thumbnail?.url ?? null;
+      result.set(
+        fileId,
+        thumbnailUrl && thumbnailUrl !== row.sourceUrl ? thumbnailUrl : null,
+      );
+    }
+    return result;
+  },
+);
 
 /** Resolve persisted thumbnail metadata from the canonical `artifacts` table. */
 export const uploadedArtifactPreviewImageUrl$ = command(
@@ -169,11 +241,26 @@ export const uploadedArtifactPreviewImageUrl$ = command(
 );
 
 export const resolveUploadedArtifact$ = command(
-  async ({ get, set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
+  async ({ set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
     const record = await set(privateArtifactRecord$, args.id, signal);
+    return set(resolveStoredUpload$, args, record, signal);
+  },
+);
+
+export const resolveStoredUpload$ = command(
+  async (
+    { get, set },
+    args: UploadedArtifactIdentity,
+    record: PrivateArtifactRecord | null,
+    signal: AbortSignal,
+  ) => {
     if (record) {
       // A private ID must pass ownership checks before any storage access.
-      if (record.userId !== args.userId || record.orgId !== args.orgId) {
+      if (
+        record.id !== args.id.toLowerCase() ||
+        record.userId !== args.userId ||
+        record.orgId !== args.orgId
+      ) {
         return null;
       }
       const head = await get(s3ObjectHead(record.bucket, record.key));

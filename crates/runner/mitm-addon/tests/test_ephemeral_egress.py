@@ -1,15 +1,18 @@
 """Ephemeral policy through native request hooks and private control."""
 
+import gzip
 import json
 import ssl
 from collections import deque
 from collections.abc import Iterable
+from compression import zstd
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+import brotli
 import pytest
 from mitmproxy import connection, http, options, tcp, tls
 from mitmproxy.addons.proxyserver import Proxyserver
@@ -95,6 +98,9 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> ephemeral_registry.EphemeralRegist
         {"injectHeaders": {"Header": "a", "header": "b"}},
         {"injectHeaders": {"Trailer": "x"}},
         {"stripHeaders": ["Host"]},
+        {"captureResponseBody": "true"},
+        {"captureResponseBody": 1},
+        {"captureResponseBody": None},
     ],
 )
 def test_invalid_rules_are_rejected_on_the_real_control_socket(
@@ -949,3 +955,568 @@ async def test_ephemeral_observation_records_bounded_retry_after_seconds(
         "requestsTruncated": False,
         "deniedCount": 0,
     }
+
+
+def test_unknown_observation_token_is_rejected_on_control_socket(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {"rules": [_RULE], "observationToken": "vm0_sub_usage_legacy"},
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        actual = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+    assert actual["code"] == "invalid_request"
+    assert owner.lookup(CLIENT_IP) is None
+
+
+async def test_ephemeral_capture_response_body_opt_in_streams_identity_gzip_br_and_zstd(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+) -> None:
+    owner.register(
+        _IDENTITY
+        | {
+            "ttlMs": 1000,
+            "egress": {
+                "rules": [
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/usage"],
+                        "captureResponseBody": True,
+                    },
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/rate-limit-reset-credits"],
+                        "captureResponseBody": False,
+                    },
+                ],
+            },
+        }
+    )
+
+    def _make_ephemeral_flow(path: str):
+        flow = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path=path,
+            request_body=b"",
+            request_headers=headers(("Host", "chatgpt.com"), ("Content-Length", "0")),
+            with_response=False,
+        )
+        flow.client_conn.timestamp_tls_setup = 1.0
+        flow.server_conn.state = connection.ConnectionState.CLOSED
+        return flow
+
+    chunked_body = b'{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":25}}}'
+    buffered_body = b'{"plan_type":"plus"}'
+    gzip_text = '{"plan_type":"team","encoding":"gzip"}'
+    br_text = '{"plan_type":"team","encoding":"br"}'
+    zstd_text = '{"plan_type":"team","encoding":"zstd"}'
+
+    with mitm_ctx():
+        # 1. Opt-out rule keeps response.stream=True and omits responseBody fields.
+        opt_out = _make_ephemeral_flow("/backend-api/wham/rate-limit-reset-credits")
+        assert mitm_addon.requestheaders(opt_out) is None
+        await mitm_addon.request(opt_out)
+        opt_out.response = http.Response.make(200, b'{"credits":[]}')
+        mitm_addon.responseheaders(opt_out)
+        assert opt_out.response.stream is True
+        assert mitm_addon.response(opt_out) is None
+
+        # 2. Chunked identity response streams untouched chunks and captures UTF-8 synchronously.
+        chunked = _make_ephemeral_flow("/backend-api/wham/usage")
+        assert mitm_addon.requestheaders(chunked) is None
+        await mitm_addon.request(chunked)
+        chunked.response = http.Response.make(200, b"", headers(("Transfer-Encoding", "chunked")))
+        chunked.response.headers.pop("content-length", None)
+        mitm_addon.responseheaders(chunked)
+        assert callable(chunked.response.stream)
+        assert chunked.response.stream(chunked_body[:20]) == chunked_body[:20]
+        assert chunked.response.stream(chunked_body[20:]) == chunked_body[20:]
+        assert chunked.response.stream(b"") == b""
+        assert mitm_addon.response(chunked) is None
+
+        # 3. Buffered (non-streamed) response falls back to raw_content decoding on response().
+        buffered = _make_ephemeral_flow("/backend-api/wham/usage")
+        assert mitm_addon.requestheaders(buffered) is None
+        await mitm_addon.request(buffered)
+        buffered.response = http.Response.make(200, buffered_body)
+        mitm_addon.responseheaders(buffered)
+        assert callable(buffered.response.stream)
+        assert mitm_addon.response(buffered) is None
+
+        # 4. Gzip, brotli, and zstd streamed responses decode cleanly.
+        for encoding, encoded in (
+            ("gzip", gzip.compress(gzip_text.encode("utf-8"))),
+            ("br", brotli.compress(br_text.encode("utf-8"))),
+            ("zstd", zstd.compress(zstd_text.encode("utf-8"))),
+        ):
+            flow = _make_ephemeral_flow("/backend-api/wham/usage")
+            assert mitm_addon.requestheaders(flow) is None
+            await mitm_addon.request(flow)
+            flow.response = http.Response.make(
+                200, b"", headers(("Content-Encoding", encoding), ("Transfer-Encoding", "chunked"))
+            )
+            flow.response.headers.pop("content-length", None)
+            mitm_addon.responseheaders(flow)
+            assert callable(flow.response.stream)
+            mid = max(1, len(encoded) // 2)
+            assert flow.response.stream(encoded[:mid]) == encoded[:mid]
+            assert flow.response.stream(encoded[mid:]) == encoded[mid:]
+            assert flow.response.stream(b"") == b""
+            assert mitm_addon.response(flow) is None
+
+    summary = owner.unregister(_IDENTITY)["egress"]
+    assert summary == {
+        "requests": [
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/rate-limit-reset-credits",
+                "status": 200,
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "responseBody": chunked_body.decode("utf-8"),
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "responseBody": buffered_body.decode("utf-8"),
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "responseBody": gzip_text,
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "responseBody": br_text,
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "responseBody": zstd_text,
+            },
+        ],
+        "requestsTruncated": False,
+        "deniedCount": 0,
+    }
+
+
+async def test_ephemeral_capture_response_body_truncation_and_post_eof(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+) -> None:
+    owner.register(
+        _IDENTITY
+        | {
+            "ttlMs": 1000,
+            "egress": {
+                "rules": [
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/usage"],
+                        "captureResponseBody": True,
+                    }
+                ],
+            },
+        }
+    )
+
+    async def _admit():
+        flow = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path="/backend-api/wham/usage",
+            request_body=b"",
+            request_headers=headers(("Host", "chatgpt.com"), ("Content-Length", "0")),
+            with_response=False,
+        )
+        flow.client_conn.timestamp_tls_setup = 1.0
+        flow.server_conn.state = connection.ConnectionState.CLOSED
+        assert mitm_addon.requestheaders(flow) is None
+        await mitm_addon.request(flow)
+        return flow
+
+    oversized_plain = b"x" * (ephemeral_registry.MAX_RESPONSE_BODY_BYTES + 1)
+
+    with mitm_ctx():
+        # 1. Oversized identity Content-Length (> 16 KiB) skips callback and marks truncated.
+        over_cl = await _admit()
+        over_cl.response = http.Response.make(200, b"")
+        over_cl.response.headers["Content-Length"] = str(len(oversized_plain))
+        mitm_addon.responseheaders(over_cl)
+        assert over_cl.response.stream is True
+        assert mitm_addon.response(over_cl) is None
+
+        # 2. Oversized compressed Content-Length (> 64 KiB) marks truncated.
+        over_raw = await _admit()
+        over_raw.response = http.Response.make(200, b"", headers(("Content-Encoding", "gzip")))
+        over_raw.response.headers["Content-Length"] = str(64 * 1024 + 1)
+        mitm_addon.responseheaders(over_raw)
+        assert over_raw.response.stream is True
+        assert mitm_addon.response(over_raw) is None
+
+        # 3. Gzip decompression bomb (small wire size, decoded > 16 KiB) marks truncated.
+        gzip_bomb = gzip.compress(oversized_plain)
+        assert len(gzip_bomb) < ephemeral_registry.MAX_RESPONSE_BODY_BYTES
+        f_gzip_bomb = await _admit()
+        f_gzip_bomb.response = http.Response.make(
+            200, b"", headers(("Content-Encoding", "gzip"), ("Transfer-Encoding", "chunked"))
+        )
+        f_gzip_bomb.response.headers.pop("content-length", None)
+        mitm_addon.responseheaders(f_gzip_bomb)
+        assert callable(f_gzip_bomb.response.stream)
+        f_gzip_bomb.response.stream(gzip_bomb)
+        f_gzip_bomb.response.stream(b"")
+        assert mitm_addon.response(f_gzip_bomb) is None
+
+        # 4. Zstd decompression bomb marks truncated.
+        zstd_bomb = zstd.compress(oversized_plain)
+        f_zstd_bomb = await _admit()
+        f_zstd_bomb.response = http.Response.make(
+            200, b"", headers(("Content-Encoding", "zstd"), ("Transfer-Encoding", "chunked"))
+        )
+        f_zstd_bomb.response.headers.pop("content-length", None)
+        mitm_addon.responseheaders(f_zstd_bomb)
+        assert callable(f_zstd_bomb.response.stream)
+        f_zstd_bomb.response.stream(zstd_bomb)
+        f_zstd_bomb.response.stream(b"")
+        assert mitm_addon.response(f_zstd_bomb) is None
+
+        # 5. Invalid UTF-8 bytes mark truncated.
+        bad_utf8 = await _admit()
+        bad_utf8.response = http.Response.make(200, b"\xff\xfe")
+        mitm_addon.responseheaders(bad_utf8)
+        assert mitm_addon.response(bad_utf8) is None
+
+        # 6. Unsupported Content-Encoding marks truncated.
+        bad_enc = await _admit()
+        bad_enc.response = http.Response.make(200, b"{}")
+        bad_enc.response.headers["Content-Encoding"] = "unsupported-codec"
+        mitm_addon.responseheaders(bad_enc)
+        assert bad_enc.response.stream is True
+        assert mitm_addon.response(bad_enc) is None
+
+        # 7. Mid-stream error BEFORE EOF marks truncated without returning partial bytes.
+        mid_err = await _admit()
+        mid_err.response = http.Response.make(200, b"", headers(("Transfer-Encoding", "chunked")))
+        mid_err.response.headers.pop("content-length", None)
+        mitm_addon.responseheaders(mid_err)
+        assert callable(mid_err.response.stream)
+        mid_err.response.stream(b'{"partial":')
+        mid_err.error = Error("reset by peer")
+        assert mitm_addon.error(mid_err) is None
+
+        # 8. Late client disconnect AFTER upstream EOF still commits complete captured body.
+        post_eof = await _admit()
+        post_eof.response = http.Response.make(200, b"", headers(("Transfer-Encoding", "chunked")))
+        post_eof.response.headers.pop("content-length", None)
+        mitm_addon.responseheaders(post_eof)
+        assert callable(post_eof.response.stream)
+        post_eof.response.stream(b'{"complete":true}')
+        post_eof.response.stream(b"")
+        post_eof.error = Error("client closed after EOF")
+        assert mitm_addon.error(post_eof) is None
+
+    summary = owner.unregister(_IDENTITY)["egress"]
+    assert isinstance(summary, dict)
+    assert summary["requestsTruncated"] is False
+    assert summary["deniedCount"] == 0
+    requests = summary["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 8
+    for entry in requests[:7]:
+        assert "responseBody" not in entry
+        assert entry["responseBodyTruncated"] is True
+    assert requests[7] == {
+        "host": "chatgpt.com",
+        "method": "GET",
+        "path": "/backend-api/wham/usage",
+        "status": 200,
+        "responseBody": '{"complete":true}',
+    }
+
+
+def test_ephemeral_capture_response_body_enforces_cumulative_and_control_frame_budgets(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {
+            "rules": [
+                {
+                    "scheme": "https",
+                    "host": "chatgpt.com",
+                    "methods": ["GET"],
+                    "exactPaths": ["/backend-api/wham/usage"],
+                    "captureResponseBody": True,
+                }
+            ]
+        },
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        reg_resp = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+        assert reg_resp["type"] == "result"
+        assert reg_resp["data"] == {"registered": True, **_IDENTITY}
+        entry = owner.lookup(CLIENT_IP)
+        assert entry is not None
+
+        # Two ~15 KiB ASCII bodies fit inside the 32 KiB cumulative JSON budget;
+        # a third ~15 KiB body overflows and is marked responseBodyTruncated.
+        body_15k = "a" * (15 * 1024)
+        for _ in range(3):
+            ok, idx = owner.admit(entry, "chatgpt.com", "GET", "/backend-api/wham/usage")
+            assert ok
+            assert idx is not None
+            owner.finish(
+                CLIENT_IP,
+                entry.registration,
+                idx,
+                200,
+                response_body=body_15k,
+            )
+
+        # Unicode body whose UTF-8 length is <= 16 KiB but ASCII JSON (\uXXXX)
+        # exceeds remaining cumulative budget is also safely rejected as truncated.
+        ok, idx = owner.admit(entry, "chatgpt.com", "GET", "/backend-api/wham/usage")
+        assert ok
+        assert idx is not None
+        owner.finish(
+            CLIENT_IP,
+            entry.registration,
+            idx,
+            200,
+            response_body="\u4e2d" * 1000,
+        )
+
+        # Unregister over the real control socket must fit within runner_control's 64 KiB frame cap.
+        unreg = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
+        )
+    assert unreg["type"] == "result"
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    requests = egress["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 4
+    assert requests[0]["responseBody"] == body_15k
+    assert "responseBodyTruncated" not in requests[0]
+    assert requests[1]["responseBody"] == body_15k
+    assert "responseBodyTruncated" not in requests[1]
+    assert "responseBody" not in requests[2]
+    assert requests[2]["responseBodyTruncated"] is True
+    assert "responseBody" not in requests[3]
+    assert requests[3]["responseBodyTruncated"] is True
+
+
+def test_ephemeral_admit_and_inflight_finish_stay_within_control_frame_limit(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    long_host = ".".join(["a" * 60, "b" * 60, "c" * 60, "d" * 60, "example"])
+    assert len(long_host) == 251
+    long_path = "/v1/usage/" + ("p" * 1014)
+    assert len(long_path) == 1024
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {
+            "rules": [
+                {
+                    "scheme": "https",
+                    "host": long_host,
+                    "methods": ["GET"],
+                    "pathPrefixes": ["/v1/usage"],
+                    "captureResponseBody": True,
+                }
+            ]
+        },
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        reg_resp = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+        assert reg_resp["type"] == "result"
+        entry = owner.lookup(CLIENT_IP)
+        assert entry is not None
+
+        # Finish two 15 KiB bodies (~30 KiB), then admit long-host/long-path
+        # concurrent in-flight requests until the 56 KiB projected frame budget
+        # truncates admission (well before runner_control's 64 KiB frame cap).
+        body_15k = "a" * (15 * 1024)
+        for _ in range(2):
+            ok, idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+            assert ok
+            assert idx is not None
+            owner.finish(CLIENT_IP, entry.registration, idx, 200, response_body=body_15k)
+
+        admitted_long_indices: list[int] = []
+        truncated_seen = False
+        for _ in range(30):
+            ok, idx = owner.admit(entry, long_host, "GET", long_path)
+            assert ok
+            if idx is None:
+                truncated_seen = True
+                break
+            admitted_long_indices.append(idx)
+
+        assert truncated_seen
+        assert admitted_long_indices
+        assert len(admitted_long_indices) < 30
+
+        # Once truncated, even a short path must stay truncated to keep chronological prefix order.
+        ok, short_idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+        assert ok
+        assert short_idx is None
+
+        # Finishing all in-flight slots with worst-case non-body fields must still fit
+        # inside runner_control's 64 KiB frame cap and succeed over the real control socket.
+        for idx in admitted_long_indices:
+            owner.finish(
+                CLIENT_IP,
+                entry.registration,
+                idx,
+                429,
+                retry_after_seconds=86400,
+                response_body_truncated=True,
+            )
+
+        unreg = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
+        )
+    assert unreg["type"] == "result"
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    assert egress["requestsTruncated"] is True
+    requests = egress["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 2 + len(admitted_long_indices)
+    assert requests[0]["responseBody"] == body_15k
+    assert requests[1]["responseBody"] == body_15k
+    for item in requests[2:]:
+        assert item["path"] == long_path
+        assert item["retryAfterSeconds"] == 86400
+        assert item["responseBodyTruncated"] is True
+
+
+def test_ephemeral_finish_reserves_inflight_overhead_before_attaching_body(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    long_host = ".".join(["a" * 60, "b" * 60, "c" * 60, "d" * 60, "example"])
+    long_path = "/v1/usage/" + ("q" * 1014)
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {
+            "rules": [
+                {
+                    "scheme": "https",
+                    "host": long_host,
+                    "methods": ["GET"],
+                    "pathPrefixes": ["/v1/usage"],
+                    "captureResponseBody": True,
+                }
+            ]
+        },
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        reg_resp = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+        assert reg_resp["type"] == "result"
+        entry = owner.lookup(CLIENT_IP)
+        assert entry is not None
+
+        # Admit 30 long in-flight requests (~42 KiB projected with 64 B finish reserve each),
+        # then finish one request with a 15 KiB body: raw serialized JSON would barely cross
+        # or stay near 56 KiB, but projected size with 29 pending slots exceeds 56 KiB so the
+        # body is marked truncated, preserving room for all pending slots' finish fields.
+        inflight: list[int] = []
+        for _ in range(30):
+            ok, idx = owner.admit(entry, long_host, "GET", long_path)
+            assert ok
+            assert idx is not None
+            inflight.append(idx)
+
+        ok, body_idx = owner.admit(entry, long_host, "GET", "/v1/usage")
+        assert ok
+        assert body_idx is not None
+        owner.finish(
+            CLIENT_IP,
+            entry.registration,
+            body_idx,
+            200,
+            response_body="b" * (15 * 1024),
+        )
+
+        for idx in inflight:
+            owner.finish(
+                CLIENT_IP,
+                entry.registration,
+                idx,
+                503,
+                retry_after_seconds=86400,
+                response_body_truncated=True,
+            )
+
+        unreg = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
+        )
+    assert unreg["type"] == "result"
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    assert egress["requestsTruncated"] is False
+    requests = egress["requests"]
+    assert isinstance(requests, list)
+    assert len(requests) == 31
+    assert "responseBody" not in requests[body_idx]
+    assert requests[body_idx]["responseBodyTruncated"] is True

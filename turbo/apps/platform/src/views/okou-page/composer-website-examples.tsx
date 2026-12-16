@@ -14,6 +14,10 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import {
+  TemplateCoverImage,
+  TemplatePreviewGroup,
+} from "./website-motion-preview.tsx";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import {
@@ -103,7 +107,14 @@ export function ComposerWebsiteExamples({
                   )}
                 </div>
               ) : (
-                <div className={EXAMPLE_GRID}>
+                <TemplatePreviewGroup
+                  className={EXAMPLE_GRID}
+                  websiteRevision={matches
+                    .map(({ item }) => {
+                      return item.slug;
+                    })
+                    .join(",")}
+                >
                   {matches.map(({ item, title, prompt }) => {
                     return (
                       <WebsiteExampleCard
@@ -116,7 +127,7 @@ export function ComposerWebsiteExamples({
                       />
                     );
                   })}
-                </div>
+                </TemplatePreviewGroup>
               )}
             </div>
           </CapabilityTrayBody>
@@ -233,11 +244,9 @@ function WebsiteExampleCard({
           detach(choose(selection, prompt, lifetime), Reason.DomCallback);
         }}
       >
-        <img
-          src={selection.coverUrl}
-          alt=""
-          loading="lazy"
-          className="h-full w-full object-cover"
+        <TemplateCoverImage
+          coverUrl={selection.coverUrl}
+          previewVideoUrl={item.previewVideoUrl}
         />
         <span
           aria-hidden

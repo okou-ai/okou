@@ -7,11 +7,13 @@ import { server } from "../../../../mocks/server";
 export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 
 const submissionSchema = object({
+  model: string().min(1),
   metadata: object({ generation_id: string().min(1) }),
 });
 
 export interface ImageResponseSubmission {
   readonly id: string;
+  readonly model: string;
   readonly generationId: string;
   readonly body: unknown;
 }
@@ -29,15 +31,17 @@ export function mockOpenAiImageResponses(
   server.use(
     http.post(OPENAI_RESPONSES_URL, async ({ request }) => {
       const body: unknown = await request.json();
-      const { metadata } = submissionSchema.parse(body);
+      const { metadata, model } = submissionSchema.parse(body);
       const submission = {
         id: `resp_${randomUUID()}`,
+        model,
         generationId: metadata.generation_id,
         body,
       };
       submissions.push(submission);
       const response = {
         id: submission.id,
+        model,
         status: "queued",
         metadata,
         output: [],
@@ -109,6 +113,7 @@ function completedImageResponseWithoutUsage(
 ) {
   return {
     id: submission.id,
+    model: submission.model,
     status: "completed",
     metadata: { generation_id: submission.generationId },
     output: [

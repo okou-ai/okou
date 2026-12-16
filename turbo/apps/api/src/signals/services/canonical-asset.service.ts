@@ -610,7 +610,6 @@ export const prepareCanonicalInputFile$ = command(
           orgId: args.orgId,
           filename: args.filename,
           contentType: args.contentType,
-          size: args.size ?? 0,
         },
         signal,
       );
@@ -855,7 +854,6 @@ export const preparePublishedImFile$ = command(
         orgId: args.orgId,
         filename: args.filename,
         contentType: args.contentType,
-        size: args.size,
         purpose: "artifact",
         ...(args.runId !== null ? { runId: args.runId } : {}),
         ...(args.checksumSha256 !== undefined
@@ -870,7 +868,6 @@ export const preparePublishedImFile$ = command(
         location.key,
         args.contentType,
         {
-          usePublicEndpoint: true,
           metadata: location.metadata,
         },
         signal,
@@ -895,11 +892,7 @@ export type FinalizedPublishedImFileResult =
     }
   | {
       readonly ok: false;
-      readonly code:
-        | "NOT_FOUND"
-        | "INVALID_FILE"
-        | "STORAGE_UNAVAILABLE"
-        | "storage-verification-failed";
+      readonly code: "NOT_FOUND" | "INVALID_FILE" | "STORAGE_UNAVAILABLE";
       readonly message: string;
     };
 

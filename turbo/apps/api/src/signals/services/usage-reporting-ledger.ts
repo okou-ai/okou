@@ -101,7 +101,7 @@ function memberUsageTotalsQuery(orgId: string, billingWindow: BillingWindow) {
       MODEL_CACHE_CREATION_TOKEN_CATEGORIES,
       "cache_creation_input_tokens",
     ),
-    creditsCharged: usageCreditsSum(usage, "credits_charged"),
+    creditsCharged: usageCreditsSum(usage),
   } satisfies Record<keyof UsageMemberTotalsRow, unknown>;
 
   return new QueryBuilder()
@@ -155,8 +155,8 @@ function finalizedUsageTokenSum(
     .as(alias);
 }
 
-function usageCreditsSum(usage: FinalizedUsageRelation, alias: string) {
+function usageCreditsSum(usage: FinalizedUsageRelation) {
   return sql`COALESCE(${sum(usage.creditsCharged)}, 0)::bigint`
     .mapWith(pgInt8ToSafeIntegerDecoder)
-    .as(alias);
+    .as("credits_charged");
 }

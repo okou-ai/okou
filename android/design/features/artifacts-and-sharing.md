@@ -88,7 +88,7 @@ Choose preview containers and viewport framing by task and media shape:
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Use the [conversation resource card](conversation.md#conversation-resource-cards) with the artifact name and type. Use the thumbnail slot for images and video, with the type icon as the fallback. Leave 12dp from preceding text and 8dp between cards.                                                                                                                                                         |
-| Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below. |
+| Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. Use the 64dp `ImageViewerToolbar`, Back target 48dp, horizontal inset 12dp one pane or 28dp wide, and the centered `labelLarge` browsing scope label below. |
 | Item title and metadata   | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
 | Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
@@ -130,10 +130,10 @@ actions. Center the browsing scope in the bar, even for one item. Keep
 it stable while loading and paging. Use `Artifacts` or the active category,
 `Search results`, or `Chat resources` for their respective lists. Use
 `Reply content` for an Okou reply, `Message attachments` for a user message,
-`Unsent images` for draft images and `Document media` for inline images
-and videos opened from a Markdown document. A standalone named diagram
-can use its name. Use `OnSurface` `labelLarge` (14/20sp,
-500), one line, full accessible label. Keep item type and name in
+`Unsent images` for draft images, `Attachments` for single draft or mail
+attachments, and `Document media` for inline images and videos opened from a
+Markdown document. A standalone named diagram uses its name. Use `OnSurface`
+`labelLarge` (14/20sp, 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
 description, state, and permitted actions after the new page settles.
 Use full screen on phone. Wide chat, draft, resources, and the omnibox hub
@@ -152,12 +152,16 @@ retains its own keys.
 
 ### Markdown documents
 
-Open Markdown files from the catalog, conversation resources, search and
-message cards in the same selectable reader. Use the conversation renderer
-for headings, lists, quotes, rules, inline HTML, math and native tables.
-Keep document links inline. Never turn them into message cards or approval
-controls. Open web links in Custom Tabs with a Snackbar on failure. Keep
-authorized chat and artifact destinations in the app.
+Open Markdown files from the catalog, conversation resources, search,
+message cards, and local draft or mail attachments in the same selectable
+reader. Use the conversation renderer for headings, lists, quotes, rules,
+inline HTML, math and native tables. Keep document links inline. Never turn
+them into message cards or approval controls. Open web links in Custom Tabs
+and `mailto:` links in the mail app with a Snackbar on failure, and expose
+code/table Copy actions with Snackbar feedback. Keep authorized chat and
+artifact destinations in the app for synced workspace documents; local
+attachment previews render full code inline without opening a separate
+code or media overlay.
 
 Use the conversation code card with highlighting, Copy and a 12-line
 preview. Full Code replaces the document in its current pane, with the
@@ -300,7 +304,7 @@ radius and elevation, and clip zoomed media at viewport edges.
 | Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                         |
 | Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                   |
 | Terminal failure              | Retain thumbnail and overlay `Couldn’t load image` at the viewport bottom.                                                                                              | Use the shared failure illustration with `Couldn’t load image` in the same viewport.                                                                                                   |
-| Original or image unavailable | Keep an authorized thumbnail and overlay `Original image unavailable`, removing original-dependent controls.                                                            | For confirmed expiry or full revocation use the shared illustration with `Image unavailable`, retaining Back and valid paging.                                                         |
+| Original or image unavailable | For confirmed expiry, missing original, or revocation use the shared illustration with `Image unavailable`, removing original-dependent controls while retaining Back and valid paging. | For confirmed expiry, missing original, or revocation use the shared illustration with `Image unavailable`, retaining Back and valid paging. |
 
 The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
 and known aspect ratio or 4:3. Reduce proportionally for a smaller
@@ -482,9 +486,7 @@ Share, and link controls.
   mixed-sequence end-slot geometry stays uniform and compact `320dp` / `200%`
   layouts avoid crowding. Report browser launch failure in the viewer Snackbar
   and restore keyboard focus to `more_vert` when returning from the system
-  browser, or hand focus to the presentation viewport when access is revoked and
-  `more_vert` is no longer available (preserving manual focus if the reader
-  moved focus away before revocation finished).
+  browser while that action remains available.
 - **Isolation and lifecycle**: Preserve the isolated `WebView` contract
   (server-authorized HTTPS origin only, no app token, `allowFileAccess = false`,
   `allowContentAccess = false`, `MIXED_CONTENT_NEVER_ALLOW`, no native bridge,
@@ -509,7 +511,7 @@ Share, and link controls.
 | Copy Link and Share Link   | Use the server-provided address for this resource and version. For private access, explain that the owner and invited people can open the link.                                                                                                                                              |
 | Manage Access              | Show the object, confirmed scope, and supported choices to users with management permission. Keep the draft in the panel. Save updates the effective scope and address after confirmation.                                                                                                   |
 | Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
-| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                   |
+| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. When writing confirms while that preview is active, show `File saved` once if neither visible result nor system feedback is available. |
 
 File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
@@ -569,7 +571,8 @@ the audience. Viewer allows viewing and Editor allows changes to the original.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
-preparation for the old item. A late result stays with its attempt.
+preparation for the old item. A save that completes after leaving or
+switching away from its preview does not surface a stale confirmation.
 Content load has its own state. In an open menu or panel place failure
 near the action. A direct action failure can use one origin Snackbar.
 In the preview pane, a confirmed export failure takes priority over
@@ -668,12 +671,12 @@ cancelling system UI restores item, zoom, scroll and focus.
   locking while zoomed, immediate `PdfDocument` release on dismissal, and
   visible preview and action retirement on revocation without erasing
   app-owned disk cache bytes.
-- Compare no thumbnail, thumbnail-only, successful original,
+- Compare no thumbnail, missing original, successful original,
   terminal original failure, and access loss during preparation.
-  Preserve allowed content and Back. Change pages during a pending
-  save or share and verify it remains bound to the origin. If an export
-  failure arrives over `File saved`, show the failure immediately and
-  retire the interrupted notice.
+  Preserve allowed content and Back. Leave or change pages during a pending
+  save or share and verify it does not surface a stale `File saved` banner on
+  another preview or on return. If an export failure arrives over `File saved`,
+  show the failure immediately and retire the interrupted notice.
 - Compare a private original export, workspace link, and preview-only
   resource. Verify the confirmed permission and selected version, and
   dismissal of the native chooser to the same view.

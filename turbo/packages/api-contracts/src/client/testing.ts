@@ -15,6 +15,8 @@ import { androidUpdatesContract as OriginalAndroidUpdatesContract } from "../con
 import { androidUpdatesContract } from "./android-updates";
 import { antigravityDeviceAuthContract as OriginalAntigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { antigravityDeviceAuthContract } from "./antigravity-device-auth";
+import { appBootstrapContract as OriginalAppBootstrapContract } from "../contracts/app-bootstrap";
+import { appBootstrapContract } from "./app-bootstrap";
 import { artifactAccessContract as OriginalArtifactAccessContract } from "../contracts/artifact-access";
 import { artifactAccessContract } from "./artifact-access";
 import { artifactCatalogContract as OriginalArtifactCatalogContract } from "../contracts/artifact-catalog";
@@ -743,6 +745,7 @@ import {
   webhookStoragesPrepareContract as OriginalWebhookStoragesPrepareContract,
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
+  webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
   webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
@@ -767,6 +770,7 @@ import {
   webhookStoragesPrepareContract,
   webhookStripeConnectContract,
   webhookStripeContract,
+  webhookSubscriptionUsageContract,
   webhookTelemetryContract,
   webhookUsageEventContract,
   webhookWorkflowAutomationContract,
@@ -797,6 +801,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [androidPushRegistrationsContract, OriginalAndroidPushRegistrationsContract],
   [androidUpdatesContract, OriginalAndroidUpdatesContract],
   [antigravityDeviceAuthContract, OriginalAntigravityDeviceAuthContract],
+  [appBootstrapContract, OriginalAppBootstrapContract],
   [artifactAccessContract, OriginalArtifactAccessContract],
   [artifactCatalogContract, OriginalArtifactCatalogContract],
   [artifactDownloadsContract, OriginalArtifactDownloadsContract],
@@ -1351,6 +1356,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [webhookStoragesPrepareContract, OriginalWebhookStoragesPrepareContract],
   [webhookStripeConnectContract, OriginalWebhookStripeConnectContract],
   [webhookStripeContract, OriginalWebhookStripeContract],
+  [webhookSubscriptionUsageContract, OriginalWebhookSubscriptionUsageContract],
   [webhookTelemetryContract, OriginalWebhookTelemetryContract],
   [webhookUsageEventContract, OriginalWebhookUsageEventContract],
   [

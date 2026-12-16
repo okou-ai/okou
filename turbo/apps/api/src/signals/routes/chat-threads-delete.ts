@@ -87,11 +87,7 @@ const deleteAndCleanUp$ = command(
     );
     await set(reconcileBrowsers$, args, signal);
     signal.throwIfAborted();
-    await set(
-      cleanupBrowserScreenshots$,
-      { limit: 20, chatThreadId: args.threadId },
-      signal,
-    );
+    await set(cleanupBrowserScreenshots$, args.threadId, signal);
 
     await publishThreadListChanged({ userId: args.userId, orgId: args.orgId });
     signal.throwIfAborted();

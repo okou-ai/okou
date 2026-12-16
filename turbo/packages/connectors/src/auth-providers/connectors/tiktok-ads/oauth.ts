@@ -41,12 +41,11 @@ const tiktokAdsTokenResponseSchema = object({
 
 function throwTikTokAdsApiError(
   data: zInfer<typeof tiktokAdsTokenResponseSchema>,
-  operation: string,
 ): void {
   if (data.code === undefined || data.code === 0) {
     return;
   }
-  throw new Error(data.message ?? `TikTok Ads ${operation} failed`);
+  throw new Error(data.message ?? "TikTok Ads token exchange failed");
 }
 
 function userInfoFromAdvertiserIds(
@@ -108,7 +107,7 @@ export async function exchangeTikTokAdsCode(
   }
 
   const data = tiktokAdsTokenResponseSchema.parse(await response.json());
-  throwTikTokAdsApiError(data, "token exchange");
+  throwTikTokAdsApiError(data);
 
   if (!data.data?.access_token) {
     throw new Error("No access token in TikTok Ads response");

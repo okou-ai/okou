@@ -73,7 +73,7 @@ export function canonicalChatEventInputQueries(
   );
   return {
     input: sql`SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
         "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
@@ -121,7 +121,7 @@ export function canonicalChatEventInsertSql(
   const threadIdentity = source?.threadIdentity ?? sql`input."chatThreadId"`;
   return sql`
       INSERT INTO chat_events (
-        id, chat_thread_id, user_id, org_id, autonomy_budget,
+        id, chat_thread_id, user_id, org_id, autonomy_budget, source_node_access,
         run_id, revokes_event_id, event_type, payload, model_selection,
         failure_reason, required_official_workflow_ids, context_type, context_id,
         run_event_sequence_number, run_event_id, seq_id, created_at
@@ -129,7 +129,7 @@ export function canonicalChatEventInsertSql(
       SELECT input.id, ${threadIdentity},
         COALESCE(input."userId", thread_owner.user_id),
         COALESCE(input."orgId", thread_owner.org_id),
-        input."autonomyBudget",
+        input."autonomyBudget", input."sourceNodeAccess",
         input."runId", input."revokesEventId",
         input."eventType", input.payload, input."modelSelection", input."failureReason",
         input."requiredOfficialWorkflowIds", input."contextType", input."contextId",
@@ -180,11 +180,10 @@ export function canonicalChatEventAppendCtes(
 
 /** Record cross-thread message/creation relations for inserted canonical events. */
 export function chatEventRelationInsertCte(
-  name: string,
   source: ChatEventRelationSource,
   returning?: SQL,
 ): SQL {
-  return sql`${sql.identifier(name)} AS (
+  return sql`normal_send_relations AS (
       INSERT INTO ${chatRelations} (
         org_id, user_id, type, source_chat_thread_id, target_chat_thread_id,
         source_run_id, message_event_id, created_at
@@ -206,16 +205,9 @@ export function appendCanonicalChatEventsSql(
   values: readonly PreparedChatEventRow[],
   conflict: ChatEventAppendConflict,
   inputEligibility?: SQL,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  // A replay or losing replacement returns no inserted input, so it owns no
-  // relation. The relation is visible as soon as another run can consume it.
-  const relations = relationSource
-    ? sql`, ${chatEventRelationInsertCte("recorded_relations", relationSource)}`
-    : sql.empty();
   return sql`
     WITH ${canonicalChatEventAppendCtes(values, conflict, inputEligibility)}
-    ${relations}
     SELECT inserted.id, inserted.created_at::text AS "createdAt",
       inserted.seq_id AS "seqId", inserted.run_event_sequence_number AS "sequenceNumber"
     FROM inserted

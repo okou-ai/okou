@@ -1,5 +1,9 @@
+import { org$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
-import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  readDirectoryItem,
+  remoteServiceGroup,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
@@ -7,7 +11,6 @@ import type {
   RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
-  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
@@ -81,22 +84,20 @@ export const updateRemoteDeviceRename$ = command(
   },
 );
 
-export const closeRemoteDeviceRename$ = command(
-  ({ get, set }, keepName = false) => {
-    const draft = get(renameDraft$);
-    if (draft?.open) {
-      set(renameDraft$, {
-        ...draft,
-        name: keepName ? draft.name : null,
-        open: false,
-      });
-    }
-  },
-);
+export const closeRemoteDeviceRename$ = command(({ get, set }) => {
+  const draft = get(renameDraft$);
+  if (draft?.open) {
+    set(renameDraft$, {
+      ...draft,
+      name: null,
+      open: false,
+    });
+  }
+});
 
 export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
   const draft = get(renameDraft$);
-  if (draft && !draft.open && draft.name === null) {
+  if (draft && !draft.open) {
     set(renameDraft$, null);
   }
 });
@@ -125,15 +126,48 @@ export function currentServiceAction(
     : policy.action;
 }
 
+// A legacy subset grant cannot stand in for the whole control group.
+export function controlPolicy(services: RemoteServicePolicy[], time: number) {
+  const control = services.filter((item) => {
+    return remoteServiceGroup(item.service) === "control";
+  });
+  if (!control.length) {
+    return undefined;
+  }
+  const active = control.filter((item) => {
+    return currentServiceAction(item, time) === "allow";
+  });
+  if (active.length && active.length < control.length) {
+    return { action: "partial", expiresAt: null } as const;
+  }
+  if (!active.length) {
+    const denied = control.some((item) => {
+      return currentServiceAction(item, time) === "deny";
+    });
+    return { action: denied ? "deny" : "ask", expiresAt: null } as const;
+  }
+  const expiresAt = active.reduce<string | null>((earliest, item) => {
+    return item.expiresAt &&
+      (!earliest || Date.parse(item.expiresAt) < Date.parse(earliest))
+      ? item.expiresAt
+      : earliest;
+  }, null);
+  return { action: "allow", expiresAt } as const;
+}
+
 export function deviceAccessAllowed(
   device: RemoteDeviceDirectoryItem,
   time: number,
   service?: RemoteServicePolicy["service"],
 ) {
   if (device.services) {
+    if (!service) {
+      const policy = controlPolicy(device.services, time);
+      return policy?.action === "allow";
+    }
     return device.services.some((policy) => {
       return (
-        (!service || service === policy.service) &&
+        service === policy.service &&
         currentServiceAction(policy, time) === "allow"
       );
     });
@@ -148,19 +182,6 @@ export function deviceAccessAllowed(
 export const selectedRemoteDeviceId$ = computed((get) => {
   const selected = uuid().safeParse(get(searchParams$).get("remoteDevice"));
   return selected.success ? selected.data : undefined;
-});
-
-export interface LastAddedDeviceConnection {
-  readonly deviceId: string;
-  readonly kind: RemoteDeviceConnectionKind;
-  readonly id: string;
-  readonly displayName: string;
-}
-
-const lastAddedConnection$ = state<LastAddedDeviceConnection | null>(null);
-
-export const lastAddedDeviceConnection$ = computed((get) => {
-  return get(lastAddedConnection$);
 });
 
 const inlineRenameDraft$ = state<{
@@ -179,7 +200,6 @@ export const updateInlineDeviceRename$ = command(
 );
 
 export const closeDeviceDetails$ = command(({ get, set }) => {
-  set(lastAddedConnection$, null);
   set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");
@@ -251,6 +271,32 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     [200],
   );
   return body.devices.map(readDirectoryItem);
+});
+
+// Use the unfiltered directory. Search results, phone connections and
+// computers shared with this member do not determine their allowance.
+export const computerAllowance$ = computed(async (get) => {
+  const [org, devices] = await Promise.all([
+    get(org$),
+    get(remoteDeviceDirectory$),
+  ]);
+  if (org?.computerLimit === undefined) {
+    return null;
+  }
+  const used = devices.filter((device) => {
+    return (
+      !device.sharedWithMe &&
+      device.connections.some((connection) => {
+        return connection.kind === "desktop";
+      })
+    );
+  }).length;
+  return {
+    used,
+    limit: org.computerLimit,
+    upgrade: org.computerUpgrade,
+    admin: org.role === "admin",
+  };
 });
 
 // Share a single presence read across simultaneous directory and chat pickers.
@@ -441,10 +487,8 @@ export const updateRemoteDeviceAccess$ = command(
   },
 );
 
-type AccessPane =
-  "actions" | "services" | "device" | RemoteServiceChange["service"];
 export function createFolderAccess() {
-  const pane$ = state<AccessPane>("actions");
+  const pane$ = state<"actions" | "device">("actions");
   const clock$ = state(0);
   return {
     pane$: computed((get) => {
@@ -455,7 +499,7 @@ export function createFolderAccess() {
       get(clock$);
       return now();
     }),
-    show$: command(({ set }, pane: AccessPane) => {
+    show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
     }),
     mount$: onRef(

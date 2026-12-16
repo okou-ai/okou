@@ -40,7 +40,10 @@ export function runnerBrowserRequest(run: {
   };
 }
 
-export function createBrowserFixtures(context: TestContext) {
+export function createBrowserFixtures(
+  context: TestContext,
+  model: "personal" | "auto" = "personal",
+) {
   function profileProvider(
     beforeResponse?: () => Promise<void>,
     cdpProtocol: "https:" | "wss:" = "https:",
@@ -226,6 +229,7 @@ export function createBrowserFixtures(context: TestContext) {
     };
     const owned = await publicChatActor(context, {
       clockTime: START,
+      skipPersonalModel: model === "auto",
       optionalEnvironmentNames: ["OKOU_BROWSER_USE_API_KEY"],
       runner: { ...runner, runnerIdentity },
     });
@@ -234,7 +238,7 @@ export function createBrowserFixtures(context: TestContext) {
     async function start(browserEnabled = true) {
       return await owned.run(async () => {
         const sent = await chat.sendAndLaunch(owned.actor, {
-          model: owned.model,
+          model: model === "auto" ? null : owned.model,
           prompt: "Prepare my chat-owned Browser lifetime",
           cloudBrowserEnabled: browserEnabled,
         });

@@ -57,7 +57,7 @@ private final class SkillDirectoryWatcher: @unchecked Sendable {
 }
 
 public enum HostAuthorityFailure: Sendable {
-  case authentication, permissionDenied, connectionInvalid
+  case authentication, permissionDenied, connectionInvalid, computerLimitReached
 }
 
 public struct RuntimeState: Sendable {
@@ -83,6 +83,7 @@ public actor HostRuntime {
   private let notifications: any CommandNotifications
   private let enableWorkspaceIndexing: Bool
   private let enableRemoteAccessSync: Bool
+  private let requestUpdate: (@MainActor @Sendable () -> Void)?
   private let skillScanner = WorkspaceSkillScanner()
   private let installationId: String
   private let hostName: String
@@ -95,11 +96,13 @@ public actor HostRuntime {
   private struct Connection: Sendable {
     let hostId: String
     let generation: Int
+    let rendezvous: Bool
     let usesPresence: Bool
     let channelName: String
     init?(registration: ComputerUseHostRegistration) {
       guard UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
+      rendezvous = registration.rendezvous == true
       hostId = registration.hostId
       generation = registration.connectionGeneration
       // New Desktop -> old API compatibility (#45809). Remove this negotiation
@@ -158,6 +161,7 @@ public actor HostRuntime {
     notifications: any CommandNotifications,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
+    requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
   ) {
@@ -166,6 +170,7 @@ public actor HostRuntime {
     self.notifications = notifications
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
+    self.requestUpdate = requestUpdate
     self.installationId = installationId
     self.hostName = hostName
     self.version = version
@@ -185,11 +190,15 @@ public actor HostRuntime {
     }
   }
   private func body() async -> JSONValue {
+    var capabilities = await executor.supportedCapabilities()
+    if requestUpdate != nil { capabilities.append("node.update.v1") }
+    // Pin the selected transport across child restarts until the next registration.
+    if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
     let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
-      "supportedCapabilities": .strings(await executor.supportedCapabilities()),
+      "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
     return .object(fields)
@@ -260,6 +269,11 @@ public actor HostRuntime {
     var registrationBody = advertised
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
+    // Old APIs drop the opt-in field. Retire the Ably branch when older
+    // Desktop builds and helper versions are excluded and API rollback closes.
+    if await executor.node.supportsRendezvous {
+      registrationBody["rendezvous"] = .bool(true)
+    }
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
       tokenProvider: tokenProvider)
@@ -275,6 +289,15 @@ public actor HostRuntime {
       if response.status == 426 { recordUpgradeRequirement(response) }
       if [401, 403, 404, 409, 426].contains(response.status) {
         running = false
+        if response.status == 403, let rejection = try? response.decode(ApiError.self),
+          rejection.error.code == "COMPUTER_LIMIT_REACHED"
+        {
+          state.status = "error"
+          state.authorityFailure = .computerLimitReached
+          state.lastError = rejection.error.message
+          await publish()
+          return
+        }
         state.status = response.status == 403 ? "disabled" : "error"
         state.authorityFailure =
           response.status == 401
@@ -325,6 +348,10 @@ public actor HostRuntime {
       channelName: notifications.channelName, eventName: notifications.eventName,
       presenceEnabled: connection.usesPresence)
     notificationTask = Task {
+      if connection.rendezvous {
+        await self.nodeLoop(generation: current, connection: connection)
+        return
+      }
       await self.notificationLoop(
         subscription: subscription, generation: current, connection: connection)
     }
@@ -569,6 +596,8 @@ public actor HostRuntime {
     let task = notificationTask
     notificationTask = nil
     notificationReady = false
+    // The Rust child owns the control socket and can admit wakes independently.
+    if connection?.rendezvous == true { await executor.node.stop() }
     await notifications.stop()
     await task?.value
     let reports = Array(notificationReports.values)
@@ -576,6 +605,52 @@ public actor HostRuntime {
     for report in reports { report.cancel() }
     for report in reports { await report.value }
   }
+  private func nodeLoop(generation current: Int, connection: Connection) async {
+    var attempt = 0
+    while running, acceptingCommands, generation == current, !Task.isCancelled {
+      do {
+        let response = try await request(
+          ApiRoutes.computerUseHostRendezvous(hostId: connection.hostId), connection: connection,
+          body: .object([:]), timeout: 10, generation: current)
+        try checkGeneration(current)
+        guard acceptingCommands, !Task.isCancelled else { return }
+        guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
+          throw DesktopFailure("network_error", "Node rendezvous unavailable")
+        }
+        for await event in events {
+          guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+          switch event {
+          case "ready":
+            attempt = 0
+            notificationReady = true
+            clearRecovery(.notifications)
+            requestStateRefresh(generation: current, connection: connection)
+            requestWorkspaceSync(generation: current, connection: connection)
+            requestAccessSync(generation: current, connection: connection)
+            await publish()
+          case ApiConstants.computerUseUpdateRequestedEvent:
+            await requestUpdate?()
+          case "accessChanged":
+            requestAccessSync(generation: current, connection: connection)
+          case "workspacesChanged":
+            requestWorkspaceSync(generation: current, connection: connection)
+          default: break
+          }
+        }
+      } catch is CancellationError { return }
+      catch {
+        guard running, acceptingCommands, generation == current else { return }
+        requestStateRefresh(generation: current, connection: connection)
+      }
+      guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+      notificationReady = false
+      attempt += 1
+      await recover(DesktopFailure("network_error", "Node rendezvous disconnected"),
+        attempt: attempt, source: .notifications)
+      do { try await Task.sleep(for: .seconds(delay(attempt))) } catch { return }
+    }
+  }
+
   private func notificationLoop(
     subscription: CommandNotificationSubscription, generation current: Int, connection: Connection
   ) async {
@@ -618,6 +693,8 @@ public actor HostRuntime {
           await executor.handlePipeWake(payload)
         case .rtcSignal(let pipeId, let data):
           await executor.node.forwardRtcSignal(pipeId: pipeId, data: data)
+        case .updateRequested:
+          await requestUpdate?()
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .agentAccessRevoked:
@@ -795,7 +872,7 @@ public actor HostRuntime {
     case .device(let option) where access.services == nil:
       route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
       body = option.requestBody()
-    case .service(let service, let option) where (access.batchAccess && service == .all) || access.services?.contains(where: { $0.service == service }) == true:
+    case .service(let service, let option) where service == access.accessTarget:
       route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
       body = option.requestBody(for: service)
     default:

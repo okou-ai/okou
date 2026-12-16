@@ -3,7 +3,7 @@ import {
   walletContract,
   walletUserContract,
 } from "@okouai/api-contracts/contracts/wallet";
-import { command, computed } from "ccstate";
+import { command, computed, type Command, type Computed } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -26,11 +26,13 @@ import {
   walletConnectStatus$,
   listWalletSpends$,
   readWallet$,
+  type WalletOwner,
 } from "../services/link-wallet.service";
 import { settle, tapError } from "../utils";
 import { waitUntil } from "../context/wait-until";
 import { logger } from "../../lib/log";
 import { startLinkApprovalWorkflow } from "../services/link-approval-config.service";
+import type { LinkWalletReadRequest } from "../external/link-wallet-client";
 
 // Payment-capable runs may also inspect their wallet. Read access alone never
 // authorizes payment operations, which continue to require wallet:write.
@@ -51,6 +53,11 @@ const readOwner$ = computed(async (get) => {
   return await get(walletRunOwner$);
 });
 
+const userOwner$ = computed((get): WalletOwner => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  return { orgId, userId };
+});
+
 function walletError(error: unknown) {
   if (!(error instanceof LinkWalletError)) {
     throw error;
@@ -60,13 +67,75 @@ function walletError(error: unknown) {
     body: { error: { code: error.code, message: error.message } },
   };
 }
-function walletResponse<T>(
-  result: { ok: true; value: T } | { ok: false; error: unknown },
+
+function walletRoute<Owner, Result>(
+  options: {
+    readonly owner$: Computed<Owner | Promise<Owner>>;
+    readonly noStore?: boolean;
+  },
+  run$: Command<Promise<Result>, [Owner, AbortSignal]>,
 ) {
-  return result.ok
-    ? { status: 200 as const, body: result.value }
-    : walletError(result.error);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    if (options.noStore) {
+      set(setResHeader$, "Cache-Control", "no-store");
+    }
+    const result = await settle(
+      (async () => {
+        const owner = await get(options.owner$);
+        signal.throwIfAborted();
+        return await set(run$, owner, signal);
+      })(),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      return walletError(result.error);
+    }
+    const value = result.value;
+    return value instanceof Response ||
+      (typeof value === "object" &&
+        value !== null &&
+        "status" in value &&
+        "body" in value)
+      ? value
+      : { status: 200 as const, body: value };
+  });
 }
+
+function transactionsReadRequest(query: {
+  readonly limit?: number;
+  readonly startingAfter?: string;
+  readonly startDate?: string;
+  readonly endDate?: string;
+  readonly category?: string;
+}): LinkWalletReadRequest {
+  return {
+    operation: "transactions_read",
+    query: {
+      limit: query.limit ?? 20,
+      starting_after: query.startingAfter,
+      start_date: query.startDate,
+      end_date: query.endDate,
+      category: query.category,
+    },
+  };
+}
+
+function walletReadRoute<Owner extends WalletOwner, Parsed>(
+  owner$: Computed<Owner | Promise<Owner>>,
+  request: LinkWalletReadRequest | Computed<LinkWalletReadRequest>,
+  schema: { readonly parse: (value: unknown) => Parsed },
+) {
+  return walletRoute<Owner, Parsed>(
+    { owner$, noStore: true },
+    command(async ({ get, set }, owner: Owner, signal: AbortSignal) => {
+      const readRequest = "read" in request ? get(request) : request;
+      const value = await set(readWallet$, owner, readRequest, signal);
+      return schema.parse(value);
+    }),
+  );
+}
+
 const connectBody$ = bodyResultOf(walletContract.connect);
 const spendListQuery$ = queryOf(walletContract.listSpends);
 const transactionsQuery$ = queryOf(walletContract.transactions);
@@ -88,8 +157,12 @@ const spendStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!input.ok) {
     return input.response;
   }
-  const owner = get(organizationAuthContext$);
-  const body = await set(walletApprovalStatus$, owner, input.data, signal);
+  const body = await set(
+    walletApprovalStatus$,
+    get(organizationAuthContext$),
+    input.data,
+    signal,
+  );
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });
@@ -100,404 +173,249 @@ const connectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!input.ok) {
     return input.response;
   }
-  const auth = get(organizationAuthContext$);
   const body = await set(
     walletConnectStatus$,
-    { orgId: auth.orgId, userId: auth.userId },
+    get(userOwner$),
     input.data.state,
   );
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });
 
-const status$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(get(walletStatus$), signal);
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const input = await get(connectBody$);
-  signal.throwIfAborted();
-  if (!input.ok) {
-    return input.response;
-  }
-  const auth = get(organizationAuthContext$);
-  if (
-    auth.tokenType !== "agent" ||
-    !auth.capabilities.includes("wallet:write")
-  ) {
-    return walletError(
-      new LinkWalletError(
+const status$ = walletRoute(
+  { owner$: readOwner$, noStore: true },
+  command(async ({ get }) => {
+    return await get(walletStatus$);
+  }),
+);
+const connect$ = walletRoute(
+  { owner$: readOwner$, noStore: true },
+  command(async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
+    const input = await get(connectBody$);
+    signal.throwIfAborted();
+    if (!input.ok) {
+      return input.response;
+    }
+    const auth = get(organizationAuthContext$);
+    if (
+      auth.tokenType !== "agent" ||
+      !auth.capabilities.includes("wallet:write")
+    ) {
+      throw new LinkWalletError(
         403,
         "MISSING_CAPABILITY",
         "Connecting Link requires wallet:write; wallet:read only permits reads using existing consent",
-      ),
-    );
-  }
-  const result = await settle(
-    set(startWalletOAuth$, owner.value, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(disconnectWallet$, owner.value, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const userStatus$ = command(async ({ set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const result = await settle(set(walletSettingsStatus$, signal), signal);
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
+      );
+    }
+    return await set(startWalletOAuth$, owner, signal);
+  }),
+);
+const disconnect$ = walletRoute(
+  { owner$: readOwner$, noStore: true },
+  disconnectWallet$,
+);
+const userStatus$ = walletRoute(
+  { owner$: userOwner$, noStore: true },
+  command(async ({ set }, _owner: WalletOwner, signal: AbortSignal) => {
+    return await set(walletSettingsStatus$, signal);
+  }),
+);
 const userTransactions$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const body = await get(walletTransactions$);
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });
-const userActivity$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const { orgId, userId } = get(organizationAuthContext$);
-  const query = get(userActivityQuery$);
-  const result = await settle(
-    set(
-      readWallet$,
-      { orgId, userId },
-      {
-        operation: "transactions_read",
-        query: {
-          limit: query.limit ?? 20,
-          starting_after: query.startingAfter,
-          start_date: query.startDate,
-          end_date: query.endDate,
-          category: query.category,
-        },
-      },
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletUserContract.activity.responses[200].parse(result.value),
-  };
-});
-const userPaymentMethods$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const { orgId, userId } = get(organizationAuthContext$);
-    const result = await settle(
-      set(
-        readWallet$,
-        { orgId, userId },
-        { operation: "payment_methods_read" },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      return walletError(result.error);
-    }
-    return {
-      status: 200 as const,
-      body: walletUserContract.paymentMethods.responses[200].parse(
-        result.value,
-      ),
-    };
-  },
+const userActivity$ = walletReadRoute(
+  userOwner$,
+  computed((get) => {
+    return transactionsReadRequest(get(userActivityQuery$));
+  }),
+  walletUserContract.activity.responses[200],
 );
-const userConnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const input = await get(userConnectBody$);
-  signal.throwIfAborted();
-  if (!input.ok) {
-    return input.response;
-  }
-  const { orgId, userId } = get(organizationAuthContext$);
-  const result = await settle(
-    set(startWalletOAuth$, { orgId, userId }, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const userDisconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { orgId, userId } = get(organizationAuthContext$);
-  const result = await settle(
-    set(disconnectWallet$, { orgId, userId }, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const createSpend$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = await settle(get(walletRunOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const input = await get(createBody$);
-  signal.throwIfAborted();
-  if (!input.ok) {
-    return input.response;
-  }
-  const result = await settle(
-    set(createWalletSpend$, owner.value, input.data, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (
-    result.ok &&
-    result.value.autoContinue &&
-    ["wait_for_user", "retrieve_credentials"].includes(result.value.nextAction)
-  ) {
-    const spend = result.value;
-    waitUntil(
-      tapError(
-        startLinkApprovalWorkflow(
-          {
-            spendId: spend.id,
-            deadline: spend.expiresAt,
-          },
-          signal,
-        ),
-        (error) => {
-          logger("LinkApproval").warn(
-            "Workflow start will be repaired by cron",
-            { spendId: spend.id, error },
-          );
-        },
-      ),
-    );
-  }
-  return walletResponse(result);
-});
-const getSpend$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(getWalletSpend$, owner.value, get(getParams$).id, false, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const cancelSpend$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = await settle(get(walletRunOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(getWalletSpend$, owner.value, get(cancelParams$).id, true, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-const spendCredentials$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(walletRunOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(
-      getWalletSpendCredentials$,
-      owner.value,
-      get(credentialsParams$).id,
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  // Deliver a file: the Runner omits binary download bodies from network logs,
-  // including when diagnostic body capture is enabled. Never serve this as JSON.
-  return new Response(JSON.stringify(result.value), {
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition":
-        'attachment; filename="link-payment-credentials.json"',
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
+const userPaymentMethods$ = walletReadRoute(
+  userOwner$,
+  { operation: "payment_methods_read" },
+  walletUserContract.paymentMethods.responses[200],
+);
+const userConnect$ = walletRoute(
+  { owner$: userOwner$ },
+  command(async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
+    const input = await get(userConnectBody$);
+    signal.throwIfAborted();
+    if (!input.ok) {
+      return input.response;
+    }
+    return await set(startWalletOAuth$, owner, signal);
+  }),
+);
+const userDisconnect$ = walletRoute({ owner$: userOwner$ }, disconnectWallet$);
+const createSpend$ = walletRoute(
+  { owner$: walletRunOwner$ },
+  command(
+    async (
+      { get, set },
+      owner: typeof walletRunOwner$ extends Computed<Promise<infer O>>
+        ? O
+        : never,
+      signal: AbortSignal,
+    ) => {
+      const input = await get(createBody$);
+      signal.throwIfAborted();
+      if (!input.ok) {
+        return input.response;
+      }
+      const spend = await set(createWalletSpend$, owner, input.data, signal);
+      signal.throwIfAborted();
+      if (
+        spend.autoContinue &&
+        ["wait_for_user", "retrieve_credentials"].includes(spend.nextAction)
+      ) {
+        waitUntil(
+          tapError(
+            startLinkApprovalWorkflow(
+              {
+                spendId: spend.id,
+                deadline: spend.expiresAt,
+              },
+              signal,
+            ),
+            (error) => {
+              logger("LinkApproval").warn(
+                "Workflow start will be repaired by cron",
+                { spendId: spend.id, error },
+              );
+            },
+          ),
+        );
+      }
+      return spend;
     },
-  });
-});
-const callback$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const result = await settle(
-    set(
-      completeWalletOAuth$,
-      { orgId: auth.orgId, userId: auth.userId, ...get(callbackQuery$) },
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  return walletResponse(result);
-});
-
-const listSpends$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(listWalletSpends$, owner.value, get(spendListQuery$), signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletContract.listSpends.responses[200].parse(result.value),
-  };
-});
-const transactions$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const query = get(transactionsQuery$);
-  const result = await settle(
-    set(
-      readWallet$,
-      owner.value,
-      {
-        operation: "transactions_read",
-        query: {
-          limit: query.limit ?? 20,
-          starting_after: query.startingAfter,
-          start_date: query.startDate,
-          end_date: query.endDate,
-          category: query.category,
+  ),
+);
+const getSpend$ = walletRoute(
+  { owner$: readOwner$, noStore: true },
+  command(
+    async (
+      { get, set },
+      owner: typeof readOwner$ extends Computed<Promise<infer O>> ? O : never,
+      signal: AbortSignal,
+    ) => {
+      return await set(
+        getWalletSpend$,
+        owner,
+        get(getParams$).id,
+        false,
+        signal,
+      );
+    },
+  ),
+);
+const cancelSpend$ = walletRoute(
+  { owner$: walletRunOwner$ },
+  command(
+    async (
+      { get, set },
+      owner: typeof walletRunOwner$ extends Computed<Promise<infer O>>
+        ? O
+        : never,
+      signal: AbortSignal,
+    ) => {
+      return await set(
+        getWalletSpend$,
+        owner,
+        get(cancelParams$).id,
+        true,
+        signal,
+      );
+    },
+  ),
+);
+const spendCredentials$ = walletRoute(
+  { owner$: walletRunOwner$, noStore: true },
+  command(
+    async (
+      { get, set },
+      owner: typeof walletRunOwner$ extends Computed<Promise<infer O>>
+        ? O
+        : never,
+      signal: AbortSignal,
+    ) => {
+      const value = await set(
+        getWalletSpendCredentials$,
+        owner,
+        get(credentialsParams$).id,
+        signal,
+      );
+      // Deliver a file: the Runner omits binary download bodies from network logs,
+      // including when diagnostic body capture is enabled. Never serve this as JSON.
+      return new Response(JSON.stringify(value), {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition":
+            'attachment; filename="link-payment-credentials.json"',
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
         },
-      },
+      });
+    },
+  ),
+);
+const callback$ = walletRoute(
+  { owner$: userOwner$ },
+  command(async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
+    return await set(
+      completeWalletOAuth$,
+      { ...owner, ...get(callbackQuery$) },
       signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletContract.transactions.responses[200].parse(result.value),
-  };
-});
-const paymentMethods$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(
-      readWallet$,
-      owner.value,
-      { operation: "payment_methods_read" },
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletContract.paymentMethods.responses[200].parse(result.value),
-  };
-});
-const paymentMethod$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(
-      readWallet$,
-      owner.value,
-      { operation: "payment_method_read", id: get(paymentMethodParams$).id },
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletContract.paymentMethod.responses[200].parse(result.value),
-  };
-});
-const userInfo$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const owner = await settle(get(readOwner$), signal);
-  signal.throwIfAborted();
-  if (!owner.ok) {
-    return walletError(owner.error);
-  }
-  const result = await settle(
-    set(readWallet$, owner.value, { operation: "user_info_read" }, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    return walletError(result.error);
-  }
-  return {
-    status: 200 as const,
-    body: walletContract.userInfo.responses[200].parse(result.value),
-  };
-});
+    );
+  }),
+);
+const listSpends$ = walletRoute(
+  { owner$: readOwner$, noStore: true },
+  command(
+    async (
+      { get, set },
+      owner: typeof readOwner$ extends Computed<Promise<infer O>> ? O : never,
+      signal: AbortSignal,
+    ) => {
+      const value = await set(
+        listWalletSpends$,
+        owner,
+        get(spendListQuery$),
+        signal,
+      );
+      return walletContract.listSpends.responses[200].parse(value);
+    },
+  ),
+);
+const transactions$ = walletReadRoute(
+  readOwner$,
+  computed((get) => {
+    return transactionsReadRequest(get(transactionsQuery$));
+  }),
+  walletContract.transactions.responses[200],
+);
+const paymentMethods$ = walletReadRoute(
+  readOwner$,
+  { operation: "payment_methods_read" },
+  walletContract.paymentMethods.responses[200],
+);
+const paymentMethod$ = walletReadRoute(
+  readOwner$,
+  computed((get) => {
+    return {
+      operation: "payment_method_read",
+      id: get(paymentMethodParams$).id,
+    };
+  }),
+  walletContract.paymentMethod.responses[200],
+);
+const userInfo$ = walletReadRoute(
+  readOwner$,
+  { operation: "user_info_read" },
+  walletContract.userInfo.responses[200],
+);
 
 const readAuth = {
   requireOrganization: true,

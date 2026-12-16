@@ -4,12 +4,14 @@ import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.testImageContext
 import android.net.Uri
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Request
@@ -19,7 +21,9 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -39,7 +43,16 @@ class ArtifactMediaCacheTest {
     fun byteRangesReuseDiskCacheAcrossSignatureRotationAndCacheRestart() {
         val payload = ByteArray(5 * 1024 * 1024) { ((it * 31 + 7) and 0xFF).toByte() }
         val requests = CopyOnWriteArrayList<RecordedRequest>()
-        val cacheDir = temporary.newFolder("media-cache")
+        val mainThread = Looper.getMainLooper().thread
+        assertSame(mainThread, Thread.currentThread())
+        val mkdirThreads = CopyOnWriteArrayList<Thread>()
+        val cacheDir =
+            object : File(temporary.root, "media-cache") {
+                override fun mkdirs(): Boolean {
+                    mkdirThreads.add(Thread.currentThread())
+                    return super.mkdirs()
+                }
+            }
 
         FixtureHttpsServer().use { https ->
             https.server.dispatcher = rangeDispatcher(payload, requests)
@@ -55,6 +68,8 @@ class ArtifactMediaCacheTest {
                 val head =
                     readRange(firstCache, Uri.parse(firstUrl.toString()), firstKey, 0, 512 * 1024)
                 assertArrayEquals(payload.copyOfRange(0, 512 * 1024), head)
+                assertTrue(mkdirThreads.isNotEmpty())
+                assertFalse(mainThread in mkdirThreads)
                 assertEquals(1, requests.size)
                 assertTrue(
                     firstCache.cache.getCachedBytes(firstKey, 0, payload.size.toLong()) >=
@@ -113,7 +128,17 @@ class ArtifactMediaCacheTest {
         val bytes = ByteArray(16 * 1024) { (it and 0xFF).toByte() }
         localFile.writeBytes(bytes)
 
-        val cache = ArtifactMediaCache(testImageContext(), temporary.newFolder("media-local"))
+        val http =
+            mediaHttpClient()
+                .newBuilder()
+                .addInterceptor { error("Unexpected HTTP request") }
+                .build()
+        val cache =
+            ArtifactMediaCache(
+                testImageContext(),
+                temporary.root.resolve("media-local"),
+                http = http,
+            )
         try {
             val read = readRange(cache, Uri.fromFile(localFile), cacheKey = null, 0, bytes.size)
             assertArrayEquals(bytes, read)

@@ -118,7 +118,7 @@ impl JobFixture {
                         factory,
                         home_promotion: Some(home.promotion),
                     },
-                    home_promotion_policy: HomePromotionPolicy::Promote,
+                    home_promotion_policy: HomePromotionPolicy::Promote(None),
                 },
                 budget_lease: lease,
                 reuse_key: Some(key.to_owned()),

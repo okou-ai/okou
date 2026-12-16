@@ -276,7 +276,7 @@ internal abstract class WorkflowRootTestFixture {
 
     protected fun SemanticsNodeInteraction.assertLabelLarge() {
         val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -349,7 +349,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                     val text = compose.onNodeWithText(label, useUnmergedTree = true)
                     val layouts = mutableListOf<TextLayoutResult>()
                     text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                        it(layouts)
+                        assertTrue(it(layouts))
                     }
                     assertEquals(label, 1, layouts.single().lineCount)
                     val fullWidth =
@@ -422,7 +422,9 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                     useUnmergedTree = true,
                 )
             val layouts = mutableListOf<TextLayoutResult>()
-            heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             assertEquals(1, layouts.single().lineCount)
             val newAction = compose.onNodeWithTag("workflow_create").assertIsEnabled()
             val newLabel = compose.onNodeWithText("New", useUnmergedTree = true).assertIsDisplayed()
@@ -869,7 +871,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertTrue((bounds.left + bounds.right) / 2 in (center - 1.dp)..(center + 1.dp))
         assertTrue(bounds.top > filter.bottom)
         val layouts = mutableListOf<TextLayoutResult>()
-        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(16.sp, style.fontSize)
         assertEquals(24.sp, style.lineHeight)
@@ -914,7 +918,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val text = compose.onNodeWithText(message).assertIsDisplayed()
         assertEquals(16.dp, text.getUnclippedBoundsInRoot().left - feedbackBounds.left)
         val layouts = mutableListOf<TextLayoutResult>()
-        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         assertEquals(14.sp, layouts.single().layoutInput.style.fontSize)
         assertEquals(20.sp, layouts.single().layoutInput.style.lineHeight)
         val tabNode = compose.onNodeWithTag("search_type_Workflows")
@@ -1816,7 +1822,9 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             val title = compose.onNodeWithText("Auslöseregeln", useUnmergedTree = true)
             val add = compose.onNodeWithText("Automatisierung hinzufügen")
             val layouts = mutableListOf<TextLayoutResult>()
-            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val layout = layouts.single()
             assertEquals(
                 "Heading ${layout.size} and action ${add.getUnclippedBoundsInRoot()}",
@@ -3062,7 +3070,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val connector = compose.onNodeWithTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(connector)
+        back.assertSlides(connector)
         compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
@@ -3086,7 +3094,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val connector = compose.onNodeWithTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(connector)
+        back.assertSlides(connector)
         val revealedTitle = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
         assertEquals(workflowBounds, revealedTitle.getUnclippedBoundsInRoot())
 

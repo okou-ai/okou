@@ -1,3 +1,10 @@
+import {
+  Circle,
+  CircleCheck,
+  CircleDot,
+  CircleStop,
+  CircleAlert,
+} from "lucide-react";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   Button,
@@ -152,6 +159,162 @@ function UsageSkeleton() {
   );
 }
 
+function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  const completed = plan.steps.filter(({ status }) => {
+    return status === "completed";
+  }).length;
+  // Codex supplies text and status only. Repeated steps need distinct keys.
+  const occurrences = new Map<string, number>();
+  const labels = {
+    completed: t(($) => {
+      return $.activity.statuses.completed;
+    }),
+    inProgress: t(($) => {
+      return $.agentContext.plan.inProgress;
+    }),
+    pending: t(($) => {
+      return $.agentContext.plan.pending;
+    }),
+  };
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-medium">
+          {t(($) => {
+            return $.agentContext.plan.title;
+          })}
+        </h3>
+        <span className="text-xs text-muted-foreground">
+          {plan.truncated
+            ? t(($) => {
+                return $.agentContext.plan.partial;
+              })
+            : `${format.format(completed)} / ${format.format(plan.steps.length)}`}
+        </span>
+      </div>
+      <ol className="space-y-1.5">
+        {plan.steps.map(({ step, status }) => {
+          const occurrence = (occurrences.get(step) ?? 0) + 1;
+          occurrences.set(step, occurrence);
+          const Icon = {
+            completed: CircleCheck,
+            inProgress: CircleDot,
+            pending: Circle,
+          }[status];
+          return (
+            <li
+              key={`${occurrence}:${step}`}
+              className={cn(
+                "flex items-start gap-2",
+                status === "inProgress"
+                  ? "font-medium"
+                  : "text-muted-foreground",
+              )}
+            >
+              <Icon
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 size-4 shrink-0",
+                  status === "inProgress" && "text-primary",
+                )}
+              />
+              <span className="min-w-0 wrap-anywhere">
+                <span className="sr-only">{labels[status]} </span>
+                <bdi>{step}</bdi>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+export function Subagents({
+  agents,
+}: {
+  agents: NonNullable<LiveRunDiagnostics["subagents"]>;
+}) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-medium">
+          {t(($) => {
+            return $.agentContext.subagents.title;
+          })}
+        </h3>
+        <span className="text-xs text-muted-foreground">
+          {format.format(agents.length)}
+        </span>
+      </div>
+      <ul className="space-y-2">
+        {agents.map((agent) => {
+          const state =
+            agent.status === "running"
+              ? (agent.activity ?? agent.status)
+              : agent.status;
+          const name =
+            agent.name ??
+            t(
+              ($) => {
+                return $.agentContext.subagents.agent;
+              },
+              { number: format.format(agent.id + 1) },
+            );
+          const Icon = {
+            running: CircleDot,
+            completed: CircleCheck,
+            failed: CircleAlert,
+            interrupted: CircleStop,
+          }[agent.status];
+          return (
+            <li key={agent.id} className="flex items-start gap-2">
+              <Icon
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 size-4 shrink-0 text-muted-foreground",
+                  agent.status === "running" && "text-primary",
+                  agent.status === "failed" && "text-destructive",
+                )}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <bdi className="min-w-0 wrap-anywhere">{name}</bdi>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {Math.floor(agent.elapsed / 60)}:
+                    {String(agent.elapsed % 60).padStart(2, "0")}
+                  </span>
+                </div>
+                <div className="text-xs wrap-anywhere text-muted-foreground">
+                  <span
+                    className={cn(
+                      agent.status === "failed" && "text-destructive",
+                    )}
+                  >
+                    {t(($) => {
+                      return $.agentContext.subagents[state];
+                    })}
+                  </span>
+                  {agent.task && agent.task !== name ? (
+                    <>
+                      {" "}
+                      · <bdi>{agent.task}</bdi>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function LiveUsage({
   diagnostics,
 }: {
@@ -175,37 +338,20 @@ function LiveUsage({
     );
   }
   // The stream can send cached usage before the first live speed sample.
-  if (frame.state === "loading" || !frame.data?.liveRates) {
+  if (frame.state === "loading" || !frame.data) {
+    return <UsageSkeleton />;
+  }
+  const { plan, subagents, liveRates, context, usage } = frame.data;
+  if (!liveRates && !plan?.steps.length && !subagents?.length) {
     return <UsageSkeleton />;
   }
   return (
-    <UsageRows
-      usage={frame.data.usage}
-      rates={frame.data.liveRates}
-      context={frame.data.context}
-    />
-  );
-}
-
-function SandboxRoundTrip({
-  diagnostics,
-}: {
-  diagnostics: ChatPanelSignals["diagnostics"];
-}) {
-  const { t } = useTranslation();
-  const ms = useGet(millisecondFormat$);
-  const rtt = useGet(diagnostics.roundTrip$);
-  if (rtt === null) {
-    return null;
-  }
-  return (
-    <div className="mt-2 flex justify-between gap-2 border-t pt-2">
-      <span className="text-muted-foreground">
-        {t(($) => {
-          return $.agentContext.roundTrip;
-        })}
-      </span>
-      {ms.format(rtt)}
+    <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
+      {plan?.steps.length ? <Plan plan={plan} /> : null}
+      {subagents?.length ? <Subagents agents={subagents} /> : null}
+      {liveRates ? (
+        <UsageRows usage={usage} rates={liveRates} context={context} />
+      ) : null}
     </div>
   );
 }
@@ -219,11 +365,15 @@ export function ThinkingUsageRow({
   className: string;
   diagnostics: ChatPanelSignals["diagnostics"];
 }) {
+  const { t } = useTranslation();
   const runId = useGet(diagnostics.liveRunId$);
   const onOpenChange = useSet(diagnostics.openChange$);
   if (!runId) {
     return <div className={className}>{children}</div>;
   }
+  const title = t(($) => {
+    return $.agentContext.statsForNerds;
+  });
   return (
     <Popover key={runId} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -243,13 +393,14 @@ export function ThinkingUsageRow({
         {children}
       </PopoverTrigger>
       <PopoverContent
+        aria-label={title}
         align="start"
         side="bottom"
         sideOffset={8}
-        className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
+        className="max-h-[var(--available-height)] max-w-[var(--available-width)] has-[section]:w-80 overflow-y-auto p-3 text-sm tabular-nums"
       >
+        <h2 className="mb-2 text-sm font-semibold">{title}</h2>
         <LiveUsage diagnostics={diagnostics} />
-        <SandboxRoundTrip diagnostics={diagnostics} />
       </PopoverContent>
     </Popover>
   );

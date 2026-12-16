@@ -16,7 +16,6 @@ from tests.deferred_callback_helpers import cancel_on_next_loop_turn
 from tests.flow_helpers import response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.x_flow_helpers import make_x_pipeline_flow, make_x_response_flow, x_json_user_page
-from usage.providers.connectors import x_response_inspection
 from usage.providers.connectors.x_resources import IDENTITY_BODY_LIMIT
 
 
@@ -100,9 +99,7 @@ async def test_supported_page_yields_without_publishing_partial_usage(
 
 def test_parser_step_limits_input_before_malformed_suffix(real_flow):
     flow = make_x_response_flow(real_flow)
-    parser = x_response_inspection.create_response_parser(
-        flow, "https://api.x.com/2/tweets", buffered_response=False, on_row=lambda *_: None
-    )
+    parser = usage.create_connector_response_parser(flow, buffered_response=False)
     assert parser is not None
     assert parser.feed_steps is not None
     assert parser.should_continue is not None

@@ -44,35 +44,16 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
-    maintainer: "yuma@okou.ai",
-    description: "Accept promotion codes in saved-card subscription previews.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChannelAppDownloads]: {
-    maintainer: "yuma@okou.ai",
-    description: "Show the iOS and macOS app download entries in Channels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.OrgReverification]: {
+  [FeatureSwitchKey.ComposerImageToggle]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show the option to enable sensitive action verification for Team workspaces.",
+      "Turn image generation on or off from the composer image model picker.",
     enabled: true,
   },
-  [FeatureSwitchKey.AuditEvents]: {
-    maintainer: "yuma@okou.ai",
+  [FeatureSwitchKey.WebsiteMotionPreviews]: {
+    maintainer: "bingjie@okou.ai",
     description:
-      "Review your connector and remote device audit history in the current workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ComposerProjectPicker]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Choose a project above the new chat composer and show its location beside the collapsed automation queue in existing chats.",
+      "Play muted previews of visible website templates in the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -85,30 +66,27 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
     description:
-      "View active Okou Computers and manage personal and shared computers in one place.",
+      "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.RemoteNodeSidebar]: {
+  [FeatureSwitchKey.PiDelegation]: {
     maintainer: "ethan@okou.ai",
     description:
-      "View node performance, terminals and remote desktops in one sidebar.",
+      "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.ChatRunActivity]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show live tasks and resources beside active conversations on wide screens.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.NodeTrickleIce]: {
+  [FeatureSwitchKey.AgentLiveProgress]: {
     maintainer: "ethan@okou.ai",
-    description:
-      "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
+    description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WebTerminal]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Open persistent local shells on computers you own or that are shared with you.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
@@ -128,12 +106,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
   },
-  [FeatureSwitchKey.ChatConnectionsSidebar]: {
-    maintainer: "ethan@okou.ai",
-    description: "Manage connectors and remote devices in the chat sidebar.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
@@ -147,28 +119,23 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.McpFormElicitation]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Answer MCP tool forms in chat or on a standalone page.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: true,
   },
+  [FeatureSwitchKey.NewTemplate]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show new presentation templates in the composer template shelf.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Rate assistant responses and save optional feedback in your chats.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.HideEmptyForYou]: {
-    maintainer: "ethan@okou.ai",
-    description: "Show For you in the chat list only when the feed has cards.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -237,6 +204,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
+  },
+  [FeatureSwitchKey.CustomConnectorSharing]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Let workspace members create custom connectors and share view or edit access.",
+    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
@@ -307,10 +280,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
+  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
+      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {
@@ -325,13 +298,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect WeChat by QR code and chat with Okou in direct messages.",
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
-  },
-  [FeatureSwitchKey.WhatsappIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect WhatsApp to Okou through the shared AgentPhone number.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkOfficialBot]: {
     maintainer: "yuma@okou.ai",

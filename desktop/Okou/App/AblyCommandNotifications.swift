@@ -103,6 +103,12 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.accessChanged)
       }
     }
+    channel.subscribe(ApiConstants.computerUseUpdateRequestedEvent) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        guard let self, generation == expected else { return }
+        continuation?.yield(.updateRequested)
+      }
+    }
     channel.subscribe("accessRevoked") { [weak self] message in
       let agentsOnly = message.data as? String == "agents"
       Task { @MainActor [weak self] in

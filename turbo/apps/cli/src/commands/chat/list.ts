@@ -51,7 +51,7 @@ function listLimit(options: ListOptions): number {
     ? Infinity
     : options.limit === undefined
       ? DEFAULT_LIMIT
-      : parseBoundedLogCount(options.limit, "--limit", 1, MAX_LIMIT);
+      : parseBoundedLogCount(options.limit, MAX_LIMIT);
 }
 
 export const listCommand = new Command()

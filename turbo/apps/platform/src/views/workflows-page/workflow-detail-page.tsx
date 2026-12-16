@@ -321,9 +321,6 @@ function workflowMetadataCopy() {
     description: i18n.t(($) => {
       return $.workflows.detail.metadata.description;
     }),
-    descriptionHelp: i18n.t(($) => {
-      return $.workflows.detail.metadata.descriptionHelp;
-    }),
     name: i18n.t(($) => {
       return $.workflows.detail.metadata.name;
     }),
@@ -2131,23 +2128,21 @@ function buildGoogleCalendarAutomation(
 
 function githubSubjectFilterValue(
   value: FormDataEntryValue | null,
-  fallback: GithubIssueCommentSubjectFilter,
 ): GithubIssueCommentSubjectFilter {
   return (
     GITHUB_SUBJECT_FILTERS.find((candidate) => {
       return candidate === value;
-    }) ?? fallback
+    }) ?? "both"
   );
 }
 
 function githubPullRequestActionValue(
   value: FormDataEntryValue | null,
-  fallback: GithubPullRequestAction,
 ): GithubPullRequestAction {
   return (
     GITHUB_PULL_REQUEST_ACTIONS.find((candidate) => {
       return candidate === value;
-    }) ?? fallback
+    }) ?? "closed"
   );
 }
 
@@ -2265,7 +2260,7 @@ function buildGithubAutomation(
   };
   const repositories = list("repositories");
   if (eventType === "github-pull-request") {
-    const action = githubPullRequestActionValue(form.get("action"), "closed");
+    const action = githubPullRequestActionValue(form.get("action"));
     const merged =
       action === "closed" ? readTriStateBoolean(form.get("merged")) : undefined;
     return {
@@ -2340,7 +2335,7 @@ function buildGithubAutomation(
       event: "issue_comment_created",
       filters: {
         repositories,
-        subject: githubSubjectFilterValue(form.get("subject"), "both"),
+        subject: githubSubjectFilterValue(form.get("subject")),
         trustedAuthors: list("trustedAuthors"),
         commentPrefixes: list("commentPrefixes"),
       },
@@ -4169,16 +4164,6 @@ function WorkflowDayOfWeekPicker({
   );
 }
 
-function updateGmailMatchCondition(
-  conditions: readonly GmailMatchCondition[],
-  index: number,
-  update: Partial<GmailMatchCondition>,
-): readonly GmailMatchCondition[] {
-  return conditions.map((condition, conditionIndex) => {
-    return conditionIndex === index ? { ...condition, ...update } : condition;
-  });
-}
-
 function gmailMatchConditionUsed(
   conditions: readonly GmailMatchCondition[],
   index: number,
@@ -4285,7 +4270,13 @@ function GmailMatchConditionRow({
     currentLocale(),
   )}`;
   const updateCondition = (update: Partial<GmailMatchCondition>) => {
-    onChange(updateGmailMatchCondition(conditions, index, update));
+    onChange(
+      conditions.map((condition, conditionIndex) => {
+        return conditionIndex === index
+          ? { ...condition, ...update }
+          : condition;
+      }),
+    );
   };
 
   return (

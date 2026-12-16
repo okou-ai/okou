@@ -4,25 +4,20 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
 
-type BuiltInGenerationProviderWebhookProvider = "fal";
-
 function webhookTokenPayload(args: {
-  readonly provider: BuiltInGenerationProviderWebhookProvider;
   readonly generationId: string;
   readonly visualKey: string | undefined;
 }): string {
-  return [args.provider, args.generationId, args.visualKey ?? ""].join(":");
+  return ["fal", args.generationId, args.visualKey ?? ""].join(":");
 }
 
 function signBuiltInGenerationProviderWebhookToken(args: {
-  readonly provider: BuiltInGenerationProviderWebhookProvider;
   readonly generationId: string;
   readonly visualKey?: string;
 }): string {
   return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
     .update(
       webhookTokenPayload({
-        provider: args.provider,
         generationId: args.generationId,
         visualKey: args.visualKey,
       }),
@@ -31,13 +26,11 @@ function signBuiltInGenerationProviderWebhookToken(args: {
 }
 
 export function verifyBuiltInGenerationProviderWebhookToken(args: {
-  readonly provider: BuiltInGenerationProviderWebhookProvider;
   readonly generationId: string;
   readonly visualKey: string | undefined;
   readonly token: string;
 }): boolean {
   const expected = signBuiltInGenerationProviderWebhookToken({
-    provider: args.provider,
     generationId: args.generationId,
     visualKey: args.visualKey,
   });
@@ -51,7 +44,6 @@ export function verifyBuiltInGenerationProviderWebhookToken(args: {
 
 export function falBuiltInGenerationWebhookUrl(args: {
   readonly generationId: string;
-  readonly visualKey?: string;
 }): string {
   const baseUrl = new URL(
     `/api/webhooks/built-in-generations/fal/${args.generationId}`,
@@ -60,13 +52,8 @@ export function falBuiltInGenerationWebhookUrl(args: {
   baseUrl.searchParams.set(
     "token",
     signBuiltInGenerationProviderWebhookToken({
-      provider: "fal",
       generationId: args.generationId,
-      visualKey: args.visualKey,
     }),
   );
-  if (args.visualKey) {
-    baseUrl.searchParams.set("visualKey", args.visualKey);
-  }
   return baseUrl.toString();
 }

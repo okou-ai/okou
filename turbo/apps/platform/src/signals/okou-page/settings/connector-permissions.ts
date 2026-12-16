@@ -177,7 +177,6 @@ export function createConnectorPermissionsSignals(
     close$: dismiss$,
   };
   return {
-    editorMetadata$,
     grants$,
     open$,
     close$,

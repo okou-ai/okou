@@ -24,32 +24,7 @@ import type {
 
 export type SlackFile = ChatSlackMessageFile;
 
-type SlackConversationContextPhase =
-  "replies" | "history" | "user_info" | "format";
-
-type SlackConversationContextShape =
-  "dm_no_thread" | "channel_no_thread" | "dm_thread" | "channel_thread";
-
-interface SlackConversationContextTelemetryDimensions {
-  readonly slack_context_shape: SlackConversationContextShape;
-  readonly slack_context_thread_message_count_bucket: string;
-  readonly slack_context_channel_message_count_bucket: string;
-  readonly slack_context_total_message_count_bucket: string;
-  readonly slack_context_user_info_id_count_bucket: string;
-}
-
-interface SlackConversationContextObserver {
-  readonly measure: <T>(
-    phase: SlackConversationContextPhase,
-    operation: () => T | Promise<T>,
-  ) => Promise<T>;
-  readonly dimensions: (
-    dimensions: SlackConversationContextTelemetryDimensions,
-  ) => void;
-}
-
 interface SlackConversationContextOptions {
-  readonly observer?: SlackConversationContextObserver;
   readonly userInfoResolver?: SlackUserInfoResolver;
 }
 
@@ -392,35 +367,6 @@ export function buildSlackSystemPrompt(args: {
     .join("\n\n");
 }
 
-function countBucket(count: number): string {
-  if (count <= 0) {
-    return "0";
-  }
-  if (count === 1) {
-    return "1";
-  }
-  if (count <= 4) {
-    return "2_4";
-  }
-  if (count <= 8) {
-    return "5_8";
-  }
-  if (count <= 16) {
-    return "9_16";
-  }
-  return "17_plus";
-}
-
-function slackConversationContextShape(args: {
-  readonly isDm: boolean;
-  readonly hasThread: boolean;
-}): SlackConversationContextShape {
-  if (args.hasThread) {
-    return args.isDm ? "dm_thread" : "channel_thread";
-  }
-  return args.isDm ? "dm_no_thread" : "channel_no_thread";
-}
-
 function unwrapSettled<T>(result: PromiseSettledResult<T>): T {
   if (result.status === "rejected") {
     throw result.reason;
@@ -436,50 +382,30 @@ export async function fetchConversationContexts(
   currentMessageTs?: string,
   options?: SlackConversationContextOptions,
 ): Promise<{ readonly executionContext: string }> {
-  const observer = options?.observer;
-  const measureContext = async <T>(
-    phase: SlackConversationContextPhase,
-    operation: () => T | Promise<T>,
-  ): Promise<T> => {
-    if (observer) {
-      return await observer.measure(phase, operation);
-    }
-    return await operation();
-  };
   const isDm = channelId.startsWith("D");
   const contextType = threadTs ? "thread" : "channel";
-  const contextShape = slackConversationContextShape({
-    isDm,
-    hasThread: Boolean(threadTs),
-  });
   let allMessages: readonly SlackConversationMessage[];
   let channelMessages: readonly SlackConversationMessage[];
   if (threadTs) {
     const [threadResult, channelResult] = await Promise.allSettled([
-      measureContext("replies", async () => {
-        return await client.fetchThreadMessages(channelId, threadTs);
-      }),
+      client.fetchThreadMessages(channelId, threadTs),
       isDm
         ? Promise.resolve([])
-        : measureContext("history", async () => {
-            return await client.fetchChannelMessages(
-              channelId,
-              CHANNEL_CONTEXT_MESSAGE_LIMIT,
-              threadTs,
-            );
-          }),
+        : client.fetchChannelMessages(
+            channelId,
+            CHANNEL_CONTEXT_MESSAGE_LIMIT,
+            threadTs,
+          ),
     ]);
     allMessages = unwrapSettled(threadResult);
     channelMessages = unwrapSettled(channelResult);
   } else {
     allMessages = isDm
       ? []
-      : await measureContext("history", async () => {
-          return await client.fetchChannelMessages(
-            channelId,
-            CHANNEL_CONTEXT_MESSAGE_LIMIT,
-          );
-        });
+      : await client.fetchChannelMessages(
+          channelId,
+          CHANNEL_CONTEXT_MESSAGE_LIMIT,
+        );
     channelMessages = [];
   }
   const contextMessages = currentMessageTs
@@ -493,43 +419,18 @@ export async function fetchConversationContexts(
   });
   const mentionedIds = extractMentionedUserIds(allContextMessages);
   const userInfoIds = [...senderIds, ...mentionedIds];
-  const threadMessageCount = threadTs ? allMessages.length : 0;
-  const channelMessageCount = threadTs
-    ? channelMessages.length
-    : allMessages.length;
-  observer?.dimensions({
-    slack_context_shape: contextShape,
-    slack_context_thread_message_count_bucket: countBucket(threadMessageCount),
-    slack_context_channel_message_count_bucket:
-      countBucket(channelMessageCount),
-    slack_context_total_message_count_bucket: countBucket(
-      allContextMessages.length,
-    ),
-    slack_context_user_info_id_count_bucket: countBucket(
-      new Set(userInfoIds).size,
-    ),
-  });
-  const userInfoMap = await measureContext("user_info", async () => {
-    return await client.fetchUserInfoMap(
-      userInfoIds,
-      options?.userInfoResolver,
-    );
-  });
-  const { channelContextPrefix, threadExecContext } = await measureContext(
-    "format",
-    () => {
-      return {
-        channelContextPrefix:
-          channelMessages.length > 0
-            ? formatContextForAgent(channelMessages, "channel", userInfoMap)
-            : "",
-        threadExecContext:
-          contextMessages.length > 0
-            ? formatContextForAgent(contextMessages, contextType, userInfoMap)
-            : "",
-      };
-    },
+  const userInfoMap = await client.fetchUserInfoMap(
+    userInfoIds,
+    options?.userInfoResolver,
   );
+  const channelContextPrefix =
+    channelMessages.length > 0
+      ? formatContextForAgent(channelMessages, "channel", userInfoMap)
+      : "";
+  const threadExecContext =
+    contextMessages.length > 0
+      ? formatContextForAgent(contextMessages, contextType, userInfoMap)
+      : "";
   return {
     executionContext: [
       threadTs ? THREAD_CONTEXT_PRIORITY : "",
@@ -543,7 +444,6 @@ export async function fetchConversationContexts(
 
 export async function enrichMessageContent(opts: {
   readonly messageContent: string;
-  readonly files: readonly SlackFile[] | undefined;
   readonly client: SlackClient;
   readonly userId: string;
   readonly userInfoResolver?: SlackUserInfoResolver;
@@ -556,29 +456,17 @@ export async function enrichMessageContent(opts: {
   };
   readonly mentionDisplayNames: Readonly<Record<string, string>>;
 }> {
-  let prompt = opts.messageContent;
-  let displayContent = opts.messageContent;
-  if (opts.files && opts.files.length > 0) {
-    prompt = `${prompt}\n\n${formatCurrentMessageFiles(opts.files)}`;
-    displayContent = [
-      displayContent,
-      ...opts.files.map((file) => {
-        const name = file.name || file.title || "Untitled";
-        const type = file.pretty_type || file.mimetype || "file";
-        return `[Slack file] ${name} (${type})`;
-      }),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-  }
-
   const mentionedIds = extractMentionedUserIds([{ text: opts.messageContent }]);
   const userInfoMap = await opts.client.fetchUserInfoMap(
     [opts.userId, ...mentionedIds],
     opts.userInfoResolver,
   );
-  prompt = resolveUserMentions(prompt, userInfoMap);
-  displayContent = resolveUserMentions(displayContent, userInfoMap, false);
+  const prompt = resolveUserMentions(opts.messageContent, userInfoMap);
+  const displayContent = resolveUserMentions(
+    opts.messageContent,
+    userInfoMap,
+    false,
+  );
 
   const currentUser = userInfoMap.get(opts.userId);
   return {

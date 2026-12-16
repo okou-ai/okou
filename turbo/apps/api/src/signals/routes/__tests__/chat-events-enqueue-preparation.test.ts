@@ -1,14 +1,32 @@
+import { randomUUID } from "node:crypto";
+import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { readTemplateGuidanceBundle } from "@okouai/core/template-guidance-bundle";
 import { describe, expect, it } from "vitest";
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { userTemplatesRoutes } from "../user-templates";
+import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import {
   createChatEventsFixture,
   userMessages,
 } from "./helpers/chat-events-fixture";
+import { mockClerkUsers } from "./helpers/clerk-users";
+import { createRouteMocks } from "./helpers/route-test";
+import {
+  installS3Fixture,
+  tarGz,
+  uploadTemplateFile,
+} from "./helpers/template-publish-fixture";
 
 const context = testContext();
 const {
   chat,
+  connectors,
+  misc,
   webhooks,
   entitledNativeChatActor,
   sendChatRun,
@@ -18,6 +36,7 @@ const {
   failChatRun,
   cancelChatRun,
 } = createChatEventsFixture(context);
+const connectorAccess = createChatConnectorAccessApi(context);
 
 async function completeRunWithReply(
   runId: string,
@@ -346,6 +365,316 @@ describe("chat enqueue preparation receipts", () => {
       },
       [404],
     );
+
+    await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
+  });
+
+  it("preserves built-in connectors, custom firewalls, and workflows across idle existing-thread sends and busy queued follow-ups", async () => {
+    const { actor } = await entitledNativeChatActor();
+    await connectors.connectManualGrant(actor, "openai", "api-token", {
+      apiKey: "sk-folded-openai-token",
+    });
+    const customConnector = await connectors.createCustomConnector(
+      actor,
+      manualHttpCustomConnectorCreateBody({
+        displayName: "Folded Custom Slack",
+        prefixTemplates: ["https://folded-slack.example.test/api"],
+        permissionBundleRef: "builtin:slack@1",
+      }),
+    );
+    await connectors.setCustomConnectorSecret(
+      actor,
+      customConnector.id,
+      "folded-custom-slack-secret",
+    );
+    await connectorAccess.applyPermissions(actor, {
+      target: { kind: "custom", customConnectorId: customConnector.id },
+      mode: "patch",
+      grants: [{ permission: "chat:write", action: "allow", expiresIn: "1h" }],
+    });
+    await misc.createWorkflow(
+      actor,
+      "folded-env-workflow",
+      { content: "# Folded Env Workflow\nVerify folded workflow mounting." },
+      [201],
+    );
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+
+    const first = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "idle existing-thread send with folded environment",
+    });
+    const firstExecution = await runExecution(first.runId);
+
+    const expectRunEnvironmentParity = (
+      execution: typeof firstExecution.execution,
+    ) => {
+      expect(execution.secretConnectorMap?.OPENAI_TOKEN).toBe("openai");
+      expect(
+        execution.connectorRuntimeTargets.find((target) => {
+          return (
+            target.kind === "custom" &&
+            target.customConnectorId === customConnector.id
+          );
+        }),
+      ).toBeDefined();
+      const customFirewall = execution.firewalls?.find((entry) => {
+        return (
+          entry.kind === "inline" &&
+          entry.customConnectorId === customConnector.id
+        );
+      });
+      if (!customFirewall || customFirewall.kind !== "inline") {
+        throw new Error(
+          "Expected inline custom firewall on dispatched Run execution",
+        );
+      }
+      expect(
+        execution.networkPolicies?.[customFirewall.firewall.name]?.allow,
+      ).toContain("chat:write");
+      expect(
+        execution.startupInputs.contentBundles.skills.map((skill) => {
+          return skill.name;
+        }),
+      ).toContain("folded-env-workflow");
+    };
+
+    expectRunEnvironmentParity(firstExecution.execution);
+
+    const queuedClientEventId = randomUUID();
+    const queuedFirst = await chat.requestSendEvent(
+      actor,
+      {
+        threadId: thread.id,
+        model: "claude-fable-5-1",
+        clientEventId: queuedClientEventId,
+        prompt: "queued follow-up behind active run",
+      },
+      [201],
+    );
+    const queuedReplay = await chat.requestSendEvent(
+      actor,
+      {
+        threadId: thread.id,
+        model: "claude-fable-5-1",
+        clientEventId: queuedClientEventId,
+        prompt: "queued follow-up behind active run",
+      },
+      [201],
+    );
+    expect(queuedFirst).toMatchObject({
+      status: 201,
+      body: { threadId: thread.id },
+    });
+    expect(queuedReplay).toMatchObject({
+      status: 201,
+      body: { threadId: thread.id },
+    });
+
+    await completeRunWithReply(
+      first.runId,
+      firstExecution.sandboxHeaders,
+      "done with folded run",
+    );
+
+    const eventsPage = await waitForThreadMessages(
+      actor,
+      thread.id,
+      (items) => {
+        return userMessages(items).some((event) => {
+          return (
+            event.eventType === "input.prompt" &&
+            event.revokesEventId === queuedClientEventId &&
+            event.runId !== undefined
+          );
+        });
+      },
+    );
+    const queuedMatches = userMessages(eventsPage.events).filter((event) => {
+      return (
+        event.eventType === "input.prompt" &&
+        event.revokesEventId === queuedClientEventId
+      );
+    });
+    expect(queuedMatches).toHaveLength(1);
+    const queuedRunId = queuedMatches[0]?.runId;
+    if (!queuedRunId) {
+      throw new Error("Expected queued follow-up to launch after run 1");
+    }
+    const queuedExecution = await runExecution(queuedRunId);
+    expectRunEnvironmentParity(queuedExecution.execution);
+
+    await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
+  });
+
+  it("mounts user template guidance on an idle existing-thread send with folded environment", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const s3Fixture = installS3Fixture(context);
+    const sourceFileId = await uploadTemplateFile(
+      context,
+      actor,
+      s3Fixture,
+      {
+        filename: "folded-deck.pptx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
+      Buffer.from("deck-bytes"),
+    );
+    const pageFileId = await uploadTemplateFile(
+      context,
+      actor,
+      s3Fixture,
+      { filename: "folded-page-1.png", contentType: "image/png" },
+      Buffer.from("png-1"),
+    );
+    const packageFileId = await uploadTemplateFile(
+      context,
+      actor,
+      s3Fixture,
+      { filename: "folded-package.tar.gz", contentType: "application/gzip" },
+      tarGz([
+        { path: "SKILL.md", content: "# Folded template guidance" },
+        { path: "design-system.md", content: "Use the folded palette." },
+      ]),
+    );
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const emailId = `email_${actor.userId}`;
+    mockClerkUsers(context, [
+      {
+        id: actor.userId,
+        emailAddresses: [{ id: emailId, emailAddress: actor.email }],
+        primaryEmailAddressId: emailId,
+        firstName: "Template",
+        lastName: "Owner",
+      },
+    ]);
+    const published = await accept(
+      setupApp({ context, routes: userTemplatesRoutes })(
+        userTemplatesContract,
+      ).publish({
+        headers: { authorization: "Bearer clerk-session" },
+        body: {
+          kind: "presentation",
+          title: "Folded Existing-Thread Template",
+          sourceFileId,
+          pageFileIds: [pageFileId],
+          packageFileId,
+        },
+      }),
+      [200],
+    );
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+
+    const userMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [
+        { type: "text", text: "build deck using folded template" },
+        {
+          type: "template",
+          titleSnapshot: "Folded Existing-Thread Template",
+          template: {
+            type: "custom",
+            selection: { userTemplateId: published.body.id },
+          },
+        },
+      ],
+    };
+    const sent = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "build deck using folded template",
+      userMessage,
+    });
+    const execution = await runExecution(sent.runId);
+    const templateBundles =
+      execution.execution.startupInputs.contentBundles.templates ?? [];
+    expect(templateBundles).toHaveLength(1);
+    const templateBundle = templateBundles[0];
+    if (!templateBundle) {
+      throw new Error("Expected mounted template bundle");
+    }
+    const archive = s3Fixture.readSignedObject(templateBundle.downloadUrl);
+    const decodedFiles = Object.fromEntries(
+      readTemplateGuidanceBundle(archive, {
+        sha256: templateBundle.sha256,
+        archiveBytes: templateBundle.archiveBytes,
+      }).map((file) => {
+        return [file.path, file.content.toString("utf8")];
+      }),
+    );
+    expect(decodedFiles).toStrictEqual({
+      "SKILL.md": "# Folded template guidance",
+      "design-system.md": "Use the folded palette.",
+    });
+
+    await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
+  });
+
+  it("preserves connector environment and attachment delivery when an unverified private attachment is verified before publication", async () => {
+    const { actor } = await entitledNativeChatActor();
+    await connectors.connectManualGrant(actor, "openai", "api-token", {
+      apiKey: "sk-attachment-fallback-openai",
+    });
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+    const { headPaths } = installArtifactStorageHttp(context);
+    const bytes = Buffer.from("pending note");
+    const pendingUpload = await chat.prepareUpload(actor, {
+      filename: "pending-note.txt",
+      contentType: "text/plain",
+      size: bytes.byteLength,
+    });
+    if (!("uploadUrl" in pendingUpload)) {
+      throw new Error("Expected a single-part upload");
+    }
+    const uploaded = await fetch(pendingUpload.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": pendingUpload.contentType,
+        ...pendingUpload.uploadHeaders,
+      },
+      body: bytes,
+    });
+    expect(uploaded.status).toBe(200);
+    // Skip upload completion so the send must verify the stored object.
+
+    const userMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [
+        {
+          type: "file",
+          fileId: pendingUpload.id,
+          filenameSnapshot: pendingUpload.filename,
+          contentType: pendingUpload.contentType,
+        },
+        { type: "text", text: "inspect pending attachment" },
+      ],
+    };
+    const headCountBeforeSend = headPaths.length;
+    const sent = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "inspect pending attachment",
+      userMessage,
+    });
+    expect(headPaths.slice(headCountBeforeSend)).toStrictEqual([
+      new URL(pendingUpload.uploadUrl).pathname,
+    ]);
+    const execution = await runExecution(sent.runId);
+    expect(execution.execution.secretConnectorMap?.OPENAI_TOKEN).toBe("openai");
+    expect(execution.execution.prompt).toContain("pending-note.txt");
+    expect(execution.execution.prompt).toContain(`[ID] ${pendingUpload.id}`);
 
     await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
   });

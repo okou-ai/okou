@@ -107,7 +107,7 @@ function validateRelease(release, outputFormat) {
     typeof release.resourceId === "string" &&
     resourceMatches &&
     typeof release.defaultColorSystem === "string" &&
-    /^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(release.defaultColorSystem) &&
+    /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(release.defaultColorSystem) &&
     typeof release.storageId === "string" &&
     /^[0-9a-f-]{36}$/.test(release.storageId);
 

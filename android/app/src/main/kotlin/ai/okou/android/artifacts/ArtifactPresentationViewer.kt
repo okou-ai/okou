@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.boundedRetryDelayMillis
@@ -25,18 +24,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -47,24 +39,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -75,110 +57,67 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 
-private const val PresentationSkeletonAspectRatio = 16f / 9f
+internal const val PresentationSkeletonAspectRatio = 16f / 9f
 
 @Stable
-internal class ArtifactBrowserFocusController(
-    private val restoreReturnState: MutableState<Boolean>,
-) {
-    var restoreBrowserFocus: Boolean
+internal class BrowserReturnFocus(private val restoreReturnState: MutableState<Boolean>) {
+    var restorePending: Boolean
         get() = restoreReturnState.value
         private set(value) {
             restoreReturnState.value = value
         }
 
-    var browserReturned by mutableStateOf(false)
-        private set
-
-    var actionFocused by mutableStateOf(false)
+    var returned by mutableStateOf(false)
         private set
 
     fun onResume() {
-        browserReturned = restoreBrowserFocus
+        returned = restorePending
     }
 
     fun onPause() {
-        browserReturned = false
+        returned = false
     }
 
     fun launch(context: Context, url: HttpUrl, onLaunchFailure: (() -> Unit)?) {
-        browserReturned = false
-        restoreBrowserFocus = true
+        returned = false
+        restorePending = true
         if (!openInSystemBrowser(context, url)) {
-            restoreBrowserFocus = false
+            restorePending = false
             onLaunchFailure?.invoke()
         }
     }
 
-    fun onActionFocusChanged(focused: Boolean, actionAvailable: Boolean) {
-        // Losing the control on access loss still requires a focus handoff.
-        if (focused || actionAvailable) actionFocused = focused
+    fun shouldRestore(hasAction: Boolean): Boolean = returned && hasAction
+
+    fun consume() {
+        returned = false
+        restorePending = false
     }
-
-    fun onActionFocusRestored() {
-        if (browserReturned) {
-            browserReturned = false
-            restoreBrowserFocus = false
-        }
-    }
-
-    fun onFallbackFocusRestored() {
-        browserReturned = false
-        restoreBrowserFocus = false
-        actionFocused = false
-    }
-
-    fun reset() {
-        browserReturned = false
-        restoreBrowserFocus = false
-        actionFocused = false
-    }
-
-    fun shouldRestoreActionFocus(hasAction: Boolean): Boolean = browserReturned && hasAction
-
-    fun shouldFallbackFocus(
-        eligible: Boolean,
-        hasAction: Boolean,
-        readSettled: Boolean,
-        unavailable: Boolean,
-    ): Boolean =
-        eligible &&
-            !hasAction &&
-            ((browserReturned && readSettled) || (actionFocused && unavailable))
 }
 
 private class BrowserFocusResetKey(var value: Any?)
 
 @Composable
-internal fun rememberArtifactBrowserFocusController(
+internal fun rememberBrowserReturnFocus(
     enabled: Boolean,
     hasBrowserUrl: Boolean,
     observeLifecycle: Boolean = LocalDestinationInteractive.current,
     resetKey: Any? = Unit,
-): ArtifactBrowserFocusController {
+): BrowserReturnFocus {
     val restoreReturn = rememberArtifactBrowserFocusReturn()
-    val controller = remember(restoreReturn) { ArtifactBrowserFocusController(restoreReturn) }
+    val controller = remember(restoreReturn) { BrowserReturnFocus(restoreReturn) }
     val lastResetKey = remember { BrowserFocusResetKey(resetKey) }
-    if (lastResetKey.value != resetKey) {
+    if (resetKey != null && lastResetKey.value != resetKey) {
+        val hadPrevious = lastResetKey.value != null
         lastResetKey.value = resetKey
-        controller.reset()
+        if (hadPrevious) controller.consume()
     }
-    LaunchedEffect(
-        enabled,
-        controller.browserReturned,
-        controller.restoreBrowserFocus,
-        controller.actionFocused,
-    ) {
-        if (
-            !enabled &&
-                (controller.browserReturned ||
-                    controller.restoreBrowserFocus ||
-                    controller.actionFocused)
-        ) {
-            controller.reset()
+    LaunchedEffect(enabled, controller.returned, controller.restorePending) {
+        if (!enabled && (controller.returned || controller.restorePending)) {
+            controller.consume()
         }
     }
-    if (observeLifecycle && (hasBrowserUrl || controller.restoreBrowserFocus)) {
+    if (observeLifecycle && (hasBrowserUrl || controller.restorePending)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controller.onPause() }
     }
@@ -192,12 +131,8 @@ internal fun PresentationViewerPage(
     modifier: Modifier,
     active: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     scrollPosition: MutableIntState = rememberArtifactWebScroll(),
 ) {
     val content = preview?.content
@@ -206,52 +141,34 @@ internal fun PresentationViewerPage(
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (content == null || waitingForDocument)
-    val waited =
-        startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
+    val waited = chrome.startupLoading ?: rememberContentReadSkeleton(readStartedAt)
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
     val interactiveActive = active && LocalDestinationInteractive.current
+    val announceLoading = interactiveActive && waited
     val adjacent = !active
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
-    var siteScroll by scrollPosition
 
-    var keepViewportFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!active) keepViewportFocus = false }
-    val restoringViewportFocus by rememberUpdatedState(onViewportFocusRestored != null)
-    val latestOnViewportFocusRestored by rememberUpdatedState(onViewportFocusRestored)
-    val needsViewportFocus =
-        active && (focusForPaging || onViewportFocusRestored != null || keepViewportFocus)
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
+    val pagingEnabled =
+        active && (pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null)
     val pagingModifier =
-        if (needsViewportFocus) {
-            val focus = remember { FocusRequester() }
-            val focusOnEntry: (() -> Boolean)? =
-                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
-                else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onViewportFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) {
-                        keepViewportFocus = true
-                        latestOnViewportFocusRestored?.invoke()
-                    }
-                }
-            }
-            Modifier.focusRequester(focus)
-                .onFocusChanged {
-                    if (!it.hasFocus && !restoringViewportFocus) keepViewportFocus = false
-                }
-                .focusable()
-                .semantics {
-                    contentDescription = label
-                    if (pagingActions.isNotEmpty()) customActions = pagingActions
-                }
+        if (pagingEnabled) {
+            Modifier.viewportPagingFocus(
+                enabled = true,
+                contentDescription = label,
+                pagingActions = pagingFocus.actions,
+                focusOnEntry =
+                    rememberEntryFocusPredicate(
+                        enabled = pagingFocus.focusForPaging,
+                        key = adjacent,
+                        preserveEntryFocus = pagingFocus.preserveEntryFocus,
+                    ),
+                onFocusRestored = pagingFocus.onViewportFocusRestored,
+            )
         } else {
             Modifier.semantics { contentDescription = label }
         }
@@ -269,13 +186,12 @@ internal fun PresentationViewerPage(
                     key(content.url) {
                         HostedArtifactPreview(
                             content = content,
-                            scrollY = siteScroll,
+                            scrollPosition = scrollPosition,
                             pendingProblem = problem.takeUnless { documentVisible },
                             showLoading = showLoading,
-                            announceLoading = interactiveActive,
+                            announceLoading = announceLoading,
                             skeletonAnimationScale = skeletonAnimationScale,
                             active = active && rememberDestinationResumed(),
-                            onScroll = { siteScroll = it },
                             onVisibilityChanged = { documentVisible = it },
                         )
                     }
@@ -290,52 +206,16 @@ internal fun PresentationViewerPage(
                     ViewerLoadingSkeleton(
                         ratio = PresentationSkeletonAspectRatio,
                         animationScale = skeletonAnimationScale,
-                        announce = interactiveActive,
+                        announce = announceLoading,
                         loadingLabel = R.string.artifact_preview_loading,
                         tag = "artifact_preview_loading",
                     )
             }
             val refreshFeedback = if (documentVisible) problem?.previewLabel() else null
-            Column(
-                Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (refreshFeedback != null) {
-                    Surface(
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(4.dp),
-                    ) {
-                        Text(
-                            stringResource(refreshFeedback),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    BoxWithConstraints(
-        modifier.background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (loading) {
-            ViewerLoadingSkeleton(
-                ratio = PresentationSkeletonAspectRatio,
-                animationScale = rememberSystemAnimationScale(),
-                announce = LocalDestinationInteractive.current,
-                loadingLabel = R.string.artifact_preview_loading,
-                tag = "artifact_preview_loading",
+            ViewerActionFeedbackOverlay(
+                feedback = refreshFeedback,
+                snackbar = chrome.shareSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
@@ -344,13 +224,12 @@ internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: 
 @Composable
 private fun BoxWithConstraintsScope.HostedArtifactPreview(
     content: ArtifactContent.HostedPresentation,
-    scrollY: Int,
+    scrollPosition: MutableIntState,
     pendingProblem: ArtifactProblem?,
     showLoading: Boolean,
     announceLoading: Boolean,
     skeletonAnimationScale: Float,
     active: Boolean,
-    onScroll: (Int) -> Unit,
     onVisibilityChanged: (Boolean) -> Unit,
 ) {
     var currentRead by remember { mutableStateOf(content) }
@@ -380,7 +259,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = {
-                        val initialScroll = scrollY
+                        val initialScroll = scrollPosition.intValue
                         var scrolled = false
                         isolatedPreview(
                                 it,
@@ -404,7 +283,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                                 setOnScrollChangeListener { _, _, y, _, previousY ->
                                     if (attempt.active && y != previousY) {
                                         scrolled = true
-                                        onScroll(y)
+                                        scrollPosition.intValue = y
                                     }
                                 }
                             }

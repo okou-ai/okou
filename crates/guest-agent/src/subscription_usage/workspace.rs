@@ -1,8 +1,8 @@
 //! Isolated disposable workspace for one subscription-usage probe.
 //!
-//! Creates sibling `home/`, `codex-home/`, `tmp/`, and `cwd/` directories
-//! under a private `0o700` root so the probe never touches user sessions,
-//! config, or working directories, and removes the tree safely without
+//! Creates sibling `home/`, `codex-home/`, `claude-config/`, `tmp/`, and `cwd/`
+//! directories under a private `0o700` root so the probe never touches user
+//! sessions, config, or working directories, and removes the tree safely without
 //! following symlinks even if a child leaves restrictive permissions behind.
 
 use std::io;
@@ -29,6 +29,7 @@ pub(super) struct IsolatedWorkspace {
     root_path: PathBuf,
     home_dir: PathBuf,
     codex_home_dir: PathBuf,
+    claude_config_dir: PathBuf,
     tmp_dir: PathBuf,
     cwd_dir: PathBuf,
     removed: bool,
@@ -40,6 +41,7 @@ impl IsolatedWorkspace {
         let root_path = parent_dir.join(&name);
         let home_dir = root_path.join("home");
         let codex_home_dir = root_path.join("codex-home");
+        let claude_config_dir = root_path.join("claude-config");
         let tmp_dir = root_path.join("tmp");
         let cwd_dir = root_path.join("cwd");
 
@@ -50,6 +52,7 @@ impl IsolatedWorkspace {
             let create_children = || -> io::Result<()> {
                 let _ = root.create_new_child_dir(OsStr::new("home"))?;
                 let _ = root.create_new_child_dir(OsStr::new("codex-home"))?;
+                let _ = root.create_new_child_dir(OsStr::new("claude-config"))?;
                 let _ = root.create_new_child_dir(OsStr::new("tmp"))?;
                 let _ = root.create_new_child_dir(OsStr::new("cwd"))?;
                 Ok(())
@@ -64,6 +67,7 @@ impl IsolatedWorkspace {
                 name,
                 home_dir,
                 codex_home_dir,
+                claude_config_dir,
                 tmp_dir,
                 cwd_dir,
                 removed: false,
@@ -76,6 +80,7 @@ impl IsolatedWorkspace {
             let create_children = || -> io::Result<()> {
                 std::fs::create_dir(&home_dir)?;
                 std::fs::create_dir(&codex_home_dir)?;
+                std::fs::create_dir(&claude_config_dir)?;
                 std::fs::create_dir(&tmp_dir)?;
                 std::fs::create_dir(&cwd_dir)?;
                 Ok(())
@@ -88,6 +93,7 @@ impl IsolatedWorkspace {
                 root_path,
                 home_dir,
                 codex_home_dir,
+                claude_config_dir,
                 tmp_dir,
                 cwd_dir,
                 removed: false,
@@ -101,6 +107,10 @@ impl IsolatedWorkspace {
 
     pub(super) fn codex_home_dir(&self) -> &Path {
         &self.codex_home_dir
+    }
+
+    pub(super) fn claude_config_dir(&self) -> &Path {
+        &self.claude_config_dir
     }
 
     pub(super) fn tmp_dir(&self) -> &Path {
@@ -165,9 +175,15 @@ mod tests {
 
         assert!(workspace.home_dir().is_dir());
         assert!(workspace.codex_home_dir().is_dir());
+        assert!(workspace.claude_config_dir().is_dir());
         assert!(workspace.tmp_dir().is_dir());
         assert!(workspace.cwd_dir().is_dir());
         assert!(!workspace.codex_home_dir().starts_with(workspace.tmp_dir()));
+        assert!(
+            !workspace
+                .claude_config_dir()
+                .starts_with(workspace.tmp_dir())
+        );
 
         #[cfg(unix)]
         {

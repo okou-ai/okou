@@ -267,8 +267,9 @@ function createBankingUiSignals(): Pick<
 
 export function createBankingSignals(
   descriptor: BankingActionDescriptor,
+  sharedStatusSignals?: ReturnType<typeof createBankingStatusSignals>,
 ): BankingSignals {
-  const statusSignals = createBankingStatusSignals();
+  const statusSignals = sharedStatusSignals ?? createBankingStatusSignals();
   const mutationSignals = createBankingMutationSignals(
     descriptor,
     statusSignals.refresh$,
@@ -326,13 +327,15 @@ export function createBankingSignals(
 export function createBankingCardSignalsRegistry(
   receipts$: CardInputReceipts,
 ): BankingCardSignalsRegistry {
+  const sharedStatusSignals = createBankingStatusSignals();
   return createCardSignalsRegistry(
     bankingActionResourceKey,
     (descriptor) => {
-      return createBankingSignals(withCardReceipt(descriptor, receipts$));
+      return createBankingSignals(
+        withCardReceipt(descriptor, receipts$),
+        sharedStatusSignals,
+      );
     },
-    (signals) => {
-      return signals.subscribe$;
-    },
+    createBankingSubscription(sharedStatusSignals.refresh$),
   );
 }

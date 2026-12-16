@@ -10,7 +10,10 @@ import type { BuiltInGenerationResponse } from "@okouai/api-contracts/contracts/
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishBuiltInGenerationChanged } from "../external/realtime";
+import {
+  getBuiltInGenerationEventName,
+  publishUserSignal,
+} from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 
@@ -324,34 +327,35 @@ function isStuckBuiltInGenerationJob(
 
 async function publishJobSafely(job: BuiltInGenerationJobRow): Promise<void> {
   const payload = serializeBuiltInGenerationJob(job);
-  await publishBuiltInGenerationChanged(job.userId, job.id, payload);
+  await publishUserSignal(
+    [job.userId],
+    getBuiltInGenerationEventName(job.id),
+    payload,
+  );
 }
 
 export const createImageGenerationJob$ = command(
-  async ({ set }, args: CreateImageGenerationJobArgs, signal: AbortSignal) => {
+  async (
+    { set },
+    args: CreateImageGenerationJobArgs,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
-    const [job] = await writeDb
-      .insert(builtInGenerationJobs)
-      .values({
-        id: args.generationId,
-        type: "image",
-        orgId: args.orgId,
-        userId: args.userId,
-        runId: args.runId ?? null,
-        billingRunId: args.runId ?? null,
-        billingContext: args.runId === undefined ? "runless" : "run",
-        request: builtInGenerationRequestWithInternal(args.request, {
-          ...readBuiltInGenerationRequestInternal(args.request),
-          privateArtifacts: true,
-        }),
-      })
-      .returning({ id: builtInGenerationJobs.id });
+    await writeDb.insert(builtInGenerationJobs).values({
+      id: args.generationId,
+      type: "image",
+      orgId: args.orgId,
+      userId: args.userId,
+      runId: args.runId ?? null,
+      billingRunId: args.runId ?? null,
+      billingContext: args.runId === undefined ? "runless" : "run",
+      request: builtInGenerationRequestWithInternal(args.request, {
+        ...readBuiltInGenerationRequestInternal(args.request),
+        privateArtifacts: true,
+      }),
+    });
     signal.throwIfAborted();
-    if (!job) {
-      throw new Error("Failed to create built-in generation job");
-    }
-    return { id: job.id, privateArtifacts: true };
   },
 );
 

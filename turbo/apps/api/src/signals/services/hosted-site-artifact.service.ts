@@ -2,6 +2,7 @@ import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
 import {
+  hostedDeployments,
   hostedSites,
   privateHostedDeployments,
 } from "@okouai/db/runtime/hosted-site";
@@ -75,7 +76,7 @@ export function hostedSitePresentationArtifactJoin(
  * `artifacts_kind_entity_unique` rather than a sequential or wide index scan.
  */
 export function siteArtifactIdentityPredicate(
-  siteId: string | typeof hostedSites.id,
+  siteId: string | typeof hostedSites.id | typeof hostedDeployments.siteId,
 ): SQL | undefined {
   return or(
     and(eq(artifacts.kind, "hosted-site"), eq(artifacts.entityId, siteId)),

@@ -1,6 +1,5 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import {
   ServicePermissionButton,
   serviceSummary,
@@ -32,7 +31,6 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import {
   deviceAccessAllowed,
   focusDeviceMenuControl$,
-  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -56,12 +54,10 @@ export function NodeShortcut({
   device,
   threadId,
   time,
-  popover = false,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly threadId?: string;
   readonly time: number;
-  readonly popover?: boolean;
 }) {
   const open = useSet(openThreadRemote$);
   const paired = device.connections.find((c) => {
@@ -85,7 +81,11 @@ export function NodeShortcut({
       type="button"
       className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
       onClick={() => {
-        open(threadId, paired.id, device.displayName, "dashboard");
+        open(threadId, {
+          connectionId: paired.id,
+          name: device.displayName,
+          type: "dashboard",
+        });
       }}
     >
       {identity}
@@ -99,23 +99,26 @@ export function NodeShortcut({
         </OfflineNode>
       ) : (
         <>
-          {popover ? <PopoverClose render={dashboard} /> : dashboard}
+          {dashboard}
           <NodeActions device={device} connection={paired} time={time}>
             {(tab, Icon, label) => {
-              const button = (
+              return (
                 <Button
                   variant="quiet"
                   size="icon-xs"
                   aria-label={label}
                   showTooltip
                   onClick={() => {
-                    open(threadId, paired.id, device.displayName, tab);
+                    open(threadId, {
+                      connectionId: paired.id,
+                      name: device.displayName,
+                      type: tab,
+                    });
                   }}
                 >
                   <Icon size={16} aria-hidden />
                 </Button>
               );
-              return popover ? <PopoverClose render={button} /> : button;
             }}
           </NodeActions>
         </>
@@ -123,7 +126,7 @@ export function NodeShortcut({
       {device.services ? (
         <ServicePermissionButton
           device={device}
-          summary={serviceSummary(device.services, time, device.unifiedAccess)}
+          summary={serviceSummary(device.services, time)}
         />
       ) : (
         <RemoteDevicePolicyControl
@@ -152,14 +155,6 @@ function ComposerDeviceRow({
   const ios = device.connections.find((c) => {
     return c.kind === "ios";
   });
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  if (sidebar && desktop) {
-    return (
-      <li>
-        <NodeShortcut device={device} threadId={threadId} time={time} popover />
-      </li>
-    );
-  }
   return (
     <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
       <Icon size={16} aria-hidden className="text-muted-foreground" />
@@ -200,7 +195,11 @@ function ComposerDeviceRow({
                 <button
                   type="button"
                   onClick={() => {
-                    open(threadId, desktop.id, device.displayName, "desktop");
+                    open(threadId, {
+                      connectionId: desktop.id,
+                      name: device.displayName,
+                      type: "desktop",
+                    });
                   }}
                 />
               ) : (
@@ -241,8 +240,6 @@ function ComposerDeviceList({
   readonly onSearchChange: (search: string) => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  const monitor = useSet(mountRemoteHostStatus$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter(({ displayName, connections }) => {
     return matchesRemoteDevice({ displayName, connections }, term);
@@ -283,7 +280,6 @@ function ComposerDeviceList({
         )}
         {visible && visible.length > 0 && (
           <ul
-            ref={sidebar ? monitor : undefined}
             aria-label={t(($) => {
               return $.remoteDevices.title;
             })}

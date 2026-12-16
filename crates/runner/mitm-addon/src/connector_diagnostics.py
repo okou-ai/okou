@@ -112,7 +112,6 @@ _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_FORBIDDEN = 403
 _HTTP_STATUS_FAILED_DEPENDENCY = 424
 
-_CONNECTOR_DIAGNOSTIC_ELIGIBLE = "_connector_diagnostic_eligible"
 _CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES = "_connector_diagnostic_active_firewall_names"
 _CONNECTOR_DIAGNOSTIC_CATALOG_SNAPSHOT = "_connector_diagnostic_catalog_snapshot"
 _CONNECTOR_DIAGNOSTIC_LOOKUP_DONE = "_connector_diagnostic_lookup_done"
@@ -179,10 +178,7 @@ def record_allow_context(
     if not isinstance(original_url, str):
         return
 
-    flow.metadata[_CONNECTOR_DIAGNOSTIC_ELIGIBLE] = True
-    flow.metadata[_CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES] = tuple(
-        sorted(_active_firewall_names(sandbox_info))
-    )
+    flow.metadata[_CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES] = sandbox_info.active_firewall_names
     _pin_diagnostic_snapshot(flow, classification)
 
 
@@ -237,7 +233,7 @@ def maybe_make_connector_owner_local_response(
         diagnostic_snapshot,
         original_url,
         flow.request.method,
-        active_firewall_names=_active_firewall_names(sandbox_info),
+        active_firewall_names=sandbox_info.active_firewall_names,
         matched_firewall_name=matched_firewall_name,
     )
     if resolution is None or resolution.candidate is None:
@@ -423,7 +419,6 @@ def release_flow_state(flow: http.HTTPFlow) -> None:
     is released separately by its own lifecycle owner.
     """
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_CATALOG_SNAPSHOT, None)
-    flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_ELIGIBLE, None)
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES, None)
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_LOOKUP_DONE, None)
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_CANDIDATE, None)
@@ -432,21 +427,6 @@ def release_flow_state(flow: http.HTTPFlow) -> None:
     stream = flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_RESPONSE_STREAM, None)
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_PROXY_ENTRY_LOGGED, None)
     stream_capture.replace_owned_stream(flow.response, stream)
-
-
-def _active_firewall_names(sandbox_info: dict) -> set[str]:
-    raw_firewalls = sandbox_info.get("firewalls")
-    if not isinstance(raw_firewalls, list):
-        return set()
-
-    names: set[str] = set()
-    for firewall in raw_firewalls:
-        if not isinstance(firewall, dict):
-            continue
-        name = firewall.get("name")
-        if isinstance(name, str) and name:
-            names.add(name)
-    return names
 
 
 def _candidate_from_flow(
@@ -536,7 +516,8 @@ def _resolve_candidate(
         return candidate
     if flow.metadata.get(_CONNECTOR_DIAGNOSTIC_LOOKUP_DONE):
         return None
-    if flow.metadata.get(_CONNECTOR_DIAGNOSTIC_ELIGIBLE) is not True:
+    active_names = flow.metadata.get(_CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES)
+    if not isinstance(active_names, frozenset):
         return None
     if not original_url:
         return None
@@ -551,9 +532,7 @@ def _resolve_candidate(
         diagnostic_snapshot,
         original_url,
         flow.request.method,
-        active_firewall_names=set(
-            _metadata_str_tuple(flow.metadata.get(_CONNECTOR_DIAGNOSTIC_ACTIVE_FIREWALL_NAMES))
-        ),
+        active_firewall_names=active_names,
     )
     if candidate is not None:
         flow.metadata[_CONNECTOR_DIAGNOSTIC_CANDIDATE] = candidate

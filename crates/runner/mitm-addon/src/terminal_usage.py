@@ -38,19 +38,11 @@ def report_model_provider_usage_once(flow: http.HTTPFlow, run_id: str) -> None:
     """Avoid duplicate usage webhook enqueue if response/error both fire."""
     if flow.metadata.get(_MODEL_PROVIDER_USAGE_REPORTED, False):
         return
-    accepted_usage_keys: set[str] = set()
-    reported_usage = usage.report_model_provider_usage(
+    if usage.report_model_provider_usage(
         flow,
         run_id,
-        accepted_source_keys=accepted_usage_keys,
-    )
-    if reported_usage:
-        usage.log_terminal_model_provider_usage_sources(
-            flow,
-            run_id,
-            accepted_usage_keys=accepted_usage_keys,
-            transport="websocket" if model_websocket_usage.is_enabled(flow) else "http",
-        )
+        transport="websocket" if model_websocket_usage.is_enabled(flow) else "http",
+    ):
         flow.metadata[_MODEL_PROVIDER_USAGE_REPORTED] = True
 
 

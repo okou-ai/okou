@@ -2,6 +2,12 @@ name: Seed iOS Release archive caches
 description: Publish locked SwiftPM sources and validated Xcode compilations independently
 
 inputs:
+  r2-access-key-id:
+    description: Shared CI bucket access key
+    required: true
+  r2-secret-access-key:
+    description: Shared CI bucket secret key
+    required: true
   build-log:
     description: For a diagnostic seed, always build and record both phases here
     default: ""
@@ -20,6 +26,9 @@ runs:
     - name: Restore Release archive caches
       id: cache
       uses: ./.github/actions/setup-ios-build-cache
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
       with:
         target: archive
         skip-restore-on-hit: ${{ inputs.build-log == '' && 'true' || 'false' }}
@@ -32,20 +41,15 @@ runs:
       run: bash ios/scripts/build-archive.sh prepare 2>&1 | tee "${BUILD_LOG:-/dev/null}"
     - name: Save Release dependencies
       id: save-dependencies
-      if: steps.cache.outputs.dependencies-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.dependencies-refresh == 'true'
+      uses: ./.github/actions/setup-ios-build-cache/publish
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
       with:
+        name: archive-dependencies
         path: ${{ steps.cache.outputs.dependencies-path }}
         key: ${{ steps.cache.outputs.dependencies-key }}
-    - name: Verify Release dependency cache
-      id: verify-dependencies
-      if: "!cancelled() && steps.prepare.outcome == 'success' && steps.cache.outputs.dependencies-hit != 'true'"
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.cache.outputs.dependencies-path }}
-        key: ${{ steps.cache.outputs.dependencies-key }}
-        lookup-only: true
-        fail-on-cache-miss: true
     # Keep any dependency publication failure on the job. A successful, locked
     # preparation still lets us build and publish the independent compiler cache.
     - name: Build and validate the Release archive
@@ -59,27 +63,24 @@ runs:
       run: bash ios/scripts/build-archive.sh compile 2>&1 | tee -a "${BUILD_LOG:-/dev/null}"
     - name: Save Release compilation cache
       id: save-compilation
-      if: "!cancelled() && steps.compile.outcome == 'success' && steps.cache.outputs.compilation-hit != 'true'"
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: >-
+        !cancelled() && (steps.cache.outputs.compilation-refresh == 'true' ||
+        (steps.compile.outcome == 'success' && steps.cache.outputs.compilation-hit != 'true'))
+      uses: ./.github/actions/setup-ios-build-cache/publish
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
       with:
+        name: archive-compilation
         path: ${{ steps.cache.outputs.compilation-path }}
         key: ${{ steps.cache.outputs.compilation-key }}
-    - name: Verify Release compilation cache
-      id: verify-compilation
-      if: "!cancelled() && steps.compile.outcome == 'success' && steps.cache.outputs.compilation-hit != 'true'"
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.cache.outputs.compilation-path }}
-        key: ${{ steps.cache.outputs.compilation-key }}
-        lookup-only: true
-        fail-on-cache-miss: true
     - name: Require both exact Release cache entries
       id: confirm
       if: "!cancelled()"
       shell: bash
       env:
-        SOURCES: ${{ steps.cache.outputs.dependencies-hit == 'true' || steps.verify-dependencies.outputs.cache-hit == 'true' }}
-        COMPILER: ${{ steps.cache.outputs.compilation-hit == 'true' || steps.verify-compilation.outputs.cache-hit == 'true' }}
+        SOURCES: ${{ steps.cache.outputs.dependencies-hit == 'true' || steps.save-dependencies.outcome == 'success' }}
+        COMPILER: ${{ steps.cache.outputs.compilation-hit == 'true' || steps.save-compilation.outcome == 'success' }}
       run: |
         echo "Release cache confirmed — SwiftPM: $SOURCES, Xcode: $COMPILER" >> "$GITHUB_STEP_SUMMARY"
         test "$SOURCES" = true && test "$COMPILER" = true

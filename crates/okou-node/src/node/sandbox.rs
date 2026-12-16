@@ -15,7 +15,7 @@ use std::{io, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpStream, UnixListener, UnixStream},
-    sync::oneshot,
+    sync::{mpsc, oneshot},
     task::JoinSet,
     time::{Instant, timeout, timeout_at},
 };
@@ -27,8 +27,46 @@ pub struct Publication {
     subject: String,
     targets: Vec<String>,
     agent_port: Option<u16>,
-    context: Option<String>,
+    context: Option<(String, ContextKey)>,
 }
+// A local process can dial the same Unix socket. Bind Pi control to the
+// registration that actually owns the authorized relay, never to the Run ID alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ContextKey(Uuid);
+
+impl std::fmt::Debug for ContextKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ContextKey")
+    }
+}
+
+async fn relay_context(
+    remote: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+    local: &mut UnixStream,
+    key: ContextKey,
+) -> io::Result<()> {
+    let (mut input, mut output) = tokio::io::split(remote);
+    let (mut reader, mut writer) = local.split();
+    // Legacy viewers may read indefinitely without sending a request.
+    let downstream = async {
+        tokio::io::copy(&mut reader, &mut output).await?;
+        output.shutdown().await
+    };
+    let upstream = async {
+        let mut first = [0];
+        if input.read(&mut first).await? != 0 {
+            writer.write_all(&first).await?;
+            if first[0] == b'D' {
+                writer.write_all(key.0.to_string().as_bytes()).await?;
+            }
+            tokio::io::copy(&mut input, &mut writer).await?;
+        }
+        writer.shutdown().await
+    };
+    tokio::try_join!(upstream, downstream)?;
+    Ok(())
+}
+
 async fn reject(stream: &mut Compat<yamux::Stream>, code: &str, message: &str) -> io::Result<()> {
     let _ = write_json(
         stream,
@@ -72,7 +110,7 @@ impl Publication {
             return reject(&mut stream, err.code, &err.message).await;
         }
         if open.target == "svc:agent"
-            && let Some(path) = &self.context
+            && let Some((path, key)) = &self.context
         {
             let Ok(Ok(mut local)) =
                 timeout(Duration::from_secs(10), UnixStream::connect(path)).await
@@ -80,8 +118,7 @@ impl Publication {
                 return reject(&mut stream, "refused", "Local service unavailable").await;
             };
             write_json(&mut stream, &Control::Opened).await?;
-            tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
-            return Ok(());
+            return relay_context(&mut stream, &mut local, *key).await;
         }
         let port = if open.target == "svc:agent" {
             self.agent_port
@@ -133,6 +170,16 @@ fn registration_targets(registration: &Registration) -> Result<Vec<String>, &'st
         }
         targets.push("svc:agent:context".into());
     }
+    if targets.is_empty()
+        || targets.len() > 32
+        || targets
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != targets.len()
+    {
+        return Err("Expected 1 to 32 distinct targets");
+    }
     Ok(targets)
 }
 #[derive(Deserialize)]
@@ -152,12 +199,11 @@ enum Request {
     Publish(Registration),
 }
 struct Node {
-    published: std::sync::atomic::AtomicBool,
+    shutdown: CancellationToken,
     client: reqwest::Client,
     base: String,
     token: String,
     run_id: Uuid,
-    id: Uuid,
 }
 impl Node {
     fn post(&self, endpoint: &str, body: &Value) -> reqwest::RequestBuilder {
@@ -176,39 +222,65 @@ impl Node {
             .map_err(|_| "Registration timed out")?
             .map_err(|_| "Invalid registration")?;
         let registration = match request {
-            Request::Dial { relay } => return super::sandbox_client::dial(control, &relay).await,
+            Request::Dial { relay } => {
+                return tokio::select! {
+                    _ = self.shutdown.cancelled() => Ok(()),
+                    result = super::sandbox_client::dial(control, &relay) => result,
+                };
+            }
             Request::Publish(value) => value,
         };
-        let _permit = publisher
-            .try_acquire()
-            .map_err(|_| "Another publication is active")?;
         let targets = registration_targets(&registration)?;
+        let _permit = publisher
+            .try_acquire_many(targets.len() as u32)
+            .map_err(|_| "Too many published targets")?;
+        // A registration owns only its leases and sessions. Dropping a renew
+        // future also drops its JoinSet, closing that target's active links.
+        let node_id = Uuid::new_v4();
+        let context_key = registration.context.then(|| ContextKey(Uuid::new_v4()));
         let (mut read, mut write) = control.split();
-        let mut sessions = JoinSet::new();
-        let result = tokio::select! {
-            _=read.read_u8()=>Ok(()),
-            result=self.renew(&mut write,&mut sessions,&registration,&targets)=>result,
+        let (ready, mut connected) = mpsc::channel(targets.len());
+        let renewals =
+            futures_util::future::try_join_all(targets.iter().map(|target| {
+                self.renew(node_id, &registration, target, ready.clone(), context_key)
+            }));
+        let announce = async {
+            for _ in &targets {
+                connected.recv().await.ok_or("Registration closed")?;
+            }
+            let header = match context_key {
+                Some(key) => json!({"runId":self.run_id,"targets":targets,"contextKey":key.0}),
+                None => json!({"runId":self.run_id,"targets":targets}),
+            };
+            write_json(&mut write, &header)
+                .await
+                .map_err(|_| "Publisher closed".to_string())
         };
-        sessions.shutdown().await;
+        let result = tokio::select! {
+            _ = self.shutdown.cancelled() => Ok(()),
+            // A CLI may disconnect while one of its relays is still pairing.
+            _ = read.read_u8() => Ok(()),
+            result = async { tokio::try_join!(announce, renewals) } => result.map(|_| ()),
+        };
         let _ = self
-            .post("release", &json!({"nodeId":self.id}))
+            .post("release", &json!({"nodeId":node_id}))
             .send()
             .await;
-        self.published
-            .store(false, std::sync::atomic::Ordering::Relaxed);
         result
     }
     async fn renew(
         &self,
-        control: &mut tokio::net::unix::WriteHalf<'_>,
-        sessions: &mut JoinSet<String>,
+        node_id: Uuid,
         registration: &Registration,
-        targets: &[String],
+        target: &str,
+        registered: mpsc::Sender<()>,
+        context_key: Option<ContextKey>,
     ) -> Result<(), String> {
+        let mut sessions = JoinSet::new();
         let mut lease = Instant::now() + Duration::from_secs(15);
         let mut previous: Option<String> = None;
         loop {
-            let mut body = json!({"nodeId":self.id,"targets":targets});
+            let mut body = json!({"nodeId":node_id,"targets":[target]});
             if let Some(pipe_id) = previous.as_ref() {
                 body.as_object_mut()
                     .ok_or("Invalid registration")?
@@ -227,19 +299,17 @@ impl Node {
             .map_err(|_| "Sandbox lease expired")?
             .map_err(|_| "Sandbox offer refused")?;
             if offer.run_id != self.run_id
-                || offer.node_id != self.id
+                || offer.node_id != node_id
                 || !(10..=300).contains(&offer.lease_seconds)
             {
                 return Err("Wrong Sandbox assignment".into());
             }
-            self.published
-                .store(true, std::sync::atomic::Ordering::Relaxed);
             lease = start + Duration::from_secs(offer.lease_seconds);
             let wake = parse_pipe_wake_payload(&offer.grant)?;
             let id = if registration.context {
-                format!("context:{}:{}:{}", self.run_id, self.id, wake.pipe_id)
+                format!("context:{}:{}:{}", self.run_id, node_id, wake.pipe_id)
             } else {
-                format!("sandbox:{}:{}", self.run_id, self.id)
+                format!("sandbox:{}:{}", self.run_id, node_id)
             };
             let ctx = NodeContext::new(NodeContextOptions {
                 kind: NodeKind::Sandbox,
@@ -258,11 +328,10 @@ impl Node {
                 targets: if registration.context {
                     vec!["svc:agent".into()]
                 } else {
-                    targets.to_vec()
+                    vec![target.into()]
                 },
-                context: registration
-                    .context
-                    .then(|| format!("/tmp/okou-context-{}.sock", self.run_id)),
+                context: context_key
+                    .map(|key| (format!("/tmp/okou-context-{}.sock", self.run_id), key)),
                 agent_port: registration.agent_port,
             };
             let first = previous.is_none();
@@ -290,9 +359,7 @@ impl Node {
                     .await
                     .map_err(|_| "Registration expired")?
                     .map_err(|_| "Relay unavailable")?;
-                write_json(control, &json!({"runId":self.run_id,"targets":targets}))
-                    .await
-                    .map_err(|_| "Publisher closed")?;
+                registered.send(()).await.map_err(|_| "Publisher closed")?;
             }
             let refresh = start + Duration::from_secs(offer.lease_seconds * 2 / 3);
             match timeout_at(refresh, rx).await {
@@ -321,12 +388,11 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         .build()
         .map_err(|_| "HTTP client unavailable")?;
     let node = Node {
-        published: std::sync::atomic::AtomicBool::new(false),
+        shutdown: CancellationToken::new(),
         client,
         base,
         token,
         run_id,
-        id: Uuid::new_v4(),
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
@@ -336,7 +402,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
     let mut stdin = tokio::io::stdin();
     let node = Arc::new(node);
     let mut clients = JoinSet::new();
-    let publisher = Arc::new(tokio::sync::Semaphore::new(1));
+    let publisher = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
         tokio::select! {
             _=stdin.read_u8()=>break,
@@ -351,14 +417,13 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
             }
         }
     }
+    node.shutdown.cancel();
+    // The Guest waits two seconds. A Run deletion also cascades all leases.
+    let _ = timeout(Duration::from_secs(1), async {
+        while clients.join_next().await.is_some() {}
+    })
+    .await;
     clients.shutdown().await;
-    // The Guest also closes stdin when the CLI loses its process group.
-    if node.published.load(std::sync::atomic::Ordering::Relaxed) {
-        let _ = node
-            .post("release", &json!({"nodeId":node.id}))
-            .send()
-            .await;
-    }
     let _ = tokio::fs::remove_file(&path).await;
     Ok(())
 }
@@ -472,7 +537,7 @@ mod tests {
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,
-            context: Some(missing_sock),
+            context: Some((missing_sock, ContextKey(Uuid::new_v4()))),
         });
 
         let reply = run_open(
@@ -540,6 +605,127 @@ mod tests {
             matches!(&reply, Control::Error { code, .. } if code == "refused"),
             "{reply:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn only_pi_control_gets_the_registration_key_on_the_local_leg() {
+        let key = ContextKey(Uuid::new_v4());
+        for request in ["Ddelegate", "S", ""] {
+            let (mut viewer, mut remote) = UnixStream::pair().unwrap();
+            let (mut local, mut cli) = UnixStream::pair().unwrap();
+            let exchange = async {
+                cli.write_all(b"snapshot").await.unwrap();
+                cli.shutdown().await.unwrap();
+                let mut output = String::new();
+                viewer.read_to_string(&mut output).await.unwrap();
+                assert_eq!(output, "snapshot");
+                viewer.write_all(request.as_bytes()).await.unwrap();
+                viewer.shutdown().await.unwrap();
+                let mut input = String::new();
+                cli.read_to_string(&mut input).await.unwrap();
+                if request == "Ddelegate" {
+                    assert_eq!(input, format!("D{}delegate", key.0));
+                } else {
+                    assert_eq!(input, request);
+                }
+            };
+            let (result, ()) = tokio::join!(relay_context(&mut remote, &mut local, key), exchange);
+            result.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn context_and_tcp_registrations_hold_independent_relays() {
+        use httpmock::prelude::*;
+        use tokio::net::TcpListener;
+
+        let api = MockServer::start_async().await;
+        let run_id = Uuid::new_v4();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let offers = api
+            .mock_async(move |when, then| {
+                when.method(POST).path("/api/node-tunnel/sandbox/offer");
+                then.respond_with(move |req: &HttpMockRequest| {
+                    let body: Value = serde_json::from_slice(req.body_ref()).unwrap();
+                    let grant = json!({
+                        "pipeId": "a".repeat(43), "port": 1, "sub": "org:user",
+                        "hostSig": "b".repeat(43), "exp": now_unix()+300,
+                        "mode": "tunnel", "relayUrl": relay
+                    });
+                    HttpMockResponse::builder()
+                        .status(200)
+                        .body(
+                            json!({
+                                "runId":run_id, "nodeId":body["nodeId"], "keys":[],
+                                "grant":grant, "leaseSeconds":60
+                            })
+                            .to_string(),
+                        )
+                        .build()
+                });
+            })
+            .await;
+        let releases = api
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/sandbox/release");
+                then.status(200);
+            })
+            .await;
+        let node = Arc::new(Node {
+            shutdown: CancellationToken::new(),
+            client: reqwest::Client::new(),
+            base: api.base_url(),
+            token: "test".into(),
+            run_id,
+        });
+        let permits = Arc::new(tokio::sync::Semaphore::new(32));
+        let publish = |body: Value| {
+            let (mut cli, control) = UnixStream::pair().unwrap();
+            let node = node.clone();
+            let permits = permits.clone();
+            async move {
+                let task = tokio::spawn(async move { node.handle(control, permits).await });
+                write_json(&mut cli, &body).await.unwrap();
+                let ready: Value = read_json(&mut cli).await.unwrap();
+                assert_eq!(ready["runId"], run_id.to_string());
+                assert_eq!(ready["contextKey"].is_string(), body["context"] == true);
+                (cli, task, ready["targets"].clone())
+            }
+        };
+        let relay = async {
+            let mut sockets = Vec::new();
+            for _ in 0..3 {
+                let (tcp, _) = listener.accept().await.unwrap();
+                sockets.push(tokio_tungstenite::accept_async(tcp).await.unwrap());
+            }
+            sockets
+        };
+        let register = async {
+            let context = publish(json!({"ports":[], "context":true})).await;
+            let tcp = publish(json!({"ports":[3000,8080], "context":false})).await;
+            (context, tcp)
+        };
+        let (_sockets, ((context, context_task, agent), (tcp, tcp_task, ports))) =
+            timeout(Duration::from_secs(5), async {
+                tokio::join!(relay, register)
+            })
+            .await
+            .unwrap();
+        assert_eq!(agent, json!(["svc:agent:context"]));
+        assert_eq!(
+            ports,
+            json!(["tcp://127.0.0.1:3000", "tcp://127.0.0.1:8080"])
+        );
+        offers.assert_calls_async(3).await;
+        drop(tcp);
+        tcp_task.await.unwrap().unwrap();
+        releases.assert_calls_async(1).await;
+        assert!(!context_task.is_finished());
+        node.shutdown.cancel();
+        context_task.await.unwrap().unwrap();
+        releases.assert_calls_async(2).await;
+        drop(context);
     }
 
     #[test]

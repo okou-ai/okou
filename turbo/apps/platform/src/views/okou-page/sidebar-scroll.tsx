@@ -1,28 +1,24 @@
-import type { CSSProperties, ReactNode, UIEvent } from "react";
+import type { ReactNode, UIEvent } from "react";
 import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import type { SidebarChatThreadScrollSignals } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 
 interface OverlayScrollAreaProps {
-  readonly "aria-label"?: string;
-  readonly className?: string;
+  readonly "aria-label": string;
   readonly viewportClassName?: string;
   readonly contentClassName?: string;
   readonly children: ReactNode;
   readonly scrollSignals: SidebarChatThreadScrollSignals;
-  readonly style?: CSSProperties;
   readonly "data-testid"?: string;
 }
 
 /** Sidebar scroll state with shadcn's Base UI scrollbar styling. */
 export function OverlayScrollArea({
   "aria-label": ariaLabel,
-  className,
   viewportClassName,
   contentClassName,
   children,
   scrollSignals,
-  style,
   "data-testid": dataTestId,
 }: OverlayScrollAreaProps) {
   const setScrollMetrics = useSet(scrollSignals.setScrollMetrics$);
@@ -37,16 +33,15 @@ export function OverlayScrollArea({
   };
 
   return (
-    <ScrollArea.Root className={className}>
+    <ScrollArea.Root className="min-h-0 flex-1">
       <ScrollArea.Viewport
         ref={setViewportRef}
         className={cn("h-full", viewportClassName)}
-        style={style}
         onScroll={handleScroll}
         // Every row is a link or button, so keyboard users move and scroll
         // through the rows; the list itself never takes focus.
         focusable={false}
-        role={ariaLabel ? "region" : undefined}
+        role="region"
         aria-label={ariaLabel}
         data-testid={dataTestId}
       >

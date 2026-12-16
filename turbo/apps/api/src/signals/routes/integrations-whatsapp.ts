@@ -51,7 +51,6 @@ import type {
 import {
   isWhatsappSupportedHandle,
   whatsappConfigured,
-  whatsappEnabled$,
   whatsappPhoneNumber,
 } from "../services/whatsapp-config";
 import { logger } from "../../lib/log";
@@ -77,16 +76,9 @@ function notConfigured() {
     },
   };
 }
-const isWhatsappRouteEnabled$ = command(({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  return set(whatsappEnabled$, auth.orgId, auth.userId, signal);
-});
 
 const loadLink$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await set(isWhatsappRouteEnabled$, signal))) {
-    return { enabled: false as const, link: null };
-  }
   const [link] = await set(writeDb$)
     .select()
     .from(whatsappUserLinks)
@@ -98,13 +90,13 @@ const loadLink$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .limit(1);
   signal.throwIfAborted();
-  return { enabled: true as const, link: link ?? null };
+  return link ?? null;
 });
 
 const requireConfiguredWhatsappSender$ = command(
   async ({ set }, signal: AbortSignal) => {
-    const { enabled, link } = await set(loadLink$, signal);
-    if (!enabled || !link || !isWhatsappSupportedHandle(link.phoneHandle)) {
+    const link = await set(loadLink$, signal);
+    if (!link || !isWhatsappSupportedHandle(link.phoneHandle)) {
       return {
         ok: false as const,
         response: notFound("No supported WhatsApp account is connected"),
@@ -143,10 +135,7 @@ function verifiedWhatsappHandle(
 
 const getConnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled, link: current } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const current = await set(loadLink$, signal);
   const phoneHandle = verifiedWhatsappHandle(
     get(queryOf(contract.getConnectStatus)),
   );
@@ -173,9 +162,6 @@ const getConnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const connectWhatsapp$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await set(isWhatsappRouteEnabled$, signal))) {
-    return notFound("WhatsApp integration is not enabled");
-  }
   const result = await get(bodyResultOf(contract.connectWhatsapp));
   signal.throwIfAborted();
   if (!result.ok) {
@@ -239,10 +225,7 @@ const connectWhatsapp$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const getLinkStatus$ = command(async ({ set }, signal: AbortSignal) => {
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const link = await set(loadLink$, signal);
   const config = {
     agentPhoneNumber: whatsappPhoneNumber(),
     configured: await whatsappConfigured(signal),
@@ -257,10 +240,7 @@ const getLinkStatus$ = command(async ({ set }, signal: AbortSignal) => {
 
 const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const link = await set(loadLink$, signal);
   if (!(await whatsappConfigured(signal))) {
     return notConfigured();
   }
@@ -285,9 +265,6 @@ const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await set(isWhatsappRouteEnabled$, signal))) {
-    return notFound("WhatsApp integration is not enabled");
-  }
   const db = set(writeDb$);
   await db
     .delete(whatsappConnectionCodes)

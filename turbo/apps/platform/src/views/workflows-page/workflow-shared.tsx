@@ -56,10 +56,6 @@ export function WorkflowSelect<T extends string>({
   onValueChange,
   triggerClassName = "h-9 w-full",
   ariaLabel,
-  ariaLabelledBy,
-  placeholder,
-  align,
-  itemClassName,
 }: {
   readonly items: readonly WorkflowSelectItem<T>[];
   readonly label?: string;
@@ -70,10 +66,6 @@ export function WorkflowSelect<T extends string>({
   readonly onValueChange?: (value: T) => void;
   readonly triggerClassName?: string;
   readonly ariaLabel?: string;
-  readonly ariaLabelledBy?: string;
-  readonly placeholder?: string;
-  readonly align?: "start" | "center" | "end";
-  readonly itemClassName?: string;
 }) {
   const select = (
     <Select
@@ -97,18 +89,16 @@ export function WorkflowSelect<T extends string>({
       <SelectTrigger
         className={triggerClassName}
         aria-label={ariaLabel ?? label}
-        aria-labelledby={ariaLabelledBy}
       >
-        <SelectValue placeholder={placeholder} />
+        <SelectValue />
       </SelectTrigger>
-      <SelectContent align={align}>
+      <SelectContent>
         {items.map((item) => {
           return (
             <SelectItem
               key={item.value}
               value={item.value}
               disabled={item.disabled}
-              className={itemClassName}
             >
               {item.description ? (
                 <div className="flex flex-col gap-0.5 py-0.5">

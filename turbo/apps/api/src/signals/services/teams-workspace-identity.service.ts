@@ -107,7 +107,7 @@ export const connectTeamsAccount$ = command(
           },
           setWhere: teamsAccountOwnerCondition(args),
         })
-        .returning(),
+        .returning({ id: teamsOrgConnections.id }),
       signal,
     );
     if (!written.ok) {
@@ -120,7 +120,7 @@ export const connectTeamsAccount$ = command(
     if (!connection) {
       return { kind: "forbidden", message } as const;
     }
-    return { kind: "ok", connection } as const;
+    return { kind: "ok" } as const;
   },
 );
 

@@ -283,7 +283,6 @@ function MobileTopBar() {
               {breadcrumb.sectionPath ? (
                 <Link
                   pathname={breadcrumb.sectionPath}
-                  options={breadcrumb.sectionOptions}
                   className="hover:opacity-70 no-underline text-inherit"
                 >
                   {breadcrumb.section}
@@ -341,10 +340,11 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
         ) : node ? (
           <RemoteNodeSidebar
             key={node.connectionId + node.type}
-            panel={workspaceNode}
+            slot={workspaceNode}
             initial={node.type}
             name={node.name}
             connectionId={node.connectionId}
+            cwd={node.cwd}
             onClose={close}
           />
         ) : null,

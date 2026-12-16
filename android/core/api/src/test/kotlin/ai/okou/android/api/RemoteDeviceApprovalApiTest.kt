@@ -39,7 +39,7 @@ class RemoteDeviceApprovalApiTest {
                     val result = runCatching { api.approveRemoteConnection(threadId, deviceId) }
                     assertEquals("cancelled", result.exceptionOrNull()?.message)
                     assertEquals(1, server.requestCount)
-                    assertEquals("/api/org/reverification", server.takeRequest().path)
+                    assertEquals("/api/org/reverification", server.requireRequest().path)
                 }
         }
     }
@@ -154,7 +154,7 @@ class RemoteDeviceApprovalApiTest {
                     assertNull(phone.services)
                     assertNull(phone.resourcePolicy)
                 }
-            val recorded = server.takeRequest()
+            val recorded = server.requireRequest()
             assertEquals("GET", recorded.method)
             assertEquals("/api/remote-devices/directory", recorded.path)
             assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
@@ -182,7 +182,7 @@ class RemoteDeviceApprovalApiTest {
                     val device = api.approveRemoteConnection(threadId, deviceId)
                     assertEquals(RemoteDevice(deviceId, "Build Mac", true, expiry), device)
                 }
-            val recorded = server.takeRequest()
+            val recorded = server.requireRequest()
             assertEquals("POST", recorded.method)
             assertEquals("/api/chat-threads/$threadId/remote-connection-approval", recorded.path)
             assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
@@ -214,7 +214,7 @@ class RemoteDeviceApprovalApiTest {
                 .use { api ->
                     for ((target, wireValue) in cases) {
                         api.approveRemoteDeviceService(deviceId, target, threadId)
-                        val recorded = server.takeRequest()
+                        val recorded = server.requireRequest()
                         assertEquals("PUT", recorded.method)
                         assertEquals("/api/remote-devices/$deviceId/service-access", recorded.path)
                         assertEquals("Bearer test-token", recorded.getHeader("Authorization"))

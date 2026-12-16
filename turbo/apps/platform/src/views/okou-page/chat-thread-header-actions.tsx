@@ -30,7 +30,6 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
-  chatConnectionsSidebarEnabled$,
   openThreadConnections$,
   openThreadAutomations$,
   openThreadBrowserSession$,
@@ -133,7 +132,7 @@ function MobileBrowserMenuItem({
   );
 }
 
-function ConnectionsMenuItems({
+export function ChatConnectionActions({
   thread,
   mobile = false,
 }: {
@@ -142,10 +141,11 @@ function ConnectionsMenuItems({
 }) {
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
-  const enabled = useLastResolved(chatConnectionsSidebarEnabled$);
   const open = useSet(openThreadConnections$);
+  const close = useSet(thread.sidebar.close$);
+  const target = useGet(thread.sidebar.target$);
   const transitioning = useChatHeaderTransitioning(thread);
-  if (!enabled) {
+  if (!computers) {
     return null;
   }
   const items = [
@@ -160,21 +160,18 @@ function ConnectionsMenuItems({
       type: "remote-access",
       icon: Monitor,
       label: t(($) => {
-        return computers
-          ? $.computers.title
-          : $.connectors.catalog.remoteAccess;
+        return $.computers.title;
       }),
     },
   ] as const;
   return items.map(({ type, icon: Icon, label }) => {
-    const content = (
-      <>
-        <Icon size={16} />
-        {label}
-      </>
-    );
+    const pressed = target?.type === type;
     function select() {
-      open(thread, type);
+      if (pressed && !mobile) {
+        close();
+      } else {
+        open(thread, type);
+      }
     }
     return mobile ? (
       <DropdownMenuItem
@@ -183,19 +180,17 @@ function ConnectionsMenuItems({
         disabled={transitioning}
         onClick={select}
       >
-        {content}
+        <Icon size={16} />
+        {label}
       </DropdownMenuItem>
     ) : (
-      <DropdownMenuRadioItem
+      <ChatHeaderIconButton
         key={type}
-        value={type}
-        closeOnClick
-        disabled={transitioning}
-        onClick={select}
-      >
-        {content}
-        <DropdownMenuRadioItemIndicator />
-      </DropdownMenuRadioItem>
+        thread={thread}
+        icon={<Icon size={18} />}
+        label={label}
+        usage={{ kind: "sidebar", pressed, onClick: select }}
+      />
     );
   });
 }
@@ -301,7 +296,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
-        <ConnectionsMenuItems thread={thread} mobile />
+        <ChatConnectionActions thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -342,10 +337,7 @@ export function DesktopChatThreadMoreMenu({
         >
           <DropdownMenuRadioGroup
             value={
-              target?.type === "automations" ||
-              target?.type === "browser" ||
-              target?.type === "connectors" ||
-              target?.type === "remote-access"
+              target?.type === "automations" || target?.type === "browser"
                 ? target.type
                 : null
             }
@@ -390,7 +382,6 @@ export function DesktopChatThreadMoreMenu({
               })}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
-            <ConnectionsMenuItems thread={thread} />
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>

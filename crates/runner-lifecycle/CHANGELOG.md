@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.20.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.25...runner-lifecycle-v0.20.26) (2026-12-16)
+
+
+### Performance Improvements
+
+* **runner:** prioritize cold large home images under disk pressure ([#56879](https://github.com/okou-ai/okou/issues/56879)) ([d3cd48e](https://github.com/okou-ai/okou/commit/d3cd48ebfbdc4f68d38e95f0b7762715fe901125))
+
+## [0.20.25](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.24...runner-lifecycle-v0.20.25) (2026-12-16)
+
+## [0.20.24](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.23...runner-lifecycle-v0.20.24) (2026-12-16)
+
+## [0.20.23](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.22...runner-lifecycle-v0.20.23) (2026-12-15)
+
+## [0.20.22](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.21...runner-lifecycle-v0.20.22) (2026-12-15)
+
+
+### Bug Fixes
+
+* prioritize home reuse during runner drain and dispatch handoff ([#56680](https://github.com/okou-ai/okou/issues/56680)) ([e92f707](https://github.com/okou-ai/okou/commit/e92f707b0f74fbdfc17982293b9d1f42ebf810f3))
+
+## [0.20.21](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.20...runner-lifecycle-v0.20.21) (2026-12-15)
+
+## [0.20.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.19...runner-lifecycle-v0.20.20) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** clarify idle entry ownership during admission and handoff ([#56544](https://github.com/okou-ai/okou/issues/56544)) ([1bb1b12](https://github.com/okou-ai/okou/commit/1bb1b12b00337849c171734f123d8b93c587348f))
+
+
+### Performance Improvements
+
+* **runner:** validate home cache metadata once per read ([#56545](https://github.com/okou-ai/okou/issues/56545)) ([4b5c211](https://github.com/okou-ai/okou/commit/4b5c211aa6450ce6e8074bb11b0e77fe4124321a))
+
 ## [0.20.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.18...runner-lifecycle-v0.20.19) (2026-12-15)
 
 ## [0.20.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.17...runner-lifecycle-v0.20.18) (2026-12-15)

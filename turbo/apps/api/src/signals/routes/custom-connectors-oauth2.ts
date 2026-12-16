@@ -247,24 +247,6 @@ interface CustomOAuthPersistenceArgs {
   };
 }
 
-const commitCustomConnectorOAuth2Connection$ = command(
-  ({ set }, args: CustomOAuthPersistenceArgs, signal: AbortSignal) => {
-    const connectionStorage = set(
-      storeCustomConnectorOAuth2Connection$,
-      args,
-      signal,
-    );
-    return (async () => {
-      const result = await connectionStorage;
-      await set(publishBestEffortConnectorRuntimeWakeups$, {
-        scope: { orgId: args.orgId, userId: args.userId },
-        targets: [{ kind: "custom", customConnectorId: args.connectorId }],
-      });
-      return result;
-    })();
-  },
-);
-
 const persistCustomConnectorOAuth2Connection$ = command(
   async (
     { set },
@@ -272,10 +254,15 @@ const persistCustomConnectorOAuth2Connection$ = command(
     signal: AbortSignal,
   ): Promise<CustomOAuthPersistenceResult> => {
     const result = await set(
-      commitCustomConnectorOAuth2Connection$,
+      storeCustomConnectorOAuth2Connection$,
       args,
       signal,
     );
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      scope: { orgId: args.orgId, userId: args.userId },
+      targets: [{ kind: "custom", customConnectorId: args.connectorId }],
+    });
+    signal.throwIfAborted();
     if (result.kind !== "stored") {
       const status =
         result.kind === "missing"
@@ -288,7 +275,6 @@ const persistCustomConnectorOAuth2Connection$ = command(
         message: connectorConnectionWriteFailureMessage(status),
       };
     }
-    signal.throwIfAborted();
     return {
       ok: true,
       connectionId: result.connectionId,
@@ -581,6 +567,7 @@ const completeOAuth2Callback$ = command(
     }
     const connector = await get(
       getCustomConnectorById({
+        userId: claimed.state.userId,
         orgId: claimed.state.orgId,
         connectorId: context.connectorId,
       }),

@@ -22,7 +22,6 @@ export const issueCliToken$ = command(
     args: {
       readonly userId: string;
       readonly orgId: string;
-      readonly name: string;
     },
     _signal: AbortSignal,
   ): Promise<IssuedCliToken> => {
@@ -38,7 +37,7 @@ export const issueCliToken$ = command(
       id: tokenId,
       token,
       userId: args.userId,
-      name: args.name,
+      name: "CLI Device Flow Authentication",
       expiresAt,
       createdAt: now,
     });

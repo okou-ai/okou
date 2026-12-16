@@ -1,3 +1,5 @@
+import { stripeGet } from "./helpers/stripe-requests";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
@@ -2524,12 +2526,17 @@ describe("webhooks-callbacks.bdd", () => {
       throw new Error("Expected member orgId");
     }
     await bdd.completeOnboarding(member);
-    webhooks.configureStripeBillingEnv();
+
     mockEnv("OKOU_PRICE_CREDIT_SINGLE", "price_registered_member_credit");
     const customerId = stripeId("cus_atom_free");
-    context.mocks.stripe.customers.retrieve.mockResolvedValue({
+    stripeGet(`customers/${customerId}`, {
       id: customerId,
       metadata: { orgId: customerOrgId ?? orgId },
+    });
+    stripeGet("prices/price_registered_member_credit", {
+      id: "price_registered_member_credit",
+      type: "one_time",
+      product: { id: "prod_member_credit", metadata: {} },
     });
     const startSec = Math.floor(startMs / 1000);
     const end7Iso = new Date((startSec + 7 * DAY_SECONDS) * 1000).toISOString();
@@ -2569,8 +2576,8 @@ describe("webhooks-callbacks.bdd", () => {
     const w = await freeWorkspaceWithCustomer();
     expect(w.before.tier).toBe("limited-free-1");
 
-    await webhooks.postStripeEvent(w.grant, [200]);
-    await webhooks.postStripeEvent(w.grant, [200]);
+    await deliverSignedStripeEvent(context.signal, w.grant);
+    await deliverSignedStripeEvent(context.signal, w.grant);
 
     const after = await readUsagePackCredits(w.member);
     expect(after.bonusCredits).toBe(w.credits.bonusCredits + 6000);
@@ -2590,7 +2597,7 @@ describe("webhooks-callbacks.bdd", () => {
   it("pf-277 refuses a member grant whose Stripe customer belongs to another workspace", async () => {
     const w = await freeWorkspaceWithCustomer(`org_${randomUUID()}`);
 
-    await webhooks.postStripeEvent(w.grant, [200]);
+    await deliverSignedStripeEvent(context.signal, w.grant);
 
     await expect(readUsagePackCredits(w.member)).resolves.toStrictEqual(
       w.credits,

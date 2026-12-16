@@ -4,6 +4,7 @@ import ai.okou.android.connectors.ConnectorModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
     ConnectorCard,
@@ -14,8 +15,10 @@ internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
  * Coordinates exclusive ownership of the single chat-overlay [ConnectorModel] shared by connector
  * conversation cards and mail draft reconnect sheets, leaving the Connectors tab isolated.
  */
-internal class ConversationConnectorAuthorization(internal val connector: ConnectorModel) {
-    val overlays = ConversationCardOverlaySlot()
+internal class ConversationConnectorAuthorization(
+    internal val connector: ConnectorModel,
+    internal val overlays: ConversationCardOverlaySlot,
+) {
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
     private var customCanDismiss: (() -> Boolean)? = null
@@ -35,7 +38,7 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
 
     fun tryAcquire(requester: ConversationAuthorizationOwner, slug: String): Boolean {
         if (!isAvailableFor(requester) || !overlays.show(requester)) return false
-        mutableOwner.value = requester
+        mutableOwner.update { requester }
         customCanDismiss = null
         connector.dismissAction()
         connector.setOpen(true, loadBrowse = false)
@@ -48,7 +51,7 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
         canDismiss: () -> Boolean,
     ): Boolean {
         if (!isAvailableFor(requester) || !overlays.show(requester)) return false
-        mutableOwner.value = requester
+        mutableOwner.update { requester }
         customCanDismiss = canDismiss
         connector.setOpen(false)
         connector.dismissAction()
@@ -56,13 +59,13 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
         return true
     }
 
-    fun release(requester: ConversationAuthorizationOwner) {
+    fun release(requester: ConversationAuthorizationOwner, returnFocus: Boolean = false) {
         if (mutableOwner.value != requester) return
-        overlays.close(requester)
-        mutableOwner.value = null
+        mutableOwner.update { null }
         customCanDismiss = null
         connector.setOpen(false)
         connector.dismissAction()
         connector.select(null)
+        overlays.close(requester, returnFocus = returnFocus)
     }
 }

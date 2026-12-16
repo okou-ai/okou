@@ -2,7 +2,6 @@ import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { openBrowserService } from "@okouai/core/node-tunnel/browser";
 import {
   terminalChannel,
@@ -12,7 +11,6 @@ import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -27,9 +25,6 @@ async function loadTerminalRuntime() {
 // Share initialization (including failures) until the page is reloaded.
 const terminalRuntime$ = computed(loadTerminalRuntime);
 
-export const terminalEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.WebTerminal];
-});
 export const terminalConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("terminal")).data;
 });
@@ -46,6 +41,7 @@ function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
 interface TerminalNavigation {
+  dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
@@ -90,7 +86,10 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           using rtc = prepareTrickle(get(rtcSignaling$), signal);
           const response = await accept(
             issue.openTerminal({
-              query: { rtcSession: rtc?.session },
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                rtcSession: rtc?.session,
+              },
               body: { connectionId },
               fetchOptions: { signal },
             }),
@@ -169,7 +168,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 
   return {
     ...controls,
-    resources: createResourceMonitor(),
+    resources: sidebar?.dashboard ?? createResourceMonitor(),
     mountTerminal$,
   };
 }
@@ -181,6 +180,7 @@ type Request = Parameters<Channel["send"]>[0];
 
 function serialWriter(
   channel: Channel,
+  element: HTMLDivElement,
   signal: AbortSignal,
   close: () => void,
 ) {
@@ -211,7 +211,11 @@ function serialWriter(
       close();
       return;
     }
-    tail = write(tail, request, cost);
+    const message =
+      request.type === "create"
+        ? { ...request, cwd: element.dataset.cwd }
+        : request;
+    tail = write(tail, message, cost);
   };
 }
 
@@ -307,7 +311,7 @@ async function runView(
 ) {
   const channel = await handshake;
   signal.throwIfAborted();
-  const send = serialWriter(channel, signal, close);
+  const send = serialWriter(channel, element, signal, close);
   let id: string | undefined;
   let control = false;
   let screen: ReturnType<typeof mountScreen> | undefined;
@@ -434,8 +438,11 @@ function createTerminalState() {
   });
 
   return {
-    openFirst$: command(({ get, set }) => {
+    ensureSession$: command(({ get, set }) => {
       const view = get(view$);
+      if (view.phase === "ready" && view.id && view.ids.includes(view.id)) {
+        return;
+      }
       if (view.phase === "ready" || view.phase === "unavailable") {
         const first = view.ids[0];
         set(

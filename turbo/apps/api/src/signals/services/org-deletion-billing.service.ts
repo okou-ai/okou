@@ -2,8 +2,12 @@ import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-s
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
@@ -64,25 +68,35 @@ const loadOrgBillingReferences$ = command(
     orgId: string,
   ): Promise<OrgBillingReferences> {
     const db = get(db$);
-    const [metadataRows, planRows, concurrencyRows, usagePackRows] =
-      await Promise.all([
+    const noCustomer = sql`null::text`
+      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+      .as("customer_id");
+    const rows = await db
+      .select({
+        customerId: orgMetadata.stripeCustomerId,
+        subscriptionId: orgMetadata.stripeSubscriptionId,
+      })
+      .from(orgMetadata)
+      .where(eq(orgMetadata.orgId, orgId))
+      .unionAll(
         db
           .select({
-            customerId: orgMetadata.stripeCustomerId,
-            subscriptionId: orgMetadata.stripeSubscriptionId,
+            customerId: noCustomer,
+            subscriptionId: orgPlanEntitlements.stripeSubscriptionId,
           })
-          .from(orgMetadata)
-          .where(eq(orgMetadata.orgId, orgId)),
-        db
-          .select({ subscriptionId: orgPlanEntitlements.stripeSubscriptionId })
           .from(orgPlanEntitlements)
           .where(eq(orgPlanEntitlements.orgId, orgId)),
+      )
+      .unionAll(
         db
           .select({
+            customerId: noCustomer,
             subscriptionId: orgConcurrencySubscriptions.stripeSubscriptionId,
           })
           .from(orgConcurrencySubscriptions)
           .where(eq(orgConcurrencySubscriptions.orgId, orgId)),
+      )
+      .unionAll(
         db
           .select({
             customerId: usagePackSubscriptions.stripeCustomerId,
@@ -90,35 +104,17 @@ const loadOrgBillingReferences$ = command(
           })
           .from(usagePackSubscriptions)
           .where(eq(usagePackSubscriptions.orgId, orgId)),
-      ]);
+      );
 
     const customerIds = new Set<string>();
     const subscriptionIds = new Set<string>();
-    for (const row of [...metadataRows, ...usagePackRows]) {
+    for (const row of rows) {
       addIfPresent(customerIds, row.customerId);
-      addIfPresent(subscriptionIds, row.subscriptionId);
-    }
-    for (const row of [...planRows, ...concurrencyRows]) {
       addIfPresent(subscriptionIds, row.subscriptionId);
     }
     return { customerIds, subscriptionIds };
   },
 );
-
-async function listCustomerSubscriptions(
-  stripe: StripeClient,
-  customerId: string,
-  signal: AbortSignal,
-): Promise<readonly StripeSubscription[]> {
-  return await listAllStripeSubscriptions(
-    stripe,
-    {
-      customer: customerId,
-      status: "all",
-    },
-    signal,
-  );
-}
 
 async function retrieveSubscriptionIfPresent(
   stripe: StripeClient,
@@ -143,7 +139,14 @@ async function loadOrgSubscriptions(
 ): Promise<readonly StripeSubscription[]> {
   const subscriptions = new Map<string, StripeSubscription>();
   for (const customerId of references.customerIds) {
-    const listed = await listCustomerSubscriptions(stripe, customerId, signal);
+    const listed = await listAllStripeSubscriptions(
+      stripe,
+      {
+        customer: customerId,
+        status: "all",
+      },
+      signal,
+    );
     for (const subscription of listed) {
       subscriptions.set(subscription.id, subscription);
     }

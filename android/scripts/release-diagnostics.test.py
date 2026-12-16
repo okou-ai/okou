@@ -264,6 +264,62 @@ else:
             self.assertEqual(firewalls, ["iptables", "ip6tables"])
             self.assertFalse((root / "cold-start").exists())
 
+    def test_quick_boot_discards_stale_devices_but_never_retries_an_install_failure(self):
+        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["smoke"]
+        boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
+        for fault in ("none", "different boot", "installed"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                home = root / "okou-release-smoke-restored"
+                home.mkdir()
+                (root / "ready").write_text(home.name)
+                (home / "boot-id").write_text("old" if fault == "different boot" else boot_id)
+                boots = []
+                installs = []
+
+                def start(argv, **_options):
+                    if boots:
+                        self.assertTrue(boots[-1].terminate.called)
+                        self.assertFalse(home.exists())
+                        self.assertFalse((root / "ready").exists())
+                    process = mock.Mock()
+                    process.name = argv[argv.index("-avd") + 1]
+                    process.poll.return_value = None
+                    boots.append(process)
+                    return process
+
+                def command(argv, **_options):
+                    if argv[0].name == "avdmanager" or argv[1:] == ["devices"]:
+                        return subprocess.CompletedProcess(argv, 0, "", "")
+                    if argv[1:] == ["devices", "-l"]:
+                        return subprocess.CompletedProcess(argv, 0, "emulator-5580 device transport_id:41\n", "")
+                    self.assertEqual(argv[1:3], ["-t", "41"])
+                    args = argv[3:]
+                    if args[0] == "install":
+                        installs.append(boots[-1].name)
+                        return subprocess.CompletedProcess(argv, 1, "", "install failed")
+                    if args[0] == "shell" and args[1].startswith("getprop "):
+                        result = f"{boots[-1].name}\n1\n"
+                    elif args[:4] == ["shell", "cmd", "package", "list"]:
+                        result = "package:android\n"
+                        if fault == "installed":
+                            result += "package:ai.okou.android\n"
+                    elif args[:2] == ["shell", "cat"]:
+                        result = boot_id
+                    else:
+                        result = ""
+                    return subprocess.CompletedProcess(argv, 0, result, "")
+
+                with mock.patch.dict(os.environ, ANDROID_HOME=temp), \
+                     mock.patch.object(subprocess, "run", side_effect=command), \
+                     mock.patch.object(subprocess, "Popen", side_effect=start):
+                    with self.assertRaisesRegex(RuntimeError, "install failed"):
+                        smoke(root / "test.apk", root, "0.36.0", root)
+                self.assertEqual(len(boots), 1 if fault == "none" else 2)
+                self.assertEqual(installs, [boots[-1].name])
+                self.assertEqual(installs[0] == home.name, fault == "none")
+                self.assertTrue(boots[-1].terminate.called)
+
     def test_native_gate_rejects_incomplete_failed_and_skipped_results(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

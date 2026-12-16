@@ -1,14 +1,16 @@
 import { connectorCatalogEntryColumns } from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
+  connectorCatalogVersions,
 } from "@okouai/db/runtime/connector-catalog";
 import {
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
   type ConnectorCatalogArtifact,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 const IMMUTABLE_CATALOG_ENTRY_INSERT_BATCH_SIZE = 100;
 
@@ -42,6 +44,20 @@ export const prepareImmutableCatalogEntries$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
+    signal.throwIfAborted();
+    // Republish and pruning contend on this same business key. If pruning
+    // won, its entries are already gone before we look for reusable slugs.
+    const createdAt = nowDate();
+    await db
+      .insert(connectorCatalogVersions)
+      .values({ hash: args.hash, createdAt })
+      .onConflictDoUpdate({
+        target: connectorCatalogVersions.hash,
+        set: {
+          createdAt: sql`coalesce(${connectorCatalogVersions.createdAt}, excluded.created_at)`,
+          retiredAt: null,
+        },
+      });
     signal.throwIfAborted();
     const existing = await db
       .select({ slug: connectorCatalogEntries.slug })

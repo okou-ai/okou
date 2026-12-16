@@ -25,7 +25,11 @@ export interface AdmittedExecutionFacts {
   readonly nativeContinuation: NativeContinuation;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
+    readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
+    readonly [FeatureSwitchKey.AgentLiveProgress]: boolean;
   };
+  readonly nodeAccess: boolean;
+  readonly piDelegation: boolean;
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];

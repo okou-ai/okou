@@ -27,29 +27,21 @@ export const capturePaidOnboardingStepViewed$ = command((): void => {
 });
 
 export const capturePaidOnboardingCheckoutCreated$ = command(
-  (
-    _context,
-    checkoutSource: string,
-    attribution?: BillingCheckoutAttribution,
-  ): void => {
+  (_context, attribution?: BillingCheckoutAttribution): void => {
     capturePaidOnboardingEvent("CheckoutCreated", {
       ...telemetryProperties(),
-      checkout_source: checkoutSource,
+      checkout_source: "paywall",
       ...attribution,
     });
   },
 );
 
 export const capturePaidOnboardingRedirectToStripe$ = command(
-  (
-    { set },
-    checkoutSource: "paywall",
-    attribution?: BillingCheckoutAttribution,
-  ): void => {
+  ({ set }, attribution?: BillingCheckoutAttribution): void => {
     set(sendAcquisitionEvent$, "checkout-start");
     capturePaidOnboardingEvent("RedirectToStripe", {
       ...telemetryProperties(),
-      checkout_source: checkoutSource,
+      checkout_source: "paywall",
       ...attribution,
     });
   },

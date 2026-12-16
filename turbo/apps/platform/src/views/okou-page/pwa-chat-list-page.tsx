@@ -192,7 +192,6 @@ function PwaChatThreads({
   return (
     <OverlayScrollArea
       scrollSignals={scrollSignals}
-      className="min-h-0 flex-1"
       contentClassName="px-3 pb-3"
       aria-label={t(($) => {
         return $.chat.sidebar.chatThreads;

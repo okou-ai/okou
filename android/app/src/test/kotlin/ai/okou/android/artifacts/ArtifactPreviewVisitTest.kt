@@ -36,8 +36,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
-import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -158,7 +156,7 @@ class ArtifactPreviewVisitTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.state.value.preview?.takeIf { it.id == first.id }?.linkSource != null
+                model.observePreview(first.id).value?.linkSource != null
             }
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.waitUntil(5_000) {
@@ -276,32 +274,22 @@ class ArtifactPreviewVisitTest {
 
             compose.runOnUiThread {
                 model.showArtifactVisit(visit)
-                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:chat")
-                model.retainSourcePreview()
+                model.previewStore.retainSourcePreview()
                 model.showArtifactVisit(null)
                 assertNull(model.previewVisit)
-                assertNull(model.documentReturn)
 
-                model.finishSourceDetour(restore = true)
+                model.previewStore.finishSourceDetour(restore = true)
                 assertSame(visit, model.previewVisit)
-                assertEquals(summary.id, model.documentReturn?.artifactId)
-                assertEquals("link:chat", model.documentReturn?.openingFocus)
 
-                model.retainSourcePreview()
+                model.previewStore.retainSourcePreview()
                 model.showArtifactVisit(null)
-                model.finishSourceDetour(restore = false)
+                model.previewStore.finishSourceDetour(restore = false)
                 assertNull(model.previewVisit)
-                assertNull(model.documentReturn)
 
-                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:hub")
-                model.retainSourcePreview()
+                model.previewStore.retainSourcePreview()
                 model.showArtifactVisit(null)
-                assertNull(model.documentReturn)
-
-                model.finishSourceDetour(restore = true)
+                model.previewStore.finishSourceDetour(restore = true)
                 assertNull(model.previewVisit)
-                assertEquals(summary.id, model.documentReturn?.artifactId)
-                assertEquals("link:hub", model.documentReturn?.openingFocus)
             }
         }
     }
@@ -369,10 +357,10 @@ class ArtifactPreviewVisitTest {
             val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentOverlay == null &&
+                model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
-            assertNull(model.documentReturn)
+            assertNull(model.previewStore.documentReturn)
             compose.onNodeWithTag("conversation_full_code").assertDoesNotExist()
             compose.onNodeWithText(unavailable).assertIsDisplayed()
         }
@@ -437,7 +425,7 @@ class ArtifactPreviewVisitTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.summary.id).value?.problem == ArtifactProblem.Temporary
             }
-            assertTrue(model.documentOverlay is ArtifactDocumentOverlay.FullCode)
+            assertTrue(model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode)
             compose.onNodeWithTag("conversation_full_code").assertIsDisplayed()
             compose.onNodeWithText("val item16 = 16", substring = true).assertExists()
             compose
@@ -511,10 +499,10 @@ class ArtifactPreviewVisitTest {
             val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentOverlay == null &&
+                model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
-            assertNull(model.documentReturn)
+            assertNull(model.previewStore.documentReturn)
             compose.onNodeWithText("Check the release notes").assertDoesNotExist()
             compose.onNodeWithText(unavailable).assertIsDisplayed()
         }

@@ -39,18 +39,87 @@ pub struct SearchResult {
     pub truncated: bool,
 }
 
-struct Entry {
-    items: Arc<Vec<SearchItem>>,
+struct Snapshot {
+    items: Vec<SearchItem>,
     truncated: bool,
     built_at: Instant,
+}
+
+struct Entry {
+    snapshot: Option<Arc<Snapshot>>,
     last_accessed: Instant,
+    // Starts at admission and advances on publication or refresh ownership.
+    // An older scan must never publish, even if this path was evicted and reused.
+    min_scan: u64,
     refreshing: bool,
+}
+
+enum Lookup {
+    Hit(Arc<Snapshot>),
+    Refresh(Arc<Snapshot>, u64),
+    Miss(u64),
+}
+
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<PathBuf, Entry>,
+    max_cached: usize,
+    sequence: u64,
+}
+
+impl Cache {
+    fn lookup(&mut self, root: &Path, now: Instant) -> Lookup {
+        self.sequence += 1;
+        if let Some(entry) = self.entries.get_mut(root) {
+            entry.last_accessed = now;
+            let Some(snapshot) = &entry.snapshot else {
+                // Overlapping cold scans can each answer their own request.
+                return Lookup::Miss(self.sequence);
+            };
+            if !entry.refreshing && now.duration_since(snapshot.built_at) > STALE_AFTER {
+                entry.refreshing = true;
+                entry.min_scan = self.sequence;
+                return Lookup::Refresh(snapshot.clone(), self.sequence);
+            }
+            return Lookup::Hit(snapshot.clone());
+        }
+
+        // Reserve before scanning so eviction also invalidates in-flight work.
+        if self.entries.len() >= self.max_cached
+            && let Some(victim) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_accessed)
+                .map(|(path, _)| path.clone())
+        {
+            self.entries.remove(&victim);
+        }
+        self.entries.insert(
+            root.to_path_buf(),
+            Entry {
+                snapshot: None,
+                last_accessed: now,
+                min_scan: self.sequence,
+                refreshing: false,
+            },
+        );
+        Lookup::Miss(self.sequence)
+    }
+
+    fn publish(&mut self, root: &Path, scan_id: u64, snapshot: Arc<Snapshot>) {
+        if let Some(entry) = self.entries.get_mut(root)
+            && scan_id >= entry.min_scan
+        {
+            entry.min_scan = scan_id;
+            entry.snapshot = Some(snapshot);
+            entry.refreshing = false;
+        }
+    }
 }
 
 pub struct WorkspaceFileIndex {
     max_files: usize,
-    max_cached: usize,
-    cache: Mutex<HashMap<PathBuf, Entry>>,
+    cache: Mutex<Cache>,
 }
 
 impl Default for WorkspaceFileIndex {
@@ -63,8 +132,10 @@ impl WorkspaceFileIndex {
     pub fn new(max_files: usize, max_cached: usize) -> Self {
         Self {
             max_files,
-            max_cached,
-            cache: Mutex::new(HashMap::new()),
+            cache: Mutex::new(Cache {
+                max_cached,
+                ..Cache::default()
+            }),
         }
     }
 
@@ -76,58 +147,28 @@ impl WorkspaceFileIndex {
     ) -> SearchResult {
         let root = normalize(workspace);
         let limit = limit.clamp(1, 100);
-        {
-            let mut cache = self.cache.lock().await;
-            if let Some(entry) = cache.get_mut(&root) {
-                entry.last_accessed = Instant::now();
-                if entry.built_at.elapsed() > STALE_AFTER && !entry.refreshing {
-                    entry.refreshing = true;
-                    let index = self.clone();
-                    let path = root.clone();
-                    tokio::spawn(async move { index.rebuild(path).await });
-                }
-                return rank(&entry.items, entry.truncated, query, limit);
+        let lookup = self.cache.lock().await.lookup(&root, Instant::now());
+        let snapshot = match lookup {
+            Lookup::Hit(snapshot) => snapshot,
+            Lookup::Refresh(snapshot, scan_id) => {
+                let index = self.clone();
+                tokio::spawn(async move {
+                    index.rebuild(&root, scan_id).await;
+                });
+                snapshot
             }
-        }
-        let (items, truncated) = scan(&root, self.max_files).await;
-        let items = Arc::new(items);
-        let result = rank(&items, truncated, query, limit);
-        let mut cache = self.cache.lock().await;
-        cache.insert(
-            root.clone(),
-            Entry {
-                items,
-                truncated,
-                built_at: Instant::now(),
-                last_accessed: Instant::now(),
-                refreshing: false,
-            },
-        );
-        while cache.len() > self.max_cached {
-            let victim = cache
-                .iter()
-                .filter(|(path, _)| **path != root)
-                .min_by_key(|(_, entry)| entry.last_accessed)
-                .map(|(path, _)| path.clone());
-            match victim {
-                Some(path) => {
-                    cache.remove(&path);
-                }
-                None => break,
-            }
-        }
-        result
+            Lookup::Miss(scan_id) => self.rebuild(&root, scan_id).await,
+        };
+        rank(&snapshot.items, snapshot.truncated, query, limit)
     }
 
-    async fn rebuild(&self, root: PathBuf) {
-        let (items, truncated) = scan(&root, self.max_files).await;
-        let mut cache = self.cache.lock().await;
-        if let Some(entry) = cache.get_mut(&root) {
-            entry.items = Arc::new(items);
-            entry.truncated = truncated;
-            entry.built_at = Instant::now();
-            entry.refreshing = false;
-        }
+    async fn rebuild(&self, root: &Path, scan_id: u64) -> Arc<Snapshot> {
+        let snapshot = scan(root, self.max_files).await;
+        self.cache
+            .lock()
+            .await
+            .publish(root, scan_id, snapshot.clone());
+        snapshot
     }
 }
 
@@ -167,7 +208,16 @@ fn is_executable(path: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
-async fn scan(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
+async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
+    let (items, truncated) = scan_files(root, max_files).await;
+    Arc::new(Snapshot {
+        items,
+        truncated,
+        built_at: Instant::now(),
+    })
+}
+
+async fn scan_files(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
     if let Some(rg) = ripgrep_path()
         && let Some(result) = scan_with_ripgrep(&rg, root, max_files).await
     {
@@ -384,6 +434,77 @@ mod tests {
             path: path.to_string(),
             kind,
         }
+    }
+
+    #[tokio::test]
+    async fn late_cold_scan_keeps_the_newer_workspace_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        std::fs::write(root.join("old.txt"), "").unwrap();
+
+        // Pause the first real scan at the publication boundary.
+        let Lookup::Miss(first) = index.cache.lock().await.lookup(root, Instant::now()) else {
+            panic!("expected a cold workspace");
+        };
+        let old = scan(root, index.max_files).await;
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        let newer = index.search(root, "", 10).await;
+        assert_eq!(newer.items, [item("new.txt", "file")]);
+
+        index.cache.lock().await.publish(root, first, old);
+        // A cold rescan would see this additional file.
+        std::fs::write(root.join("later.txt"), "").unwrap();
+        assert_eq!(index.search(root, "", 10).await, newer);
+    }
+
+    async fn begin_refresh(index: &Arc<WorkspaceFileIndex>, root: &Path) -> u64 {
+        std::fs::write(root.join("old.txt"), "").unwrap();
+        index.search(root, "", 10).await;
+        let stale = Instant::now() + STALE_AFTER + Duration::from_secs(1);
+        let Lookup::Refresh(_, scan_id) = index.cache.lock().await.lookup(root, stale) else {
+            panic!("expected a background refresh");
+        };
+        scan_id
+    }
+
+    #[tokio::test]
+    async fn refresh_cannot_publish_into_a_reinserted_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::new(10, 1));
+        let first = begin_refresh(&index, root).await;
+        let old = scan(root, index.max_files).await;
+        std::fs::write(other.path().join("other.txt"), "").unwrap();
+        assert_eq!(
+            index.search(other.path(), "", 10).await.items,
+            [item("other.txt", "file")]
+        );
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        let newer = index.search(root, "", 10).await;
+        assert_eq!(newer.items, [item("new.txt", "file")]);
+
+        index.cache.lock().await.publish(root, first, old);
+        std::fs::write(root.join("later.txt"), "").unwrap();
+        assert_eq!(index.search(root, "", 10).await, newer);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_can_publish_after_another_workspace_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let refresh = begin_refresh(&index, root).await;
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        index.search(other.path(), "", 10).await;
+        index.rebuild(root, refresh).await;
+        std::fs::write(root.join("later.txt"), "").unwrap();
+        assert_eq!(
+            index.search(root, "", 10).await.items,
+            [item("new.txt", "file")]
+        );
     }
 
     #[test]

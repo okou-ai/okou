@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.25.49](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.48...guest-control-server-v0.25.49) (2026-12-16)
+
+## [0.25.48](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.47...guest-control-server-v0.25.48) (2026-12-15)
+
+## [0.25.47](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.46...guest-control-server-v0.25.47) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.25.46](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.45...guest-control-server-v0.25.46) (2026-12-15)
+
 ## [0.25.45](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.44...guest-control-server-v0.25.45) (2026-12-15)
 
 ## [0.25.44](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.43...guest-control-server-v0.25.44) (2026-12-15)

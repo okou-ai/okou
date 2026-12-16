@@ -40,6 +40,7 @@ private actor NotificationBoundary: CommandNotifications {
     if attachedOnStart { continuation?.yield(.ready) }
     return stream.stream
   }
+  func requestUpdate() { continuation?.yield(.updateRequested) }
   func accessChanged() { continuation?.yield(.accessChanged) }
   func agentAccessRevoked() { continuation?.yield(.agentAccessRevoked) }
   func accessRevoked() { continuation?.yield(.accessRevoked) }
@@ -95,6 +96,7 @@ private func notificationTestSession() -> URLSession {
 private func notificationTestRuntime(
   session: URLSession, notifications: NotificationBoundary,
   enableRemoteAccessSync: Bool = false,
+  requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
   now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
   awakeNow: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
   tokenProvider: @escaping @Sendable (Bool) async throws -> String = { _ in "clerk-session" },
@@ -107,7 +109,7 @@ private func notificationTestRuntime(
     executor: CommandExecutor(),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
     notifications: notifications, enableRemoteAccessSync: enableRemoteAccessSync,
-    tokenProvider: tokenProvider, onChange: onChange)
+    requestUpdate: requestUpdate, tokenProvider: tokenProvider, onChange: onChange)
 }
 
 /// Keeps the host lifecycle and `NodeProcessManager` real; only the node child
@@ -1131,6 +1133,38 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(operation.authentication.first?.errorType, "CancellationError")
   }
 
+  func testComputerLimitShowsRemovalGuidanceWithoutRevokingAccountAccess() async throws {
+    let rejected = expectation(description: "Computer limit shown")
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let message = "Remove a computer before connecting another."
+    URLProtocolFixture.boundary.set { connection in
+      connection.reply(
+        .object([
+          "error": .object([
+            "code": .string("COMPUTER_LIMIT_REACHED"), "message": .string(message),
+          ])
+        ]), status: 403)
+    }
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://api.example.test")!, version: "1.9.1", session: session),
+      executor: CommandExecutor(),
+      installationId: UUID().uuidString, hostName: "Mac", version: "1.9.1",
+      notifications: NotificationBoundary(),
+      tokenProvider: { _ in "clerk-session" },
+      onChange: { state in
+        if state.status == "error" {
+          XCTAssertEqual(state.authorityFailure, .computerLimitReached)
+          XCTAssertEqual(state.lastError, message)
+          rejected.fulfill()
+        }
+      })
+    await runtime.start()
+    await fulfillment(of: [rejected], timeout: 1)
+    await runtime.stop()
+  }
+
   func testOldAPIDoesNotFallBackToHostTokenRegistration() async throws {
     let unavailable = expectation(description: "Unsupported protocol shown to user")
     let configuration = URLSessionConfiguration.ephemeral
@@ -1151,6 +1185,31 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       onChange: { state in if state.status == "error" { unavailable.fulfill() } })
     await runtime.start()
     await fulfillment(of: [unavailable], timeout: 1)
+    await runtime.stop()
+  }
+
+  func testRemoteUpdateReachesEnabledDesktopUpdater() async {
+    let connected = expectation(description: "Host subscribed")
+    let requested = expectation(description: "Update requested")
+    let notifications = NotificationBoundary(onStart: { connected.fulfill() })
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      if connection.request.url!.path.hasSuffix("/register") {
+        XCTAssertTrue(connection.body["supportedCapabilities"].array?.contains(.string("node.update.v1")) == true)
+        connection.reply(registeredHostResponse(presence: true))
+      } else if connection.request.url!.path.hasSuffix("/state") {
+        connection.reply(heartbeatResponse(pending: false))
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = notificationTestRuntime(
+      session: session, notifications: notifications, requestUpdate: { requested.fulfill() })
+    await runtime.start()
+    await fulfillment(of: [connected], timeout: 3)
+    await notifications.requestUpdate()
+    await fulfillment(of: [requested], timeout: 3)
     await runtime.stop()
   }
 
@@ -1318,7 +1377,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
       } else if path == "/api/remote-devices/mac/service-access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
-        XCTAssertEqual(connection.body, .object(["service": .string("fs"), "action": .string("deny")]))
+        XCTAssertEqual(connection.body, .object(["service": .string("control"), "action": .string("deny")]))
         saved.finish()
         connection.replyData(Data(), status: 204)
       } else if path.hasSuffix("/stop") {
@@ -1335,7 +1394,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       })
     await runtime.start()
     await fulfillment(of: [loaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.service(.fs, .deny))
+    let updated = try await runtime.updateAccess(.service(.control, .deny))
     XCTAssertEqual(updated.services?.map(\.action), [.allow, .deny])
     await runtime.stop()
   }

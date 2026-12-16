@@ -9,7 +9,6 @@ import {
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import { isIntegrationManagedCustomConnectorProviderAdapter } from "@okouai/api-contracts/contracts/custom-connectors";
-import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import {
   connectorAuthMethodRuntimeMetadata,
   type ConnectorRuntimeBindingEntry,
@@ -46,20 +45,16 @@ import {
 } from "./connector-credential-status.service";
 import {
   buildCustomConnectorRuntimeContext,
-  type BuildCustomConnectorRuntimeContextArgs,
   compactRecord,
   type CustomConnectorRuntimeContext,
   type CustomConnectorRuntimeDataRows,
   loadEffectiveCustomConnectorPermissionBundle,
-  mergeRecords,
   resolveCustomConnectorBaseUrlVars,
 } from "./connector-runtime-preparation.service";
-import { orderByCustomConnectorId } from "./custom-connector-order";
 import {
   customConnectorAccountAuthMethodIsCompatible,
   customConnectorCredentialAccesses,
 } from "./custom-connector-credential-access.service";
-import type { CustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
 import {
   CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME,
   CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
@@ -125,49 +120,48 @@ export function createConnectedAccountsSignals(
     dispatchTiming$,
   );
   const accounts = createThreadAccountSignals(inputs);
-  const connectors$ = computed(async (get) => {
-    return await get(execution.connectors$);
-  });
-  return createConnectorMaterialization(connectors$, inputs, accounts);
+  const materialized = createConnectorMaterialization(
+    execution,
+    inputs,
+    accounts,
+  );
+  return {
+    connectorSelection$: materialized.connectorSelection$,
+    connectorSnapshot$: materialized.connectorSnapshot$,
+    threadSelections$: accounts.threadSelections$,
+    selectedStoredConnectorAccounts$:
+      materialized.selectedStoredConnectorAccounts$,
+  };
 }
 
 function createConnectorMaterialization(
-  connectors$: AgentRunContextSignals["connectors$"],
+  execution: AgentRunContextSignals,
   inputs: ConnectorInputSignals,
   accounts: ThreadAccountSignals,
-): ConnectedAccounts {
+) {
   const prepared = createConnectorPreparationSignals(inputs, accounts);
   const storedRows = createStoredConnectorRowSignals(
-    connectors$,
+    execution,
     accounts,
     prepared,
   );
   const stored = createStoredConnectorSnapshotSignals(inputs, storedRows);
   const customStorage = createCustomConnectorStorageSignals(
-    connectors$,
+    execution,
     inputs,
     accounts,
-  );
-  const customBundles = createCustomConnectorBundleSignals(
-    inputs,
-    accounts,
-    prepared,
-    customStorage,
   );
   const custom = createCustomConnectorContextSignals(
+    execution,
     inputs,
     accounts,
     prepared,
     customStorage,
-    customBundles,
   );
   const { connectorInput$ } = inputs;
   const { preparation$ } = prepared;
   const { storedConnectorSnapshot$ } = stored;
   const { customConnectorContext$ } = custom;
-  const threadSelections$ = computed(async (get) => {
-    return await get(accounts.threadSelections$);
-  });
   const connectorSnapshot$ = computed(
     async (
       get,
@@ -210,7 +204,6 @@ function createConnectorMaterialization(
   return {
     connectorSelection$: prepared.connectorSelection$,
     connectorSnapshot$,
-    threadSelections$,
     selectedStoredConnectorAccounts$: stored.selectedStoredConnectorAccounts$,
   };
 }
@@ -250,10 +243,8 @@ function createConnectorInputSignals(
       throw new Error("Connected accounts require a picked event");
     }
     return {
-      orgId: execution.orgId,
-      userId: execution.userId,
-      chatThreadId: event.chatThreadId,
       threadSelectionRows: sources?.selections ?? [],
+      hasThreadSources: sources !== null,
       timing: get(dispatchTiming$),
     };
   });
@@ -291,55 +282,38 @@ function createConnectorInputSignals(
       return runConnectorCatalogSelection(scope, catalog);
     },
   );
-  const memberPermissionPolicies$ = computed((get) => {
-    return get(execution.permissionPolicies$);
-  });
   const customConnectorDefinitions$ = computed(async (get) => {
     const { timing } = await get(connectorInput$);
-    const collector = timing;
+    const startedAt = performance.now();
     return await (async () => {
-      const startedAt = performance.now();
-      const operation = (async () => {
-        return await get(execution.customConnectorDefinitions$);
-      })();
-      return await (async () => {
-        return await operation;
-      })().finally(() => {
-        collector.recordDuration(
-          "api_dispatch_prepare_context_load_custom_connector_rows",
-          "nested",
-          performance.now() - startedAt,
-          now(),
-        );
-      });
-    })();
-  });
-  const ownedThread$ = computed(async (get) => {
-    const [event, sources] = await Promise.all([
-      get(pickedEvent$),
-      get(execution.threadConnectorSources$),
-    ]);
-    return event !== null && sources !== null;
+      return await get(execution.customConnectorDefinitions$);
+    })().finally(() => {
+      timing.recordDuration(
+        "api_dispatch_prepare_context_load_custom_connector_rows",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
+    });
   });
   return {
     connectorInput$,
     connectorScope$,
     connectorCatalog$,
     customConnectorDefinitions$,
-    ownedThread$,
     effectiveAccounts$,
-    memberPermissionPolicies$,
   };
 }
 
 type ThreadAccountSignals = ReturnType<typeof createThreadAccountSignals>;
 
 function createThreadAccountSignals(inputs: ConnectorInputSignals) {
-  const { connectorInput$, connectorScope$, ownedThread$ } = inputs;
+  const { connectorInput$, connectorScope$, effectiveAccounts$ } = inputs;
   const threadSelections$ = computed(
     async (get): Promise<readonly ConnectorAccountSelection[]> => {
-      const { threadSelectionRows: rows } = await get(connectorInput$);
-      if (!(await get(ownedThread$))) {
+      const { threadSelectionRows: rows, hasThreadSources } =
+        await get(connectorInput$);
+      if (!hasThreadSources) {
         return [];
       }
       const scope = await get(connectorScope$);
@@ -355,20 +329,17 @@ function createThreadAccountSignals(inputs: ConnectorInputSignals) {
         });
     },
   );
-  const accountRows$ = computed(async (get) => {
-    return await get(inputs.effectiveAccounts$);
-  });
-  const selectionIds$ = computed(
+  const selectedConnectionByTarget$ = computed(
     async (
       get,
-    ): Promise<ThreadConnectorSelectionIds | ConnectedAccountsError> => {
-      const [thread, selections, accountRows, scope] = await joinAll([
-        get(ownedThread$),
+    ): Promise<ReadonlyMap<string, string> | ConnectedAccountsError> => {
+      const [input, selections, accountRows, scope] = await joinAll([
+        get(connectorInput$),
         get(threadSelections$),
-        get(accountRows$),
+        get(effectiveAccounts$),
         get(connectorScope$),
       ]);
-      if (!thread) {
+      if (!input.hasThreadSources) {
         return badRequestMessage("Chat thread is no longer available");
       }
       const byId = new Map(
@@ -376,57 +347,40 @@ function createThreadAccountSignals(inputs: ConnectorInputSignals) {
           return [row.connectorId, row];
         }),
       );
-      const projectedSelections = selections.filter((selection) => {
+      const selected = new Map<string, string>();
+      for (const selection of selections) {
         const row = byId.get(selection.connectionId);
-        return (
+        const key = connectorAccountTargetKey(selection.target);
+        if (
           row !== undefined &&
-          connectorAccountTargetKey(runConnectorTargetFromRow(row)) ===
-            connectorAccountTargetKey(selection.target) &&
+          connectorAccountTargetKey(runConnectorTargetFromRow(row)) === key &&
           (row.customConnectorId === null ||
             (row.customDefinitionId !== null &&
               !isIntegrationManagedCustomConnectorProviderAdapter(
                 row.providerAdapter,
               )))
-        );
-      });
-      const selectedKeys = new Set(
-        projectedSelections.map((selection) => {
-          return connectorAccountTargetKey(selection.target);
-        }),
-      );
-      const defaults = new Map<string, ConnectorAccountSelection>();
+        ) {
+          selected.set(key, selection.connectionId);
+        }
+      }
+      const defaults = new Map<string, string>();
       for (const row of accountRows) {
         const target = runConnectorTargetFromRow(row);
         if (!runConnectorTargetIsAuthorized(scope, target)) {
           continue;
         }
         const key = connectorAccountTargetKey(target);
-        if (!selectedKeys.has(key) && (!defaults.has(key) || row.isDefault)) {
-          defaults.set(key, { target, connectionId: row.connectorId });
+        if (!selected.has(key) && (!defaults.has(key) || row.isDefault)) {
+          defaults.set(key, row.connectorId);
         }
       }
-      return runThreadConnectorCandidates([
-        ...projectedSelections,
-        ...defaults.values(),
-      ]);
+      for (const [key, connectionId] of defaults) {
+        selected.set(key, connectionId);
+      }
+      return selected;
     },
   );
-  const accountCandidates$ = computed(async (get) => {
-    const [selections, scope] = await Promise.all([
-      get(selectionIds$),
-      get(connectorScope$),
-    ]);
-    if (isConnectedAccountsError(selections)) {
-      return new Map<string, readonly string[]>();
-    }
-    const requests = runConnectorAccountRequests(scope, selections);
-    return new Map(
-      requests.map(({ target, sourceIds }) => {
-        return [connectorAccountTargetKey(target), sourceIds];
-      }),
-    );
-  });
-  return { threadSelections$, selectionIds$, accountCandidates$ };
+  return { threadSelections$, selectedConnectionByTarget$ };
 }
 
 type ConnectorPreparationSignals = ReturnType<
@@ -437,14 +391,16 @@ function createConnectorPreparationSignals(
   inputs: ConnectorInputSignals,
   accounts: ThreadAccountSignals,
 ) {
-  const { connectorInput$, connectorScope$, connectorCatalog$ } = inputs;
-  const { selectionIds$ } = accounts;
+  const { connectorScope$, connectorCatalog$ } = inputs;
+  const { selectedConnectionByTarget$ } = accounts;
   const connectorSelection$ = computed(
     async (get): Promise<RunConnectorSelection | ConnectedAccountsError> => {
-      const [connectorCatalogSelection, threadConnectorSelectionIds] =
-        await joinAll([get(connectorCatalog$), get(selectionIds$)]);
-      if (isConnectedAccountsError(threadConnectorSelectionIds)) {
-        return threadConnectorSelectionIds;
+      const [connectorCatalogSelection, selectedConnections] = await joinAll([
+        get(connectorCatalog$),
+        get(selectedConnectionByTarget$),
+      ]);
+      if (isConnectedAccountsError(selectedConnections)) {
+        return selectedConnections;
       }
       const scope = await get(connectorScope$);
       const connectorScope =
@@ -456,7 +412,6 @@ function createConnectorPreparationSignals(
           : scope;
       return {
         connectorCatalogSelection,
-        threadConnectorSelectionIds,
         connectorScope,
         readyAt: performance.now(),
       };
@@ -464,18 +419,13 @@ function createConnectorPreparationSignals(
   );
   const preparation$ = computed(
     async (get): Promise<RunConnectorPreparation | ConnectedAccountsError> => {
-      const input = await get(connectorInput$);
       const selection = await get(connectorSelection$);
       if (isConnectedAccountsError(selection)) {
         return selection;
       }
-      const {
-        connectorCatalogSelection,
-        connectorScope,
-        threadConnectorSelectionIds,
-      } = selection;
+      const { connectorCatalogSelection, connectorScope } = selection;
       if (connectorCatalogSelection.kind === "empty") {
-        return { selection, stored: null, custom: null };
+        return { stored: null, custom: null };
       }
       const connectorCatalogSnapshot = connectorCatalogSelection.selection;
       // Thread runs always carry the Okou token, so MCP connectors stay allowed.
@@ -483,28 +433,19 @@ function createConnectorPreparationSignals(
         ...new Set(connectorScope.allowedConnectorSlugs),
       ];
       return {
-        selection,
         stored:
           allowedConnectorSlugs.length === 0
             ? null
             : {
-                orgId: input.orgId,
-                userId: input.userId,
                 allowedConnectorSlugs,
-                connectorIdCandidatesBySlug:
-                  threadConnectorSelectionIds.connectorIdCandidatesBySlug,
                 connectorCatalogSnapshot,
               },
         custom:
           connectorScope.allowedCustomConnectorIds.length === 0
             ? null
             : {
-                orgId: input.orgId,
-                userId: input.userId,
                 allowedCustomConnectorIds:
                   connectorScope.allowedCustomConnectorIds,
-                connectorIdCandidatesByCustomConnectorId:
-                  threadConnectorSelectionIds.connectorIdCandidatesByCustomConnectorId,
                 connectorCatalogSnapshot,
               },
       };
@@ -518,17 +459,17 @@ type StoredConnectorRowSignals = ReturnType<
 >;
 
 function createStoredConnectorRowSignals(
-  connectors$: AgentRunContextSignals["connectors$"],
+  execution: Pick<AgentRunContextSignals, "connectors$">,
   accounts: ThreadAccountSignals,
   prepared: ConnectorPreparationSignals,
 ) {
-  const { accountCandidates$ } = accounts;
+  const { selectedConnectionByTarget$ } = accounts;
   const { preparation$ } = prepared;
   const storedConnectorRows$ = computed(
     async (
       get,
     ): Promise<readonly StoredConnectorMaterializationSnapshotRow[]> => {
-      const bootstrap = await get(connectors$);
+      const bootstrap = await get(execution.connectors$);
       const byId = new Map(
         bootstrap.connectorSources.flatMap((result) => {
           return result.kind === "available"
@@ -552,46 +493,45 @@ function createStoredConnectorRowSignals(
     },
   );
   const selectedStoredConnectorRows$ = computed(async (get) => {
-    const [preparation, rows, candidates] = await Promise.all([
+    const [preparation, rows, selectedConnections] = await Promise.all([
       get(preparation$),
       get(storedConnectorRows$),
-      get(accountCandidates$),
+      get(selectedConnectionByTarget$),
     ]);
     if (isConnectedAccountsError(preparation)) {
       return preparation;
+    }
+    if (isConnectedAccountsError(selectedConnections)) {
+      return selectedConnections;
     }
     const args = preparation.stored;
     if (!args) {
       return null;
     }
-    const available = new Set(
+    const allowedById = new Map(
       allowedStoredConnectorRows(
         rows,
         args.allowedConnectorSlugs,
         args.connectorCatalogSnapshot,
         nowDate(),
-      ).map((row) => {
-        return row.access.connectorId;
+      ).map((runtime) => {
+        return [runtime.access.connectorId, runtime] as const;
       }),
     );
     const selectedIds = new Set(
       args.allowedConnectorSlugs.flatMap((connectorSlug) => {
-        const ids =
-          candidates.get(
-            connectorAccountTargetKey({ kind: "builtin", connectorSlug }),
-          ) ?? [];
-        const id = ids.find((candidate) => {
-          return available.has(candidate);
-        });
-        return id ? [id] : [];
+        const id = selectedConnections.get(
+          connectorAccountTargetKey({ kind: "builtin", connectorSlug }),
+        );
+        return id && allowedById.has(id) ? [id] : [];
       }),
     );
-    return {
-      args,
-      rows: rows.filter((row) => {
-        return selectedIds.has(row.connectorId);
-      }),
-    };
+    return rows.flatMap((row) => {
+      const runtime = selectedIds.has(row.connectorId)
+        ? allowedById.get(row.connectorId)
+        : undefined;
+      return runtime ? [{ stored: row, runtime }] : [];
+    });
   });
   return { selectedStoredConnectorRows$ };
 }
@@ -606,7 +546,9 @@ function createStoredConnectorSnapshotSignals(
     async (get): Promise<readonly SelectedStoredConnectorAccount[]> => {
       const selected = await get(selectedStoredConnectorRows$);
       return selected && !isConnectedAccountsError(selected)
-        ? selected.rows
+        ? selected.map((entry) => {
+            return entry.stored;
+          })
         : [];
     },
   );
@@ -621,11 +563,7 @@ function createStoredConnectorSnapshotSignals(
         return selected;
       }
       return materializeStoredConnectorSnapshotRows(
-        {
-          rows: selected.rows,
-          allowedConnectorSlugs: selected.args.allowedConnectorSlugs,
-          connectorCatalogSnapshot: selected.args.connectorCatalogSnapshot,
-        },
+        selected,
         (await get(connectorInput$)).timing,
       );
     },
@@ -638,36 +576,28 @@ type CustomConnectorStorageSignals = ReturnType<
 >;
 
 function createCustomConnectorStorageSignals(
-  connectors$: AgentRunContextSignals["connectors$"],
+  execution: Pick<AgentRunContextSignals, "connectors$">,
   inputs: ConnectorInputSignals,
   accounts: ThreadAccountSignals,
 ) {
   const { connectorInput$, connectorScope$ } = inputs;
-  const { accountCandidates$ } = accounts;
+  const { selectedConnectionByTarget$ } = accounts;
   const customConnectorSources$ = computed(async (get) => {
-    const [candidates, scope] = await Promise.all([
-      get(accountCandidates$),
+    const [selectedConnections, scope] = await Promise.all([
+      get(selectedConnectionByTarget$),
       get(connectorScope$),
     ]);
-    // Every candidate is an exact saved source; Thread still owns choosing the
-    // first admissible candidate per connector below.
-    const sources = scope.allowedCustomConnectorIds.flatMap(
-      (customConnectorId) => {
-        return (
-          candidates.get(
-            connectorAccountTargetKey({ kind: "custom", customConnectorId }),
-          ) ?? []
-        ).map((sourceId) => {
-          return { kind: "custom" as const, customConnectorId, sourceId };
-        });
-      },
-    );
     const ids = new Set(
-      sources.map((source) => {
-        return source.sourceId;
-      }),
+      isConnectedAccountsError(selectedConnections)
+        ? []
+        : scope.allowedCustomConnectorIds.flatMap((customConnectorId) => {
+            const id = selectedConnections.get(
+              connectorAccountTargetKey({ kind: "custom", customConnectorId }),
+            );
+            return id ? [id] : [];
+          }),
     );
-    const context = await get(connectors$);
+    const context = await get(execution.connectors$);
     return {
       sources: context.connectorSources.filter((result) => {
         const source =
@@ -720,173 +650,86 @@ function createCustomConnectorStorageSignals(
   return { customConnectorSelectionRows$ };
 }
 
-type CustomConnectorBundleSignals = ReturnType<
-  typeof createCustomConnectorBundleSignals
->;
-
-function createCustomConnectorBundleSignals(
-  inputs: ConnectorInputSignals,
-  accounts: ThreadAccountSignals,
-  prepared: ConnectorPreparationSignals,
-  customStorage: CustomConnectorStorageSignals,
-) {
-  const { customConnectorDefinitions$ } = inputs;
-  const { accountCandidates$ } = accounts;
-  const { preparation$ } = prepared;
-  const { customConnectorSelectionRows$ } = customStorage;
-  const customConnectorPermissionBundles$ = computed(async (get) => {
-    const [preparation, connectors, storageRows, candidates] =
-      await Promise.all([
-        get(preparation$),
-        get(customConnectorDefinitions$),
-        get(customConnectorSelectionRows$),
-        get(accountCandidates$),
-      ]);
-    if (isConnectedAccountsError(preparation) || !preparation.custom) {
-      return new Map<
-        string,
-        CustomConnectorPermissionBundle | null | undefined
-      >();
-    }
-    const snapshot = preparation.custom.connectorCatalogSnapshot;
-    const entries = await Promise.all(
-      connectors.map(async (connector) => {
-        const rows = customConnectorCandidateRuntimeRows({
-          connector,
-          storageRows,
-          candidateIds:
-            candidates.get(
-              connectorAccountTargetKey({
-                kind: "custom",
-                customConnectorId: connector.id,
-              }),
-            ) ?? [],
-        });
-        const row = rows.find((candidate) => {
-          return (
-            customConnectorNewRunRowIsAdmissible(candidate) &&
-            resolveCustomConnectorBaseUrlVars(candidate) !== undefined
-          );
-        });
-        if (!row) {
-          return [connector.id, null] as const;
-        }
-        const bundle = await loadEffectiveCustomConnectorPermissionBundle({
-          row,
-          snapshot,
-        });
-        return [connector.id, bundle] as const;
-      }),
-    );
-    return new Map(entries);
-  });
-  return { customConnectorPermissionBundles$ };
-}
-
 function createCustomConnectorContextSignals(
+  execution: AgentRunContextSignals,
   inputs: ConnectorInputSignals,
   accounts: ThreadAccountSignals,
   prepared: ConnectorPreparationSignals,
   customStorage: CustomConnectorStorageSignals,
-  customBundles: CustomConnectorBundleSignals,
 ) {
   const { connectorInput$, customConnectorDefinitions$ } = inputs;
-  const { accountCandidates$ } = accounts;
+  const { selectedConnectionByTarget$ } = accounts;
   const { preparation$ } = prepared;
   const { customConnectorSelectionRows$ } = customStorage;
-  const { customConnectorPermissionBundles$ } = customBundles;
   const customConnectorContext$ = computed(
     async (
       get,
     ): Promise<CustomConnectorRuntimeContext | ConnectedAccountsError> => {
-      const [
-        preparation,
-        connectors,
-        storageRows,
-        candidates,
-        permissionBundlesByConnectorId,
-      ] = await Promise.all([
-        get(preparation$),
-        get(customConnectorDefinitions$),
-        get(customConnectorSelectionRows$),
-        get(accountCandidates$),
-        get(customConnectorPermissionBundles$),
-      ]);
+      const [preparation, connectors, storageRows, selectedConnections] =
+        await Promise.all([
+          get(preparation$),
+          get(customConnectorDefinitions$),
+          get(customConnectorSelectionRows$),
+          get(selectedConnectionByTarget$),
+        ]);
       if (isConnectedAccountsError(preparation)) {
         return preparation;
+      }
+      if (isConnectedAccountsError(selectedConnections)) {
+        return selectedConnections;
       }
       if (!preparation.custom) {
         return emptyCustomConnectorRuntimeContext();
       }
-      const args = preparation.custom;
-      const memberPermissionPolicies = await get(
-        inputs.memberPermissionPolicies$,
-      );
+      const { allowedCustomConnectorIds, connectorCatalogSnapshot } =
+        preparation.custom;
+      const allowedIds = new Set(allowedCustomConnectorIds);
+      const rows = connectors.flatMap((connector) => {
+        if (!allowedIds.has(connector.id)) {
+          return [];
+        }
+        const row = customConnectorRuntimeRow({
+          connector,
+          storageRows,
+          candidateId: selectedConnections.get(
+            connectorAccountTargetKey({
+              kind: "custom",
+              customConnectorId: connector.id,
+            }),
+          ),
+        });
+        return customConnectorNewRunRowIsAdmissible(row) &&
+          resolveCustomConnectorBaseUrlVars(row) !== undefined
+          ? [row]
+          : [];
+      });
+      const [bundleEntries, memberPermissionPolicies] = await Promise.all([
+        Promise.all(
+          rows.map(async (row) => {
+            return [
+              row.connector.id,
+              await loadEffectiveCustomConnectorPermissionBundle({
+                row,
+                snapshot: connectorCatalogSnapshot,
+              }),
+            ] as const;
+          }),
+        ),
+        get(execution.permissionPolicies$),
+      ]);
+      const permissionBundlesByConnectorId = new Map(bundleEntries);
       return (await get(connectorInput$)).timing.measureSync(
         "api_dispatch_prepare_context_build_custom_connector_firewalls",
         "nested",
         () => {
-          const contexts = orderByCustomConnectorId(
-            connectors.filter((connector) => {
-              return args.allowedCustomConnectorIds.includes(connector.id);
-            }),
-            (connector) => {
-              return connector.id;
-            },
-          ).map((connector) => {
-            const rows = customConnectorCandidateRuntimeRows({
-              connector,
-              storageRows,
-              candidateIds:
-                candidates.get(
-                  connectorAccountTargetKey({
-                    kind: "custom",
-                    customConnectorId: connector.id,
-                  }),
-                ) ?? [],
-            });
-            for (const row of rows) {
-              const context = buildNewRunCustomConnectorRuntimeContext({
-                rows: [row],
-                permissionBundlesByConnectorId,
-                memberPermissionPolicies,
-              });
-              if (context.targets.length > 0) {
-                return context;
-              }
-            }
-            return emptyCustomConnectorRuntimeContext();
+          // Active targets call the shared builder directly so credential loss
+          // does not remove their pinned firewall. Only new runs apply the
+          // admissibility gate above.
+          return buildCustomConnectorRuntimeContext({
+            rows,
+            permissionBundlesByConnectorId,
+            memberPermissionPolicies,
           });
-          return {
-            firewalls: contexts.flatMap((context) => {
-              return context.firewalls;
-            }),
-            reservedSecretAliases: mergeRecords(
-              ...contexts.map((context) => {
-                return context.reservedSecretAliases;
-              }),
-            ),
-            permissionPolicies: mergeRecords(
-              ...contexts.map((context) => {
-                return context.permissionPolicies;
-              }),
-            ),
-            targets: contexts.flatMap((context) => {
-              return context.targets;
-            }),
-            customConnectorIdByFirewallName: Object.fromEntries(
-              contexts.flatMap((context) => {
-                return Object.entries(context.customConnectorIdByFirewallName);
-              }),
-            ),
-            customConnectorSourceIdByFirewallName: Object.fromEntries(
-              contexts.flatMap((context) => {
-                return Object.entries(
-                  context.customConnectorSourceIdByFirewallName,
-                );
-              }),
-            ),
-          };
         },
       );
     },
@@ -974,18 +817,6 @@ function customConnectorSourceSelectionRows(
   return [{ connection: base, values }];
 }
 
-interface ThreadConnectorSelectionIds {
-  /** Each Chat selection uses the materializer's candidate list format. */
-  readonly connectorIdCandidatesBySlug: ReadonlyMap<
-    ConnectorSlug,
-    readonly string[]
-  >;
-  readonly connectorIdCandidatesByCustomConnectorId: ReadonlyMap<
-    string,
-    readonly string[]
-  >;
-}
-
 function emptyCustomConnectorRuntimeContext(): CustomConnectorRuntimeContext {
   return {
     firewalls: [],
@@ -999,13 +830,9 @@ function emptyCustomConnectorRuntimeContext(): CustomConnectorRuntimeContext {
 
 export interface BuiltinConnectorRuntimeContext {
   readonly vars: Record<string, string> | undefined;
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
   readonly connectorSlugs: readonly ConnectorSlug[];
   readonly mcpConnectorSlugs: readonly ConnectorSlug[];
   readonly connectorSourceIdBySlug: Readonly<Record<string, string>>;
-  readonly storedEnvironment: Record<string, string> | undefined;
 }
 
 interface StoredConnectorRuntimeRow {
@@ -1055,11 +882,6 @@ interface StoredConnectorRequirements {
   readonly variableNames: Set<string>;
 }
 
-interface StoredConnectorMaterializationPlan {
-  readonly allowedConnectorRows: readonly StoredConnectorRuntimeRow[];
-  readonly bindingSets: readonly ConnectorEnvBindingSet[];
-}
-
 export interface StoredConnectorSecretRow {
   readonly name: string;
 }
@@ -1074,12 +896,9 @@ export interface StoredConnectorMaterializationSnapshot {
 function emptyBuiltinConnectorRuntimeContext(): BuiltinConnectorRuntimeContext {
   return {
     vars: undefined,
-    secretConnectorMap: undefined,
-    secretConnectorMetadataMap: undefined,
     connectorSlugs: [],
     mcpConnectorSlugs: [],
     connectorSourceIdBySlug: {},
-    storedEnvironment: undefined,
   };
 }
 
@@ -1140,24 +959,6 @@ function storedConnectorRuntimeCredentialStatus(
     storedNeedsReconnect: row.needsReconnect,
     tokenExpiresAt: row.tokenExpiresAt,
     now,
-  });
-}
-
-function connectorEnvBindingSets(
-  rows: readonly StoredConnectorRuntimeRow[],
-): readonly ConnectorEnvBindingSet[] {
-  return rows.map((row) => {
-    const metadata = connectorAuthMethodRuntimeMetadata(
-      row.runtimeMethod.method,
-    );
-    return {
-      access: row.access,
-      connectorSlug: row.connectorSlug,
-      connectorStateRevision: row.connectorStateRevision,
-      authMethod: row.authMethod,
-      runtimeBindings: metadata.runtimeBindings,
-      isMcp: row.isMcp,
-    };
   });
 }
 
@@ -1248,8 +1049,6 @@ function storedConnectorContextFromSnapshot(
         snapshot.variableValues,
       ),
     ),
-    secretConnectorMap: undefined,
-    secretConnectorMetadataMap: undefined,
     connectorSlugs: snapshot.allowedConnectorRows.map((row) => {
       return row.connectorSlug;
     }),
@@ -1257,96 +1056,70 @@ function storedConnectorContextFromSnapshot(
       return row.isMcp ? [row.connectorSlug] : [];
     }),
     connectorSourceIdBySlug: connectorSourceIdsBySlug(snapshot.bindingSets),
-    storedEnvironment: undefined,
-  };
-}
-
-function buildStoredConnectorMaterializationPlan(args: {
-  readonly connectorRows: readonly StoredConnectorMaterializationSnapshotRow[];
-  readonly allowedConnectorSlugs: readonly ConnectorSlug[];
-  readonly connectorCatalogSnapshot: ConnectorExecutionRuntimeSelection;
-}): StoredConnectorMaterializationPlan | null {
-  const rowsById = new Map(
-    args.connectorRows.map((row) => {
-      return [row.connectorId, row];
-    }),
-  );
-  const allowedConnectorRows = allowedStoredConnectorRows(
-    args.connectorRows,
-    args.allowedConnectorSlugs,
-    args.connectorCatalogSnapshot,
-    nowDate(),
-  ).filter((row) => {
-    const stored = rowsById.get(row.access.connectorId);
-    if (!stored) {
-      throw new Error("Stored connector admission row is missing");
-    }
-    const { runtimeBindings } = connectorAuthMethodRuntimeMetadata(
-      row.runtimeMethod.method,
-    );
-    const missingVariables = runtimeBindings.filter(({ optional, source }) => {
-      return (
-        !optional &&
-        source.kind === "connector-variable" &&
-        stored.variableValues[source.name] === undefined
-      );
-    });
-    if (missingVariables.length === 0) {
-      return true;
-    }
-    log.warn("Connector excluded from Run admission", {
-      connectorSlug: row.connectorSlug,
-      sourceId: row.access.connectorId,
-      reason: "missing_required_variable",
-    });
-    return false;
-  });
-  if (allowedConnectorRows.length === 0) {
-    return null;
-  }
-
-  const bindingSets = connectorEnvBindingSets(allowedConnectorRows);
-  return {
-    allowedConnectorRows,
-    bindingSets,
   };
 }
 
 function materializeStoredConnectorSnapshotRows(
-  args: {
-    readonly rows: readonly StoredConnectorMaterializationSnapshotRow[];
-    readonly allowedConnectorSlugs: readonly ConnectorSlug[];
-    readonly connectorCatalogSnapshot: ConnectorExecutionRuntimeSelection;
-  },
+  entries: readonly {
+    readonly stored: StoredConnectorMaterializationSnapshotRow;
+    readonly runtime: StoredConnectorRuntimeRow;
+  }[],
   timing?: ApiDispatchTimingCollector,
 ): StoredConnectorMaterializationSnapshot | null {
   const startedAt = now();
   const result = safeSync(() => {
-    const plan = buildStoredConnectorMaterializationPlan({
-      connectorRows: args.rows,
-      allowedConnectorSlugs: args.allowedConnectorSlugs,
-      connectorCatalogSnapshot: args.connectorCatalogSnapshot,
-    });
-    if (!plan) {
+    const allowedConnectorRows: StoredConnectorRuntimeRow[] = [];
+    const bindingSets: ConnectorEnvBindingSet[] = [];
+    for (const { stored, runtime } of entries) {
+      const { runtimeBindings } = connectorAuthMethodRuntimeMetadata(
+        runtime.runtimeMethod.method,
+      );
+      const hasMissingVariable = runtimeBindings.some(
+        ({ optional, source }) => {
+          return (
+            !optional &&
+            source.kind === "connector-variable" &&
+            stored.variableValues[source.name] === undefined
+          );
+        },
+      );
+      if (hasMissingVariable) {
+        log.warn("Connector excluded from Run admission", {
+          connectorSlug: runtime.connectorSlug,
+          sourceId: runtime.access.connectorId,
+          reason: "missing_required_variable",
+        });
+        continue;
+      }
+      allowedConnectorRows.push(runtime);
+      bindingSets.push({
+        access: runtime.access,
+        connectorSlug: runtime.connectorSlug,
+        connectorStateRevision: runtime.connectorStateRevision,
+        authMethod: runtime.authMethod,
+        runtimeBindings,
+        isMcp: runtime.isMcp,
+      });
+    }
+    if (allowedConnectorRows.length === 0) {
       return null;
     }
 
-    const requirementsByConnector = storedConnectorRequirementsByConnector(
-      plan.bindingSets,
-    );
+    const requirementsByConnector =
+      storedConnectorRequirementsByConnector(bindingSets);
     const secretRows: StoredConnectorSecretRow[] = [];
     const variableValues: Record<string, string> = {};
-    for (const row of args.rows) {
-      const requirements = requirementsByConnector.get(row.connectorId);
+    for (const { stored } of entries) {
+      const requirements = requirementsByConnector.get(stored.connectorId);
       if (!requirements) {
         continue;
       }
-      for (const name of row.secretNames) {
+      for (const name of stored.secretNames) {
         if (requirements.secretNames.has(name)) {
           secretRows.push({ name });
         }
       }
-      for (const [name, value] of Object.entries(row.variableValues)) {
+      for (const [name, value] of Object.entries(stored.variableValues)) {
         if (requirements.variableNames.has(name)) {
           variableValues[name] = value;
         }
@@ -1354,8 +1127,8 @@ function materializeStoredConnectorSnapshotRows(
     }
 
     return {
-      allowedConnectorRows: plan.allowedConnectorRows,
-      bindingSets: plan.bindingSets,
+      allowedConnectorRows,
+      bindingSets,
       secretRows,
       variableValues,
     } satisfies StoredConnectorMaterializationSnapshot;
@@ -1367,7 +1140,7 @@ function materializeStoredConnectorSnapshotRows(
       startedAt,
       now(),
       {
-        stored_connector_candidate_count_bucket: countBucket(args.rows.length),
+        stored_connector_candidate_count_bucket: countBucket(entries.length),
       },
     );
     throw result.error;
@@ -1379,7 +1152,7 @@ function materializeStoredConnectorSnapshotRows(
     startedAt,
     now(),
     {
-      stored_connector_candidate_count_bucket: countBucket(args.rows.length),
+      stored_connector_candidate_count_bucket: countBucket(entries.length),
       stored_connector_count_bucket: countBucket(
         snapshot?.allowedConnectorRows.length ?? 0,
       ),
@@ -1389,15 +1162,6 @@ function materializeStoredConnectorSnapshotRows(
     },
   );
   return snapshot;
-}
-
-interface StoredConnectorMaterializationArgs {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly allowedConnectorSlugs: readonly ConnectorSlug[];
-  readonly connectorIdCandidatesBySlug:
-    ReadonlyMap<ConnectorSlug, readonly string[]> | undefined;
-  readonly connectorCatalogSnapshot: ConnectorExecutionRuntimeSelection;
 }
 
 function customConnectorRequiredMemberCredentialsAreComplete(
@@ -1423,17 +1187,6 @@ function customConnectorNewRunRowIsAdmissible(
   );
 }
 
-function buildNewRunCustomConnectorRuntimeContext(
-  args: BuildCustomConnectorRuntimeContextArgs,
-): CustomConnectorRuntimeContext {
-  // Active targets call the shared builder directly so credential loss does
-  // not remove their pinned firewall. Only new runs apply this admission gate.
-  return buildCustomConnectorRuntimeContext({
-    ...args,
-    rows: args.rows.filter(customConnectorNewRunRowIsAdmissible),
-  });
-}
-
 function connectorContextTimingDimensions(args: {
   readonly observation: BootstrapConnectorObservation | undefined;
   readonly requestedCustomCount: number;
@@ -1451,9 +1204,13 @@ function connectorContextTimingDimensions(args: {
     ),
     connector_context_observation: !observation
       ? "missing"
-      : observation.query && observation.materialize && observation.sources
-        ? "complete"
-        : "partial",
+      : observation.foldedIntoPublication
+        ? observation.materialize && observation.sources
+          ? "folded"
+          : "partial"
+        : observation.query && observation.materialize && observation.sources
+          ? "complete"
+          : "partial",
     ...(observation
       ? {
           connector_context_returned_row_count_bucket: countBucket(
@@ -1468,8 +1225,9 @@ function connectorContextTimingDimensions(args: {
           connector_context_stored_value_count_bucket: countBucket(
             observation.storedValueCount,
           ),
-          connector_context_pool_capture:
-            observation.acquisitions.length === 1
+          connector_context_pool_capture: observation.foldedIntoPublication
+            ? "folded"
+            : observation.acquisitions.length === 1
               ? "single"
               : observation.acquisitions.length === 0
                 ? "missing"
@@ -1528,7 +1286,6 @@ function recordConnectorContextObservation(
 
 export interface RunConnectorSelection {
   readonly connectorCatalogSelection: RunConnectorCatalogSelection;
-  readonly threadConnectorSelectionIds: ThreadConnectorSelectionIds;
   readonly connectorScope: RunConnectorScope;
   readonly readyAt: number;
 }
@@ -1540,14 +1297,12 @@ export interface RunConnectorContextSnapshot {
 }
 
 interface RunConnectorPreparation {
-  readonly selection: RunConnectorSelection;
-  readonly stored: StoredConnectorMaterializationArgs | null;
+  readonly stored: {
+    readonly allowedConnectorSlugs: readonly ConnectorSlug[];
+    readonly connectorCatalogSnapshot: ConnectorExecutionRuntimeSelection;
+  } | null;
   readonly custom: {
-    readonly orgId: string;
-    readonly userId: string;
     readonly allowedCustomConnectorIds: readonly string[];
-    readonly connectorIdCandidatesByCustomConnectorId:
-      ReadonlyMap<string, readonly string[]> | undefined;
     readonly connectorCatalogSnapshot: ConnectorExecutionRuntimeSelection;
   } | null;
 }
@@ -1587,110 +1342,43 @@ function runConnectorTargetIsAuthorized(
     : scope.allowedCustomConnectorIds.includes(target.customConnectorId);
 }
 
-function runThreadConnectorCandidates(
-  selections: readonly ConnectorAccountSelection[],
-): ThreadConnectorSelectionIds {
-  const connectorIdCandidatesBySlug = new Map<
-    ConnectorSlug,
-    readonly string[]
-  >();
-  const connectorIdCandidatesByCustomConnectorId = new Map<
-    string,
-    readonly string[]
-  >();
-  for (const { target, connectionId } of selections) {
-    if (target.kind === "builtin") {
-      connectorIdCandidatesBySlug.set(
-        connectorSlugSchema.parse(target.connectorSlug),
-        [connectionId],
-      );
-    } else {
-      connectorIdCandidatesByCustomConnectorId.set(target.customConnectorId, [
-        connectionId,
-      ]);
-    }
-  }
-  return {
-    connectorIdCandidatesBySlug,
-    connectorIdCandidatesByCustomConnectorId,
-  };
-}
-
-interface RunConnectorAccountRequest {
-  readonly target: ConnectorAccountTarget;
-  readonly sourceIds: readonly string[];
-}
-
-function runConnectorAccountRequests(
-  scope: RunConnectorScope,
-  selections: ThreadConnectorSelectionIds,
-): readonly RunConnectorAccountRequest[] {
-  return [
-    ...scope.allowedConnectorSlugs.map(
-      (connectorSlug): RunConnectorAccountRequest => {
-        return {
-          target: { kind: "builtin", connectorSlug },
-          sourceIds:
-            selections.connectorIdCandidatesBySlug.get(connectorSlug) ?? [],
-        };
-      },
-    ),
-    ...scope.allowedCustomConnectorIds.map(
-      (customConnectorId): RunConnectorAccountRequest => {
-        return {
-          target: { kind: "custom", customConnectorId },
-          sourceIds:
-            selections.connectorIdCandidatesByCustomConnectorId.get(
-              customConnectorId,
-            ) ?? [],
-        };
-      },
-    ),
-  ];
-}
-
-function customConnectorCandidateRuntimeRows(args: {
+function customConnectorRuntimeRow(args: {
   readonly connector: CustomConnectorRuntimeDataRows[number]["connector"];
-  readonly candidateIds: readonly string[];
+  readonly candidateId: string | undefined;
   readonly storageRows: readonly CustomConnectorSelectionRow[];
-}): CustomConnectorRuntimeDataRows {
-  const { connector } = args;
+}): CustomConnectorRuntimeDataRows[number] {
+  const { connector, candidateId } = args;
   const declaredFields = new Set(
     connector.fields.map(customConnectorValueMarkerKey),
   );
-  const ids: readonly (string | undefined)[] = args.candidateIds.length
-    ? args.candidateIds
-    : [undefined];
-  return ids.map((id) => {
-    const accesses = customConnectorCredentialAccesses(
-      [connector],
-      args.storageRows.map((row) => {
-        return row.connection;
-      }),
-      new Map(id ? [[connector.id, id]] : []),
-    );
-    const credentialAccess = accesses.get(connector.id);
-    if (!credentialAccess) {
-      throw new Error("Expected custom connector credential access");
-    }
-    return {
-      connector,
-      credentialAccess,
-      values:
-        credentialAccess.kind === "current"
-          ? args.storageRows.flatMap((row) => {
-              return row.connection.id === credentialAccess.memberConnectorId
-                ? row.values.filter((value) => {
-                    return (
-                      value.connectorId === connector.id &&
-                      declaredFields.has(customConnectorValueMarkerKey(value))
-                    );
-                  })
-                : [];
-            })
-          : [],
-    };
-  });
+  const accesses = customConnectorCredentialAccesses(
+    [connector],
+    args.storageRows.map((row) => {
+      return row.connection;
+    }),
+    new Map(candidateId ? [[connector.id, candidateId]] : []),
+  );
+  const credentialAccess = accesses.get(connector.id);
+  if (!credentialAccess) {
+    throw new Error("Expected custom connector credential access");
+  }
+  return {
+    connector,
+    credentialAccess,
+    values:
+      credentialAccess.kind === "current"
+        ? args.storageRows.flatMap((row) => {
+            return row.connection.id === credentialAccess.memberConnectorId
+              ? row.values.filter((value) => {
+                  return (
+                    value.connectorId === connector.id &&
+                    declaredFields.has(customConnectorValueMarkerKey(value))
+                  );
+                })
+              : [];
+          })
+        : [],
+  };
 }
 
 export type RunConnectorCatalogSelection =

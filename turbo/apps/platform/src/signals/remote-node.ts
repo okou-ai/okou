@@ -1,33 +1,28 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { uuid } from "zod";
-import { featureSwitches$ } from "./external/feature-switch.ts";
+import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 import { searchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
-export const nodeSidebarEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.RemoteNodeSidebar];
-});
-export const computerSidebarEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return (
-    features[FeatureSwitchKey.RemoteNodeSidebar] ||
-    features[FeatureSwitchKey.Computers]
-  );
-});
 export const dashboardConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("node")).data;
 });
 export type NodeTab = "dashboard" | "terminal" | "desktop";
 
-export function createNodeSidebar() {
-  const owner$ = state<string | undefined>(undefined);
-  const tab$ = state<NodeTab | undefined>(undefined);
-  const desktopOpen$ = state(false);
+interface SidebarTarget {
+  readonly connectionId: string;
+  readonly initial: NodeTab;
+}
+
+function createNodePanel({ connectionId, initial }: SidebarTarget) {
+  const tab$ = state<NodeTab>(initial);
+  const desktopOpen$ = state(initial === "desktop");
+  const dashboard = createResourceMonitor();
   const desktop = createDesktopSignals();
   const terminal = createTerminalSignals({
+    dashboard,
     active$: computed((get) => {
       return get(tab$) === "terminal";
     }),
@@ -45,16 +40,16 @@ export function createNodeSidebar() {
     }
     set(tab$, next);
     if (next === "terminal") {
-      set(terminal.openFirst$);
+      set(terminal.ensureSession$);
     }
   });
   return {
+    connectionId,
+    initial,
+    dashboard,
     terminal,
     desktop,
     select$,
-    owner$: computed((get) => {
-      return get(owner$);
-    }),
     tab$: computed((get) => {
       return get(tab$);
     }),
@@ -65,30 +60,43 @@ export function createNodeSidebar() {
       set(desktopOpen$, false);
       set(tab$, "dashboard");
     }),
-    mount$: onRef(
-      command(({ set }, host: HTMLElement, signal: AbortSignal) => {
-        const initial = host.dataset.tab;
-        set(owner$, host.dataset.owner);
-        set(
-          tab$,
-          initial === "desktop" || initial === "terminal"
-            ? initial
-            : "dashboard",
-        );
-        set(desktopOpen$, initial === "desktop");
-        signal.addEventListener(
-          "abort",
-          () => {
-            set(owner$, undefined);
-            set(tab$, undefined);
-            set(desktopOpen$, false);
-          },
-          { once: true },
-        );
-      }),
-    ),
   };
 }
-export type NodeSidebarSignals = ReturnType<typeof createNodeSidebar>;
+
+export type NodeSidebarSignals = ReturnType<typeof createNodePanel>;
+
+// A slot can outlive many visits to the same computer. Each mounted sidebar
+// owns one panel graph, including all three tabs and their session preferences.
+export function createNodeSidebar() {
+  const target$ = state<SidebarTarget | null>(null);
+  const panel$ = computed((get) => {
+    const target = get(target$);
+    return target && createNodePanel(target);
+  });
+  const mount$ = onRef(
+    command(({ get, set }, host: HTMLElement, signal: AbortSignal) => {
+      const { connectionId, tab } = host.dataset;
+      if (
+        !connectionId ||
+        (tab !== "terminal" && tab !== "desktop" && tab !== "dashboard")
+      ) {
+        return;
+      }
+      set(target$, { connectionId, initial: tab });
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(target$, null);
+          // Drop the cached graph even if React already unsubscribed.
+          get(panel$);
+        },
+        { once: true },
+      );
+    }),
+  );
+  return { panel$, mount$ };
+}
+
+export type NodeSidebarSlot = ReturnType<typeof createNodeSidebar>;
 export const directoryNode = createNodeSidebar();
 export const workspaceNode = createNodeSidebar();

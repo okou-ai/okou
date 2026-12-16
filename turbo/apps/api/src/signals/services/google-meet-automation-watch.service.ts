@@ -555,24 +555,6 @@ function enabledGoogleMeetConsumerCondition(args: {
   );
 }
 
-const hasEnabledGoogleMeetConsumer$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    return await set(
-      hasEnabledWorkflowAutomationConsumer$,
-      enabledGoogleMeetConsumerCondition(args),
-      signal,
-    );
-  },
-);
-
 const loadGoogleMeetSubscriptionStatesForOwner$ = command(
   async (
     { get },
@@ -645,8 +627,8 @@ export const ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$ = command(
     signal: AbortSignal,
   ): Promise<GoogleMeetSubscriptionReconcileResult> => {
     const wantsSubscription = await set(
-      hasEnabledGoogleMeetConsumer$,
-      args,
+      hasEnabledWorkflowAutomationConsumer$,
+      enabledGoogleMeetConsumerCondition(args),
       signal,
     );
     if (wantsSubscription) {
@@ -811,13 +793,16 @@ const removeGoogleMeetSubscriptionStates$ = command(
               .where(enabledGoogleMeetConsumerCondition(args)),
           ),
         ),
-      )
-      .returning({ id: googleWorkspaceEventSubscriptionStates.id });
+      );
     signal.throwIfAborted();
-    if (removed.length > 0) {
+    if ((removed.rowCount ?? 0) > 0) {
       return true;
     }
-    return !(await set(hasEnabledGoogleMeetConsumer$, args, signal));
+    return !(await set(
+      hasEnabledWorkflowAutomationConsumer$,
+      enabledGoogleMeetConsumerCondition(args),
+      signal,
+    ));
   },
 );
 

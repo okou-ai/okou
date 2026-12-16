@@ -165,7 +165,7 @@
     <string name="chat_remote_approval_failed">Impossibile raggiungere Okou.</string>
     <string name="chat_remote_allowed">Accesso consentito</string>
     <string name="conversation_action_access_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
-    <string name="conversation_action_access_followup_unconfirmed">Accesso consentito. Impossibile confermare il messaggio di seguito.</string>
+    <string name="conversation_action_access_followup_failed">Accesso consentito. Impossibile inviare il messaggio di seguito.</string>
     <string name="conversation_action_followup_sent">Messaggio di seguito inviato</string>
     <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
     <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
@@ -183,7 +183,6 @@
     <string name="banking_connect">Collega banca</string>
     <string name="banking_review">Seleziona conti</string>
     <string name="banking_manage">Gestisci</string>
-    <string name="banking_followup_unconfirmed">Messaggio di seguito non confermato. Controlla lo stato prima di continuare.</string>
     <string name="banking_write_failed">Impossibile aggiornare l’accesso. La selezione è conservata.</string>
     <string name="banking_read_failed">Impossibile caricare l’accesso bancario.</string>
     <string name="banking_pending">In attesa della connessione bancaria…</string>
@@ -212,7 +211,6 @@
     <string name="browser_input_write_failed">Impossibile aggiornare la richiesta. Riprova.</string>
     <string name="browser_input_applying">Applicazione dei dati…</string>
     <string name="browser_input_cancelling">Annullamento della richiesta…</string>
-    <string name="browser_input_followup_unconfirmed">Impossibile confermare il messaggio di seguito. Controlla lo stato prima di continuare.</string>
     <string name="browser_input_succeeded">Dati applicati</string>
     <string name="browser_input_stale">Il sito web è cambiato. Chiedi una nuova richiesta di dati.</string>
     <string name="browser_input_uncertain">I dati potrebbero essere stati applicati. Chiedi a Okou di verificare il sito.</string>
@@ -252,7 +250,6 @@
     <string name="elicitation_submitting">Invio…</string>
     <string name="elicitation_select">Seleziona un\'opzione</string>
     <string name="elicitation_write_failed">Impossibile inviare la risposta. Riprova.</string>
-    <string name="elicitation_unconfirmed">Impossibile confermare la risposta. Controlla lo stato prima di riprovare.</string>
     <string name="elicitation_required">Questo campo è obbligatorio.</string>
     <string name="elicitation_invalid_value">Inserisci un valore valido.</string>
     <string name="elicitation_invalid_date">Deve essere una data valida.</string>

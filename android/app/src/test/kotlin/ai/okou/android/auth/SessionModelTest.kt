@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
@@ -85,7 +86,8 @@ abstract class SessionModelTestFixture {
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {
         var closed = false
-        private val canonical = CanonicalWorkspaceSession(identity, tokens, ::testImageContext)
+        private val canonical =
+            CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
         override val artifacts = canonical.artifacts
         override var remoteDevices: RemoteDeviceActionService? = null
         override var conversationActions: WorkspaceConversationActionService? = null

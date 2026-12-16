@@ -607,13 +607,12 @@ const retireBrowserWindow$ = command(
     }
     // Recovery uses only an accepted snapshot, even if fresh capture failed.
     progress.phase = "release-window";
-    const [closed] = await set(writeDb$)
+    const closed = await set(writeDb$)
       .update(windows)
       .set(clearedBrowserWindowValues(nowDate()))
-      .where(and(identity, eq(windows.state, "closing")))
-      .returning({ id: windows.chatThreadId });
+      .where(and(identity, eq(windows.state, "closing")));
     signal.throwIfAborted();
-    if (!closed) {
+    if (!closed.rowCount) {
       return "unchanged";
     }
     recordBrowserLifecycleFact({
@@ -659,8 +658,7 @@ const stopEmptyBrowser$ = command(
               eq(profiles.status, "active"),
               noWindows("active"),
             ),
-          )
-          .returning({ id: profiles.id }),
+          ),
       );
       signal.throwIfAborted();
       if (!claim.ok) {
@@ -669,7 +667,7 @@ const stopEmptyBrowser$ = command(
         }
         throw claim.error;
       }
-      if (claim.value.length === 0) {
+      if ((claim.value.rowCount ?? 0) === 0) {
         return false;
       }
       if (!skipActiveClaimInvalidation) {
@@ -909,40 +907,6 @@ const recoverBrowserCreations$ = command(
   },
 );
 
-function browserStopCondition(
-  owner: Owner | null,
-  closedInstances: readonly string[],
-  at: Date,
-) {
-  return and(
-    ownerScope(owner),
-    isNotNull(profiles.providerSessionId),
-    noWindows("active"),
-    or(
-      eq(profiles.status, "stopping"),
-      and(
-        eq(profiles.status, "active"),
-        or(
-          // Fresh setup keeps its deadline; final retirement stops immediately.
-          lte(profiles.creationExpiresAt, at),
-          inArray(profiles.instanceId, closedInstances),
-          exists(
-            new QueryBuilder()
-              .select({ id: windows.chatThreadId })
-              .from(windows)
-              .where(
-                and(
-                  eq(windows.instanceId, profiles.instanceId),
-                  eq(windows.state, "closing"),
-                ),
-              ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 const reconcileBrowserWindow$ = command(
   async (
     { set },
@@ -1136,7 +1100,35 @@ const reconcileBrowserWindows$ = command(
     const empty = await get(db$)
       .select()
       .from(profiles)
-      .where(browserStopCondition(owner, reconciled.closedInstances, nowDate()))
+      .where(
+        and(
+          ownerScope(owner),
+          isNotNull(profiles.providerSessionId),
+          noWindows("active"),
+          or(
+            eq(profiles.status, "stopping"),
+            and(
+              eq(profiles.status, "active"),
+              or(
+                // Fresh setup keeps its deadline; final retirement stops immediately.
+                lte(profiles.creationExpiresAt, nowDate()),
+                inArray(profiles.instanceId, reconciled.closedInstances),
+                exists(
+                  new QueryBuilder()
+                    .select({ id: windows.chatThreadId })
+                    .from(windows)
+                    .where(
+                      and(
+                        eq(windows.instanceId, profiles.instanceId),
+                        eq(windows.state, "closing"),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
       .orderBy(profiles.updatedAt)
       .limit(BATCH_SIZE);
     signal.throwIfAborted();

@@ -209,29 +209,20 @@ const startDiscordOauth$ = command(
     );
     const createdAt = nowDate();
     const expiresAt = new Date(now() + TTL_SECONDS * 1000);
-    const started = db.$with("started_discord_oauth_attempt").as(
-      db
-        .insert(discordOauthStates)
-        .values({
-          stateHash: hash(state),
-          completionTokenHash: hash(completionToken),
-          userId: auth.userId,
-          orgId: auth.orgId,
-          flow,
-          guildId,
-          redirectUri,
-          createdAt,
-          expiresAt,
-        })
-        .returning({
-          id: discordOauthStates.id,
-          flow: discordOauthStates.flow,
-        }),
-    );
     await db
-      .with(expiredAttempts, started)
-      .select({ id: started.id })
-      .from(started);
+      .with(expiredAttempts)
+      .insert(discordOauthStates)
+      .values({
+        stateHash: hash(state),
+        completionTokenHash: hash(completionToken),
+        userId: auth.userId,
+        orgId: auth.orgId,
+        flow,
+        guildId,
+        redirectUri,
+        createdAt,
+        expiresAt,
+      });
     signal.throwIfAborted();
     set(setResHeader$, "Cache-Control", "no-store");
     return {
@@ -313,7 +304,7 @@ const verifyCallback$ = command(
       return await set(failCallback$, attempt, verified.error, signal);
     }
     const approvalProof = secret();
-    const [saved] = await set(writeDb$)
+    const saved = await set(writeDb$)
       .update(discordOauthStates)
       .set({
         phase: "verified",
@@ -329,10 +320,9 @@ const verifyCallback$ = command(
           eq(discordOauthStates.phase, "processing"),
           gt(discordOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .returning({ id: discordOauthStates.id });
+      );
     signal.throwIfAborted();
-    return saved
+    return saved.rowCount
       ? callbackApproval(state, approvalProof, verified.data.guildId)
       : callbackError("invalid_state");
   },
@@ -437,7 +427,7 @@ const approveDiscordOauth$ = command(
     if (!loaded.ok) {
       return loaded.response;
     }
-    const [approved] = await set(writeDb$)
+    const approved = await set(writeDb$)
       .update(discordOauthStates)
       .set({ phase: "approved", approvalTokenHash: null })
       .where(
@@ -452,10 +442,9 @@ const approveDiscordOauth$ = command(
           eq(discordOauthStates.phase, "verified"),
           gt(discordOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .returning({ id: discordOauthStates.id });
+      );
     signal.throwIfAborted();
-    if (!approved) {
+    if (!approved.rowCount) {
       return invalidAttempt();
     }
     set(setResHeader$, "Cache-Control", "no-store");

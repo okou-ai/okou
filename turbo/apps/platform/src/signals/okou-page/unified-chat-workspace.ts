@@ -121,16 +121,13 @@ export const chatListResizing$ = computed((get) => {
 });
 
 /** A full-page layer that keeps the resize cursor and swallows the gesture. */
-export function createResizeMask(
-  attribute: string,
-  cursor: string,
-): HTMLDivElement {
+export function createResizeMask(attribute: string): HTMLDivElement {
   const element = document.createElement("div");
   element.setAttribute(attribute, "");
   element.setAttribute("aria-hidden", "true");
   Object.assign(element.style, {
     background: "transparent",
-    cursor,
+    cursor: "col-resize",
     inset: "0",
     position: "fixed",
     touchAction: "none",
@@ -279,7 +276,7 @@ const startChatListResize$ = command(
     const startWidth = startedHidden ? 0 : get(chatListWidth$);
     const dragSignal = set(resetChatListResize$, ownerSignal);
     handle.setPointerCapture(pointerId);
-    const mask = createResizeMask("data-chat-list-resize-mask", "col-resize");
+    const mask = createResizeMask("data-chat-list-resize-mask");
 
     bindWorkspaceResize(
       {

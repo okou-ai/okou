@@ -1440,11 +1440,8 @@ function composerLeafText(node: ProseMirrorNode): string {
   return node.type.name === "hardBreak" ? "\n" : "";
 }
 
-function nodeText(
-  node: ProseMirrorNode,
-  to: number = node.content.size,
-): string {
-  return node.textBetween(0, to, "\n", composerLeafText);
+function nodeText(node: ProseMirrorNode): string {
+  return node.textBetween(0, node.content.size, "\n", composerLeafText);
 }
 
 function workflowComposerClipboardText(slice: Slice): string {
@@ -2168,47 +2165,6 @@ function mountLocalizationListener(
   i18n.on("languageChanged", refreshLocalizedUi);
   signal.addEventListener("abort", () => {
     i18n.off("languageChanged", refreshLocalizedUi);
-  });
-}
-
-function createMountCompositionCommand(
-  editor: Editor,
-  compositionGate: CompositionGate,
-  compositionQuery$: State<ComposerCompositionQuery | null>,
-  selectedIndex$: State<number | null>,
-  previewIndex$: State<number | null>,
-) {
-  return command(({ set }, signal: AbortSignal) => {
-    mountCompositionListeners(
-      editor,
-      compositionGate,
-      (query) => {
-        set(compositionQuery$, query);
-        set(selectedIndex$, null);
-        set(previewIndex$, null);
-      },
-      signal,
-    );
-  });
-}
-
-function createCloseSuggestionMenuCommand(
-  editor: Editor,
-  interactionActive$: State<boolean>,
-  previewIndex$: State<number | null>,
-  caretIndex$: State<number>,
-  runtime: WorkflowComposerRuntime,
-) {
-  return command(({ set }, restoreEditorFocus = false) => {
-    if (restoreEditorFocus) {
-      // Focus synchronously before dismissing the token, so the focus event
-      // cannot reopen it on a later animation frame.
-      editor.view.focus();
-    }
-    set(interactionActive$, editor.isFocused);
-    set(previewIndex$, null);
-    set(caretIndex$, -1);
-    runtime.mentionQueryChange();
   });
 }
 
@@ -3020,23 +2976,6 @@ function createPromptTextCommands(editor: Editor) {
   };
 }
 
-function inlineTemplateNode(
-  editor: Editor,
-  request: GenerationTemplateRequest,
-  attachment: ComposerTemplateAttachment,
-): ProseMirrorNode {
-  return editor.schema.nodeFromJSON({
-    type: INLINE_TEMPLATE_NODE_NAME,
-    attrs: {
-      templateType: attachment.type,
-      template: request,
-      title: attachment.title,
-      category: attachment.category,
-      previewImageUrl: attachment.previewImageUrl ?? null,
-    },
-  });
-}
-
 function createInsertTemplateCommand(editor: Editor) {
   return command(
     (
@@ -3044,7 +2983,16 @@ function createInsertTemplateCommand(editor: Editor) {
       request: GenerationTemplateRequest,
       attachment: ComposerTemplateAttachment,
     ) => {
-      const node = inlineTemplateNode(editor, request, attachment);
+      const node = editor.schema.nodeFromJSON({
+        type: INLINE_TEMPLATE_NODE_NAME,
+        attrs: {
+          templateType: attachment.type,
+          template: request,
+          title: attachment.title,
+          category: attachment.category,
+          previewImageUrl: attachment.previewImageUrl ?? null,
+        },
+      });
       const { selection } = editor.state;
       if (
         selection instanceof NodeSelection &&
@@ -3151,10 +3099,7 @@ function createWorkflowComposerRuntime(
 }
 
 /** Keeps attachment blocks from drafts created before inline templates interactive. */
-function createLegacyTemplateAttachmentControls(
-  editor: Editor,
-  draft: DraftSignals,
-) {
+function createLegacyTemplateAttachmentControls(editor: Editor) {
   const activeState$ = state(false);
   const sync$ = command(({ set }) => {
     set(activeState$, locateTemplateAttachment(editor.state.doc) !== null);
@@ -3163,7 +3108,6 @@ function createLegacyTemplateAttachmentControls(
     if (locateTemplateAttachment(editor.state.doc) === null) {
       return;
     }
-    set(draft.setGenerationTemplate$, undefined);
     removeTemplateAttachmentNode(editor);
     set(activeState$, false);
   });
@@ -3177,11 +3121,7 @@ function createLegacyTemplateAttachmentControls(
 }
 
 /** Track template nodes without publishing a new document on each keystroke. */
-function createTemplateSelectionSignals(
-  editor: Editor,
-  draft: DraftSignals,
-  legacyActive$: Computed<boolean>,
-) {
+function createTemplateSelectionSignals(editor: Editor) {
   const nodes$ = state<readonly ProseMirrorNode[]>([]);
   const sync$ = command(({ get, set }) => {
     const nodes: ProseMirrorNode[] = [];
@@ -3201,16 +3141,12 @@ function createTemplateSelectionSignals(
     }
   });
   const requests$ = computed((get) => {
-    const requests = get(nodes$).flatMap((node) => {
+    return get(nodes$).flatMap((node) => {
       const parsed = generationTemplateRequestSchema.safeParse(
         node.attrs.template,
       );
       return parsed.success ? [parsed.data] : [];
     });
-    const legacy = get(legacyActive$)
-      ? get(draft.generationTemplate$)
-      : undefined;
-    return legacy ? [...requests, legacy] : requests;
   });
   return { requests$, sync$ };
 }
@@ -3281,14 +3217,10 @@ function createActiveSlashRange(
   });
 }
 
-function createTemplateSignals(editor: Editor, draft: DraftSignals) {
+function createTemplateSignals(editor: Editor) {
   const commands = { insertTemplate$: createInsertTemplateCommand(editor) };
-  const legacy = createLegacyTemplateAttachmentControls(editor, draft);
-  const selection = createTemplateSelectionSignals(
-    editor,
-    draft,
-    legacy.active$,
-  );
+  const legacy = createLegacyTemplateAttachmentControls(editor);
+  const selection = createTemplateSelectionSignals(editor);
   return { commands, legacy, selection };
 }
 
@@ -3465,19 +3397,24 @@ export function createWorkflowComposerSignals(
   );
   const compositionGate = createCompositionGate();
   const editor = createWorkflowEditor(runtime);
-  const mountComposition$ = createMountCompositionCommand(
-    editor,
-    compositionGate,
-    compositionQuery$,
-    selectedSuggestionIndexState$,
-    previewSuggestionIndexState$,
-  );
+  const mountComposition$ = command(({ set }, signal: AbortSignal) => {
+    mountCompositionListeners(
+      editor,
+      compositionGate,
+      (query) => {
+        set(compositionQuery$, query);
+        set(selectedSuggestionIndexState$, null);
+        set(previewSuggestionIndexState$, null);
+      },
+      signal,
+    );
+  });
   connectComposerFeedback(feedback, editor);
   const { workflows$, workflowNames } = createComposerWorkflowResources(
     editor,
     draft.hasInput$,
   );
-  const templates = createTemplateSignals(editor, draft);
+  const templates = createTemplateSignals(editor);
   const activeSlashRange$ = createActiveSlashRange(
     editor,
     caretIndex$,
@@ -3495,12 +3432,18 @@ export function createWorkflowComposerSignals(
   const chatThreadSuggestions$ = createComposerChatThreadSuggestions(
     activeChatThreadSuggestionRange$,
   );
-  const closeSuggestionMenu$ = createCloseSuggestionMenuCommand(
-    editor,
-    editorInteractionActiveState$,
-    previewSuggestionIndexState$,
-    caretIndex$,
-    runtime,
+  const closeSuggestionMenu$ = command(
+    ({ set }, restoreEditorFocus = false) => {
+      if (restoreEditorFocus) {
+        // Focus synchronously before dismissing the token, so the focus event
+        // cannot reopen it on a later animation frame.
+        editor.view.focus();
+      }
+      set(editorInteractionActiveState$, editor.isFocused);
+      set(previewSuggestionIndexState$, null);
+      set(caretIndex$, -1);
+      runtime.mentionQueryChange();
+    },
   );
   const focus$ = command(() => {
     editor.commands.focus("end");

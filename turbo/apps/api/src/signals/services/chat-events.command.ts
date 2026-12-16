@@ -1,3 +1,4 @@
+import { sandboxNodeSources } from "./run-execution-defaults";
 import {
   workflowTaskQueuedEventInsert,
   workflowTaskSourceEventId,
@@ -42,8 +43,9 @@ import {
 } from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
+  enqueuedChatClaimGateSql,
+  enqueuedChatPreparationFactsSql,
   enqueuedChatPreparationSchema,
-  enqueuedChatPreparationSql,
   materializeEnqueuedChatPreparation,
 } from "./chat-run-preparation-snapshot.signals";
 
@@ -89,7 +91,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
-import { literal, object, uuid } from "zod";
+import { literal, object, uuid, type infer as zInfer } from "zod";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   normalChatInputConditionalValues,
@@ -112,7 +114,7 @@ import {
   type ProjectFirstInputDestination,
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChangedSafely } from "../external/realtime";
+import { publishThreadListChanged } from "../external/realtime";
 import {
   bestEffort,
   joinAll,
@@ -121,10 +123,17 @@ import {
   settleIncludingAbort,
 } from "../utils";
 import {
+  agentEnvironmentScalarSubquerySql,
+  bootstrapEnvironmentRowSchema,
   createAgentRunContextSignals,
+  materializeBootstrapEnvironmentSnapshot,
   type AgentRunContextSignals,
   preloadAgentRunContext$,
 } from "./agent-run-context.signals";
+import {
+  currentRunCatalogBootstrapCapture,
+  type RunCatalogBootstrapCapture,
+} from "./connector-catalog-entries.service";
 import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import {
   resolveRunSelectionModel,
@@ -147,10 +156,6 @@ import {
   canonicalChatEventError,
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
-import {
-  pendingChatQueueEventFromRow,
-  pendingChatQueueEventReadPlan,
-} from "./chat-event-queue.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
@@ -267,14 +272,7 @@ interface NormalSendRequest {
   readonly userId: string;
   readonly orgId: string;
   readonly skipThreadSortTouch?: boolean;
-  readonly requiredOfficialWorkflowIds?: readonly string[];
   readonly getStartedWorkflowId?: string;
-  /**
-   * The request-scoped plan of the authenticated organization, supplied by a
-   * caller inside an auth route whose `orgId` is that organization, so the
-   * send and its model selection share one read.
-   */
-  readonly orgPlanCapabilities?: ExecutionOrgPlan | null;
   /**
    * Route-entry time of `POST /api/chat/events`. A run picked by this request
    * for this input is measured from it; other callers omit it.
@@ -442,6 +440,7 @@ const resolveChatRunSourceById$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly annotation: ChatRunSourceAnnotation | null;
+    readonly nodeAccess: boolean;
     readonly autonomyBudget: number;
   } | null> => {
     const db = get(db$);
@@ -450,6 +449,7 @@ const resolveChatRunSourceById$ = command(
         runId: activeAgentRuns.runId,
         threadId: chatThreads.id,
         title: chatThreads.title,
+        triggerSource: activeAgentRuns.triggerSource,
         autonomyBudget: activeAgentRuns.autonomyBudget,
       })
       .from(activeAgentRuns)
@@ -485,7 +485,13 @@ const resolveChatRunSourceById$ = command(
             threadId: source.threadId,
             titleSnapshot: chatRunSourceTitleSnapshot(source.title),
           };
-    return { annotation, autonomyBudget: source.autonomyBudget };
+    // Older Runs can still carry publication capability on a background token.
+    const nodeAccess =
+      auth.tokenType === "agent" &&
+      auth.capabilities.includes("sandbox-node:publish") &&
+      source.triggerSource !== null &&
+      sandboxNodeSources.includes(source.triggerSource);
+    return { annotation, nodeAccess, autonomyBudget: source.autonomyBudget };
   },
 );
 const resolveNormalSendChatRunSource$ = command(
@@ -502,6 +508,7 @@ const resolveNormalSendChatRunSource$ = command(
   ): Promise<
     | {
         readonly source: ChatRunSourceAnnotation | null;
+        readonly sourceNodeAccess: boolean;
         readonly sourceAutonomyBudget: number | null;
       }
     | {
@@ -542,10 +549,14 @@ const resolveNormalSendChatRunSource$ = command(
       if (source === null) {
         return { response: badRequestMessage("Forward source run not found") };
       }
-      return { source, sourceAutonomyBudget: null };
+      return { source, sourceAutonomyBudget: null, sourceNodeAccess: false };
     }
     if (params.auth.tokenType !== "agent") {
-      return { source: null, sourceAutonomyBudget: null };
+      return {
+        source: null,
+        sourceAutonomyBudget: null,
+        sourceNodeAccess: false,
+      };
     }
     const resolved = await set(
       resolveChatRunSourceById$,
@@ -566,6 +577,7 @@ const resolveNormalSendChatRunSource$ = command(
     }
     return {
       source: resolved.annotation,
+      sourceNodeAccess: resolved.nodeAccess,
       sourceAutonomyBudget: resolved.autonomyBudget,
     };
   },
@@ -1134,7 +1146,10 @@ type SendThread = ExistingSendThread | NewSendThread;
 function normalSendInputFacts(
   args: NormalSendArgs,
   chatThreadId: string,
-  event: Pick<EnqueuedChatInputFacts, "id" | "userMessage" | "modelSelection">,
+  event: Pick<
+    EnqueuedChatInputFacts,
+    "id" | "userMessage" | "modelSelection" | "sourceNodeAccess"
+  >,
   sourceAutonomyBudget: number | null,
 ): EnqueuedChatInputFacts {
   return {
@@ -1144,11 +1159,13 @@ function normalSendInputFacts(
     id: event.id,
     userMessage: event.userMessage,
     modelSelection: event.modelSelection,
-    requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,
     captureNetworkBodies: Boolean(args.body.captureNetworkBodies),
     ...(args.projectReferences?.length
       ? { projectReferences: args.projectReferences }
       : {}),
+    ...(event.sourceNodeAccess === undefined
+      ? {}
+      : { sourceNodeAccess: event.sourceNodeAccess }),
     ...(sourceAutonomyBudget === null ? {} : { sourceAutonomyBudget }),
     ...(args.requestReceivedAt === undefined
       ? {}
@@ -1363,22 +1380,6 @@ function existingSendThreadUpdatePlan(
     events: modelEvents,
   };
 }
-/** Reject a server-owned Official Workflow claim that cannot be authoritative. */
-function assertOfficialSourceClaim(
-  args: Pick<NormalSendArgs, "auth" | "requiredOfficialWorkflowIds">,
-  chatRunSource: ChatRunSourceAnnotation | null,
-): void {
-  if (args.requiredOfficialWorkflowIds?.length === 0) {
-    throw new Error("Official Workflow source claim cannot be empty");
-  }
-  if (
-    args.requiredOfficialWorkflowIds !== undefined &&
-    normalSendTriggerSource(args.auth) === "agent" &&
-    chatRunSource === null
-  ) {
-    throw new Error("Official agent queue source is missing its source Run");
-  }
-}
 /**
  * The stored prompt: an agent-sourced send carries its source Run annotation;
  * an MCP send carries its source part.
@@ -1419,10 +1420,10 @@ function normalSendEvent(params: {
   readonly id: string;
   readonly threadId: string;
   readonly userMessage: UserMessageDocument;
+  readonly sourceNodeAccess: boolean;
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
   readonly sourceAutonomyBudget: number | null;
-  readonly requiredOfficialWorkflowIds: readonly string[] | undefined;
 }): Extract<
   NewChatEvent,
   {
@@ -1439,11 +1440,6 @@ function normalSendEvent(params: {
     modelSelection: params.modelSelection,
     userMessage: params.userMessage,
     runId: null,
-    ...(params.requiredOfficialWorkflowIds === undefined
-      ? {}
-      : {
-          requiredOfficialWorkflowIds: params.requiredOfficialWorkflowIds,
-        }),
     ...(params.triggerSource === "web"
       ? {
           contextType: "web",
@@ -1452,19 +1448,13 @@ function normalSendEvent(params: {
       : {}),
     ...(params.triggerSource === "agent" && params.chatRunSource
       ? {
+          sourceNodeAccess: params.sourceNodeAccess,
           ...(params.sourceAutonomyBudget === null
             ? {}
             : { autonomyBudget: params.sourceAutonomyBudget }),
-          ...(params.requiredOfficialWorkflowIds === undefined
-            ? {
-                agentRunContext: {
-                  sourceRunId: params.chatRunSource.runId,
-                },
-              }
-            : {
-                contextType: "agent_run",
-                contextId: webChatContextId(),
-              }),
+          agentRunContext: {
+            sourceRunId: params.chatRunSource.runId,
+          },
         }
       : {}),
   };
@@ -1526,7 +1516,7 @@ const resolveNewThreadSendCollision$ = command(
     // A client that retries its first send without a client event id is
     // settled by the thread's first input.
     const [firstInput] = await db
-      .select({ id: chatEvents.id, createdAt: chatEvents.createdAt })
+      .select({ createdAt: chatEvents.createdAt })
       .from(chatEvents)
       .where(
         and(
@@ -1608,6 +1598,7 @@ const normalSendPublicationRowSchema = object({
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   queuedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   preparation: enqueuedChatPreparationSchema.nullable(),
+  environment: bootstrapEnvironmentRowSchema.nullable(),
   atomicGuard: literal(0),
 });
 interface NormalSendPublicationFailure {
@@ -2014,6 +2005,7 @@ function normalSendPublicationQuery(
   requestInput: EnqueuedChatInputFacts,
   claimId: string,
   project: ProjectFirstInputPublication | undefined,
+  enqueuedEnvironment?: SQL,
 ) {
   const { createdPlan: created, enqueuedPreparation } = prepared;
   const projectChecks = project?.failures.map(
@@ -2035,8 +2027,14 @@ function normalSendPublicationQuery(
       guards: projectChecks
         ? [...projectChecks, ...prepared.plan.guards]
         : prepared.plan.guards,
-      preparation: enqueuedPreparation
-        ? enqueuedChatPreparationSql(requestInput, claimId)
+      enqueuedClaim: enqueuedPreparation
+        ? {
+            gate: enqueuedChatClaimGateSql(requestInput, claimId),
+            preparation: enqueuedChatPreparationFactsSql(requestInput),
+            ...(enqueuedEnvironment
+              ? { environment: enqueuedEnvironment }
+              : {}),
+          }
         : undefined,
       newThread: created
         ? normalChatInputInsertSql(
@@ -2068,13 +2066,18 @@ const executeNormalSendPublication$ = command(
       readonly failures: readonly NormalSendPublicationFailure[];
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly folded: boolean;
     },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const remainingReads = args.admitPrefetch.claimForPublication();
+    const remainingReads = args.admitPrefetch.claimForPublication({
+      folded: args.folded,
+    });
     let onAcquire: (() => void) | undefined;
-    if (remainingReads === "preloaded") {
+    if (remainingReads === "folded") {
+      args.enqueueTiming?.setPublicationAdmitPrefetchStart("folded");
+    } else if (remainingReads === "preloaded") {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
     } else {
       let checked = false;
@@ -2120,6 +2123,65 @@ const executeNormalSendPublication$ = command(
   },
 );
 
+function publishedNormalSendLease(args: {
+  readonly row: {
+    readonly id: string;
+    readonly createdAt: Date;
+    readonly claimId: string | null;
+    readonly claimExpiresAt: Date | null;
+    readonly queuedAt: Date | null;
+    readonly preparation: zInfer<typeof enqueuedChatPreparationSchema> | null;
+    readonly environment: zInfer<typeof bootstrapEnvironmentRowSchema> | null;
+  };
+  readonly claimId: string;
+  readonly queueInput: NormalInputPlan["queueInput"];
+  readonly userId: string;
+  readonly orgId: string;
+  readonly requestInput: EnqueuedChatInputFacts;
+  readonly enqueuedPreparation: ReturnType<
+    typeof normalSendPreparedPublication
+  >["enqueuedPreparation"];
+  readonly catalogBootstrap: RunCatalogBootstrapCapture | undefined;
+}): PublishedChatThreadLease | undefined {
+  const { row, claimId, requestInput, enqueuedPreparation, catalogBootstrap } =
+    args;
+  if (row.claimId !== claimId) {
+    return undefined;
+  }
+  if (row.claimExpiresAt === null || row.queuedAt === null) {
+    throw new Error("Normal chat publication lease receipt is incomplete");
+  }
+  const preparation =
+    enqueuedPreparation && row.preparation && row.id === requestInput.id
+      ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
+          ...enqueuedPreparation,
+          createdAt: row.createdAt,
+        })
+      : undefined;
+  const environment =
+    preparation && catalogBootstrap && row.environment !== null
+      ? materializeBootstrapEnvironmentSnapshot({
+          orgId: args.orgId,
+          userId: args.userId,
+          row: row.environment,
+          catalogBootstrap,
+          query: undefined,
+          acquisitions: [],
+          returnedRowCount: 1,
+          foldedIntoPublication: true,
+        })
+      : undefined;
+  return {
+    ...args.queueInput,
+    userId: args.userId,
+    claimId: row.claimId,
+    claimExpiresAt: row.claimExpiresAt,
+    queuedAt: row.queuedAt,
+    ...(preparation ? { preparation } : {}),
+    ...(environment ? { environment } : {}),
+  };
+}
+
 const appendNormalSendInput$ = command(
   async (
     { get, set },
@@ -2129,10 +2191,12 @@ const appendNormalSendInput$ = command(
       readonly requestInput: EnqueuedChatInputFacts;
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly attachmentRecords?: IncomingAttachmentRecords;
     },
     signal: AbortSignal,
   ) => {
-    const { input, requestInput, context, admitPrefetch } = plan;
+    const { input, requestInput, context, admitPrefetch, attachmentRecords } =
+      plan;
     signal.throwIfAborted();
     const claimId = randomUUID();
     const prepared = normalSendPreparedPublication(
@@ -2148,11 +2212,30 @@ const appendNormalSendInput$ = command(
         projectFirstInputPublication(args, destination, input.thread.threadId),
       ));
     signal.throwIfAborted();
+    const foldEnvironment =
+      prepared.enqueuedPreparation !== null &&
+      !attachmentRecords?.environmentCaptured;
+    const catalogBootstrap: RunCatalogBootstrapCapture | undefined =
+      foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
+    const enqueuedEnvironment = catalogBootstrap
+      ? agentEnvironmentScalarSubquerySql({
+          member: {
+            userId: args.userId,
+            orgId: args.orgId,
+            chatThreadId: input.thread.threadId,
+          },
+          newThread: false,
+          includeExecutionPackages: true,
+          catalogBootstrap,
+          at: nowDate(),
+        })
+      : undefined;
     const { query, failures } = normalSendPublicationQuery(
       prepared,
       requestInput,
       claimId,
       project,
+      enqueuedEnvironment,
     );
     const rows = await set(
       executeNormalSendPublication$,
@@ -2162,6 +2245,7 @@ const appendNormalSendInput$ = command(
         failures,
         context,
         admitPrefetch,
+        folded: foldEnvironment,
       },
       signal,
     );
@@ -2177,29 +2261,16 @@ const appendNormalSendInput$ = command(
       throw new Error("Normal chat input publication is incomplete");
     }
     const enqueueCommit = { eventId: row.id, committedAt: now() };
-    let publishedLease: PublishedChatThreadLease | undefined;
-    if (row.claimId === claimId) {
-      if (row.claimExpiresAt === null || row.queuedAt === null) {
-        throw new Error("Normal chat publication lease receipt is incomplete");
-      }
-      const preparation =
-        prepared.enqueuedPreparation &&
-        row.preparation &&
-        row.id === requestInput.id
-          ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
-              ...prepared.enqueuedPreparation,
-              createdAt: row.createdAt,
-            })
-          : undefined;
-      publishedLease = {
-        ...input.queueInput,
-        userId: args.userId,
-        claimId: row.claimId,
-        claimExpiresAt: row.claimExpiresAt,
-        queuedAt: row.queuedAt,
-        ...(preparation ? { preparation } : {}),
-      };
-    }
+    const publishedLease = publishedNormalSendLease({
+      row: { ...row, id: row.id, createdAt: row.createdAt },
+      claimId,
+      queueInput: input.queueInput,
+      userId: args.userId,
+      orgId: args.orgId,
+      requestInput,
+      enqueuedPreparation: prepared.enqueuedPreparation,
+      catalogBootstrap,
+    });
     return {
       createdAt: row.createdAt,
       syncThroughSeqId: row.seqId,
@@ -2310,7 +2381,7 @@ const publishEnqueuedNormalSend$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadListChangedSafely({
+    await publishThreadListChanged({
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -2453,6 +2524,7 @@ function preparedNormalSendEvent(
   prepared: {
     readonly inputId: string;
     readonly modelBootstrap: ModelSelectionBootstrap;
+    readonly sourceNodeAccess: boolean;
     readonly sourceAutonomyBudget: number | null;
   },
 ) {
@@ -2465,10 +2537,10 @@ function preparedNormalSendEvent(
       format:
         modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
     }),
+    sourceNodeAccess: prepared.sourceNodeAccess,
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
     sourceAutonomyBudget,
-    requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,
   });
 }
 /**
@@ -2515,7 +2587,9 @@ function forgedMcpSource(body: NormalSendBody): boolean {
 
 interface NormalSendAdmitPrefetch {
   /** Zero means preload can still start using only cached reads. */
-  readonly claimForPublication: () => number | "preloaded";
+  readonly claimForPublication: (options?: {
+    readonly folded?: boolean;
+  }) => number | "preloaded" | "folded";
 }
 
 interface NormalSendBootstrap {
@@ -2526,16 +2600,14 @@ interface NormalSendBootstrap {
   readonly authorize: ReturnType<
     (typeof prepareNormalSendAuthorization$)["write"]
   >;
+  readonly attachmentRecords?: IncomingAttachmentRecords;
   readonly attachments?: NormalSendAttachmentPreparation;
 }
 
 const prepareNormalSendAuthorization$ = command(
   (
     _context,
-    args: Pick<
-      NormalSendArgs,
-      "auth" | "body" | "requiredOfficialWorkflowIds" | "enqueueTiming"
-    > & {
+    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
       readonly chatRunSource: NormalSendChatRunSourceRead;
@@ -2562,7 +2634,6 @@ const prepareNormalSendAuthorization$ = command(
       if ("response" in source) {
         return source.response;
       }
-      assertOfficialSourceClaim(args, source.source);
       const invalidTemplate = invalidGenerationTemplateSelection(
         args.body.userMessage,
       );
@@ -2583,6 +2654,7 @@ const prepareNormalSendAuthorization$ = command(
       }
       return {
         chatRunSource: source.source,
+        sourceNodeAccess: source.sourceNodeAccess,
         sourceAutonomyBudget: source.sourceAutonomyBudget,
       };
     });
@@ -2592,10 +2664,7 @@ const prepareNormalSendAuthorization$ = command(
 const startNormalSendAttachmentPreparation$ = command(
   (
     { set },
-    args: Pick<
-      NormalSendArgs,
-      "auth" | "body" | "requiredOfficialWorkflowIds" | "enqueueTiming"
-    > & {
+    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
       readonly chatRunSource: NormalSendChatRunSourceRead;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
@@ -2617,7 +2686,11 @@ const startNormalSendAttachmentPreparation$ = command(
     args.enqueueTiming?.observeContextDependency("authorization", authorize);
     waitUntil(authorize);
     if (!attachmentRecords) {
-      return { authorize, attachments: undefined };
+      return {
+        authorize,
+        attachmentRecords: undefined,
+        attachments: undefined,
+      };
     }
     waitUntil(attachmentRecords.rows);
     const stop = new AbortController();
@@ -2683,6 +2756,21 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
+    // Existing-thread sends fold environment reads into publication; skip
+    // speculative spare-idle prefetches so busy or rejected sends do not
+    // contend for pool clients or execute redundant reads.
+    if (existingThread !== undefined) {
+      return {
+        claimForPublication(options) {
+          if (options?.folded) {
+            return "folded";
+          }
+          const environmentPending =
+            !args.attachmentRecords?.environmentCaptured;
+          return Number(environmentPending) + Number(hasRequestTemplates);
+        },
+      };
+    }
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
@@ -2701,17 +2789,14 @@ const startSpareIdleAdmitPrefetches$ = command(
       return Number(environmentPending) + Number(templatePending);
     };
     let publicationStarted = false;
-    let preloaded =
-      existingThread === undefined && initialSpare >= remainingReads();
+    let preloaded = initialSpare >= remainingReads();
     if (preloaded) {
       set(preloadNormalSendContext$, context, signal);
     } else {
       waitUntil(
         settle(
           (async () => {
-            const snapshotReady = existingThread
-              ? Boolean(await existingThread)
-              : Boolean(await get(context.modelFacts$));
+            const snapshotReady = Boolean(await get(context.modelFacts$));
             signal.throwIfAborted();
             if (!snapshotReady || publicationStarted) {
               return;
@@ -2748,7 +2833,6 @@ const startNormalSendReads$ = command(
       readonly body: NormalSendBody;
       readonly requireVisibleThread?: boolean;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
-      readonly requiredOfficialWorkflowIds?: readonly string[];
       readonly concurrentEnqueueReads?: number;
     },
     signal: AbortSignal,
@@ -2886,6 +2970,7 @@ const prepareNormalSendContext$ = command(
       inputId,
       admitPrefetch,
       authorize,
+      attachmentRecords,
       attachments,
     } = bootstrap;
     const args = request;
@@ -2911,6 +2996,7 @@ const prepareNormalSendContext$ = command(
       existing,
       inputId,
       admitPrefetch,
+      attachmentRecords,
       attachments: attachments?.result,
     };
   },
@@ -2954,11 +3040,12 @@ const publishPreparedNormalSend$ = command(
       readonly input: NormalSendInput;
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
+      readonly attachmentRecords?: IncomingAttachmentRecords;
     },
     signal: AbortSignal,
   ) => {
     const { thread, event } = publication.input;
-    const { context, admitPrefetch } = publication;
+    const { context, admitPrefetch, attachmentRecords } = publication;
     const requestInput = normalSendInputFacts(
       args,
       thread.threadId,
@@ -2975,6 +3062,7 @@ const publishPreparedNormalSend$ = command(
         requestInput,
         context,
         admitPrefetch,
+        attachmentRecords,
       },
       signal,
     );
@@ -3052,7 +3140,11 @@ function preparedNormalSendPublication(
   thread: SendThread,
   prepared: Pick<
     AuthorizedNormalSendContext,
-    "context" | "admitPrefetch" | "chatRunSource" | "sourceAutonomyBudget"
+    | "context"
+    | "admitPrefetch"
+    | "attachmentRecords"
+    | "chatRunSource"
+    | "sourceAutonomyBudget"
   >,
   input: {
     readonly event: ReturnType<typeof preparedNormalSendEvent>;
@@ -3072,6 +3164,7 @@ function preparedNormalSendPublication(
       },
       context: prepared.context,
       admitPrefetch: prepared.admitPrefetch,
+      attachmentRecords: prepared.attachmentRecords,
     },
   };
 }
@@ -3282,49 +3375,16 @@ export const appendRecallChatEvent$ = command(
     signal: AbortSignal,
   ): Promise<AppendEventResult> => {
     const db = set(writeDb$);
-    const pendingTargetArgs = {
-      chatThreadId: params.threadId,
-      eventId: params.revokesEventId,
-    };
-    const pendingTarget = await (async () => {
-      const plan = pendingChatQueueEventReadPlan(pendingTargetArgs);
-      const [event] = await db
-        .select(plan.columns)
-        .from(chatEvents)
-        .where(plan.condition)
-        .limit(1);
-      return pendingChatQueueEventFromRow(event);
-    })();
-    signal.throwIfAborted();
-    const wasPending =
-      pendingTarget?.eventType === "input.prompt" ||
-      pendingTarget?.eventType === "input.automation";
-    const [existingRevoker] = await db
-      .select({
-        eventType: chatEvents.eventType,
-        content: canonicalChatEventContent(),
-        createdAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, params.threadId),
-          eq(chatEvents.revokesEventId, params.revokesEventId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (existingRevoker) {
-      return existingRecallEventResult(existingRevoker);
-    }
-    const [target] = await db
+    const rows = await db
       .select({
         id: chatEvents.id,
         chatThreadId: chatEvents.chatThreadId,
         createdAt: chatEvents.createdAt,
         eventType: chatEvents.eventType,
+        runId: chatEvents.runId,
         contextType: chatEvents.contextType,
         contextId: chatEvents.contextId,
+        content: canonicalChatEventContent(),
         modelSelection: canonicalChatInputModelSelection(),
         error: canonicalChatEventError(),
         revokesEventId: chatEvents.revokesEventId,
@@ -3332,41 +3392,44 @@ export const appendRecallChatEvent$ = command(
       .from(chatEvents)
       .where(
         and(
-          eq(chatEvents.id, params.revokesEventId),
           eq(chatEvents.chatThreadId, params.threadId),
-          chatEventTypeIn([
-            "input.prompt",
-            "input.automation",
-            "input.rejected",
-          ]),
+          or(
+            eq(chatEvents.id, params.revokesEventId),
+            eq(chatEvents.revokesEventId, params.revokesEventId),
+          ),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
+    const existingRevoker = rows.find((row) => {
+      return row.revokesEventId === params.revokesEventId;
+    });
+    if (existingRevoker) {
+      return existingRecallEventResult(existingRevoker);
+    }
+    const target = rows.find((row) => {
+      return row.id === params.revokesEventId;
+    });
+    if (!target) {
+      // Older queue-first recalls deleted the message row, so a repeated
+      // request can still find nothing during rollout.
+      return { ok: true, createdAt: nowDate() };
+    }
+    const isRecallableType =
+      target.eventType === "input.prompt" ||
+      target.eventType === "input.automation" ||
+      target.eventType === "input.rejected";
+    const wasPending =
+      (target.eventType === "input.prompt" ||
+        target.eventType === "input.automation") &&
+      target.runId === null;
     if (
-      !target ||
+      !isRecallableType ||
       (!wasPending && target.error !== INSUFFICIENT_CREDITS_MARKER) ||
       (target.revokesEventId !== null &&
         target.error !== INSUFFICIENT_CREDITS_MARKER)
     ) {
       if (wasPending) {
         throw new Error("Queued message is not recallable");
-      }
-      const [exists] = await db
-        .select({ id: chatEvents.id })
-        .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.id, params.revokesEventId),
-            eq(chatEvents.chatThreadId, params.threadId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!exists) {
-        // Older queue-first recalls deleted the message row, so a repeated
-        // request can still find nothing during rollout.
-        return { ok: true, createdAt: nowDate() };
       }
       return recallRejected;
     }

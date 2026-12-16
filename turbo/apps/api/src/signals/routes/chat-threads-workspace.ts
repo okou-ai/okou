@@ -32,7 +32,6 @@ const getWorkspaceInner$ = computed(async (get) => {
   const params = get(pathParamsOf(chatThreadWorkspaceContract.get));
   const [row] = await get(db$)
     .select({
-      threadId: chatThreads.id,
       workspace: chatThreads.workspace,
     })
     .from(chatThreads)

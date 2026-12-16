@@ -114,16 +114,20 @@ async def test_rejects_spoofed_host_before_firewall_auth(
     assert binding.kinds == frozenset(("connector_auth",))
 
 
+@pytest.mark.parametrize(
+    ("request_port", "expected_url_port"),
+    [(0, ":0"), (443, ""), (8443, ":8443")],
+)
 async def test_authority_validation_deny_response_logs_network_target(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, request_port, expected_url_port
 ):
     reg_path = _write_github_firewall_registry(tmp_path)
-    raw_url = "https://attacker.example.com:8443/repos?code=secret#frag"
+    raw_url = f"https://attacker.example.com{expected_url_port}/repos?code=secret#frag"
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
         host="203.0.113.10",
-        port=8443,
+        port=request_port,
         sni="attacker.example.com",
         path="/repos?code=secret#frag",
         request_headers=headers(("Host", "api.github.com")),
@@ -139,7 +143,10 @@ async def test_authority_validation_deny_response_logs_network_target(
     assert flow.response.status_code == 403
     auth_fetch.assert_not_called()
     assert flow.metadata[metadata_keys.ORIGINAL_URL] == raw_url
-    assert flow.metadata[metadata_keys.NETWORK_LOG_TARGET]["url"] == raw_url
+    target = flow.metadata[metadata_keys.NETWORK_LOG_TARGET]
+    assert target["url"] == raw_url
+    assert type(target["port"]) is int
+    assert target["port"] == request_port
 
     with mitm_ctx():
         mitm_addon.response(flow)
@@ -147,8 +154,10 @@ async def test_authority_validation_deny_response_logs_network_target(
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["type"] == "http"
     assert entry["action"] == "DENY"
+    assert entry["firewall_error"] == "authority_mismatch"
     assert entry["host"] == "attacker.example.com"
-    assert entry["port"] == 8443
+    assert type(entry["port"]) is int
+    assert entry["port"] == request_port
     assert entry["url"] == raw_url
     assert entry["status"] == 403
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata

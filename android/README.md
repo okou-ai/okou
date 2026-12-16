@@ -146,11 +146,17 @@ are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
 or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
-integration. The private chat cache also stores the last confirmed unread map
-for each workspace and account, with its authorization scope. After authorized
-startup, the unread dots, filter, and collapsed Project counts can use that
-snapshot for up to two minutes from confirmation. A successful indicators read
-replaces it. Running indicators and run controls still use live responses.
+integration.
+
+At startup, the app restores the last confirmed unread snapshot from the
+private chat cache only if the account, workspace and authorization scope
+match. Even offline, it immediately uses a snapshot of any age for unread
+dots, the Unread filter and counts on collapsed Projects. A confirmed empty
+snapshot is valid. Without a snapshot, the Unread filter waits for a result
+before showing an empty state. A successful indicators read replaces the snapshot.
+Running indicators and run controls still require live responses. See the
+[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
 journal described above.
@@ -276,12 +282,24 @@ The reader streams gzip NDJSON snapshots and follows canonical paired-cursor raw
 rows, including valid zero cold start, missing snapshot fallback, gap-tolerant
 sequences, an extra cold confirmation page and expired-cursor rebuild. Malformed
 or truncated data never publishes a partial checkpoint. Projection preserves
-revocation/rejection and queued/running/stopped/failure facts. CommonMark
-renders selectable native text and code with horizontally scrolling tables.
-References and unsupported structured parts
-remain explicit with their original JSON. HTML remains literal text, and reading
-does not automatically download attachments or open links. Interactive viewers
-remain later work.
+revocation/rejection and queued/running/stopped/failure facts.
+
+The history projection retains the internal JSON for references and unsupported
+parts. The transcript shows each reference's title or a fallback label and a
+notice for unsupported content. JSON sent as message text or included in a
+reply stays visible.
+
+The CommonMark reader renders replies as selectable native text and code with
+horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
+`<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
+tags stay literal. See [Markdown formatting](design/features/conversation.md#markdown-formatting).
+
+Thumbnails can load while reading. Links and viewers open on user action.
+Tap an attachment to open it and page through that message's attachments.
+Tap a rendered [Mermaid diagram](design/features/conversation.md#code-and-diagrams)
+to pan and zoom in a single-image viewer. The viewer shows the preview while
+it renders a larger image and keeps the preview if rendering fails. Back
+returns to the conversation from either viewer.
 
 An authorized, resumed conversation marks read after the latest confirmed content
 is visible at the reading edge and has a confirmed terminal boundary. The
@@ -353,6 +371,14 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
+To strip native libraries locally as CI does, install the optional NDK version
+pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
+libraries as supplied by their dependencies.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+```
+
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows
 users can install the same platform/build-tools through Android Studio and use
@@ -368,8 +394,10 @@ bash android/scripts/check.sh
 
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
-assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+assembly. Kotlin compiler warnings fail the build in every Android subproject,
+including local and instrumented test compilations. Android Lint treats warnings
+as errors and reports newer dependency and Gradle toolchain versions as
+informational hints. `gradle.properties` sets two Gradle
 workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
 small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
 reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
@@ -431,7 +459,9 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`RealtimeApiTest` verifies the installed token POST and actual SDK token bridge;
+`RealtimeApiTest` verifies that the SDK token bridge fetches a fresh JWT on
+initial connection and renewal. Each `GET /api/realtime/token` request carries
+a bearer token and Android client headers and has no body.
 `AblyRealtimeConnectionTest` starts/closes the real Android SDK with held or
 failed authentication. `RealtimeCatchUpTest` keeps canonical history held while
 list changes and status failures remain independent. `NativeRealtimeTest` covers
@@ -489,15 +519,19 @@ bash android/scripts/gradle.sh :checks:test
 The check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
-`TimeUnit.SECONDS.sleep` (including other units). It also flags Compose idle
-waits in the same block after moving the rule's Activity to `STARTED`,
-`CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
+`TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
+calls. It flags `runOnIdle`, `waitForIdle` and `awaitIdle` in the same block
+before a direct `setContent` on that rule or after moving its Activity to
+`STARTED`, `CREATED` or `DESTROYED`. During a known pause the check also covers
+the immediate condition of that rule's `waitUntil`.
+
+It recognizes `rule.activityRule.scenario` and local
 `val` aliases, using the last state in a chain of `moveToState` calls. A move
 to a dynamic state clears the known pause. Local functions and lambdas stored
 in local properties track lifecycle moves separately. A local declaration or
 explicit parameter can shadow a rule or scenario without changing the outer
 binding. The check visits calls in string templates and ignores literal text.
-It does not resolve types or follow control flow across blocks and helpers.
+It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
 ### Saved-state policy
@@ -612,6 +646,32 @@ the emulator and API 35 Google APIs image in a temporary SDK while Gradle
 assembles the Release APK. The build and signing tools keep their original SDK.
 Both operations must succeed before the signed APK checks and emulator startup.
 
+The CI device setup can restore a clean Pixel 2 [Quick Boot snapshot](https://developer.android.com/studio/run/emulator-snapshots)
+during assembly. A separate job on a successful main Release smoke run creates
+the snapshot when missing, unusable or seven days old. This job never installs
+Okou. It saves only the stopped AVD, excluding host ADB keys and signing files.
+It publishes to the development bucket under
+`android-gradle-dependencies/avd-v1/<sha256>.tar.zst` (14-day expiry), then
+saves the receipt in Actions cache. This is separate from the Gradle archives.
+The Android gate does not wait for snapshot maintenance.
+
+Only eligible jobs get a short-lived URL for the exact archive. Fork and
+Dependabot PRs cold boot. Restore checks the script key, SDK revisions, image,
+device profile, paths, age and SHA-256. Each job uses a disposable copy with
+snapshot saving disabled. The harness checks that the boot ID survived resume,
+the package service is ready and Okou is absent. A miss starts one fresh
+AVD. A failed restore or resume releases the unusable device's disk space
+before starting a fresh one. Network isolation, installation and launch
+failures still fail smoke. Local runs always use a fresh AVD.
+
+Compare the `Release AVD` transfer and restore time with the assembly finish,
+then check the reported boot time, all three outcomes and the Android gate.
+Revert the CI snapshot integration to restore cold-only operation. No object
+cleanup is needed for rollback.
+
+Only the CI smoke step skips the automatic R8 Configuration Analyzer report.
+Local and publishing builds keep the AGP default.
+
 The smoke test installs the R8-optimized APK signed with a disposable key. The
 shared publishing builder supplies the unsigned APK and R8 mapping. After
 verifying the signed payload and mapping, the harness uses the SDK's
@@ -716,7 +776,7 @@ Android CI, screenshots and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
-`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
@@ -761,6 +821,62 @@ back, revert the cache change without modifying the shared R2 settings.
 Run `python3 android/scripts/gradle-cache.test.py`
 from the repository root with GNU tar and zstd for offline transfer tests.
 
+### Gradle Build Cache
+
+Only Android validation opts into cross-run task reuse with
+`OKOU_ANDROID_CI_BUILD_CACHE`. Gradle matches its own cache keys. Kotlin and
+Java compilation, KSP and cacheable Gradle work such as artifact transforms
+can be reused. Other tasks, including tests, lint and APK packaging, cannot
+load or store task results in this mode. Local, screenshot and signing builds
+keep their existing behavior.
+
+Each job uses one snapshot of the task outputs from its own Gradle invocation.
+On main pushes the following jobs start with empty task stores and upload
+after their checks. The remaining test shards read the previous snapshots.
+
+| Snapshot       | Main push writer          | Readers                      |
+| -------------- | ------------------------- | ---------------------------- |
+| `debug`        | `build`                   | `build`                      |
+| `unit-test`    | `build-test` shard 0      | All `build-test` shards      |
+| `android-test` | `instrumentation` shard 0 | All `instrumentation` shards |
+| `release`      | `release-smoke`           | `release-smoke`              |
+
+Writers upload the hash-named files from `caches/build-cache-1` to the
+development bucket under
+`android-gradle-dependencies/build-v1/<snapshot>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
+The same 14-day lifecycle applies. Only after all jobs and native coverage
+pass does `ci-gate-android` save all four SHA-256 values together in Actions
+cache. A failed upload or gate leaves the previous set in place.
+
+On subsequent PRs with matching inputs, look for `FROM-CACHE` on
+`:app:compileDebugUnitTestKotlin` in JVM jobs and
+`:app:compileDebugAndroidTestKotlin` in device jobs. Each shard still runs
+its tests. Check the test reports alongside the cache hits.
+
+The trusted dependency helper checks the independent digest before staging
+files. Each snapshot is limited to 256 MiB compressed and 512 MiB expanded.
+An absent, expired, invalid or unavailable snapshot leaves Gradle to build
+normally. Dependency and task cache misses are independent.
+
+After rollout, compare `Android Build Cache` bytes and times, compilation
+tasks marked `FROM-CACHE`, test counts, total runner minutes and gate P50/P90
+on similar changes. Include the cost of compiling common modules on both
+cold test shards and uploading their snapshots. Revert this integration if
+the overhead outweighs reuse. No bucket or credential changes are needed.
+
+To check reuse across version bumps, run the following twice from `android/`
+in a clean checkout with complete Git history. Change only `version.txt` to
+another valid version between runs and keep the same Gradle cache.
+
+```bash
+./gradlew :app:clean :app:compileDebugKotlin :app:compileReleaseKotlin \
+  :app:processDebugMainManifest :app:processReleaseMainManifest --build-cache --console=plain
+```
+
+Both app Kotlin compile tasks should report `FROM-CACHE` on the second run.
+Check the new `android:versionName` in both merged manifests under
+`app/build/intermediates/merged_manifest/`, then restore `version.txt`.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through
@@ -771,7 +887,10 @@ from its source (`git rev-list --count HEAD`), generated by
 the APK require complete Git history (`git fetch --unshallow` for a shallow clone).
 The APK also includes the build commit SHA as an asset for Developer options.
 Generated `BuildConfig` contains variant configuration independent of the Git
-revision. Configuration and dependency-only queries do not resolve the Git build
+revision and release version. The application reads the installed version name
+and full version code together from `PackageManager` on first use. Workspace
+and push requests, updates and Sentry share this snapshot.
+Configuration and dependency-only queries do not resolve the Git build
 metadata. CI checks dependency discovery on a shallow checkout when Gradle,
 version inputs, or the selecting workflow and scripts change, and on manual runs.
 Release sources advance along `main` without
@@ -1013,12 +1132,25 @@ behavior; no server compare-and-swap or revision protocol is added.
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
 Compatible legacy text is adopted silently when its own editor and server draft
-are empty. Failed server reads leave the draft untouched. Rich documents,
-attachments or unknown content pause automatic synchronization rather than
-publishing a plain-text subset; the full server draft remains available on Web
+are empty. Failed server reads leave the draft untouched.
+
+The ordinary composer syncs text, uploaded files, inline Project mentions and
+inline Chat mentions without an attached run. Before saving the complete draft
+to the server, Android checks that every attachment has an upload reference
+and that the local journal has persisted the current draft.
+See [Draft persistence](design/features/composer.md#draft-persistence).
+
+Android applies an editable server draft only if the local draft has no
+unsynced edits and has not changed since the read began. If the server draft
+contains forwarded runs, annotations or other parts the ordinary composer
+cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
-failures. PATCH retries apply only to confirmed connection failures and the same
-still-current durable draft.
+failures. The composer retries a draft PATCH up to twice after a network
+failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
+saved to disk is still current. A valid `Retry-After` overrides the default
+three-second delay before each retry. A new edit stops further retries of
+the old version without canceling a PATCH already in flight.
 Foreground/manual opening refreshes a clean editor; automatic live draft events
 remain later work. Sending and clearing a saved draft are separate operations;
 uncertain submissions retain their original identities in memory.
@@ -1281,7 +1413,7 @@ rejects manual `retrofit2.http` declarations/imports and raw API path literals
 elsewhere, including aliased/qualified declarations. First-party calls use this
 service; direct arbitrary HTTP in features is outside the transport contract.
 
-`ApiClient` binds an HTTPS origin, installed `BuildConfig.VERSION_NAME`, session
+`ApiClient` binds an HTTPS origin, the installed version name, session
 identity and a suspending `WorkspaceTokenProvider` resolved for each request.
 The provider may reuse an unexpired token and refresh it when needed. Its ordinary methods
 cover workspace/member preferences, native chat-list/history reads, visible read
@@ -1320,12 +1452,17 @@ the absent envelope metadata remains unknown.
 the control budget, stalled successful bodies, bounded progressing error bodies,
 and cancellation during streaming.
 
-HTTP 426 retains a read-only `updateRequired` state and blocks further calls
-from that client; a malformed envelope keeps the minimum version unknown.
-The authenticated root observes this state and presents its native blocking
-update destination. No self-clear/retry is provided for an installed
-version that needs an update. The backend Android floor starts unset; see
-[Android compatibility](../docs/deployment-compatibility.md#android-contract-gate).
+For requests with `X-Client-Type: Android`, the API returns HTTP 426 when a
+parseable `X-Client-Version` falls below the `minimumSupportedVersion` set in
+[`android-client-compatibility.json`](../turbo/apps/api/src/lib/android-client-compatibility.json).
+The public `GET /api/android/updates` endpoint bypasses this check so older
+clients can still discover updates. See the
+[Android Contract Gate](../docs/deployment-compatibility.md#android-contract-gate).
+
+After a 426, `ApiClient` retains a read-only `updateRequired` state and blocks
+further calls even if the response body is malformed and the minimum version
+is unknown. The authenticated root observes this state and shows the blocking
+update screen. That client instance cannot clear the state or retry the request.
 
 R2 is the release-information authority for the compatibility gate. CI reads
 `release.version` through the same public `/api/android/updates` endpoint used

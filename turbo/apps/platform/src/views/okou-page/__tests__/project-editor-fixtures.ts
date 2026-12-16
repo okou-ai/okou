@@ -35,7 +35,7 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
-    projectPicker?: boolean;
+    computers?: boolean;
     chat?: { threadId: string; chatEvents: MockChatEventInput[] };
     threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
@@ -96,9 +96,6 @@ export async function projectEditor(
       }),
       hasMore: false,
     });
-  });
-  context.mocks.api(projectsContract.threads, ({ respond }) => {
-    return respond(200, { threads: [], nextAfter: null });
   });
   context.mocks.api(projectsContract.create, async ({ body, respond }) => {
     creating.resolve(body.id);
@@ -173,8 +170,8 @@ export async function projectEditor(
   await setupPage({
     context,
     ...pageOptions,
-    ...(options.projectPicker
-      ? { featureSwitches: { [FeatureSwitchKey.ComposerProjectPicker]: true } }
+    ...(options.computers
+      ? { featureSwitches: { [FeatureSwitchKey.Computers]: true } }
       : {}),
     path:
       options.path === "chat" ? "/chats/" + ordinary.id : (options.path ?? "/"),

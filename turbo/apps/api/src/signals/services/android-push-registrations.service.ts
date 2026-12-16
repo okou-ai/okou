@@ -41,9 +41,8 @@ export const updateAndroidPushRegistration$ = command(
             eq(androidPushRegistrations.applicationId, binding.applicationId),
           ],
         }),
-      })
-      .returning({ id: androidPushRegistrations.installationId });
+      });
     signal.throwIfAborted();
-    return registrations.length > 0;
+    return (registrations.rowCount ?? 0) > 0;
   },
 );

@@ -82,7 +82,10 @@ export function isClerkOAuthAccessToken(token: string): boolean {
 /** Use the signed OAuth claims because the provider's reduced token wrapper omits the organization. */
 export async function verifyClerkOAuthAccessToken(
   token: string,
-  config: { readonly resource: string },
+  config: {
+    readonly resource: string;
+    readonly requireResourceBinding?: boolean;
+  },
 ): Promise<ClerkOAuthIdentity | undefined> {
   const verified = await settle(
     verifyToken(token, {
@@ -100,6 +103,23 @@ export async function verifyClerkOAuthAccessToken(
     }
     // Key-service and configuration failures do not mean invalid credentials.
     throw new ClerkOAuthVerificationUnavailableError();
+  }
+  // Clerk accepts omitted audiences for legacy clients. A delegated identity
+  // check must only accept grants addressed exclusively to its own resource.
+  if (config.requireResourceBinding) {
+    const issuer = env("MCP_OAUTH_ISSUER");
+    if (!issuer) {
+      throw new ClerkOAuthVerificationUnavailableError();
+    }
+    const { aud, iss } = verified.value;
+    const audiences = Array.isArray(aud) ? aud : [aud];
+    if (
+      iss !== issuer ||
+      audiences.length !== 1 ||
+      audiences[0] !== config.resource
+    ) {
+      return undefined;
+    }
   }
   const parsed = oauthClaimsSchema.safeParse(verified.value);
   if (!parsed.success) {
@@ -444,23 +464,85 @@ const invitationAuthoritySchema = object({
   expires_at: number().int().nonnegative().max(8_640_000_000_000_000),
 });
 
+async function withClerkAuthorityDeadline<T>(
+  read: (readSignal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  // Claims and stop have a five-second client budget. Leave room for DB and transport.
+  const deadline = AbortSignal.timeout(3000);
+  const readSignal = AbortSignal.any([signal, deadline]);
+  const result = await settleIncludingAbort(() => {
+    return read(readSignal);
+  });
+  // Caller cancellation remains cancellation; only our owned deadline becomes 503.
+  signal.throwIfAborted();
+  if (deadline.aborted) {
+    throw new ClerkReadUnavailableError(
+      null,
+      deadline.reason,
+      "deadline_exceeded",
+    );
+  }
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
+}
+
+async function hasClerkComputerUseMembership(
+  identity: { readonly userId: string; readonly orgId: string },
+  context: ClerkReadContext,
+  readSignal: AbortSignal,
+): Promise<boolean> {
+  const query = new URLSearchParams({ user_id: identity.userId, limit: "1" });
+  const membershipsBody = await retryClerkRead(
+    () => {
+      return readClerkAuthorityResource(
+        `organizations/${encodeURIComponent(identity.orgId)}/memberships?${query}`,
+        readSignal,
+      );
+    },
+    context,
+    readSignal,
+  );
+  if (membershipsBody === undefined) {
+    return false;
+  }
+  return computerUseMembershipsSchema
+    .parse(membershipsBody)
+    .data.some((member) => {
+      return member.public_user_data?.user_id === identity.userId;
+    });
+}
+
 /** Exact point read; provider-owned expiry is never inferred from local creation time. */
 export async function readClerkInvitationAuthority(
   orgId: string,
   invitationId: string,
   signal: AbortSignal,
 ) {
-  const deadline = AbortSignal.timeout(3000);
-  const readSignal = AbortSignal.any([signal, deadline]);
-  const result = await settleIncludingAbort(async () => {
-    const body = await readClerkAuthorityResource(
-      `organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}`,
+  return await withClerkAuthorityDeadline(async (readSignal) => {
+    const fetched = await settle(
+      readClerkAuthorityResource(
+        `organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}`,
+        readSignal,
+      ),
       readSignal,
     );
-    if (body === undefined) {
+    if (!fetched.ok) {
+      const retry = clerkReadRetry(fetched.error);
+      if (retry) {
+        throw new ClerkReadUnavailableError(
+          retry.providerStatus,
+          fetched.error,
+        );
+      }
+      throw fetched.error;
+    }
+    if (fetched.value === undefined) {
       return undefined;
     }
-    const invitation = invitationAuthoritySchema.parse(body);
+    const invitation = invitationAuthoritySchema.parse(fetched.value);
     if (
       invitation.id !== invitationId ||
       invitation.organization_id !== orgId
@@ -471,23 +553,7 @@ export async function readClerkInvitationAuthority(
       status: invitation.status,
       expiresAt: new Date(invitation.expires_at).toISOString(),
     };
-  });
-  signal.throwIfAborted();
-  if (deadline.aborted) {
-    throw new ClerkReadUnavailableError(
-      null,
-      deadline.reason,
-      "deadline_exceeded",
-    );
-  }
-  if (!result.ok) {
-    const retry = clerkReadRetry(result.error);
-    if (retry) {
-      throw new ClerkReadUnavailableError(retry.providerStatus, result.error);
-    }
-    throw result.error;
-  }
-  return result.value;
+  }, signal);
 }
 
 /** The SDK cannot cancel reads; these authority reads share a real HTTP deadline. */
@@ -498,42 +564,13 @@ export async function verifyClerkComputerUseMembership(
   },
   signal: AbortSignal,
 ): Promise<boolean> {
-  const deadline = AbortSignal.timeout(3000);
-  const readSignal = AbortSignal.any([signal, deadline]);
-  const context = createClerkReadContext();
-  const result = await settleIncludingAbort(async () => {
-    const query = new URLSearchParams({ user_id: identity.userId, limit: "1" });
-    const membershipsBody = await retryClerkRead(
-      () => {
-        return readClerkAuthorityResource(
-          `organizations/${encodeURIComponent(identity.orgId)}/memberships?${query}`,
-          readSignal,
-        );
-      },
-      context,
+  return await withClerkAuthorityDeadline((readSignal) => {
+    return hasClerkComputerUseMembership(
+      identity,
+      createClerkReadContext(),
       readSignal,
     );
-    if (membershipsBody === undefined) {
-      return false;
-    }
-    return computerUseMembershipsSchema
-      .parse(membershipsBody)
-      .data.some((member) => {
-        return member.public_user_data?.user_id === identity.userId;
-      });
-  });
-  signal.throwIfAborted();
-  if (deadline.aborted) {
-    throw new ClerkReadUnavailableError(
-      null,
-      deadline.reason,
-      "deadline_exceeded",
-    );
-  }
-  if (!result.ok) {
-    throw result.error;
-  }
-  return result.value;
+  }, signal);
 }
 
 /** The SDK cannot cancel reads; these two authority reads share a real HTTP deadline. */
@@ -545,11 +582,8 @@ export async function verifyClerkComputerUseSession(
   },
   signal: AbortSignal,
 ): Promise<boolean> {
-  // Claims and stop have a five-second client budget. Leave room for DB and transport.
-  const deadline = AbortSignal.timeout(3000);
-  const readSignal = AbortSignal.any([signal, deadline]);
-  const context = createClerkReadContext();
-  const result = await settleIncludingAbort(async () => {
+  return await withClerkAuthorityDeadline(async (readSignal) => {
+    const context = createClerkReadContext();
     const sessionBody = await retryClerkRead(
       () => {
         return readClerkAuthorityResource(
@@ -571,39 +605,8 @@ export async function verifyClerkComputerUseSession(
     ) {
       return false;
     }
-    const query = new URLSearchParams({ user_id: identity.userId, limit: "1" });
-    const membershipsBody = await retryClerkRead(
-      () => {
-        return readClerkAuthorityResource(
-          `organizations/${encodeURIComponent(identity.orgId)}/memberships?${query}`,
-          readSignal,
-        );
-      },
-      context,
-      readSignal,
-    );
-    if (membershipsBody === undefined) {
-      return false;
-    }
-    return computerUseMembershipsSchema
-      .parse(membershipsBody)
-      .data.some((member) => {
-        return member.public_user_data?.user_id === identity.userId;
-      });
-  });
-  // Caller cancellation remains cancellation; only our owned deadline becomes 503.
-  signal.throwIfAborted();
-  if (deadline.aborted) {
-    throw new ClerkReadUnavailableError(
-      null,
-      deadline.reason,
-      "deadline_exceeded",
-    );
-  }
-  if (!result.ok) {
-    throw result.error;
-  }
-  return result.value;
+    return await hasClerkComputerUseMembership(identity, context, readSignal);
+  }, signal);
 }
 
 export interface ClerkReadContext {
@@ -875,130 +878,82 @@ const clerkSdk = singleton(() => {
   });
 });
 
-function clerkRead<T>(
-  read: () => Promise<T>,
-  context: ClerkReadContext | undefined,
-  signal: AbortSignal | undefined,
-): Promise<T> {
-  return retryClerkRead(
-    read,
-    context ?? createClerkReadContext(),
-    signal ?? new AbortController().signal,
-  );
+function bindClerkRead<P, R>(fn: (params: P) => Promise<R>) {
+  return (
+    params: P,
+    context?: ClerkReadContext,
+    signal?: AbortSignal,
+  ): Promise<R> => {
+    return retryClerkRead(
+      () => {
+        return fn(params);
+      },
+      context ?? createClerkReadContext(),
+      signal ?? new AbortController().signal,
+    );
+  };
 }
 
 const clerkClient = singleton((): ClerkClient => {
   const sdk = clerkSdk();
   return {
     sessions: {
-      getSession: (sessionId, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.sessions.getSession(sessionId);
-          },
-          context,
-          signal,
-        );
-      },
+      getSession: bindClerkRead(sdk.sessions.getSession.bind(sdk.sessions)),
     },
     users: {
-      createUser: (params) => {
-        return sdk.users.createUser(params);
-      },
-      getUser: (userId, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.users.getUser(userId);
-          },
-          context,
-          signal,
-        );
-      },
+      createUser: sdk.users.createUser.bind(sdk.users),
+      getUser: bindClerkRead(sdk.users.getUser.bind(sdk.users)),
       getUserList: (params, context, signal) => {
-        return clerkRead(
+        return retryClerkRead(
           () => {
             return sdk.users.getUserList(params);
           },
-          context,
-          signal,
+          context ?? createClerkReadContext(),
+          signal ?? new AbortController().signal,
         );
       },
-      getOrganizationMembershipList: (params, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.users.getOrganizationMembershipList(params);
-          },
-          context,
-          signal,
-        );
-      },
-      updateUserMetadata: (userId, params) => {
-        return sdk.users.updateUserMetadata(userId, params);
-      },
+      getOrganizationMembershipList: bindClerkRead(
+        sdk.users.getOrganizationMembershipList.bind(sdk.users),
+      ),
+      updateUserMetadata: sdk.users.updateUserMetadata.bind(sdk.users),
     },
     organizations: {
-      createOrganization: (params) => {
-        return sdk.organizations.createOrganization(params);
-      },
-      getOrganization: (params, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.organizations.getOrganization(params);
-          },
-          context,
-          signal,
-        );
-      },
-      getOrganizationMembershipList: (params, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.organizations.getOrganizationMembershipList(params);
-          },
-          context,
-          signal,
-        );
-      },
-      getOrganizationInvitationList: (params, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.organizations.getOrganizationInvitationList(params);
-          },
-          context,
-          signal,
-        );
-      },
-      createOrganizationInvitation: (params) => {
-        return sdk.organizations.createOrganizationInvitation(params);
-      },
-      revokeOrganizationInvitation: (params) => {
-        return sdk.organizations.revokeOrganizationInvitation(params);
-      },
-      updateOrganizationMembership: (params) => {
-        return sdk.organizations.updateOrganizationMembership(params);
-      },
-      deleteOrganizationMembership: (params) => {
-        return sdk.organizations.deleteOrganizationMembership(params);
-      },
-      updateOrganization: (organizationId, params) => {
-        return sdk.organizations.updateOrganization(organizationId, params);
-      },
-      updateOrganizationLogo: (organizationId, params) => {
-        return sdk.organizations.updateOrganizationLogo(organizationId, params);
-      },
-      deleteOrganization: (organizationId) => {
-        return sdk.organizations.deleteOrganization(organizationId);
-      },
+      createOrganization: sdk.organizations.createOrganization.bind(
+        sdk.organizations,
+      ),
+      getOrganization: bindClerkRead(
+        sdk.organizations.getOrganization.bind(sdk.organizations),
+      ),
+      getOrganizationMembershipList: bindClerkRead(
+        sdk.organizations.getOrganizationMembershipList.bind(sdk.organizations),
+      ),
+      getOrganizationInvitationList: bindClerkRead(
+        sdk.organizations.getOrganizationInvitationList.bind(sdk.organizations),
+      ),
+      createOrganizationInvitation:
+        sdk.organizations.createOrganizationInvitation.bind(sdk.organizations),
+      revokeOrganizationInvitation:
+        sdk.organizations.revokeOrganizationInvitation.bind(sdk.organizations),
+      updateOrganizationMembership:
+        sdk.organizations.updateOrganizationMembership.bind(sdk.organizations),
+      deleteOrganizationMembership:
+        sdk.organizations.deleteOrganizationMembership.bind(sdk.organizations),
+      updateOrganization: sdk.organizations.updateOrganization.bind(
+        sdk.organizations,
+      ),
+      updateOrganizationLogo: sdk.organizations.updateOrganizationLogo.bind(
+        sdk.organizations,
+      ),
+      deleteOrganization: sdk.organizations.deleteOrganization.bind(
+        sdk.organizations,
+      ),
     },
     blocklistIdentifiers: {
-      getBlocklistIdentifierList: (params, context, signal) => {
-        return clerkRead(
-          () => {
-            return sdk.blocklistIdentifiers.getBlocklistIdentifierList(params);
-          },
-          context,
-          signal,
-        );
-      },
+      getBlocklistIdentifierList: bindClerkRead(
+        sdk.blocklistIdentifiers.getBlocklistIdentifierList.bind(
+          sdk.blocklistIdentifiers,
+        ),
+      ),
     },
   };
 });

@@ -162,41 +162,13 @@ const loadSnapshotHeads$ = command(
 );
 
 /**
- * The newest visible event at or below a committed sequence position. A
- * sequence position is allocated in the same statement as its event, so every
- * event up to it is committed; an id conflict can still leave a gap at the tip.
- */
-const latestEventAtOrBelow$ = command(
-  async (
-    { get },
-    scope: ScopeKey,
-    seqId: number,
-  ): Promise<{ readonly id: string; readonly seqId: number } | undefined> => {
-    const db = get(db$);
-    const [event] = await db
-      .select({ id: chatThreadEvents.id, seqId: chatThreadEvents.seqId })
-      .from(chatThreadEvents)
-      .where(
-        and(
-          eq(chatThreadEvents.userId, scope.userId),
-          eq(chatThreadEvents.orgId, scope.orgId),
-          lte(chatThreadEvents.seqId, seqId),
-        ),
-      )
-      .orderBy(desc(chatThreadEvents.seqId))
-      .limit(1);
-    return event;
-  },
-);
-
-/**
  * A scope needs a new snapshot when it has a visible event past its position
  * or still has the retired inline payload. A sequence that only advanced over
  * an id-conflict gap needs nothing.
  */
 const toCandidate$ = command(
   async (
-    { set },
+    { get },
     scope: ScopeKey,
     lastSeqId: number,
     previous: SnapshotHead | undefined,
@@ -206,7 +178,18 @@ const toCandidate$ = command(
     if (hasObject && lastSeqId <= covered) {
       return null;
     }
-    const latest = await set(latestEventAtOrBelow$, scope, lastSeqId);
+    const [latest] = await get(db$)
+      .select({ id: chatThreadEvents.id, seqId: chatThreadEvents.seqId })
+      .from(chatThreadEvents)
+      .where(
+        and(
+          eq(chatThreadEvents.userId, scope.userId),
+          eq(chatThreadEvents.orgId, scope.orgId),
+          lte(chatThreadEvents.seqId, lastSeqId),
+        ),
+      )
+      .orderBy(desc(chatThreadEvents.seqId))
+      .limit(1);
     if (hasObject && (latest === undefined || latest.seqId <= covered)) {
       return null;
     }
@@ -319,9 +302,8 @@ const publishChatThreadSnapshot$ = command(
           createdAt: updatedAt,
           updatedAt,
         })
-        .onConflictDoNothing()
-        .returning({ userId: chatThreadSnapshots.userId });
-      return inserted.length > 0;
+        .onConflictDoNothing();
+      return (inserted.rowCount ?? 0) > 0;
     }
     const previous = candidate.previous;
     const updated = await db
@@ -341,9 +323,8 @@ const publishChatThreadSnapshot$ = command(
           sql`${chatThreadSnapshots.objectKey} IS NOT DISTINCT FROM ${previous.objectKey}`,
           sql`${chatThreadSnapshots.latestEventSeqId} IS NOT DISTINCT FROM ${previous.latestEventSeqId}`,
         ),
-      )
-      .returning({ userId: chatThreadSnapshots.userId });
-    return updated.length > 0;
+      );
+    return (updated.rowCount ?? 0) > 0;
   },
 );
 
@@ -552,7 +533,7 @@ const collectChatThreadSnapshotGarbage$ = command(
         }
         // Publish only a fully handled page. The cycle id fences a stale
         // invocation even if a newer scan has already wrapped to the same key.
-        const [advanced] = await db
+        const advanced = await db
           .update(chatThreadSnapshotGcState)
           .set({
             cursorObjectKey: nextCursor,
@@ -570,10 +551,9 @@ const collectChatThreadSnapshotGarbage$ = command(
                     state.cursorObjectKey,
                   ),
             ),
-          )
-          .returning({ bucket: chatThreadSnapshotGcState.bucket });
+          );
         workSignal.throwIfAborted();
-        if (!advanced || page.isTruncated) {
+        if (!advanced.rowCount || page.isTruncated) {
           stats.deferred = true;
         }
       })();
@@ -661,9 +641,8 @@ const pruneCompactedEvents$ = command(
     const writeDb = set(writeDb$);
     const deleted = await writeDb
       .delete(chatThreadEvents)
-      .where(inArray(chatThreadEvents.id, covered))
-      .returning({ id: chatThreadEvents.id });
-    return deleted.length;
+      .where(inArray(chatThreadEvents.id, covered));
+    return deleted.rowCount ?? 0;
   },
 );
 

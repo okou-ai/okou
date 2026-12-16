@@ -55,23 +55,10 @@ interface TiptapInstructionsEditorProps {
   footerHint?: string | null;
   /** Visual surface for embedding the editor in either a card or a full-page canvas. */
   surface?: "card" | "canvas";
-  toolbarLabels?: Partial<ToolbarLabels>;
 }
 
 const ICON_SIZE = 18;
 const BUBBLE_MENU_PLUGIN_KEY = "instructionsBubbleMenu";
-interface ToolbarLabels {
-  bold: string;
-  italic: string;
-  strikethrough: string;
-  inlineCode: string;
-  heading1: string;
-  heading2: string;
-  heading3: string;
-  bulletList: string;
-  orderedList: string;
-  blockquote: string;
-}
 
 function ToolbarButton({
   onAction,
@@ -180,10 +167,9 @@ export function TiptapInstructionsEditor({
   placeholder,
   footerHint,
   surface = "card",
-  toolbarLabels,
 }: TiptapInstructionsEditorProps) {
   const { t } = useTranslation();
-  const labels: ToolbarLabels = {
+  const labels = {
     bold: t(($) => {
       return $.workflows.editor.toolbar.bold;
     }),
@@ -214,7 +200,6 @@ export function TiptapInstructionsEditor({
     blockquote: t(($) => {
       return $.workflows.editor.toolbar.blockquote;
     }),
-    ...toolbarLabels,
   };
   const resolvedAriaLabel =
     ariaLabel ??

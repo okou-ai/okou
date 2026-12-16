@@ -137,7 +137,10 @@ export function storedSubscription(account: AccountRow) {
 
 export type StoredSubscription = ReturnType<typeof storedSubscription>;
 
-function freshQuota(stored: StoredSubscription, nowMs: number): boolean {
+function freshQuota(
+  stored: Pick<StoredSubscription, "snapshot" | "cachedAtMs">,
+  nowMs: number,
+): boolean {
   const { snapshot, cachedAtMs } = stored;
   if (!fresh(cachedAtMs, nowMs)) {
     return false;
@@ -181,6 +184,39 @@ export function subscriptionUsageDue(
     return false;
   }
   return !freshQuota(stored, nowMs);
+}
+
+/** Lightweight cache-freshness check for Run admission without loading full account rows. */
+export function isSubscriptionUsageCacheDue(
+  account: Pick<
+    AccountRow,
+    "needsReconnect" | "subscriptionUsageCache" | "subscriptionUsageCachedAt"
+  >,
+  nowMs: number,
+): boolean {
+  if (account.needsReconnect) {
+    return false;
+  }
+  const pendingExpiresAtMs =
+    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
+  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
+    return false;
+  }
+  const snapshot = account.subscriptionUsageCache
+    ? storedSubscriptionUsageCacheSchema.safeParse(
+        account.subscriptionUsageCache,
+      ).data
+    : undefined;
+  if ((snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
+    return false;
+  }
+  return !freshQuota(
+    {
+      snapshot,
+      cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
+    },
+    nowMs,
+  );
 }
 
 function selectWindowReset(
@@ -339,6 +375,7 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
+  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -373,11 +410,35 @@ function isPresent<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
 
+function liveFutureExpiry(
+  expiry: string | null | undefined,
+  nowMs: number,
+): string | null {
+  if (!expiry) {
+    return null;
+  }
+  const parsedMs = Date.parse(expiry);
+  return Number.isFinite(parsedMs) && parsedMs > nowMs ? expiry : null;
+}
+
+// `expiry === null` clears expiry (read observed no live expiry);
+// `expiry === undefined` means this read did not fetch expiry details, so a
+// live future prior expiry is preserved while reset credits remain available.
 function codexResetCreditExpiry(
   resetCredits: number | null,
   expiry: string | null | undefined,
+  priorExpiry?: string | null,
+  nowMs = 0,
 ): string | null {
-  return resetCredits === 0 ? null : (expiry ?? null);
+  if (resetCredits === 0) {
+    return null;
+  }
+  if (expiry !== undefined) {
+    return expiry;
+  }
+  return resetCredits !== null && resetCredits > 0
+    ? liveFutureExpiry(priorExpiry, nowMs)
+    : null;
 }
 
 function preservedCodexCredits(
@@ -397,7 +458,18 @@ function preservedCodexCredits(
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
-  const { account, observed, prior } = ctx;
+  const { account, observed, prior, planType, nowMs } = ctx;
+  if (account.type === "antigravity") {
+    return {
+      subscriptionCredits: undefined,
+      subscriptionResetCredits: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+      metadataObservedAtMs:
+        planType !== undefined
+          ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+          : prior?.metadataObservedAtMs,
+    };
+  }
   if (account.type !== "codex-oauth-token") {
     return {
       subscriptionCredits: undefined,
@@ -418,6 +490,8 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
       subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
         resetCredits,
         snapshot.subscriptionResetCreditsNextExpiresAt,
+        prior?.subscriptionResetCreditsNextExpiresAt,
+        nowMs,
       ),
       metadataObservedAtMs: startedAtMs,
     };
@@ -474,9 +548,18 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
   const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const antigravityMetadataObservedAtMs =
+    account.type === "antigravity"
+      ? planType !== undefined
+        ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+        : prior?.metadataObservedAtMs
+      : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
+    ...(antigravityMetadataObservedAtMs !== undefined
+      ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
+      : {}),
     subscriptionUsage: {
       fiveHour,
       weekly,
@@ -490,6 +573,8 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
       resetCredits,
       observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+      prior?.subscriptionResetCreditsNextExpiresAt,
+      nowMs,
     ),
     lastAttemptId: ctx.readId,
   };
@@ -520,8 +605,11 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior usage retry-after cooldown.
-    usageRetryAfterMs: undefined,
+    // A 200 response clears any prior usage retry-after cooldown unless this
+    // partial metadata observation did not verify quota availability.
+    usageRetryAfterMs: observed.preserveUsageRetryAfter
+      ? prior?.usageRetryAfterMs
+      : undefined,
     lastAttemptId: ctx.readId,
   };
   return {

@@ -313,21 +313,6 @@ export async function retrieveNotionDataSource(
   );
 }
 
-async function retrieveNotionDatabase(
-  args: {
-    readonly accessToken: string;
-    readonly databaseId: string;
-  },
-  signal: AbortSignal,
-): Promise<NotionFetchResult<NotionDatabaseResponse>> {
-  return await notionFetchJson(
-    notionDatabaseResponseSchema,
-    args.accessToken,
-    `${NOTION_API_BASE}/databases/${args.databaseId}`,
-    signal,
-  );
-}
-
 type NotionCreateEventConfig =
   | NotionChildPageCreatedEventCreateConfig
   | NotionDatabaseItemCreatedEventCreateConfig
@@ -438,8 +423,10 @@ const prepareNotionDataSourceReference$ = command(
       return { kind: "bad-request", message: accessResult.message };
     }
     const { accessToken, connectorId } = accessResult.access;
-    const databaseResult = await retrieveNotionDatabase(
-      { accessToken, databaseId: notionId },
+    const databaseResult = await notionFetchJson(
+      notionDatabaseResponseSchema,
+      accessToken,
+      `${NOTION_API_BASE}/databases/${notionId}`,
       signal,
     );
     signal.throwIfAborted();

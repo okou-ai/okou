@@ -115,10 +115,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function textResponse(text: string): Response {
-  return new Response(text, { status: 200 });
-}
-
 const markCallbackVerified$ = command(
   async (
     { set },
@@ -646,7 +642,7 @@ export const handleFeishuEventsForConfig$ = command(
       await set(admitInboundFeishuMessage$, message, signal);
       signal.throwIfAborted();
     }
-    return textResponse("OK");
+    return new Response("OK", { status: 200 });
   },
 );
 

@@ -113,7 +113,7 @@ function claimableFeishuIngress(currentTime: Date) {
 const claimIngress$ = command(
   async ({ set }, ingressId: string, currentTime: Date): Promise<boolean> => {
     const db = set(writeDb$);
-    const [claimed] = await db
+    const claimed = await db
       .update(feishuChatIngress)
       .set({
         status: "processing",
@@ -125,9 +125,8 @@ const claimIngress$ = command(
           eq(feishuChatIngress.id, ingressId),
           claimableFeishuIngress(currentTime),
         ),
-      )
-      .returning({ id: feishuChatIngress.id });
-    return claimed !== undefined;
+      );
+    return Boolean(claimed.rowCount);
   },
 );
 
@@ -354,10 +353,8 @@ const persistCanonicalFeishuIngress$ = command(
     { set },
     args: {
       readonly ingress: ClaimedFeishuIngress;
-      readonly installation: FeishuDispatchInstallation;
       readonly connection: FeishuDispatchConnection;
       readonly message: CanonicalFeishuInboundMessage;
-      readonly reactionId: string | undefined;
       readonly launchContext: CanonicalFeishuLaunchContext;
     },
     signal: AbortSignal,
@@ -523,13 +520,12 @@ const loadFeishuIngressDispatchContext$ = command(
       messageReceivedAt: ingress.messageReceivedAt,
     };
     if (!installation.messageReceivedAt) {
-      const [markedAsReceived] = await db
+      const markedAsReceived = await db
         .update(feishuOrgInstallations)
         .set(feishuMessageReceivedValues(message.tenantKey))
-        .where(feishuMessageReceivedCondition(message.installationId))
-        .returning({ id: feishuOrgInstallations.id });
+        .where(feishuMessageReceivedCondition(message.installationId));
       signal.throwIfAborted();
-      if (markedAsReceived) {
+      if (markedAsReceived.rowCount) {
         await set(
           publishFeishuOrgChanged$,
           {
@@ -721,10 +717,8 @@ const processClaimedIngress$ = command(
     signal.throwIfAborted();
     const persistInput = {
       ingress,
-      installation,
       connection,
       message,
-      reactionId,
       launchContext: canonicalFeishuLaunchContext({
         message,
         connectionId: connection.id,
@@ -742,11 +736,11 @@ export const processCanonicalFeishuIngress$ = command(
     { set },
     args: { readonly ingressId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const claimed = await set(claimIngress$, args.ingressId, nowDate());
     signal.throwIfAborted();
     if (!claimed) {
-      return false;
+      return;
     }
 
     const result = await settle(
@@ -770,7 +764,7 @@ export const processCanonicalFeishuIngress$ = command(
       throw result.error;
     }
     if (!result.value) {
-      return true;
+      return;
     }
     L.debug("Canonical Feishu ingress persisted", {
       type: "canonical_feishu_ingress_processing",
@@ -799,7 +793,6 @@ export const processCanonicalFeishuIngress$ = command(
       },
       signal,
     );
-    return true;
   },
 );
 
@@ -841,7 +834,7 @@ const scheduleFeishuChannelChat$ = createEnqueuedChannelChatScheduler(
 );
 
 export const drainStaleCanonicalFeishuIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const rows = await db
       .select({ id: feishuChatIngress.id })
@@ -855,7 +848,7 @@ export const drainStaleCanonicalFeishuIngress$ = command(
       .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    return await drainCanonicalIngressRows(
+    await drainCanonicalIngressRows(
       rows,
       (ingressId) => {
         return set(processCanonicalFeishuIngress$, { ingressId }, signal);

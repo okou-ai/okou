@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
@@ -7,6 +9,25 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.room) apply false
     alias(libs.plugins.spotless)
+}
+
+subprojects {
+    tasks.withType<KotlinCompilationTask<*>>().configureEach {
+        compilerOptions.allWarningsAsErrors.set(true)
+    }
+}
+
+// Share compilation work only. Each CI job must run its own checks and produce its own artifacts.
+if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
+    allprojects {
+        tasks.configureEach {
+            if (
+                this !is KotlinCompilationTask<*> && this !is JavaCompile && !name.startsWith("ksp")
+            ) {
+                outputs.doNotCacheIf("Run verification and packaging on each runner") { true }
+            }
+        }
+    }
 }
 
 spotless {

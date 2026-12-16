@@ -1,4 +1,7 @@
-import { presentationTemplateEmbedUrl } from "./official-template-preview-urls";
+import {
+  PRESENTATION_EMBED_ASSET_BASE,
+  presentationTemplateEmbedUrl,
+} from "./official-template-preview-urls";
 
 export interface PresentationTemplateItem {
   readonly slug: string;
@@ -1204,7 +1207,33 @@ const PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES = {
   vantage: [
     "https://static.vm0.io/vm0/artifact-templates/presentation/6d1aea99-3215-41b6-9994-6a4613d64524/vantage.png",
   ],
+  mediterranean: [
+    "https://static.vm0.io/vm0/artifact-templates/presentation/2e553ec4-5e92-447e-9bf9-bd42c8c04d33/mediterranean.png",
+  ],
 } as const satisfies Readonly<Record<string, readonly [string, ...string[]]>>;
+
+function fixedPresentationItem(
+  slug: Parameters<typeof presentationTemplateEmbedUrl>[0],
+  title: string,
+  token: string,
+  slideCount: number,
+  coverId: string,
+  cardId: string,
+): PresentationTemplateItem {
+  const previewImage = `${PRESENTATION_EMBED_ASSET_BASE}/${coverId}/${slug}.png`;
+  return {
+    slug,
+    title,
+    embedUrl: presentationTemplateEmbedUrl(slug),
+    previewImage,
+    previewImages: [previewImage],
+    cardPreviewImagesByTheme: {},
+    cardPreviewImage: `${PRESENTATION_EMBED_ASSET_BASE}/${cardId}/template-card-presentation-${slug}-480x270.jpg`,
+    slideCount,
+    colorSystemId: `color-system:${token}`,
+    templateId: `template:html-ppt-${slug}`,
+  };
+}
 
 export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateItem[] =
   [
@@ -1226,6 +1255,109 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
       colorSystemId: "color-system:prism",
       templateId: "template:html-ppt-data-report",
     },
+    {
+      slug: "mediterranean",
+      title: "Mediterranean",
+      embedUrl: presentationTemplateEmbedUrl("mediterranean"),
+      previewImage:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"][0],
+      cardPreviewImagesByTheme: {},
+      cardPreviewImage:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/46f5f6b9-1452-4aee-b52b-93274c12e3a8/template-card-presentation-mediterranean-riviera-iframe-viewport-480x270.jpg",
+      previewImages:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"],
+      slideCount: 10,
+      colorSystemId: "color-system:riviera",
+      templateId: "template:html-ppt-mediterranean",
+    },
+    fixedPresentationItem(
+      "precision-minimal",
+      "Precision Minimal",
+      "precision-minimal",
+      8,
+      "f1c19c68-a2d3-4a6a-8fea-7abeb4918459",
+      "2c6a30d0-fea3-4d04-a3f2-61adc9de292d",
+    ),
+    fixedPresentationItem(
+      "bold-signal",
+      "Bold Signal",
+      "bold-signal",
+      8,
+      "98beb157-d1e4-4948-aced-516a7d615304",
+      "e65ac56e-e4bf-4022-ac87-a8eddb3b1968",
+    ),
+    fixedPresentationItem(
+      "editorial-luxury",
+      "Editorial Luxury",
+      "editorial-luxury",
+      8,
+      "3f01429b-4858-4ee2-a394-794f28575bc4",
+      "7f6b9e1a-bfe9-485c-9685-838c6dd0225f",
+    ),
+    fixedPresentationItem(
+      "ambient-tide",
+      "Ambient Tide",
+      "tide",
+      6,
+      "cd3eacb0-807b-5d98-a1b4-2f249117cd4f",
+      "5630f850-521f-5d38-a4ca-b9fea87e5fdb",
+    ),
+    fixedPresentationItem(
+      "ambient-soundings",
+      "Ambient Soundings",
+      "depth",
+      6,
+      "ba4bea15-4817-5be0-9317-4dd054e0c503",
+      "656bf0c3-a895-581d-8aaf-1e508759e563",
+    ),
+    fixedPresentationItem(
+      "ambient-air",
+      "Ambient Air",
+      "mesh",
+      6,
+      "18e069a8-3d02-56fd-a164-4f279cd2e33e",
+      "ca96c3c1-46cb-5459-acd2-de96c6d16683",
+    ),
+    fixedPresentationItem(
+      "ambient-voile",
+      "Ambient Voile",
+      "silk",
+      6,
+      "abc68136-b767-5aaa-8a21-e77fc19ee222",
+      "bda79af8-326e-5672-bd38-de45858b25b3",
+    ),
+    fixedPresentationItem(
+      "ambient-canopy",
+      "Ambient Canopy",
+      "leaf",
+      6,
+      "89d70d20-52c4-539f-9548-348d21d07416",
+      "334991c5-a3d6-576c-96dd-e5b3db7d5d31",
+    ),
+    fixedPresentationItem(
+      "ambient-borealis",
+      "Ambient Borealis",
+      "aurora",
+      6,
+      "0e1aa2c0-b64f-59c7-bdc6-c1e6fbcd1559",
+      "f6a4094a-6fb1-589e-9f92-85e7391ce9ba",
+    ),
+    fixedPresentationItem(
+      "ambient-prism",
+      "Ambient Prism",
+      "prism",
+      6,
+      "a933926a-d205-5047-9096-82d7077864a7",
+      "f2e5ccd8-6816-5a29-8c2b-02f0c300e544",
+    ),
+    fixedPresentationItem(
+      "ambient-groove",
+      "Ambient Groove",
+      "vinyl",
+      6,
+      "1cf257fe-43a0-5daa-9c63-6f61f64b50d8",
+      "4f122f3e-418f-56fe-bf93-372dbd227b76",
+    ),
     {
       slug: "editorial-magazine-deck",
       title: "Paper magazine",

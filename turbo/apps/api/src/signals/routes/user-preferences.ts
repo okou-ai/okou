@@ -30,7 +30,7 @@ function isValidUserLocale(locale: string | null): locale is UserLocale {
 
 const updateUserPreferencesBody$ = bodyResultOf(userPreferencesContract.update);
 
-const getUserPreferencesInner$ = computed(async (get): Promise<unknown> => {
+export const userPreferencesResponse$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const preferences = await get(
     userPreferences({ orgId: auth.orgId, userId: auth.userId }),
@@ -123,14 +123,12 @@ const fillMissingUserPreferenceFields$ = command(
     requested: { readonly timezone?: string; readonly locale: UserLocale },
   ): Promise<
     | {
-        readonly kind: "unchanged";
-        readonly timezone: string;
-        readonly locale: UserLocale;
+        readonly kind: "ok";
+        readonly timezone: string | null;
+        readonly locale: string | null;
       }
     | { readonly kind: "invalid-timezone" }
-    | { readonly kind: "written" }
   > => {
-    const db = set(writeDb$);
     const existingTimezone = existing?.timezone ?? null;
     const existingLocale = existing?.locale ?? null;
     if (
@@ -139,7 +137,7 @@ const fillMissingUserPreferenceFields$ = command(
       isValidUserLocale(existingLocale)
     ) {
       return {
-        kind: "unchanged",
+        kind: "ok",
         timezone: existingTimezone,
         locale: existingLocale,
       };
@@ -152,7 +150,7 @@ const fillMissingUserPreferenceFields$ = command(
     if (!isValidTimeZone(timezone)) {
       return { kind: "invalid-timezone" };
     }
-    await db
+    const [stored] = await set(writeDb$)
       .insert(orgMembersMetadata)
       .values({
         ...identity,
@@ -166,8 +164,16 @@ const fillMissingUserPreferenceFields$ = command(
           ...(timezoneMissing && { timezone }),
           ...(localeMissing && { locale }),
         },
+      })
+      .returning({
+        timezone: orgMembersMetadata.timezone,
+        locale: orgMembersMetadata.locale,
       });
-    return { kind: "written" };
+    return {
+      kind: "ok",
+      timezone: stored?.timezone ?? null,
+      locale: stored?.locale ?? null,
+    };
   },
 );
 
@@ -180,8 +186,7 @@ const initializeUserPreferencesInner$ = command(
       return body.response;
     }
     const identity = { orgId: auth.orgId, userId: auth.userId };
-    const db = set(writeDb$);
-    const [existing] = await db
+    const [existing] = await set(writeDb$)
       .select({
         timezone: orgMembersMetadata.timezone,
         locale: orgMembersMetadata.locale,
@@ -213,37 +218,7 @@ const initializeUserPreferencesInner$ = command(
     signal.throwIfAborted();
     // An unavailable brief does not invalidate initialized preferences. Its
     // Settings status and explicit retry remain the recovery surface.
-    await set(
-      reconcileExistingMorningBrief$,
-      { orgId: auth.orgId, userId: auth.userId },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (writeOutcome.kind === "unchanged") {
-      const current = await get(userPreferences(identity));
-      signal.throwIfAborted();
-      return {
-        status: 200 as const,
-        body: {
-          ...current,
-          timezone: writeOutcome.timezone,
-          locale: writeOutcome.locale,
-        },
-      };
-    }
-    const [stored] = await db
-      .select({
-        timezone: orgMembersMetadata.timezone,
-        locale: orgMembersMetadata.locale,
-      })
-      .from(orgMembersMetadata)
-      .where(
-        and(
-          eq(orgMembersMetadata.orgId, identity.orgId),
-          eq(orgMembersMetadata.userId, identity.userId),
-        ),
-      )
-      .limit(1);
+    await set(reconcileExistingMorningBrief$, identity, signal);
     signal.throwIfAborted();
     const preferences = await get(userPreferences(identity));
     signal.throwIfAborted();
@@ -251,33 +226,29 @@ const initializeUserPreferencesInner$ = command(
       status: 200 as const,
       body: {
         ...preferences,
-        timezone: stored?.timezone ?? null,
-        locale: stored?.locale ?? null,
+        timezone: writeOutcome.timezone,
+        locale: writeOutcome.locale,
       },
     };
   },
 );
 
+const orgAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
+
 export const userPreferencesRoutes: readonly RouteEntry[] = [
   {
     route: userPreferencesContract.initialize,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      initializeUserPreferencesInner$,
-    ),
+    handler: authRoute(orgAuth, initializeUserPreferencesInner$),
   },
   {
     route: userPreferencesContract.get,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      getUserPreferencesInner$,
-    ),
+    handler: authRoute(orgAuth, userPreferencesResponse$),
   },
   {
     route: userPreferencesContract.update,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      updateUserPreferencesInner$,
-    ),
+    handler: authRoute(orgAuth, updateUserPreferencesInner$),
   },
 ];

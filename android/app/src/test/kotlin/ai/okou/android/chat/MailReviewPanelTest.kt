@@ -1785,8 +1785,12 @@ abstract class MailReviewPanelFixture {
                     }
                 })
                 .also { owners.put("switches", it) }
+        private val overlays = ConversationCardOverlaySlot()
+        private val overlayAuthorization = authorization?.let {
+            ConversationConnectorAuthorization(it, overlays)
+        }
         val cards =
-            ConversationActionCards.forTesting(changes) { scope ->
+            ConversationActionCards.forTesting(changes, overlays) { scope ->
                     ConversationActionCardStores(
                         mailDrafts =
                             MailDraftModel(
@@ -1794,7 +1798,7 @@ abstract class MailReviewPanelFixture {
                                 featureSwitches,
                                 { throw AssertionError(it) },
                                 scope,
-                                authorization?.let(::ConversationConnectorAuthorization),
+                                overlayAuthorization,
                             ),
                     )
                 }

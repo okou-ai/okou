@@ -1,48 +1,30 @@
-import { randomUUID } from "node:crypto";
-
-import {
-  chatSearchContract,
-  chatThreadMetadataContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
-import { cronProactiveContract } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { createStore } from "ccstate";
-
+import { randomUUID } from "node:crypto";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatThreadRoutes } from "../chat-threads";
-import { cronProactiveRoutes } from "../cron-proactive";
 import { feedRoutes } from "../feed";
-import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
-import { createBddApi } from "./helpers/api-bdd";
-import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
+import {
+  createMorningBriefFixture,
+  type Member,
+} from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
-
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
-interface Member {
-  readonly orgId: string;
-  readonly userId: string;
-}
-
+const { deliverOrganizationCreated, morningBrief } =
+  createMorningBriefFixture(context);
 async function workspaceMember(): Promise<Member> {
   const member = {
     orgId: `org_${randomUUID()}`,
@@ -61,31 +43,6 @@ async function workspaceMember(): Promise<Member> {
   return member;
 }
 
-async function deliverOrganizationCreated(member: Member) {
-  const data = {
-    id: member.orgId,
-    createdBy: member.userId,
-    createdAt: Date.parse("2026-01-01T00:00:00Z"),
-  };
-  context.mocks.clerk.verifyWebhook.mockResolvedValue({
-    type: "organization.created",
-    data,
-  });
-  await accept(
-    setupApp({ context, routes: webhooksClerkRoutes })(
-      webhookClerkContract,
-    ).post({
-      body: JSON.stringify({ type: "organization.created", data }),
-      extraHeaders: {
-        "svix-id": `msg_${randomUUID()}`,
-        "svix-timestamp": String(Math.floor(now() / 1000)),
-        "svix-signature": "v1,signed-by-clerk",
-      },
-    }),
-    [200],
-  );
-}
-
 function proactive() {
   return setupApp({ context, routes: proactiveSuggestionsRoutes })(
     proactiveSuggestionsContract,
@@ -94,12 +51,6 @@ function proactive() {
 
 function feed() {
   return setupApp({ context, routes: feedRoutes })(feedContract);
-}
-
-function morningBrief() {
-  return setupApp({ context, routes: morningBriefPreferenceRoutes })(
-    morningBriefPreferenceContract,
-  );
 }
 
 async function readHourly() {
@@ -301,167 +252,4 @@ describe("My Okou proactive settings", () => {
       unavailableReason: null,
     });
   });
-
-  it(
-    "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockNow(Date.parse("2020-01-01T06:00:00Z"));
-      const bdd = createBddApi(context);
-      const runs = createRunsApi(context);
-      const chats = createChatFilesBddApi(context);
-      const callbacks = createChatCallbacksApi(context);
-      bdd.acceptStorageWrites();
-      callbacks.acceptChatObjectStorage();
-      callbacks.disableVapid();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-morning-brief-key");
-
-      const actor = bdd.user({ orgRole: "org:admin" });
-      if (!actor.orgId) {
-        throw new Error("Expected organization member");
-      }
-      const member: Member = { orgId: actor.orgId, userId: actor.userId };
-      await Promise.all([
-        runs.configureRunnerGroup(),
-        deliverOrganizationCreated(member),
-        createStore().set(
-          seedOrgMembership$,
-          { ...member, role: "admin" },
-          context.signal,
-        ),
-      ]);
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        "org:admin",
-      );
-
-      await accept(
-        setupApp({ context, routes: onboardingCompleteRoutes })(
-          onboardingCompleteContract,
-        ).complete({
-          headers,
-          body: { timezone: "UTC" },
-        }),
-        [200],
-      );
-      const enabled = await accept(
-        morningBrief().update({ headers, body: { enabled: true } }),
-        [200],
-      );
-      expect(enabled.body).toMatchObject({
-        enabled: true,
-        unavailableReason: null,
-      });
-
-      const visibleSent = await accept(
-        chats.requestSendEvent(
-          actor,
-          {
-            prompt: "Morning status check for visible thread",
-            clientEventId: randomUUID(),
-            model: null,
-          },
-          [201],
-        ),
-        [201],
-      );
-      await flushWaitUntilForTest();
-      if (!("threadId" in visibleSent.body)) {
-        throw new Error("Expected visible thread ID");
-      }
-      const visibleThreadId = visibleSent.body.threadId;
-
-      mockNow(Date.parse("2020-01-01T07:00:00Z"));
-      const cronRes = await accept(
-        setupApp({ context, routes: cronProactiveRoutes })(
-          cronProactiveContract,
-        ).dispatch({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-      await flushWaitUntilForTest();
-
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        "org:admin",
-      );
-      const threadsApi = setupApp({ context, routes: chatThreadRoutes })(
-        chatThreadsContract,
-      );
-      const searchApi = setupApp({ context, routes: chatThreadRoutes })(
-        chatSearchContract,
-      );
-      const metadataApi = setupApp({ context, routes: chatThreadRoutes })(
-        chatThreadMetadataContract,
-      );
-      const [snapshot, events, search] = await Promise.all([
-        accept(threadsApi.snapshot({ headers }), [200]),
-        accept(threadsApi.events({ headers, query: {} }), [200]),
-        accept(
-          searchApi.search({ headers, query: { keyword: "Morning" } }),
-          [200],
-        ),
-      ]);
-
-      const hiddenCreated = events.body.events.find((event) => {
-        return event.kind === "created" && event.hidden === true;
-      });
-      expect(hiddenCreated).toBeDefined();
-      if (!hiddenCreated) {
-        throw new Error("Expected hidden Morning Brief created event");
-      }
-      const hiddenThreadId = hiddenCreated.chatThreadId;
-      expect(hiddenThreadId).not.toBe(visibleThreadId);
-
-      const hiddenMeta = await accept(
-        metadataApi.get({
-          headers,
-          params: { id: hiddenThreadId },
-        }),
-        [200],
-      );
-      expect(hiddenMeta.body).toMatchObject({
-        id: hiddenThreadId,
-        title: "Morning Brief",
-        hidden: true,
-      });
-
-      expect(
-        "chatThreads" in snapshot.body ? snapshot.body.chatThreads : [],
-      ).toStrictEqual([]);
-      const visibleCreatedIds = events.body.events
-        .filter((event) => {
-          return event.kind === "created" && event.hidden !== true;
-        })
-        .map((event) => {
-          return event.chatThreadId;
-        });
-      expect(visibleCreatedIds).toContain(visibleThreadId);
-      expect(visibleCreatedIds).not.toContain(hiddenThreadId);
-      expect(
-        events.body.events.filter((event) => {
-          return (
-            event.chatThreadId === hiddenThreadId &&
-            event.kind === "sort_touched"
-          );
-        }),
-      ).toStrictEqual([]);
-      expect(
-        search.body.results.some((result) => {
-          return result.chatThreadId === hiddenThreadId;
-        }),
-      ).toBeFalsy();
-      expect(
-        search.body.results.some((result) => {
-          return result.chatThreadId === visibleThreadId;
-        }),
-      ).toBeTruthy();
-    },
-  );
 });

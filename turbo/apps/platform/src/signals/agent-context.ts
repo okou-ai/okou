@@ -1,4 +1,10 @@
 import {
+  LIVE_PROGRESS_REQUEST,
+  RUN_ACTIVITY_REQUEST,
+} from "@okouai/core/node-tunnel/agent-context";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
+import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
@@ -9,15 +15,18 @@ import type {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
-import { monotonicNow } from "../lib/time.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 
+// A plan can contain 64 × 256 characters, each escaped to six JSON characters.
+const MAX_FRAME_LENGTH = 128 * 1024;
+
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
-  onRoundTrip: (ms: number) => void,
+  progress: boolean,
+  activity: boolean,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -33,15 +42,22 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
-    const start = monotonicNow();
-    const writer = stream.writable.getWriter();
-    await writer.write(new TextEncoder().encode("?")).finally(() => {
-      writer.releaseLock();
-    });
-    let answered = false;
+    if (progress || activity) {
+      const writer = stream.writable.getWriter();
+      await writer
+        .write(
+          Uint8Array.of(
+            activity ? RUN_ACTIVITY_REQUEST : LIVE_PROGRESS_REQUEST,
+          ),
+        )
+        .finally(() => {
+          writer.releaseLock();
+        });
+    }
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
+    let latest: LiveRunDiagnostics = {};
     while (!signal.aborted) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
@@ -52,19 +68,28 @@ async function readContext(
         "\n",
       );
       pending = lines.pop() ?? "";
-      if (pending.length > 2048) {
+      if (pending.length > MAX_FRAME_LENGTH) {
         throw new Error("Invalid context frame");
       }
       for (const line of lines) {
-        if (line === '"pong"') {
-          if (!answered) {
-            answered = true;
-            onRoundTrip(Math.round(monotonicNow() - start));
-          }
-          continue;
+        if (line.length > MAX_FRAME_LENGTH) {
+          throw new Error("Invalid context frame");
         }
         const frame: unknown = JSON.parse(line);
-        update(liveRunDiagnosticsSchema.parse(frame));
+        const snapshot = liveRunDiagnosticsSchema.parse(frame);
+        // Panel frames and native diagnostics have independent cadences.
+        if (snapshot.panel && activity) {
+          latest = { ...latest, panel: snapshot.panel };
+          update(latest);
+          continue;
+        }
+        delete snapshot.panel;
+        if (!progress && !activity) {
+          delete snapshot.subagents;
+          delete snapshot.plan;
+        }
+        latest = { ...snapshot, panel: latest.panel };
+        update(latest);
       }
     }
   };
@@ -75,25 +100,26 @@ async function readContext(
 }
 
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
-  const reply$ = state<{ runId: string; ms: number } | null>(null);
-  const roundTrip$ = computed((get) => {
-    const reply = get(reply$);
-    return reply && reply.runId === get(liveRunId$) ? reply.ms : null;
-  });
   type Frame = LiveRunDiagnostics | null;
   const session$ = state<{
     runId: string;
     frame: Frame | Promise<Frame>;
+    activity: boolean;
   } | null>(null);
+  const pinned$ = state<string | null>(null);
+  const target$ = computed((get) => {
+    return get(pinned$) ?? get(liveRunId$);
+  });
   const frame$ = computed((get) => {
     const session = get(session$);
-    return session?.runId === get(liveRunId$) ? session.frame : undefined;
+    return session?.runId === get(target$) ? session.frame : undefined;
   });
+  const popover$ = state(false);
   const reset$ = resetSignal();
   const close$ = command(({ get, set }) => {
+    set(popover$, false);
     if (get(session$)) {
       set(reset$);
-      set(reply$, null);
       set(session$, null);
     }
   });
@@ -101,24 +127,30 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const closeIfStale$ = command(({ get, set }, includesTail: boolean) => {
     const session = get(session$);
     if (session && (!includesTail || session.runId !== get(liveRunId$))) {
-      set(close$);
+      set(popover$, false);
+      if (!get(pinned$)) {
+        set(close$);
+      }
     }
   });
-  const openChange$ = command(({ get, set }, open: boolean) => {
-    const runId = get(liveRunId$);
+  const reconcile$ = command(({ get, set }) => {
+    const open = get(pinned$) || get(popover$);
+    const runId = get(target$);
     if (!open || !runId) {
       set(close$);
       return;
     }
-    if (get(session$)?.runId === runId) {
+    const activity = get(pinned$) === runId;
+    const current = get(session$);
+    if (current?.runId === runId && current.activity === activity) {
       return;
     }
     const signal = set(reset$);
     const first = createDeferredPromise<Frame>(signal);
-    set(session$, { runId, frame: first.promise });
+    set(session$, { runId, activity, frame: first.promise });
     const publish = (frame: Frame) => {
       if (first.settled()) {
-        set(session$, { runId, frame });
+        set(session$, { runId, activity, frame });
       } else {
         first.resolve(frame);
       }
@@ -126,7 +158,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
     let misses = 0;
     setLoop(
       async () => {
-        if (get(liveRunId$) !== runId) {
+        if (get(target$) !== runId) {
           return true;
         }
         signal.throwIfAborted();
@@ -144,24 +176,26 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           if (response.status !== 200) {
             return response.status;
           }
-          const acknowledge = (ms: number) => {
-            if (!signal.aborted && get(liveRunId$) === runId) {
-              set(reply$, { runId, ms });
-            }
-          };
-          await readContext(response.body, signal, acknowledge, (value) => {
-            if (!signal.aborted && get(liveRunId$) === runId) {
-              misses = 0;
-              publish(value);
-            }
-          });
+          const flags = await get(featureSwitches$);
+          signal.throwIfAborted();
+          await readContext(
+            response.body,
+            signal,
+            flags[FeatureSwitchKey.AgentLiveProgress],
+            activity,
+            (value) => {
+              if (!signal.aborted && get(target$) === runId) {
+                misses = 0;
+                publish(value);
+              }
+            },
+          );
           return 200;
         };
         const [outcome] = await Promise.allSettled([connect()]);
         if (signal.aborted) {
           return true;
         }
-        set(reply$, null);
         if (
           ++misses >= 40 ||
           (outcome.status === "fulfilled" &&
@@ -177,9 +211,17 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
+  const pin$ = command(({ set }, pinned: string | null) => {
+    set(pinned$, pinned);
+    set(reconcile$);
+  });
+  const openChange$ = command(({ set }, open: boolean) => {
+    set(popover$, open);
+    set(reconcile$);
+  });
   return {
+    pin$,
     liveRunId$,
-    roundTrip$,
     frame$,
     openChange$,
     close$,

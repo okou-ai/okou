@@ -40,7 +40,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!run) {
     return notFound("Active Run not found");
   }
-  const [registered] = await db
+  const registered = await db
     .insert(dataRouterRequests)
     .values({
       requestId: body.data.requestId,
@@ -48,10 +48,9 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
     })
-    .onConflictDoNothing()
-    .returning({ requestId: dataRouterRequests.requestId });
+    .onConflictDoNothing();
   signal.throwIfAborted();
-  if (!registered) {
+  if (!registered.rowCount) {
     return conflict("Data Router request already registered");
   }
   return { status: 200 as const, body: { success: true as const } };

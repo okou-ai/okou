@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("gradle-cache.py").resolve()
+TASK = Path("caches/build-cache-1") / ("a" * 32)
 
 AWS = r'''#!/usr/bin/env python3
 from datetime import datetime, timezone
@@ -100,7 +101,8 @@ class CacheTest(unittest.TestCase):
 
     def seed_path(self, sha256):
         wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
-        return self.root / "store/dependencies-dev/android-gradle-dependencies/v2/Linux-X64" / wrapper / f"{sha256}.tar.zst"
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v2/Linux-X64"
+                / wrapper / f"{sha256}.tar.zst")
 
     def seed(self):
         self.assertEqual(self.invoke("publish", self.home), "published=true")
@@ -109,6 +111,121 @@ class CacheTest(unittest.TestCase):
         self.assertTrue(blob.is_file())
         self.assertEqual(sha256, hashlib.sha256(blob.read_bytes()).hexdigest())
         return blob
+
+    def build_seed(self, job="build", content="compiled"):
+        (self.home / TASK).write_text(content)
+        (self.home / TASK.with_name("build-cache-1.lock")).touch()
+        outputs, log, _ = self.run_cli("publish-build", self.home, GITHUB_JOB=job,
+                                       SHARD_INDEX="0" if job in ("build-test", "instrumentation") else "",
+                                       OKOU_ANDROID_CI_BUILD_CACHE="true")
+        self.assertIn("files=1", log)
+        checksum = outputs["sha256"]
+        blob, = (self.root / "store").rglob(checksum + ".tar.zst")
+        self.assertEqual(hashlib.sha256(blob.read_bytes()).hexdigest(), checksum)
+        return blob
+
+    def build_snapshots(self):
+        return {
+            "debug": self.build_seed(),
+            "unit-test": self.build_seed("build-test", "unit"),
+            "android-test": self.build_seed("instrumentation", "device"),
+            "release": self.build_seed("release-smoke", "optimized"),
+        }
+
+    def restore_build(self, target, job, snapshots, **extra):
+        pointers = target / "android-build"
+        pointers.mkdir(parents=True, exist_ok=True)
+        for name, blob in snapshots.items():
+            (pointers / f"{name}.sha256").write_text(blob.name.split(".")[0])
+        env = dict(OKOU_ANDROID_CI_BUILD_CACHE="true", GITHUB_JOB=job, GITHUB_EVENT_NAME="pull_request")
+        return self.run_cli("restore", target, **(env | extra))
+
+    def test_build_cache_variant_selection_and_independent_failures(self):
+        snapshots = self.build_snapshots()
+        for variant, blob in snapshots.items():
+            self.assertIn(f"/build-v1/{variant}/Linux-X64/", blob.as_posix())
+        for job, expected in [("build", "compiled"), ("build-test", "unit"),
+                              ("instrumentation", "device"), ("release-smoke", "optimized")]:
+            target = self.root / job
+            outputs, log, _ = self.restore_build(target, job, snapshots)
+            self.assertEqual(outputs, {})
+            self.assertIn("R2 hit (transfer_ms=", log)
+            self.assertEqual(list((target / TASK.parent).iterdir()), [target / TASK])
+            self.assertEqual((target / TASK).read_text(), expected)
+
+        dependencies = self.seed()
+        snapshots["debug"].write_bytes(b"corrupt")
+        target = self.root / "bad-task"
+        outputs, log, _ = self.restore_build(target, "build", snapshots)
+        self.assertEqual(outputs, {})
+        self.assertIn("Android build cache restore_build skipped", log)
+        self.assertFalse((target / TASK.parent).exists())
+        self.assertEqual((target / self.library).read_text(), "seed")
+
+        dependencies.write_bytes(b"corrupt")
+        target = self.root / "bad-dependencies"
+        outputs, _, _ = self.restore_build(target, "release-smoke", snapshots,
+                                            GITHUB_EVENT_NAME="merge_group")
+        self.assertEqual(outputs["refresh"], "true")
+        self.assertFalse((target / self.library).exists())
+        self.assertEqual((target / TASK).read_text(), "optimized")
+
+    def test_only_clean_main_producers_can_publish_build_cache(self):
+        (self.home / TASK).write_text("compiled")
+        for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(GITHUB_EVENT_NAME="merge_group"),
+                         dict(GITHUB_EVENT_NAME="workflow_dispatch"), dict(GITHUB_REF="refs/heads/topic"),
+                         dict(GITHUB_JOB="instrumentation", SHARD_INDEX="1"),
+                         dict(GITHUB_JOB="build-test", SHARD_INDEX="2"),
+                         dict(GITHUB_JOB="build-test", SHARD_INDEX=""),
+                         dict(GITHUB_JOB="instrumentation", GITHUB_EVENT_NAME="pull_request"),
+                         dict(GITHUB_JOB="build-test", GITHUB_EVENT_NAME="merge_group"),
+                         dict(OKOU_ANDROID_CI_BUILD_CACHE="")):
+            defaults = dict(OKOU_ANDROID_CI_BUILD_CACHE="true", GITHUB_JOB="build")
+            outputs, _, _ = self.run_cli("publish-build", self.home, **(defaults | settings))
+            self.assertEqual(outputs, {})
+        self.assertFalse((self.root / "aws-called").exists())
+        outputs, _, _ = self.run_cli("publish-build", self.home, GITHUB_JOB="build",
+                                      OKOU_ANDROID_CI_BUILD_CACHE="true", DENY="1")
+        self.assertEqual(outputs, {})
+        snapshots = self.build_snapshots()
+        for job in ("build", "release-smoke", "build-test", "instrumentation"):
+            target = self.root / job
+            self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push")
+            self.assertFalse((target / TASK.parent).exists())
+        for job, expected in [("build-test", "unit"), ("instrumentation", "device")]:
+            target = self.root / f"{job}-reader"
+            self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push", SHARD_INDEX="1")
+            self.assertEqual((target / TASK).read_text(), expected)
+
+    def test_incompatible_expired_or_unsafe_build_cache_is_a_miss(self):
+        debug = self.build_seed()
+        meta = debug.with_suffix(".json")
+        valid = meta.read_text()
+        for case, options in [("wrong-platform", dict(RUNNER_ARCH="ARM64")),
+                              ("signed", dict(OKOU_ANDROID_CI_BUILD_CACHE="")),
+                              ("unavailable", dict(DENY="1")), ("wrong-variant", {}), ("expired", {})]:
+            target = self.root / case
+            if case == "expired":
+                meta.write_text(json.dumps({"LastModified": "2000-01-01T00:00:00Z"}))
+            job = "release-smoke" if case == "wrong-variant" else "build"
+            self.restore_build(target, job, {"debug": debug, "release": debug}, **options)
+            self.assertFalse((target / TASK.parent).exists())
+
+        # Even a matching checksum must not admit links, unexpected paths or partial extraction.
+        link = TASK.with_name("b" * 32)
+        (self.home / link).symlink_to(self.root)
+        for invalid in [link, self.library, TASK.with_name("gc.properties")]:
+            if invalid.name == "gc.properties":
+                (self.home / invalid).touch()
+            archive = self.root / "invalid.tar.zst"
+            subprocess.run(["tar", "--zstd", "-cf", archive, TASK, invalid], cwd=self.home, check=True)
+            blob = debug.with_name(hashlib.sha256(archive.read_bytes()).hexdigest() + ".tar.zst")
+            archive.rename(blob)
+            blob.with_suffix(".json").write_text(valid)
+            target = self.root / blob.stem
+            self.restore_build(target, "build", {"debug": blob})
+            self.assertFalse((target / TASK.parent).exists())
+            self.assertFalse((target / self.library).exists())
 
     def test_reuse_refresh_and_concurrent_readers(self):
         outputs, stdout, _ = self.run_cli("restore", self.root / "first")

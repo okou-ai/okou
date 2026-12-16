@@ -91,7 +91,11 @@ const readResources$ = command(
     using rtc = prepareTrickle(get(rtcSignaling$), signal);
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
-        query: { wake: "resources", rtcSession: rtc?.session },
+        query: {
+          rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+          wake: "resources",
+          rtcSession: rtc?.session,
+        },
         body: { connectionId: id, services: ["svc:resources"] },
         fetchOptions: { signal },
       }),

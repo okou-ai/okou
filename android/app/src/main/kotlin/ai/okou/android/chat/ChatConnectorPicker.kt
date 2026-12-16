@@ -917,16 +917,6 @@ internal fun ChatConnectorOptionsButton(
                 is ChatOptionsSheetPage.ConnectorAccounts -> 2
             }
         },
-        backParent =
-            if (presentation.directModel) null
-            else
-                when (currentSheetPage) {
-                    is ChatOptionsSheetPage.ConnectorAccounts -> ChatOptionsSheetPage.Connectors
-                    ChatOptionsSheetPage.Options -> null
-                    ChatOptionsSheetPage.Workflow,
-                    ChatOptionsSheetPage.Model,
-                    ChatOptionsSheetPage.Connectors -> ChatOptionsSheetPage.Options
-                },
         title = title,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),

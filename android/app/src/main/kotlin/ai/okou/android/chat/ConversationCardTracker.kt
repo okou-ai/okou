@@ -3,31 +3,25 @@ package ai.okou.android.chat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** A request can be present in more than one mounted card. */
 internal class VisibleConversationCards<K> {
-    private val occurrences = MutableStateFlow<Map<K, Int>>(emptyMap())
+    private val occurrences = mutableMapOf<K, Int>()
     val keys: Set<K>
-        get() = occurrences.value.keys
+        get() = occurrences.keys.toSet()
 
     fun enter(key: K): Boolean {
-        val current = occurrences.value
-        val previous = current[key] ?: 0
-        occurrences.value = current + (key to previous + 1)
+        val previous = occurrences[key] ?: 0
+        occurrences[key] = previous + 1
         return previous == 0
     }
 
     fun leave(key: K) {
-        val current = occurrences.value
-        val previous = current[key] ?: return
-        occurrences.value = if (previous == 1) current - key else current + (key to previous - 1)
+        val previous = occurrences[key] ?: return
+        if (previous == 1) occurrences.remove(key) else occurrences[key] = previous - 1
     }
-
-    fun visibility(key: K) = occurrences.map { key in it }
 }
 
 /** Tracks ref-counted card visibility, bounded off-screen retention, and coalesced per-key work. */
@@ -35,7 +29,7 @@ internal class ConversationCardTracker<K>(
     private val scope: CoroutineScope,
     private val maxRetained: Int = DEFAULT_MAX_RETAINED,
 ) {
-    val visible = VisibleConversationCards<K>()
+    private val visible = VisibleConversationCards<K>()
     val visibleKeys: Set<K>
         get() = visible.keys
 
@@ -45,7 +39,7 @@ internal class ConversationCardTracker<K>(
 
     fun isVisible(key: K): Boolean = key in visible.keys
 
-    fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
+    private fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
 
     fun hasJob(key: K): Boolean = key in jobs
 

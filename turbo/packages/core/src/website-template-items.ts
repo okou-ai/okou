@@ -5,6 +5,7 @@ export interface WebsiteTemplateItem {
   readonly description: string;
   readonly templateId: `template:${string}`;
   readonly previewUrl: string;
+  readonly previewVideoUrl?: string;
   readonly previewImageUrl: string;
   /**
    * `skill` packages own their build, checks and staging in `SKILL.md` (the
@@ -51,6 +52,21 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/coastal-hotel-preview-960x540.webp`,
   },
   {
+    id: "website-template:events-cobalt",
+    slug: "events-cobalt",
+    title: "Cobalt",
+    description:
+      "Registration-first website template for conferences and workshops with a rotating cobalt 3D sculpture, interactive speaker cards, a session planner and tiered passes.",
+    templateId: "template:events-cobalt",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/events-cobalt-176c6a9146f2.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/events-cobalt-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
     id: "website-template:dot-matrix",
     slug: "dot-matrix",
     title: "Dot Matrix",
@@ -78,6 +94,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Frosted-glass website template with scattered parallax photography, a flashlight grid cursor, line-by-line copy, and oversized numeric storytelling.",
     templateId: "template:frosted-scatter",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/frosted-scatter-example.html`,
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/frosted-scatter-1c83652f944f.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/frosted-scatter-preview-960x540.webp`,
   },
   {
@@ -108,6 +126,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Minimal serif website template with stacked cover sections, playful gravity tag clouds, scattered photos, and a characterful footer.",
     templateId: "template:serif-stack",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/serif-stack-example.html`,
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/serif-stack-d48a0312b6c0.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/serif-stack-preview-960x540.webp`,
   },
   {
@@ -139,6 +159,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:culture-stickerbomb",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-stickerbomb-d5288ac8eda4.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/culture-stickerbomb-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -152,6 +174,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:hotel-daylight",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-daylight-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-daylight-668244eb182e.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-daylight-9774f6339b/hotel-daylight-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -165,6 +189,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:hotel-cumulus",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-cumulus-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-cumulus-2f9bd0a02415.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-cumulus-9774f6339b/hotel-cumulus-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -178,6 +204,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:restaurant-roundel",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-roundel-63e97b11a485.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/restaurant-roundel-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -191,6 +219,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:beauty-riot",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/beauty-riot-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/beauty-riot-72dc968295db.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/beauty-riot-9774f6339b/beauty-riot-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -204,6 +234,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:health-monochrome",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/health-monochrome-9f8a75e934/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/health-monochrome-8256e6c79723.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/health-monochrome-9f8a75e934/health-monochrome-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -217,6 +249,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:professional-halftone",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/professional-halftone-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/professional-halftone-b7860d24f57c.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/professional-halftone-9774f6339b/professional-halftone-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -243,6 +277,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:creative-orbit",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-orbit-a1771c8e16d3.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/creative-orbit-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -256,6 +292,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:creator-signature",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creator-signature-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creator-signature-b19d608a9508.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creator-signature-9774f6339b/creator-signature-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -269,21 +307,10 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:consumer-ember",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-ember-8fe84dcaccd9.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/consumer-ember-preview-960x540.webp",
-    packageWorkflow: "skill",
-  },
-  {
-    id: "website-template:events-cobalt",
-    slug: "events-cobalt",
-    title: "Cobalt",
-    description:
-      "Registration-first website template for conferences and workshops with a rotating cobalt 3D sculpture, interactive speaker cards, a session planner and tiered passes.",
-    templateId: "template:events-cobalt",
-    previewUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/index.html",
-    previewImageUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/events-cobalt-preview-960x540.webp",
     packageWorkflow: "skill",
   },
   {
@@ -295,6 +322,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:saas-glassline",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-glassline-4a3b69d81523.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/saas-glassline-preview-960x540.webp",
     packageWorkflow: "skill",

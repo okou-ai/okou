@@ -190,7 +190,6 @@ async fn process_stream_capacity_overflow_retains_one_chunk_and_marks_exit() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: 1,
-                stderr_capture_limit_bytes: None,
             },
         })
         .await
@@ -447,7 +446,6 @@ async fn start_process_validates_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 0,
                 queue_capacity: 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream chunk limit must be positive",
         ),
@@ -456,7 +454,6 @@ async fn start_process_validates_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: 0,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be positive",
         ),
@@ -465,7 +462,6 @@ async fn start_process_validates_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY + 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be at most 8192",
         ),
@@ -498,7 +494,6 @@ async fn start_process_validates_stream_configuration() {
         stream_limit_bytes: 0,
         chunk_limit_bytes: 16,
         queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY,
-        stderr_capture_limit_bytes: None,
     };
     let handle = sandbox
         .start_process(&StartProcessRequest {

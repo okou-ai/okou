@@ -33,6 +33,9 @@ export const activeAgentRuns = pgTable(
     runId: uuid("run_id").primaryKey(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
+    countsTowardConcurrency: boolean("counts_toward_concurrency")
+      .notNull()
+      .default(true),
     // Without a foreign key. Null for threadless runs; thread deletion
     // detaches it to null. The unique index makes this row the thread's active-run lock:
     // launch inserts it last, and a conflict means the thread is busy.

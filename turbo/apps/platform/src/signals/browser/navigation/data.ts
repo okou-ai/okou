@@ -87,11 +87,6 @@ function createNavigationReads(graph: NavigationState) {
 
 function createNavigationObservation(graph: NavigationState) {
   const { document$, attachment$, historyVersion$ } = graph;
-  const invalidateHistory$ = command(({ set }) => {
-    set(historyVersion$, (value) => {
-      return value + 1;
-    });
-  });
   const observe$ = command(({ get, set }, frame: Protocol.Page.Frame) => {
     if (!get(attachment$) || get(document$) !== null) {
       return;
@@ -151,10 +146,12 @@ function createNavigationObservation(graph: NavigationState) {
       (method === "Page.frameStoppedLoading" &&
         params.frameId === get(document$)?.frameId)
     ) {
-      set(invalidateHistory$);
+      set(historyVersion$, (value) => {
+        return value + 1;
+      });
     }
   });
-  return { invalidateHistory$, observe$, event$ };
+  return { observe$, event$ };
 }
 
 /** One real graph per attachment; input blur never owns document/history reads. */

@@ -1009,8 +1009,6 @@ export function WorksPage() {
   // over to a newly selected organization or user.
   const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
-  const showAppDownloads =
-    features?.[FeatureSwitchKey.ChannelAppDownloads] ?? false;
   const larkEnabled =
     (features?.[FeatureSwitchKey.LarkIntegration] ?? false) ||
     (features?.[FeatureSwitchKey.LarkOfficialBot] ?? false);
@@ -1030,9 +1028,7 @@ export function WorksPage() {
           <p className="hidden md:block mt-0.5 text-sm text-muted-foreground">
             {t(
               ($) => {
-                return showAppDownloads
-                  ? $.works.apps.description
-                  : $.works.header.description;
+                return $.works.apps.description;
               },
               { displayName: assistantName },
             )}
@@ -1042,18 +1038,14 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
-          {showAppDownloads ? (
-            <div className="mx-auto mb-5 max-w-[900px]">
-              <ChannelAppDownloads />
-            </div>
-          ) : null}
-          {showAppDownloads ? (
-            <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
-              {t(($) => {
-                return $.works.apps.otherChannels;
-              })}
-            </h2>
-          ) : null}
+          <div className="mx-auto mb-5 max-w-[900px]">
+            <ChannelAppDownloads />
+          </div>
+          <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
+            {t(($) => {
+              return $.works.apps.otherChannels;
+            })}
+          </h2>
           {/* Reserve two-line setup space before the first statuses arrive. */}
           <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <SlackCard displayName={assistantName} />
@@ -1067,9 +1059,7 @@ export function WorksPage() {
             <TelegramCard key={`telegram:${owner}`} />
             <AgentPhoneCard />
             <EmailCard />
-            {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
-              <WhatsappCard />
-            ) : null}
+            <WhatsappCard />
             {features?.[FeatureSwitchKey.WechatIntegration] ? (
               <WechatCard />
             ) : null}

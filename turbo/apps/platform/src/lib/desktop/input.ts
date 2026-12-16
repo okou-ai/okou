@@ -5,6 +5,7 @@ function keyboardInput(
   enabled: () => boolean,
   signal: AbortSignal,
 ) {
+  let clipboard = false;
   const keys = new Map<string, number>([
     ["Backspace", 0xff_08],
     ["Tab", 0xff_09],
@@ -50,6 +51,16 @@ function keyboardInput(
   }
 
   const held = new Map<string, number>();
+  let pending: KeyboardEvent[] | undefined;
+  function flush() {
+    const events = pending;
+    pending = undefined;
+    if (events) {
+      for (const e of events) {
+        applyKey(e);
+      }
+    }
+  }
   function key(down: boolean, symbol: number) {
     const bytes = new Uint8Array(6);
     bytes.set([2, Number(down)]);
@@ -60,8 +71,23 @@ function keyboardInput(
     if (!enabled()) {
       return;
     }
-    event.preventDefault();
     event.stopPropagation();
+    // Allow the browser to deliver a trusted paste event. The V itself
+    // must not reach the host until the new clipboard is committed.
+    if (clipboard && pasteKey(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (pending) {
+      if (pending.length < 128) {
+        pending.push(event);
+        return;
+      }
+      flush();
+    }
+    applyKey(event);
+  }
+  function applyKey(event: KeyboardEvent) {
     const id = event.code || event.key;
     const down = event.type === "keydown";
     const symbol = held.get(id) ?? (down ? keysym(event) : undefined);
@@ -76,27 +102,163 @@ function keyboardInput(
   }
   canvas.addEventListener("keydown", keyboard, { signal });
   canvas.addEventListener("keyup", keyboard, { signal });
-  return () => {
+  function release() {
+    pending = undefined;
     for (const symbol of held.values()) {
       key(false, symbol);
     }
     held.clear();
+  }
+  return {
+    clipboard(enabled: boolean) {
+      clipboard = enabled;
+      if (!enabled && pending) {
+        release();
+      }
+    },
+    holdPaste() {
+      pending ??= [];
+    },
+    finishPaste(modifier?: number) {
+      if (enabled() && pending && modifier !== undefined) {
+        pasteShortcut(key, held, modifier);
+      }
+      flush();
+    },
+    release,
   };
+}
+
+function pasteKey(event: KeyboardEvent) {
+  return (
+    event.code === "KeyV" &&
+    !event.altKey &&
+    (event.metaKey ||
+      (event.ctrlKey && !/Mac|iPhone|iPad/.test(navigator.platform)))
+  );
+}
+
+// Keep the host shortcut independent of the local OS. Suspend any
+// conflicting physical modifier just for the synthetic keystroke.
+function pasteShortcut(
+  key: (down: boolean, symbol: number) => void,
+  held: Map<string, number>,
+  modifier: number,
+) {
+  const pressed = new Set(held.values());
+  const other = modifier === 0xff_eb ? 0xff_e3 : 0xff_eb;
+  const suspended = [other, other + 1].filter((symbol) => {
+    return pressed.has(symbol);
+  });
+  for (const symbol of suspended) {
+    key(false, symbol);
+  }
+  const down = pressed.has(modifier) || pressed.has(modifier + 1);
+  if (!down) {
+    key(true, modifier);
+  }
+  key(true, 118);
+  key(false, 118);
+  if (!down) {
+    key(false, modifier);
+  }
+  for (const symbol of suspended) {
+    key(true, symbol);
+  }
+}
+
+type Send = (
+  data: Uint8Array<ArrayBuffer>,
+  merge?: "motion" | "scroll",
+) => void;
+
+// Only adjacent, unsent motion can be replaced. Button and key transitions
+// are barriers. Keep the newest target and the full signed scroll distance.
+export function mergeInput(
+  pending: Uint8Array<ArrayBuffer>,
+  next: Uint8Array<ArrayBuffer>,
+) {
+  if (pending[0] === 5) {
+    const previous = new DataView(pending.buffer);
+    const current = new DataView(next.buffer);
+    const dx = previous.getInt16(5) + current.getInt16(5);
+    const dy = previous.getInt16(7) + current.getInt16(7);
+    if (Math.abs(dx) > 32_767 || Math.abs(dy) > 32_767) {
+      return false;
+    }
+    current.setInt16(5, dx);
+    current.setInt16(7, dy);
+  }
+  pending.set(next);
+  return true;
+}
+
+function pixelWheel(send: Send, canvas: HTMLCanvasElement) {
+  let remainderX = 0;
+  let remainderY = 0;
+  return {
+    reset() {
+      remainderX = 0;
+      remainderY = 0;
+    },
+    scroll(event: WheelEvent, x: number, y: number) {
+      const scale =
+        event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? Math.max(1, canvas.clientHeight)
+            : 1;
+      const rawX = remainderX + event.deltaX * scale;
+      const rawY = remainderY + event.deltaY * scale;
+      const dx = Math.trunc(rawX);
+      const dy = Math.trunc(rawY);
+      remainderX = rawX - dx;
+      remainderY = rawY - dy;
+      if (!dx && !dy) {
+        return;
+      }
+      const data = new Uint8Array(9);
+      data[0] = 5;
+      const view = new DataView(data.buffer);
+      view.setUint16(1, x);
+      view.setUint16(3, y);
+      view.setInt16(5, Math.min(32_767, Math.max(-32_767, dx)));
+      view.setInt16(7, Math.min(32_767, Math.max(-32_767, dy)));
+      send(data, "scroll");
+    },
+  };
+}
+
+function pixel(at: number, size: number, pixels: number) {
+  return Math.min(pixels - 1, Math.max(0, Math.floor((at * pixels) / size)));
+}
+
+function coordinates(
+  canvas: HTMLCanvasElement,
+  event: MouseEvent,
+): [number, number] {
+  const rect = canvas.getBoundingClientRect();
+  return [
+    pixel(event.clientX - rect.left, rect.width, canvas.width),
+    pixel(event.clientY - rect.top, rect.height, canvas.height),
+  ];
 }
 
 export function desktopInput(
   canvas: HTMLCanvasElement,
   localCursor: boolean,
-  send: (data: Uint8Array<ArrayBuffer>) => void,
+  send: Send,
   signal: AbortSignal,
+  pixelScroll: boolean,
 ) {
+  const wheel = pixelScroll ? pixelWheel(send, canvas) : undefined;
   let active = false;
   let buttons = 0;
   let x = 0;
   let y = 0;
   let cursor: string | undefined;
 
-  const releaseKeys = keyboardInput(
+  const keyboard = keyboardInput(
     canvas,
     send,
     () => {
@@ -104,40 +266,36 @@ export function desktopInput(
     },
     signal,
   );
-  function pointer(mask: number) {
-    send(Uint8Array.of(3, mask, x >> 8, x, y >> 8, y));
+  function pointer(mask: number, motion = false) {
+    send(
+      Uint8Array.of(3, mask, x >> 8, x, y >> 8, y),
+      motion ? "motion" : undefined,
+    );
   }
   function release() {
-    releaseKeys();
+    wheel?.reset();
+    keyboard.release();
     if (buttons) {
       buttons = 0;
       pointer(0);
     }
   }
-  function position(event: MouseEvent) {
-    const rect = canvas.getBoundingClientRect();
-    const pixel = (at: number, size: number, pixels: number) => {
-      return Math.min(
-        pixels - 1,
-        Math.max(0, Math.floor((at * pixels) / size)),
-      );
-    };
-    x = pixel(event.clientX - rect.left, rect.width, canvas.width);
-    y = pixel(event.clientY - rect.top, rect.height, canvas.height);
-  }
+
   function move(event: PointerEvent) {
     if (!active || !event.isPrimary) {
       return;
     }
     event.preventDefault();
     if (event.type === "pointerdown") {
+      keyboard.finishPaste();
       canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
     }
-    position(event);
+    [x, y] = coordinates(canvas, event);
+    const previous = buttons;
     const mask = event.buttons;
     buttons = (mask & 1) | ((mask & 2) << 1) | ((mask & 4) >> 1);
-    pointer(buttons);
+    pointer(buttons, event.type === "pointermove" && buttons === previous);
   }
   for (const name of ["pointermove", "pointerdown", "pointerup"] as const) {
     canvas.addEventListener(name, move, { signal });
@@ -159,7 +317,11 @@ export function desktopInput(
         return;
       }
       event.preventDefault();
-      position(event);
+      [x, y] = coordinates(canvas, event);
+      if (wheel) {
+        wheel.scroll(event, x, y);
+        return;
+      }
       const vertical = event.deltaY < 0 ? 8 : event.deltaY > 0 ? 16 : 0;
       const horizontal = event.deltaX < 0 ? 32 : event.deltaX > 0 ? 64 : 0;
       pointer(buttons | vertical | horizontal);
@@ -178,11 +340,14 @@ export function desktopInput(
   }
   signal.addEventListener("abort", clearCursor, { once: true });
   return {
+    clipboard: keyboard.clipboard,
+    holdPaste: keyboard.holdPaste,
+    finishPaste: keyboard.finishPaste,
     control(enabled: boolean) {
       active = enabled;
       canvas.tabIndex = enabled ? 0 : -1;
       canvas.style.touchAction = enabled ? "none" : "auto";
-      canvas.style.cursor = enabled && !localCursor ? "none" : "default";
+      canvas.style.cursor = "default";
       if (!active) {
         release();
         clearCursor();

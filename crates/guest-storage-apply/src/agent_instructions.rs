@@ -12,16 +12,8 @@ use guest_contracts::{
 };
 use std::{fs, io, path::Path};
 
-/// Consume instruction staging after Storage reconciliation and before Agent startup.
-pub fn apply_agent_instructions(home: &Path, metadata: &[u8]) -> bool {
-    apply_agent_instructions_with_result(home, metadata).is_ok()
-}
-
-/// Apply a validated instructions input and distinguish unavailable local targets.
-pub fn apply_agent_instructions_with_result(
-    home: &Path,
-    metadata: &[u8],
-) -> Result<(), crate::ApplyFailure> {
+/// Apply staged instructions before Agent startup and distinguish unavailable local targets.
+pub fn apply_agent_instructions(home: &Path, metadata: &[u8]) -> Result<(), crate::ApplyFailure> {
     let (input, paths) = input(home, metadata).map_err(|error| {
         guest_telemetry::log_error!(crate::LOG_TAG, "Invalid instruction input: {error}");
         crate::ApplyFailure::Failed

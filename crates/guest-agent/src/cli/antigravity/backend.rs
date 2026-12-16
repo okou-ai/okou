@@ -207,20 +207,33 @@ async fn run_antigravity_acp(
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
 
-        let session_id = match race_with_heartbeat(
+        let (session_id, resumed) = match race_with_heartbeat(
             start_or_resume_session(&mut client, runtime),
             heartbeat_monitor,
         )
         .await?
         {
-            Ok(id) => id,
+            Ok(session) => session,
             Err(error) => {
                 return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
             }
         };
         active_session_id = Some(session_id.clone());
-        projector.context =
-            crate::cli::live_context::AcpContext::start(runtime, workload_containment);
+        let since_ms = resumed
+            .then(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+                    .filter(|&ms| ms > 0)
+            })
+            .flatten();
+        projector.context = crate::cli::live_context::AcpContext::start(
+            runtime,
+            workload_containment,
+            &session_id,
+            since_ms,
+        );
         sink.ingest(projector.begin_session(session_id.clone()))
             .await?;
 
@@ -943,17 +956,21 @@ fn prepend_tool_shim_to_path(values: &mut [(String, String)]) -> Result<(), Agen
 async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
     runtime: &CliRuntimeConfig<'_>,
-) -> Result<String, AntigravityAcpError> {
+) -> Result<(String, bool), AntigravityAcpError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
-        return new_session(client, &runtime.append_system_prompt).await;
+        return new_session(client, &runtime.append_system_prompt)
+            .await
+            .map(|id| (id, false));
     }
     // agy can restart an old executor with its previous Run's append. Attach it
     // before closing it; closing an unattached ID leaves that executor running.
     match resume_session(client, resume_session_id, "").await {
         Ok(_) => {
             client.close_session(resume_session_id).await?;
-            resume_session(client, resume_session_id, &runtime.append_system_prompt).await
+            resume_session(client, resume_session_id, &runtime.append_system_prompt)
+                .await
+                .map(|id| (id, true))
         }
         Err(AntigravityAcpError::Rpc { error, .. })
             if has_non_empty_recovery_prompt(runtime.native_continuation)
@@ -965,7 +982,9 @@ async fn start_or_resume_session(
             );
             let mut fresh = runtime.clone();
             fresh.enable_native_recovery();
-            new_session(client, &fresh.append_system_prompt).await
+            new_session(client, &fresh.append_system_prompt)
+                .await
+                .map(|id| (id, false))
         }
         Err(error) => Err(error),
     }

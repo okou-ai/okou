@@ -2,8 +2,8 @@ import AppKit
 import OkouCore
 import Sparkle
 
-/// Keep Sparkle's standard interaction for optional updates. Required updates
-/// use the main window and the same verified download/install implementation.
+/// Local checks use Sparkle's standard interaction. Required and owner-confirmed
+/// remote updates share its verified download and install path.
 @MainActor
 final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   private let standard = SPUStandardUserDriver(hostBundle: .main, delegate: nil)
@@ -14,6 +14,25 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   private var informationOnly = false
   private var pendingChoice: ((SPUUserUpdateChoice) -> Void)?
   private(set) var sessionInProgress = false
+  private var remote = false
+  private var stoppedForRemoteInstall = false
+  private var unattended: Bool { remote || model.compatibility.required }
+
+  func beginRemoteUpdate() { remote = true }
+
+  // Remote consent applies to this Sparkle cycle only. Leave the required
+  // version policy unchanged and let active sessions finish first.
+  private func prepareInstallation() async -> SPUUserUpdateChoice {
+    if model.compatibility.required {
+      await model.drainForUpgrade()
+    } else {
+      guard await model.waitForUpdateWindow() else { return .dismiss }
+      await model.stopForUpdate()
+      stoppedForRemoteInstall = true
+    }
+    model.upgradePhase = .installing
+    return .install
+  }
 
   init(model: DesktopModel) { self.model = model }
   static func failureMessage(_ error: Error) -> String {
@@ -42,7 +61,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   }
   func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
     sessionInProgress = true
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .checking
     } else {
       standard.showUserInitiatedUpdateCheck(cancellation: cancellation)
@@ -55,7 +74,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     sessionInProgress = true
     offeredVersion = appcastItem.versionString
     informationOnly = appcastItem.isInformationOnlyUpdate
-    if model.compatibility.required {
+    if unattended {
       guard !appcastItem.isInformationOnlyUpdate,
         model.compatibility.permitsUpdate(appcastItem.versionString)
       else {
@@ -66,8 +85,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
       }
       if state.stage == .installing {
         Task {
-          await model.drainForUpgrade()
-          reply(.install)
+          reply(await prepareInstallation())
         }
       } else {
         reply(.install)
@@ -101,15 +119,15 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
-    if !model.compatibility.required { standard.showUpdateReleaseNotes(with: downloadData) }
+    if !unattended { standard.showUpdateReleaseNotes(with: downloadData) }
   }
   func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {
-    if !model.compatibility.required {
+    if !unattended {
       standard.showUpdateReleaseNotesFailedToDownloadWithError(error)
     }
   }
   func showUpdateNotFoundWithError(_ error: Error) async {
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .failed(
         "No supported update is available. Retry or download the latest Okou.")
     } else {
@@ -127,7 +145,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdaterError(_ error: Error) async {
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .failed(Self.failureMessage(error))
     } else {
       await standard.showUpdaterError(error)
@@ -136,7 +154,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   func showDownloadInitiated(cancellation: @escaping () -> Void) {
     expectedBytes = 0
     receivedBytes = 0
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .downloading(nil)
     } else {
       standard.showDownloadInitiated(cancellation: cancellation)
@@ -144,7 +162,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   }
   func showDownloadDidReceiveExpectedContentLength(_ length: UInt64) {
     expectedBytes = length
-    if model.compatibility.required {
+    if unattended {
       publishDownload()
     } else {
       standard.showDownloadDidReceiveExpectedContentLength(length)
@@ -152,7 +170,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   }
   func showDownloadDidReceiveData(ofLength length: UInt64) {
     receivedBytes += length
-    if model.compatibility.required {
+    if unattended {
       publishDownload()
     } else {
       standard.showDownloadDidReceiveData(ofLength: length)
@@ -163,30 +181,28 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
       expectedBytes > 0 ? min(1, Double(receivedBytes) / Double(expectedBytes)) : nil)
   }
   func showDownloadDidStartExtractingUpdate() {
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .extracting(nil)
     } else {
       standard.showDownloadDidStartExtractingUpdate()
     }
   }
   func showExtractionReceivedProgress(_ progress: Double) {
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .extracting(progress)
     } else {
       standard.showExtractionReceivedProgress(progress)
     }
   }
   func showReadyToInstallAndRelaunch() async -> SPUUserUpdateChoice {
-    if model.compatibility.required {
+    if unattended {
       guard let offeredVersion, model.compatibility.permitsUpdate(offeredVersion) else {
         model.upgradePhase = .failed(
           "The downloaded update no longer meets the minimum version. Retry for a supported update."
         )
         return .skip
       }
-      await model.drainForUpgrade()
-      model.upgradePhase = .installing
-      return .install
+      return await prepareInstallation()
     }
     return await standard.showReadyToInstallAndRelaunch()
   }
@@ -194,7 +210,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     withApplicationTerminated terminated: Bool,
     retryTerminatingApplication: @escaping () -> Void
   ) {
-    if model.compatibility.required {
+    if unattended {
       model.upgradePhase = .installing
     } else {
       standard.showInstallingUpdate(
@@ -203,9 +219,16 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {
-    if !model.compatibility.required { await standard.showUpdateInstalledAndRelaunched(relaunched) }
+    if !unattended { await standard.showUpdateInstalledAndRelaunched(relaunched) }
   }
-  func finishCycle() { sessionInProgress = false }
+  func finishCycle(failed: Bool) {
+    if failed && stoppedForRemoteInstall {
+      Task { await model.startHostIfSupported() }
+    }
+    stoppedForRemoteInstall = false
+    remote = false
+    sessionInProgress = false
+  }
   func dismissUpdateInstallation() {
     sessionInProgress = false
     pendingChoice = nil

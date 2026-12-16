@@ -564,27 +564,6 @@ function sortTeamsContextMessages(
   });
 }
 
-function teamsContextMessages(
-  tenantId: string,
-  messages: readonly TeamsGraphMessage[],
-  excludedIds: ReadonlySet<string>,
-  userInfoMap: ReadonlyMap<string, TeamsGraphUserInfo>,
-): TeamsContextMessage[] {
-  return sortTeamsContextMessages(
-    messages.flatMap((message) => {
-      if (message.id && excludedIds.has(message.id)) {
-        return [];
-      }
-      const contextMessage = teamsGraphContextMessage(
-        tenantId,
-        message,
-        userInfoMap,
-      );
-      return contextMessage ? [contextMessage] : [];
-    }),
-  );
-}
-
 function teamsGraphSenderUserIds(
   messages: readonly TeamsGraphMessage[],
 ): readonly string[] {
@@ -684,11 +663,18 @@ async function buildTeamsGraphContext(
     { tenantId: args.tenantId, messages: args.messages },
     signal,
   );
-  const contextMessages = teamsContextMessages(
-    args.tenantId,
-    args.messages,
-    args.excludedIds,
-    userInfoMap,
+  const contextMessages = sortTeamsContextMessages(
+    args.messages.flatMap((message) => {
+      if (message.id && args.excludedIds.has(message.id)) {
+        return [];
+      }
+      const contextMessage = teamsGraphContextMessage(
+        args.tenantId,
+        message,
+        userInfoMap,
+      );
+      return contextMessage ? [contextMessage] : [];
+    }),
   );
   return formattedTeamsContext(args.format(contextMessages), contextMessages);
 }
@@ -1011,27 +997,6 @@ function teamsChatMessageId(
   );
 }
 
-function teamsInputFiles(
-  activity: TeamsMessageActivity,
-  installation: BoundTeamsInstallation,
-  files: readonly TeamsPromptFile[],
-): readonly IntegrationInputFile[] {
-  return files.map((file) => {
-    return {
-      sourceId: file.fileId,
-      filename: file.name,
-      contentType: file.contentType,
-      provenance: {
-        provider: "teams" as const,
-        installationId: installation.teamsTenantId,
-        messageId: `${activity.conversationId}:${activity.activityId ?? activity.idempotencyKey}`,
-        externalFileId: file.upstreamFileId,
-      },
-      resource: { provider: "teams", payload: file.payload },
-    };
-  });
-}
-
 function teamsLaunchMessageFile(
   file: TeamsPromptFile,
 ): Omit<ChatTeamsMessageFile, "inCurrentMessage"> {
@@ -1126,11 +1091,20 @@ const persistTeamsChatMessage$ = command(
         userId: args.connection.userId,
         orgId: args.installation.executionOrgId,
         chatThreadId: route.chatThreadId,
-        files: teamsInputFiles(
-          args.activity,
-          args.installation,
-          args.promptFiles,
-        ),
+        files: args.promptFiles.map((file): IntegrationInputFile => {
+          return {
+            sourceId: file.fileId,
+            filename: file.name,
+            contentType: file.contentType,
+            provenance: {
+              provider: "teams" as const,
+              installationId: args.installation.teamsTenantId,
+              messageId: `${args.activity.conversationId}:${args.activity.activityId ?? args.activity.idempotencyKey}`,
+              externalFileId: file.upstreamFileId,
+            },
+            resource: { provider: "teams", payload: file.payload },
+          };
+        }),
       },
       signal,
     );

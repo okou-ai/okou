@@ -170,35 +170,19 @@ const listChatThreadLifecycleEventsInner$ = computed(async (get) => {
   };
 });
 
-export function createChatIndicatorsRoute(activeLimit: number): RouteEntry {
-  const listChatIndicators$ = computed(async (get) => {
-    const auth = get(organizationAuthContext$);
-    const query = get(queryOf(chatThreadsContract.indicators));
-    const indicators = await get(
-      chatIndicators({
-        userId: auth.userId,
-        orgId: auth.orgId,
-        includeActiveUnread: query.includeActiveUnread === "true",
-        activeLimit,
-      }),
-    );
+const listChatIndicators$ = computed(async (get) => {
+  const auth = get(organizationAuthContext$);
+  const query = get(queryOf(chatThreadsContract.indicators));
+  const indicators = await get(
+    chatIndicators({
+      userId: auth.userId,
+      orgId: auth.orgId,
+      includeActiveUnread: query.includeActiveUnread === "true",
+    }),
+  );
 
-    return { status: 200 as const, body: indicators };
-  });
-
-  return {
-    route: chatThreadsContract.indicators,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
-        oauthScope: "okou:chat:read",
-      },
-      listChatIndicators$,
-    ),
-  };
-}
+  return { status: 200 as const, body: indicators };
+});
 
 const catchUpChatEventsInner$ = command(
   async ({ get }, signal: AbortSignal) => {
@@ -383,7 +367,18 @@ const searchChatInner$ = computed(async (get) => {
 
 export const chatThreadRoutes: readonly RouteEntry[] = [
   ...chatRelationsRoutes,
-  createChatIndicatorsRoute(50),
+  {
+    route: chatThreadsContract.indicators,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:read",
+        oauthScope: "okou:chat:read",
+      },
+      listChatIndicators$,
+    ),
+  },
   {
     route: chatThreadsContract.snapshot,
     handler: authRoute(

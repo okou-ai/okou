@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.30.22](https://github.com/okou-ai/okou/compare/sandbox-v0.30.21...sandbox-v0.30.22) (2026-12-16)
+
+## [0.30.21](https://github.com/okou-ai/okou/compare/sandbox-v0.30.20...sandbox-v0.30.21) (2026-12-15)
+
+## [0.30.20](https://github.com/okou-ai/okou/compare/sandbox-v0.30.19...sandbox-v0.30.20) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.30.19](https://github.com/okou-ai/okou/compare/sandbox-v0.30.18...sandbox-v0.30.19) (2026-12-15)
+
 ## [0.30.18](https://github.com/okou-ai/okou/compare/sandbox-v0.30.17...sandbox-v0.30.18) (2026-12-15)
 
 

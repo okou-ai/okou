@@ -14,7 +14,6 @@ import { parseValidatedPiSessionJsonl } from "./session-validation";
 interface CreateMemoryPiSessionOptions {
   readonly cwd: string;
   readonly id: string;
-  readonly parentSession?: string;
   readonly timestamp?: string;
 }
 
@@ -61,7 +60,6 @@ export class MemoryPiSession {
       id: options.id,
       timestamp: options.timestamp ?? new Date().toISOString(),
       cwd: options.cwd,
-      parentSession: options.parentSession,
     };
     return new MemoryPiSession(header, []);
   }

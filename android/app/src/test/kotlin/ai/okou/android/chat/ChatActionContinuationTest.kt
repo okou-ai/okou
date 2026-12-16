@@ -3,24 +3,18 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.jsonResponse
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal fun historyWithInput(
     threadId: String,
     eventId: String,
-    outcome: FollowupDelivery? = null,
+    outcome: FollowupDelivery = FollowupDelivery.Sent,
 ) =
     ConversationUiState(
         thread =
@@ -50,7 +44,7 @@ internal fun historyWithInput(
                 persistedIds = setOf(eventId),
                 pendingInputIds =
                     if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = outcome?.let { mapOf(eventId to it) }.orEmpty(),
+                inputReceipts = mapOf(eventId to outcome),
             ),
     )
 
@@ -73,22 +67,20 @@ class ChatActionContinuationTest {
         val webSort = "61ab6a41-090d-3b05-8d96-4e47bdf4288d"
         assertEquals(BankingCardKey(webId, webSort), first)
         ComposerApiFixture().use { api ->
+            val history =
+                MutableStateFlow(historyWithInput(thread, webId, FollowupDelivery.Revoked))
             val prompt = block.request.callbackPrompt
-            ChatActionContinuation(api.service).sendOnce(thread, webId, prompt, webSort)
-            api.inputDisposition = "revoked"
-            val action = ChatActionContinuation(api.service)
+            val action = ChatActionContinuation(api.service, history)
             assertEquals(
                 FollowupDelivery.Revoked,
-                action.sendIfAllowed(thread, first.clientEventId, prompt, first.sortEventId) {
-                    error("Already recorded")
-                },
+                action.send(thread, first.clientEventId, prompt, first.sortEventId),
             )
-            assertEquals(1, api.requests.count { it.method == "POST" })
+            assertEquals(0, api.requests.count { it.method == "POST" })
             assertEquals(
                 FollowupDelivery.Sent,
-                action.sendIfAllowed(thread, next.clientEventId, prompt, next.sortEventId) { true },
+                action.send(thread, next.clientEventId, prompt, next.sortEventId),
             )
-            assertEquals(2, api.requests.count { it.method == "POST" })
+            assertEquals(1, api.requests.count { it.method == "POST" })
             assertEquals(
                 "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
                 api.inputs
@@ -113,7 +105,7 @@ class ChatActionContinuationTest {
     }
 
     @Test
-    fun competingConnectorAndPermissionCallbacksUseTheSameWireIdsAsWeb() = runTest {
+    fun connectorAndPermissionCallbacksUseTheSameWireIdsAsWeb() = runTest {
         val links =
             mapOf(
                 "/connectors/public-data/authorize?threadId=$thread&callbackPrompt=Resume+with+public+data" to
@@ -127,295 +119,43 @@ class ChatActionContinuationTest {
             val block =
                 classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
             val id = connectorConversationId(block, "capability-first-assistant/0")
+            assertEquals(webId, id)
             val prompt = checkNotNull(block.request.prompt)
             ComposerApiFixture().use { api ->
-                val checked = CompletableDeferred<Unit>()
-                val resume = CompletableDeferred<Unit>()
-                val racing = async {
-                    ChatActionContinuation(api.service).sendIfAllowed(thread, id, prompt) {
-                        checked.complete(Unit)
-                        resume.await()
-                        true
-                    }
-                }
-                checked.await()
-                ChatActionContinuation(api.service).sendOnce(thread, webId, prompt, webId)
-                resume.complete(Unit)
-                assertEquals(FollowupDelivery.Sent, racing.await())
-                assertEquals(2, api.requests.count { it.method == "POST" })
-                assertEquals(setOf(webId), api.inputs.keys)
+                val history = MutableStateFlow(ConversationUiState())
+                val continuation = ChatActionContinuation(api.service, history)
+                assertEquals(FollowupDelivery.Sent, continuation.send(thread, id, prompt))
+                assertEquals(1, api.requests.count { it.method == "POST" })
                 assertEquals(
                     webId,
                     api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
                 )
-                api.inputDisposition = "rejected"
-                assertEquals(
-                    FollowupDelivery.Rejected,
-                    ChatActionContinuation(api.service).sendIfAllowed(thread, id, prompt) { false },
-                )
-                assertEquals(2, api.requests.count { it.method == "POST" })
+                history.value = historyWithInput(thread, id, FollowupDelivery.Rejected)
+                assertEquals(FollowupDelivery.Rejected, continuation.send(thread, id, prompt))
+                assertEquals(1, api.requests.count { it.method == "POST" })
             }
         }
     }
 
     @Test
-    fun missingReceiptAfterRenewalResendsTheSameInput() = runTest {
-        ComposerApiFixture().use { api ->
-            val tokens =
-                object : WorkspaceTokenProvider {
-                    private var current = "original-token"
-
-                    override suspend fun token() = current
-
-                    override suspend fun renew(rejectedToken: String): String {
-                        assertEquals("original-token", rejectedToken)
-                        current = "renewed-token"
-                        return current
-                    }
-                }
-            val respond = api.chats.commandResponse
-            val expired = AtomicBoolean(false)
-            api.chats.commandResponse = { request ->
-                if (
-                    request.getHeader("Authorization") == "Bearer original-token" &&
-                        (request.method == "POST" || expired.get())
-                ) {
-                    expired.set(true)
-                    MockResponse().setResponseCode(401)
-                } else respond(request)
-            }
-            CanonicalWorkspaceSession(api.identity, tokens, { error("No images expected") }).use {
-                val id = "11111111-1111-4111-8111-111111111111"
-                val sort = "22222222-2222-4222-8222-222222222222"
-                assertEquals(
-                    FollowupDelivery.Sent,
-                    ChatActionContinuation(it).sendIfAllowed(CHAT_PERSONAL, id, "Continue", sort) {
-                        true
-                    },
-                )
-                val server = api.chats.server
-                assertEquals(5, server.requestCount)
-                val requests = List(5) { server.takeRequest() }
-                assertEquals(
-                    listOf("GET", "POST", "GET", "GET", "POST"),
-                    requests.map { it.method },
-                )
-                assertEquals(
-                    List(3) { "Bearer original-token" } + List(2) { "Bearer renewed-token" },
-                    requests.map { it.getHeader("Authorization") },
-                )
-                assertEquals(requests[1].body.readUtf8(), requests[4].body.readUtf8())
-                assertEquals(setOf(id), api.inputs.keys)
-                assertEquals(
-                    sort,
-                    api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun recordedReceiptAfterUnauthorizedSettlesWithoutResending() = runTest {
-        ComposerApiFixture().use { api ->
-            val respond = api.chats.commandResponse
-            val posts = AtomicInteger()
-            api.chats.commandResponse = { request ->
-                if (request.method == "POST") {
-                    posts.incrementAndGet()
-                    respond(request)?.setResponseCode(401)
-                } else respond(request)
-            }
-            assertEquals(
-                FollowupDelivery.Sent,
-                ChatActionContinuation(api.service).sendIfAllowed(
-                    CHAT_PERSONAL,
-                    BANK_ACCOUNT,
-                    "Continue",
-                ) {
-                    true
-                },
-            )
-            assertEquals(1, posts.get())
-            assertEquals(setOf(BANK_ACCOUNT), api.inputs.keys)
-        }
-    }
-
-    @Test
-    fun unauthorizedRecoveryStopsWhenThePrerequisiteExpires() = runTest {
-        ComposerApiFixture().use { api ->
-            val respond = api.chats.commandResponse
-            val posts = AtomicInteger()
-            api.chats.commandResponse = { request ->
-                if (request.method == "POST") {
-                    posts.incrementAndGet()
-                    MockResponse().setResponseCode(401)
-                } else respond(request)
-            }
-            val visible = VisibleConversationCards<String>()
-            visible.enter("card")
-            assertEquals(
-                FollowupDelivery.PrerequisiteLost,
-                ChatActionContinuation(api.service).sendAutomatically(
-                    CHAT_PERSONAL,
-                    BANK_ACCOUNT,
-                    "Continue",
-                    visible,
-                    "card",
-                    recheck = false,
-                ) {
-                    posts.get() == 0
-                },
-            )
-            assertEquals(1, posts.get())
-            assertTrue(api.inputs.isEmpty())
-        }
-    }
-
-    @Test
-    fun unauthorizedRecoveryResendsAtMostOnceAndDoesNotReplayOtherRejections() = runTest {
-        for ((status, expectedPosts) in listOf(401 to 2, 403 to 1)) {
-            ComposerApiFixture().use { api ->
-                val respond = api.chats.commandResponse
-                val posts = AtomicInteger()
-                api.chats.commandResponse = { request ->
-                    if (request.method == "POST") {
-                        posts.incrementAndGet()
-                        MockResponse().setResponseCode(status)
-                    } else respond(request)
-                }
-                assertEquals(
-                    if (status == 401) FollowupDelivery.Unconfirmed else FollowupDelivery.Refused,
-                    ChatActionContinuation(api.service).sendIfAllowed(
-                        CHAT_PERSONAL,
-                        BANK_ACCOUNT,
-                        "Continue",
-                    ) {
-                        true
-                    },
-                )
-                assertEquals(expectedPosts, posts.get())
-                assertTrue(api.inputs.isEmpty())
-            }
-        }
-    }
-
-    @Test
-    fun competingReceiptSettlesAManualSendEvenWhenThePostIsRefused() = runTest {
-        ComposerApiFixture().use { api ->
-            val history = MutableStateFlow(ConversationUiState())
-            val respond = api.chats.commandResponse
-            api.chats.commandResponse = { request ->
-                if (request.method == "POST") {
-                    history.value =
-                        historyWithInput(CHAT_PERSONAL, BANK_ACCOUNT, FollowupDelivery.Sent)
-                    MockResponse().setResponseCode(403)
-                } else respond(request)
-            }
-            val delivery =
-                ChatActionContinuation(api.service, history).sendIfAllowed(
-                    CHAT_PERSONAL,
-                    BANK_ACCOUNT,
-                    "Continue",
-                ) {
-                    true
-                }
-            assertEquals(FollowupDelivery.Sent, delivery)
-            assertEquals(2, api.chats.server.requestCount)
-        }
-    }
-
-    @Test
-    fun separateIdsSurviveAnAmbiguousReceiptAndDefaultCallersKeepTheirIdentity() = runTest {
+    fun sendPreservesSeparateSortEventIdAndDefaultsToActionId() = runTest {
         ComposerApiFixture().use { api ->
             val continuation = ChatActionContinuation(api.service)
             val id = "11111111-1111-4111-8111-111111111111"
             val sort = "22222222-2222-4222-8222-222222222222"
-            api.disconnectSend = true
             assertEquals(
                 FollowupDelivery.Sent,
-                continuation.sendIfAllowed(CHAT_PERSONAL, id, "Continue", sort) { true },
+                continuation.send(CHAT_PERSONAL, id, "Continue", sort),
             )
             assertEquals(
                 sort,
                 api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
             )
-            assertEquals(
-                FollowupDelivery.Sent,
-                continuation.sendIfAllowed(CHAT_PERSONAL, id, "Continue", sort) { false },
-            )
-            assertEquals(1, api.requests.count { it.method == "POST" })
-            api.disconnectSend = false
-            assertEquals(
-                FollowupDelivery.Sent,
-                continuation.sendIfAllowed(CHAT_PERSONAL, sort, "Continue") { true },
-            )
+            assertEquals(FollowupDelivery.Sent, continuation.send(CHAT_PERSONAL, sort, "Continue"))
             assertEquals(
                 sort,
                 api.inputs.getValue(sort).getValue("chatThreadSortEventId").jsonPrimitive.content,
             )
-        }
-    }
-
-    @Test
-    fun lostPrerequisitesNeverDispatchANewInput() = runTest {
-        ComposerApiFixture().use { api ->
-            assertEquals(
-                FollowupDelivery.PrerequisiteLost,
-                ChatActionContinuation(api.service).sendIfAllowed(
-                    CHAT_PERSONAL,
-                    BANK_ACCOUNT,
-                    "Continue",
-                    BANK_SESSION,
-                ) {
-                    false
-                },
-            )
-            assertTrue(api.inputs.isEmpty())
-        }
-    }
-
-    @Test
-    fun automaticRetryPreservesSeparateSortEventId() = runTest {
-        ComposerApiFixture().use { api ->
-            val continuation = ChatActionContinuation(api.service)
-            val visible = VisibleConversationCards<String>()
-            visible.enter("card")
-            val id = "33333333-3333-4333-8333-333333333333"
-            val sort = "44444444-4444-4444-8444-444444444444"
-            val previous = api.chats.commandResponse
-            var posts = 0
-            api.chats.commandResponse = { request ->
-                if (
-                    request.method == "POST" &&
-                        request.requestUrl?.encodedPath == "/api/chat/events" &&
-                        ++posts <= 2
-                ) {
-                    jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Retry"}}""")
-                        .setResponseCode(if (posts == 1) 429 else 503)
-                } else {
-                    previous(request)
-                }
-            }
-            assertEquals(
-                FollowupDelivery.Sent,
-                continuation.sendAutomatically(
-                    CHAT_PERSONAL,
-                    id,
-                    "Continue",
-                    visible,
-                    "card",
-                    recheck = true,
-                    sortEventId = sort,
-                ) {
-                    true
-                },
-            )
-            assertEquals(3, posts)
-            assertEquals(
-                sort,
-                api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
-            )
-            assertEquals(1, api.inputs.size)
         }
     }
 
@@ -437,5 +177,27 @@ class ChatActionContinuationTest {
                 continuation.recorded(CHAT_PERSONAL, mixedActionId),
             )
         }
+    }
+
+    @Test
+    fun followupStateReconcilePreservesFinalDispositionOverOlderQueuedReceipt() {
+        assertEquals(FollowupState.Sent, FollowupState.Idle.reconcile(FollowupDelivery.Sent))
+        assertEquals(FollowupState.Sent, FollowupState.Failed.reconcile(FollowupDelivery.Sent))
+        assertEquals(
+            FollowupState.Rejected,
+            FollowupState.Sent.reconcile(FollowupDelivery.Rejected),
+        )
+        assertEquals(
+            FollowupState.Rejected,
+            FollowupState.Rejected.reconcile(FollowupDelivery.Sent),
+        )
+        assertEquals(
+            FollowupState.Revoked,
+            FollowupState.Revoked.reconcile(FollowupDelivery.Sent),
+        )
+        assertTrue(FollowupState.Idle.canSend)
+        assertTrue(FollowupState.Failed.canSend)
+        assertFalse(FollowupState.Sending.canSend)
+        assertFalse(FollowupState.Sent.canSend)
     }
 }

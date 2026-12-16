@@ -268,7 +268,6 @@ export const prepareBrowserUserFileUpload$ = command(
         temporaryFileKey(row, args.input.index),
         FILE_UPLOAD_CONTENT_TYPE,
         {
-          usePublicEndpoint: true,
           contentLength: args.input.size,
           expiresInSeconds: BROWSER_IDLE_LEASE_MINUTES * 60,
         },
@@ -475,7 +474,7 @@ const touchExactProvider$ = command(
       return false;
     }
     const leaseTime = nowDate();
-    const [touched] = await db
+    const touched = await db
       .update(browserChatSessions)
       .set({
         expiresAt: extendedLeaseExpiresAtSql(
@@ -484,10 +483,9 @@ const touchExactProvider$ = command(
         ),
         updatedAt: leaseTime,
       })
-      .where(inputWindowCondition(row, payload.target.window, leaseTime))
-      .returning({ id: browserChatSessions.chatThreadId });
+      .where(inputWindowCondition(row, payload.target.window, leaseTime));
     signal.throwIfAborted();
-    return touched !== undefined;
+    return Boolean(touched.rowCount);
   },
 );
 
@@ -556,11 +554,7 @@ const cleanupTemporaryBrowserFiles$ = command(
 );
 
 const convertClosedBrowserUserActions$ = command(
-  async (
-    { set },
-    limit: number,
-    maintenanceSignal: AbortSignal,
-  ): Promise<number> => {
+  async ({ set }, maintenanceSignal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const now = nowDate();
     const candidates = await db
@@ -578,7 +572,7 @@ const convertClosedBrowserUserActions$ = command(
         ),
       )
       .orderBy(asc(browserUserActionRequests.requestTokenHash))
-      .limit(limit);
+      .limit(20);
     maintenanceSignal.throwIfAborted();
 
     for (const candidate of candidates) {
@@ -616,11 +610,7 @@ const convertClosedBrowserUserActions$ = command(
 );
 
 const deleteExpiredBrowserUserActions$ = command(
-  async (
-    { set },
-    limit: number,
-    maintenanceSignal: AbortSignal,
-  ): Promise<number> => {
+  async ({ set }, maintenanceSignal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const cutoff = new Date(
       nowDate().getTime() - CALLBACK_RECOVERY_RETENTION_MS,
@@ -643,7 +633,7 @@ const deleteExpiredBrowserUserActions$ = command(
         ),
       )
       .orderBy(asc(browserUserActionRequests.requestTokenHash))
-      .limit(limit);
+      .limit(20);
     maintenanceSignal.throwIfAborted();
 
     for (const candidate of candidates) {
@@ -686,15 +676,13 @@ const deleteExpiredBrowserUserActions$ = command(
 );
 
 export const reconcileBrowserUserActions$ = command(
-  async ({ set }, limit: number, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<number> => {
     const checkedForConversion = await set(
       convertClosedBrowserUserActions$,
-      limit,
       signal,
     );
     const checkedForCleanup = await set(
       deleteExpiredBrowserUserActions$,
-      limit,
       signal,
     );
     return checkedForConversion + checkedForCleanup;

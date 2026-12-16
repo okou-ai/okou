@@ -262,10 +262,11 @@ describe("Discord Gateway relay", () => {
         await gateway.next(2);
         gateway.ready();
         gateway.message();
-        await relay.deliveries.next();
+        const first = await relay.deliveries.next();
         // Retry ingress follows the persisted failure. Keep its receipt pending
         // while health reads the still-queued delivery.
-        await relay.deliveries.next();
+        const retry = await relay.deliveries.next();
+        expect(retry.rawBody).toBe(first.rawBody);
         const health = object({
           pending: number(),
           deliveryFailures: number().min(1),

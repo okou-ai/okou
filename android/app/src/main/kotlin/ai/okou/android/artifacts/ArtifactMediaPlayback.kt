@@ -83,6 +83,12 @@ internal class ArtifactMediaController(
         get() = durationMs != C.TIME_UNSET && durationMs > 0L
 }
 
+internal fun ViewerMediaSource.renewMediaAccessAction(): (suspend () -> HttpUrl?)? {
+    val id = (this as? ViewerMediaSource.Artifact)?.sourceId ?: preview?.id ?: return null
+    val catalog = model ?: return null
+    return { catalog.previewStore.renewMediaAccess(id) }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun rememberArtifactMediaPlayer(
@@ -103,9 +109,7 @@ internal fun rememberArtifactMediaPlayer(
     var opened by playerOpened
     var positionMs by playbackPosition
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val readableLocal = localFile?.takeIf {
-        !localFailed && (content == null || (it.isFile && it.canRead()))
-    }
+    val readableLocal = localFile?.takeUnless { localFailed }
     val mediaKey =
         when {
             readableLocal != null -> "local:${readableLocal.path}"

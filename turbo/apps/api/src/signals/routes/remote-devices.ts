@@ -35,6 +35,7 @@ import {
 import { command } from "ccstate";
 import {
   remoteDevicesContract,
+  REMOTE_UPDATE_CAPABILITY,
   type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -43,7 +44,18 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { badRequestMessage, notFound } from "../../lib/error";
+import {
+  computerUseHostAvailability$,
+  hostAvailabilityFields,
+} from "../services/computer-use.service";
+import { settle } from "../utils";
+import { computerReleases$ } from "./remote-device-releases";
+import {
+  badRequestMessage,
+  conflict,
+  providerUnavailable,
+  notFound,
+} from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -51,6 +63,7 @@ import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
+  requestComputerUpdate,
   publishChatThreadDetailChangedSafely,
   publishComputerUseAccessChangedSafely,
   publishComputerUseAccessRevokedSafely,
@@ -259,6 +272,7 @@ const notifyDesktopHostsAccessChanged$ = command(
     const hosts = await get(db$)
       .select({
         id: computerUseHosts.id,
+        supportedCapabilities: computerUseHosts.supportedCapabilities,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -277,6 +291,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         userId: input.owner.userId,
         orgId: input.owner.orgId,
         hostId: host.id,
+        supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
       if (input.revoked) {
@@ -347,7 +362,7 @@ const applyServiceChange$ = command(
       !close ||
       (await set(
         revokeRemotePipes$,
-        servicePipes(owner.orgId, deviceId, owner.userId, changed.service),
+        servicePipes(owner.orgId, deviceId, owner.userId, changed.services),
         signal,
       ));
     await set(
@@ -514,6 +529,10 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(managedConnection(table, owner, deviceId))
     .returning({
       id: table.id,
+      supportedCapabilities:
+        table === computerUseHosts
+          ? computerUseHosts.supportedCapabilities
+          : sql`'[]'::jsonb`.mapWith(computerUseHosts.supportedCapabilities),
       generation:
         table === computerUseHosts
           ? computerUseHosts.connectionGeneration
@@ -565,6 +584,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: owner.orgId,
       userId: owner.userId,
       hostId: deleted.id,
+      supportedCapabilities: deleted.supportedCapabilities,
       connectionGeneration: deleted.generation,
     });
     await publishUserSignal([owner.userId], "computerUseHostsChanged");
@@ -665,6 +685,53 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   return row ? { status: 200 as const, body: remoteDeviceView(row) } : missing;
 });
 
+const updateBody$ = bodyResultOf(remoteDevicesContract.update);
+const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const body = await get(updateBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const { deviceId } = get(pathParamsOf(remoteDevicesContract.update));
+  const owner = get(organizationAuthContext$);
+  const [row] = await get(db$)
+    .select({ host: hostAvailabilityFields })
+    .from(computerUseHosts)
+    .where(ownedConnection(computerUseHosts, owner, deviceId));
+  signal.throwIfAborted();
+  if (!row) {
+    return missing;
+  }
+  const { host } = row;
+  if (
+    host.appVersion !== body.data.currentVersion ||
+    !host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY)
+  ) {
+    return conflict("Refresh the computer list or update on the computer.");
+  }
+  const availability = await set(
+    computerUseHostAvailability$,
+    host,
+    nowDate(),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!availability.online) {
+    return conflict("The computer is offline");
+  }
+  const result = await settle(
+    requestComputerUpdate({ ...host, hostId: host.id }, signal),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    return providerUnavailable("Could not confirm update delivery");
+  }
+  return result.value
+    ? { status: 202 as const, body: undefined }
+    : conflict("The computer is offline");
+});
+
 const manageAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
@@ -689,6 +756,14 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.list,
     handler: authRoute(ownerAuth, list$),
+  },
+  {
+    route: remoteDevicesContract.releases,
+    handler: authRoute(ownerAuth, computerReleases$),
+  },
+  {
+    route: remoteDevicesContract.update,
+    handler: authRoute(ownerAuth, updateComputer$),
   },
   {
     route: remoteDevicesContract.listForRun,

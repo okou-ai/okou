@@ -511,6 +511,10 @@ export interface StripeSubscriptionSchedulesApi {
 }
 
 export interface StripeCustomersApi {
+  search(params: {
+    query: string;
+    limit?: number;
+  }): Promise<StripeList<StripeCustomer>>;
   retrieve(id: string): Promise<StripeCustomerRef>;
   create(
     params: {

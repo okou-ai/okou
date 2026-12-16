@@ -74,7 +74,6 @@ function buildSlackConnectUrl(args: {
   readonly apiOrigin: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly workspaceId?: string;
 }): string | null {
   const clientId = env("SLACK_OAUTH_CLIENT_ID");
   if (!clientId) {
@@ -84,7 +83,6 @@ function buildSlackConnectUrl(args: {
     flow: "connect",
     orgId: args.orgId,
     userId: args.userId,
-    workspaceId: args.workspaceId,
   });
 }
 

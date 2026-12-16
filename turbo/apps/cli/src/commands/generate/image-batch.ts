@@ -314,7 +314,7 @@ async function runInternal(
   stateDirectoryValue: string,
   options: ImageBatchGenerationOptions,
 ): Promise<void> {
-  await assertPaidToolEnabled("image-generation");
+  await assertPaidToolEnabled();
   const manifestPath = resolve(manifestPathValue);
   const stateDirectory = resolve(stateDirectoryValue);
   let exitCode = 0;
@@ -357,7 +357,7 @@ async function startBatch(
   stateDirectoryValue: string,
   options: ImageBatchGenerationOptions,
 ): Promise<void> {
-  await assertPaidToolEnabled("image-generation");
+  await assertPaidToolEnabled();
   const manifestPath = resolve(manifestPathValue);
   const stateDirectory = resolve(stateDirectoryValue);
   await readManifest(manifestPath);

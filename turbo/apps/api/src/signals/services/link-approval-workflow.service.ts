@@ -8,7 +8,9 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -39,55 +41,64 @@ const FINAL_CHECK_GRACE_MS = 120_000;
 
 const approvalToObserve$ = command(
   async ({ get }, spendId: string, signal: AbortSignal) => {
-    const database = get(db$);
-    const [row] = await database
-      .select()
-      .from(linkWalletSpends)
-      .where(eq(linkWalletSpends.id, spendId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (
-      !row?.approvalThreadId ||
-      !row.approvalRunId ||
-      now() > row.expiresAt.getTime() + FINAL_CHECK_GRACE_MS ||
-      !isLinkApprovalConfigured()
-    ) {
+    if (!isLinkApprovalConfigured()) {
       return undefined;
     }
-
+    const qb = new QueryBuilder();
     // Provenance is server-written at purchase creation, not supplied by Worker.
-    const [source] = await database
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
+    const [row] = await get(db$)
+      .select()
+      .from(linkWalletSpends)
       .where(
         and(
-          eq(chatEvents.chatThreadId, row.approvalThreadId),
-          eq(chatEvents.runId, row.approvalRunId),
-          eq(chatEvents.orgId, row.orgId),
-          eq(chatEvents.userId, row.userId),
-          eq(chatThreads.id, row.approvalThreadId),
-          eq(chatThreads.userId, row.userId),
-          eq(chatThreads.orgId, row.orgId),
+          eq(linkWalletSpends.id, spendId),
+          isNotNull(linkWalletSpends.approvalThreadId),
+          isNotNull(linkWalletSpends.approvalRunId),
+          gte(
+            linkWalletSpends.expiresAt,
+            new Date(now() - FINAL_CHECK_GRACE_MS),
+          ),
+          exists(
+            qb
+              .select({ id: chatEvents.id })
+              .from(chatEvents)
+              .innerJoin(
+                chatThreads,
+                eq(chatThreads.id, chatEvents.chatThreadId),
+              )
+              .where(
+                and(
+                  eq(
+                    chatEvents.chatThreadId,
+                    linkWalletSpends.approvalThreadId,
+                  ),
+                  eq(chatEvents.runId, linkWalletSpends.approvalRunId),
+                  eq(chatEvents.orgId, linkWalletSpends.orgId),
+                  eq(chatEvents.userId, linkWalletSpends.userId),
+                  eq(chatThreads.id, linkWalletSpends.approvalThreadId),
+                  eq(chatThreads.userId, linkWalletSpends.userId),
+                  eq(chatThreads.orgId, linkWalletSpends.orgId),
+                ),
+              ),
+          ),
+          notExists(
+            qb
+              .select({ id: chatEvents.id })
+              .from(chatEvents)
+              .where(
+                or(
+                  eq(chatEvents.id, linkWalletSpends.id),
+                  eq(chatEvents.revokesEventId, linkWalletSpends.id),
+                ),
+              ),
+          ),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!source) {
-      return undefined;
-    }
-    const [delivered] = await database
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(
-        or(eq(chatEvents.id, row.id), eq(chatEvents.revokesEventId, row.id)),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (delivered) {
-      return undefined;
-    }
-    return { ...row, approvalThreadId: row.approvalThreadId };
+    return row?.approvalThreadId
+      ? { ...row, approvalThreadId: row.approvalThreadId }
+      : undefined;
   },
 );
 

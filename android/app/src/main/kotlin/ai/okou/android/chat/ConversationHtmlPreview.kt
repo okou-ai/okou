@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.inlineImageSource
+import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.rememberDestinationResumed
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.util.Base64
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -15,19 +18,34 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,55 +58,170 @@ import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
 
+internal class HtmlPage(val html: String, val managedImages: Boolean) {
+    var measured by mutableIntStateOf(0)
+    var drawable by mutableStateOf(false)
+    var shown by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+}
+
+internal class HtmlCard(initialHeight: Int) {
+    var height by mutableIntStateOf(initialHeight)
+    var page by mutableStateOf<HtmlPage?>(null)
+    var visible by mutableStateOf(false)
+    var coordinates: LayoutCoordinates? = null
+
+    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport) {
+        if (visible == inside) return
+        visible = inside
+        viewport.forget(this)
+        val current = page ?: return
+        if (!inside) {
+            if (current.shown && !current.managedImages) viewport.retain(this) else page = null
+        }
+    }
+
+    // The reverse list already keeps content below a top-clipped card fixed.
+    fun keepTop(): Boolean {
+        val node = coordinates?.takeIf { it.isAttached } ?: return false
+        return node.positionInWindow().y >= node.boundsInWindow().top - 1f
+    }
+}
+
 @Composable
 internal fun ConversationHtmlPreview(
     source: ConversationCodeSource,
+    blockId: String,
     artifacts: ChatArtifactActions?,
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
+    // A switch update can remove the viewport before the previous Markdown layout is replaced.
+    val viewport = LocalHtmlViewport.current ?: return fallback()
     if (!source.closed) {
-        HtmlPlaceholder(modifier)
+        HtmlPlaceholder(modifier.height(96.dp))
         return
     }
-    // The document belongs to the fence. Streaming more text below it must not reload WebView.
-    key(source.text, artifacts?.images, artifacts?.threadId) {
-        var document by remember { mutableStateOf<String?>(null) }
-        var failed by remember { mutableStateOf(false) }
-        val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
-        LaunchedEffect(Unit) {
-            val html =
-                staticChatDocument(source.text) { url ->
-                    val images = artifacts?.images ?: return@staticChatDocument null
-                    val managed =
-                        inlineImageSource(url)?.takeUnless {
-                            it.startsWith(ExternalImagePreviewPrefix)
-                        } ?: return@staticChatDocument null
-                    val image =
-                        images
-                            .observe(InlineImageRequest(artifacts.threadId, managed, 800))
-                            .filterNotNull()
-                            .first { it.status != InlineImageStatus.Loading }
-                    val bitmap = image.bitmap ?: return@staticChatDocument null
-                    withContext(Dispatchers.Default) {
-                        val bytes = ByteArrayOutputStream()
-                        if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
-                            "data:image/png;base64," +
-                                Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-                        else null
-                    }
-                }
-            beforeResize?.invoke()
-            if (html == null) failed = true else document = html
-        }
-        val html = document
-        when {
-            failed -> fallback()
-            html == null -> HtmlPlaceholder(modifier)
-            else ->
-                StaticChatDocument(html, modifier, { beforeResize?.invoke() }, { failed = true })
+    val density = LocalDensity.current
+    val ink = MaterialTheme.colorScheme.onSurface.toArgb()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth
+        key(
+            viewport,
+            blockId,
+            source.text,
+            artifacts?.images,
+            artifacts?.threadId,
+            width,
+            density,
+            ink,
+        ) {
+            val sizeKey = remember { HtmlSizeKey(blockId, source.text.hashCode(), width) }
+            val card = remember {
+                HtmlCard(viewport.heights.get(sizeKey) ?: with(density) { 96.dp.roundToPx() })
+            }
+
+            HtmlSlot(card, viewport, sizeKey, source.text, ink, artifacts, modifier, fallback)
         }
     }
+}
+
+@Composable
+private fun HtmlSlot(
+    card: HtmlCard,
+    viewport: ConversationHtmlViewport,
+    sizeKey: HtmlSizeKey,
+    source: String,
+    ink: Int,
+    artifacts: ChatArtifactActions?,
+    modifier: Modifier,
+    fallback: @Composable () -> Unit,
+) {
+    DisposableEffect(card) { onDispose { viewport.forget(card) } }
+    val resumed = card.visible && rememberDestinationResumed()
+    val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
+    val page = card.page
+    var failed by remember { mutableStateOf(false) }
+    if (failed) {
+        fallback()
+        return
+    }
+    if (resumed && page == null) {
+        LaunchedEffect(card) {
+            val prepared = if (viewport.prepare()) prepareHtmlPage(source, ink, artifacts) else null
+            viewport.awaitIdleFrame()
+            if (!card.visible) return@LaunchedEffect
+            if (prepared == null) {
+                if (card.keepTop()) beforeResize?.invoke()
+                failed = true
+            } else card.page = prepared
+        }
+    }
+    val height = with(LocalDensity.current) { card.height.toDp() }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clipToBounds()
+            .onPlaced { card.coordinates = it }
+            .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) {
+                card.visibility(it, viewport)
+            },
+    ) {
+        if (page != null && !page.failed) StaticChatDocument(page)
+        if (page?.shown != true) HtmlPlaceholder(Modifier.matchParentSize())
+    }
+    if (page == null || !resumed) return
+    val measured = page.measured
+    if (page.failed) {
+        LaunchedEffect(page) {
+            viewport.awaitIdleFrame()
+            if (card.keepTop()) beforeResize?.invoke()
+            failed = true
+        }
+    } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
+        LaunchedEffect(page, measured) {
+            viewport.awaitIdleFrame()
+            if (card.page !== page || !card.visible || page.failed || measured != page.measured)
+                return@LaunchedEffect
+            if (measured != card.height && card.keepTop()) beforeResize?.invoke()
+            card.height = measured
+            viewport.heights.put(sizeKey, measured)
+            page.shown = true
+        }
+    }
+}
+
+private suspend fun prepareHtmlPage(
+    source: String,
+    ink: Int,
+    artifacts: ChatArtifactActions?,
+): HtmlPage? {
+    var managedImages = false
+    val html =
+        staticChatDocument(source, ink) { url ->
+            managedImages = true
+            val images = artifacts?.images ?: return@staticChatDocument null
+            val managed =
+                inlineImageSource(url)?.takeUnless {
+                    parsePreviewTarget(it) is PreviewTarget.ExternalMedia
+                } ?: return@staticChatDocument null
+            val image =
+                images
+                    .observe(InlineImageRequest(artifacts.threadId, managed, 800))
+                    .filterNotNull()
+                    .first { it.status != InlineImageStatus.Loading }
+            val bitmap = image.bitmap ?: return@staticChatDocument null
+            withContext(Dispatchers.Default) {
+                val bytes = ByteArrayOutputStream()
+                if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+                    "data:image/png;base64," +
+                        Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                else null
+            }
+        }
+
+    return html?.let { HtmlPage(it, managedImages) }
 }
 
 @Composable
@@ -96,25 +229,23 @@ private fun HtmlPlaceholder(modifier: Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(96.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)
             .testTag("conversation_html_placeholder"),
     )
 }
 
 @Composable
-private fun StaticChatDocument(
-    html: String,
-    modifier: Modifier,
-    beforeResize: () -> Unit,
-    onFailure: () -> Unit,
-) {
-    var ready by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxWidth()) {
+private fun StaticChatDocument(page: HtmlPage) {
+    // Measure at natural height behind a fixed slot. Neither interim Chromium layouts nor a
+    // finished navigation can expose pixels or move the timeline before the visual callback.
+    key(page) {
         AndroidView(
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(max = MaxPreviewHeight.dp)
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    .heightIn(min = 1.dp, max = MaxPreviewHeight.dp)
+                    .onSizeChanged { page.measured = it.height }
+                    .drawWithContent { if (page.shown) drawContent() }
                     .testTag("conversation_html_preview"),
             factory = { context ->
                 val preview =
@@ -128,6 +259,7 @@ private fun StaticChatDocument(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
+                    setBackgroundColor(Color.TRANSPARENT)
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     settings.blockNetworkLoads = true
@@ -148,40 +280,50 @@ private fun StaticChatDocument(
                                 request: WebResourceRequest,
                                 error: WebResourceError,
                             ) {
-                                if (request.isForMainFrame) onFailure()
+                                if (request.isForMainFrame) page.failed = true
                             }
 
                             override fun onRenderProcessGone(
                                 view: WebView,
                                 detail: RenderProcessGoneDetail,
                             ): Boolean {
-                                onFailure()
+                                page.failed = true
                                 return true
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
-                                beforeResize()
-                                if (view.contentHeight > MaxPreviewHeight) onFailure()
-                                else ready = true
+                                if (page.failed) return
+                                if (view.contentHeight > MaxPreviewHeight) {
+                                    page.failed = true
+                                    return
+                                }
+                                view.postVisualStateCallback(
+                                    0,
+                                    object : WebView.VisualStateCallback() {
+                                        override fun onComplete(requestId: Long) {
+                                            // This page may already have left composition.
+                                            // Never access the released WebView here.
+                                            page.drawable = true
+                                        }
+                                    },
+                                )
                             }
                         }
-                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                    loadDataWithBaseURL(null, page.html, "text/html", "UTF-8", null)
                 }
             },
-            onRelease = {
-                it.destroy()
-            },
+            onRelease = { it.destroy() },
         )
-        if (!ready) HtmlPlaceholder(Modifier)
     }
 }
 
 // Parse off the UI thread. Only native, authorized image bytes can supplement the static document.
 internal suspend fun staticChatDocument(
     source: String,
+    ink: Int = Color.BLACK,
     image: suspend (String) -> String?,
 ): String? {
-    val content =
+    val (content, images) =
         withContext(Dispatchers.Default) {
             val parsed = Jsoup.parse(source)
             parsed.outputSettings().prettyPrint(false)
@@ -206,10 +348,10 @@ internal suspend fun staticChatDocument(
                 }
             }
             parsed.select("img").removeAttr("loading")
-            parsed
+            parsed to parsed.select("img[src],image[href],image[xlink:href]")
         }
     val replacements = mutableMapOf<String, String>()
-    for (node in content.select("img[src],image[href],image[xlink:href]")) {
+    for (node in images) {
         for (attr in node.attributes().asList()) {
             if (attr.key != "src" && attr.key !in hrefAttributes) continue
             val url = attr.value
@@ -228,7 +370,7 @@ internal suspend fun staticChatDocument(
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>
-          html,body{margin:0;padding:0}body{font:16px/1.6 system-ui;background:white;color:black}
+          html,body{margin:0;padding:0}body{font:16px/1.6 system-ui;background:transparent;color:#${(ink and 0xffffff).toString(16).padStart(6, '0')}}
           main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}
           *{box-sizing:border-box;animation:none!important;transition:none!important}
         </style>$styles</head><body><main>$body</main></body></html>

@@ -124,7 +124,6 @@ const replyNotice$ = command(
       readonly message: FeishuInboundMessage;
       readonly title: string;
       readonly text: string;
-      readonly kind?: "error" | "info" | "success" | "warning";
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -135,7 +134,7 @@ const replyNotice$ = command(
         outbound: buildFeishuNoticeMessage({
           title: args.title,
           text: args.text,
-          kind: args.kind,
+          kind: "success",
         }),
       },
       signal,
@@ -405,48 +404,6 @@ export function feishuMessageReceivedCondition(installationId: string) {
   );
 }
 
-const publishFeishuDisconnect$ = command(
-  async ({ set }, args: ConnectedCommandArgs) => {
-    await set(publishFeishuOrgChanged$, {
-      orgId: args.installation.orgId,
-      ownerUserId: args.installation.ownerUserId,
-      additionalUserIds: [args.connection.userId],
-    });
-  },
-);
-
-const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
-  { set },
-  args: ConnectedCommandArgs,
-  signal: AbortSignal,
-): Promise<void> {
-  const db = set(writeDb$);
-  signal.throwIfAborted();
-  await db.execute(
-    feishuCommandDisconnectSql({
-      orgId: args.connection.orgId,
-      userId: args.connection.userId,
-      installationId: args.message.installationId,
-      memberId: args.connection.id,
-      memberConnectorId: args.connection.connectorId,
-      feishuOpenId: args.message.openId,
-    }),
-  );
-  signal.throwIfAborted();
-  await set(publishFeishuDisconnect$, args);
-  signal.throwIfAborted();
-  await set(
-    replyNotice$,
-    {
-      message: args.message,
-      title: "Disconnected",
-      text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account has been disconnected and its agent access has been revoked.`,
-      kind: "success",
-    },
-    signal,
-  );
-});
-
 const handleConnectedCommand$ = command(
   async (
     { set },
@@ -475,14 +432,40 @@ const handleConnectedCommand$ = command(
             message: args.message,
             title: "Already connected",
             text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account is already connected to ${BRAND_PRESENTATION.brandName}. Send a task to start working with your agent.`,
-            kind: "success",
           },
           signal,
         );
         return;
       }
       case "disconnect": {
-        await set(handleDisconnectCommand$, args, signal);
+        const db = set(writeDb$);
+        signal.throwIfAborted();
+        await db.execute(
+          feishuCommandDisconnectSql({
+            orgId: args.connection.orgId,
+            userId: args.connection.userId,
+            installationId: args.message.installationId,
+            memberId: args.connection.id,
+            memberConnectorId: args.connection.connectorId,
+            feishuOpenId: args.message.openId,
+          }),
+        );
+        signal.throwIfAborted();
+        await set(publishFeishuOrgChanged$, {
+          orgId: args.installation.orgId,
+          ownerUserId: args.installation.ownerUserId,
+          additionalUserIds: [args.connection.userId],
+        });
+        signal.throwIfAborted();
+        await set(
+          replyNotice$,
+          {
+            message: args.message,
+            title: "Disconnected",
+            text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account has been disconnected and its agent access has been revoked.`,
+          },
+          signal,
+        );
         return;
       }
       default: {

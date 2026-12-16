@@ -9,17 +9,13 @@ import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connec
 import { projectRuntimeFirewall } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import {
   extractSecretNamesFromApis,
-  normalizeFirewallFixedHost,
   UNKNOWN_PERMISSION_GRANT,
   type FirewallBaseHostPolicy,
   type Firewall,
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-types";
 
-import type {
-  ConnectorCatalogArtifact,
-  ConnectorCatalogArtifactConnector,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   connectorCatalogFirewallConfig,
   deriveConnectorCatalogFirewallBaseUrls,
@@ -55,12 +51,10 @@ export interface ConnectorServerFirewallPermissionIndex {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly permissionNames: ReadonlySet<string>;
-  readonly permissionDescriptions: ReadonlyMap<string, string>;
   readonly defaultPermissionPolicies: Readonly<
     Record<string, FirewallPolicyValue>
   >;
   readonly defaultUnknownPolicy: FirewallPolicyValue;
-  hasPermission(name: string): boolean;
   permissionDescription(name: string): string | null;
 }
 
@@ -91,11 +85,6 @@ export interface ConnectorServerFirewallRoutingMetadata {
   readonly apis: readonly FirewallRoutingApiMetadata[];
 }
 
-export interface ConnectorServerFirewallHostOwner {
-  readonly connectorSlug: ConnectorSlug;
-  readonly label: string;
-}
-
 export interface ConnectorServerFirewallMetadataCatalog {
   has(connectorSlug: string): boolean;
   isMcp(connectorSlug: string): boolean;
@@ -119,7 +108,6 @@ export interface ConnectorServerFirewallSelection extends ConnectorServerFirewal
 
 export interface ConnectorServerFirewallCatalog extends ConnectorServerFirewallSelection {
   readonly connectorSlugs: readonly ConnectorSlug[];
-  getFixedHostOwner(host: string): ConnectorServerFirewallHostOwner | null;
 }
 
 /** Server firewall facts never need skills, auth methods, or display copy. */
@@ -232,12 +220,8 @@ function acceptedPermissionIndex(
     connectorSlug: firewall.connectorSlug,
     label: firewall.label,
     permissionNames: permissionNameSet,
-    permissionDescriptions,
     defaultPermissionPolicies,
     defaultUnknownPolicy: firewall.defaultUnknownPolicy,
-    hasPermission: (name) => {
-      return permissionNameSet.has(name);
-    },
     permissionDescription: (name) => {
       return permissionDescriptions.get(name) ?? null;
     },
@@ -556,48 +540,6 @@ function acceptedEntryRoutingMetadata(
   return routingMetadata;
 }
 
-function acceptedFixedHostOwners(
-  entries: Iterable<AcceptedConnectorServerFirewallEntry>,
-): ReadonlyMap<string, ConnectorServerFirewallHostOwner> {
-  const owners = new Map<string, ConnectorServerFirewallHostOwner>();
-  for (const entry of entries) {
-    const firewall = acceptedEntryFirewall(entry);
-    const routing = acceptedEntryRouting(entry);
-    for (const rawHost of routing.fixedHosts) {
-      const host = normalizeFirewallFixedHost(rawHost);
-      if (!host) {
-        throw new Error(
-          `Accepted connector server firewall fixed host is invalid: ${firewall.connectorSlug}`,
-        );
-      }
-      const existing = owners.get(host);
-      if (
-        existing &&
-        compareStrings(existing.connectorSlug, firewall.connectorSlug) <= 0
-      ) {
-        continue;
-      }
-      owners.set(host, {
-        connectorSlug: firewall.connectorSlug,
-        label: firewall.label,
-      });
-    }
-  }
-  return owners;
-}
-
-export function createAcceptedConnectorServerFirewallCatalog(args: {
-  readonly artifact: Pick<ConnectorCatalogArtifact, "connectors">;
-  readonly runtimeMethodsForSlug: (
-    connectorSlug: ConnectorSlug,
-  ) => readonly ConnectorAuthMethodRuntimeConfig[];
-}): ConnectorServerFirewallCatalog {
-  return createAcceptedConnectorServerFirewallCatalogFromConnectors({
-    connectors: args.artifact.connectors,
-    runtimeMethodsForSlug: args.runtimeMethodsForSlug,
-  });
-}
-
 export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args: {
   readonly connectors: readonly ConnectorServerFirewallSource[];
   readonly catalogIdentity?: ExternalCatalogIdentity;
@@ -614,8 +556,6 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
     runtimeMethodsForSlug: args.runtimeMethodsForSlug,
   });
   const connectorSlugs = [...entries.keys()].sort(compareStrings);
-  let fixedHostOwners:
-    ReadonlyMap<string, ConnectorServerFirewallHostOwner> | undefined;
   return {
     connectorSlugs,
     has: (connectorSlug) => {
@@ -649,14 +589,6 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
       return Promise.resolve(
         entry ? acceptedEntryRoutingMetadata(entry) : null,
       );
-    },
-    getFixedHostOwner: (host) => {
-      const normalized = normalizeFirewallFixedHost(host);
-      if (!normalized) {
-        return null;
-      }
-      fixedHostOwners ??= acceptedFixedHostOwners(entries.values());
-      return fixedHostOwners.get(normalized) ?? null;
     },
   };
 }

@@ -2,28 +2,15 @@ import { db$, writeDb$ } from "../external/db";
 import { isPlatformTaskThread$ } from "./platform-task-thread.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { badRequestMessage } from "../../lib/error";
-import {
-  boolean,
-  object,
-  string,
-  uuid,
-  enum as zEnum,
-  unknown as zUnknown,
-} from "zod";
-import {
-  parseRawRows,
-  pgTimestampWithoutTimezoneToDateSchema,
-} from "../../lib/db-raw-rows";
+import { object, uuid } from "zod";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   modelSettingsSchema,
   type ModelSettings,
   type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import type {
-  ChatThreadServiceTier,
-  CodexServiceTier,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, sql } from "drizzle-orm";
@@ -31,15 +18,8 @@ import {
   metadataCommitWithEventsSql,
   metadataModelSettingsPatchSql,
 } from "./chat-thread-metadata-write-plan";
-import {
-  nullableDriverValueDecoder,
-  pgBooleanDecoder,
-} from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
-import {
-  chatThreadServiceTierFromCodex,
-  chatThreadEventInsertSql,
-} from "./chat-thread-event.service";
+import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
 import { type ModelCatalog, loadModelCatalog$ } from "./model-catalog.service";
 import {
@@ -57,48 +37,38 @@ interface Principal {
   readonly orgId: string;
 }
 
-interface ChatThreadMetadataPatch {
-  readonly title?: string;
-  readonly model?: string | null;
-  readonly reasoningEffort?: ReasoningEffort;
+interface TitleMetadataUpdateArgs {
+  readonly principal: Principal;
+  readonly threadId: string;
+  readonly patch: { readonly title: string };
+  readonly eventId?: string;
 }
 
-interface EventIds {
-  readonly title?: string;
-  readonly model?: string;
-  readonly serviceTier?: string;
-}
-
-interface ChatThreadMetadataUpdateArgs {
+interface ModelMetadataUpdateArgs {
   readonly expectedModelState?: {
     readonly selectedModel: string;
     readonly updatedAt: string;
   };
   readonly principal: Principal;
   readonly threadId: string;
-  readonly patch: ChatThreadMetadataPatch;
+  readonly patch: {
+    readonly model: string | null;
+    readonly reasoningEffort?: ReasoningEffort;
+  };
   readonly codexServiceTier:
     | { readonly kind: "preserve" }
     | { readonly kind: "set"; readonly value: CodexServiceTier | null };
-  readonly emitServiceTierEvent: boolean;
-  readonly eventIds?: EventIds;
+  readonly eventIds?: {
+    readonly model?: string;
+    readonly serviceTier?: string;
+  };
 }
 
-interface ChatThreadMetadataState {
-  readonly threadId: string;
-  readonly title: string | null;
-  readonly titleTruncated: boolean;
-  readonly selectedModel: string | null;
-  readonly codexServiceTier: CodexServiceTier | null;
-  readonly serviceTier: ChatThreadServiceTier | null;
-  readonly updatedAt: Date;
-}
+type ChatThreadMetadataUpdateArgs =
+  TitleMetadataUpdateArgs | ModelMetadataUpdateArgs;
 
 type ChatThreadMetadataUpdateResult =
-  | {
-      readonly kind: "ok";
-      readonly state: ChatThreadMetadataState;
-    }
+  | { readonly kind: "ok" }
   | { readonly kind: "not_found" }
   | {
       readonly kind: "response";
@@ -113,48 +83,22 @@ interface CurrentModelState {
 interface ModelColumns {
   readonly fastSupported: boolean;
   readonly selectedModel: string;
-  readonly modelSettings: ModelSettings;
   readonly modelSettingsPatch: ModelSettingsPatch | undefined;
-  readonly codexServiceTier: CodexServiceTier | null;
-}
-
-type UpdateOperationResult = Exclude<
-  ChatThreadMetadataUpdateResult,
-  { readonly kind: "not_found" }
->;
-
-function hasTitle(
-  patch: ChatThreadMetadataPatch,
-): patch is ChatThreadMetadataPatch & {
-  readonly title: string;
-} {
-  return Object.hasOwn(patch, "title");
-}
-
-function hasModel(
-  patch: ChatThreadMetadataPatch,
-): patch is ChatThreadMetadataPatch & {
-  readonly model: string | null;
-} {
-  return Object.hasOwn(patch, "model");
 }
 
 const currentSelection = Object.freeze({
   modelSettings: chatThreads.modelSettings,
   codexServiceTier: chatThreads.codexServiceTier,
-  threadId: chatThreads.id,
-  title: sql`left(${chatThreads.title}, 500)`.mapWith(
-    nullableDriverValueDecoder(chatThreads.title),
-  ),
-  titleTruncated:
-    sql`coalesce(length(${chatThreads.title}) > 500, false)`.mapWith(
-      pgBooleanDecoder,
-    ),
-  selectedModel: chatThreads.selectedModel,
-  updatedAt: chatThreads.updatedAt,
 });
 
-function threadCondition(args: ChatThreadMetadataUpdateArgs) {
+function threadCondition(args: {
+  readonly principal: Principal;
+  readonly threadId: string;
+  readonly expectedModelState?: {
+    readonly selectedModel: string;
+    readonly updatedAt: string;
+  };
+}) {
   return and(
     eq(chatThreads.id, args.threadId),
     eq(chatThreads.userId, args.principal.userId),
@@ -171,29 +115,14 @@ function threadCondition(args: ChatThreadMetadataUpdateArgs) {
 type PreparedPin =
   ModelFirstPin | { readonly status: number; readonly body: unknown } | null;
 
-function metadataResult(
-  state: Omit<ChatThreadMetadataState, "serviceTier">,
-): ChatThreadMetadataUpdateResult {
-  return {
-    kind: "ok",
-    state: {
-      ...state,
-      serviceTier: chatThreadServiceTierFromCodex(state.codexServiceTier),
-    },
-  };
-}
-
 function resolveModelColumns(
   catalog: ModelCatalog,
-  args: ChatThreadMetadataUpdateArgs,
+  args: ModelMetadataUpdateArgs,
   current: CurrentModelState,
   preparedPin: PreparedPin,
 ):
-  | { readonly kind: "ok"; readonly columns: ModelColumns | undefined }
-  | Extract<UpdateOperationResult, { readonly kind: "response" }> {
-  if (!hasModel(args.patch)) {
-    return { kind: "ok", columns: undefined };
-  }
+  | { readonly kind: "ok"; readonly columns: ModelColumns }
+  | Extract<ChatThreadMetadataUpdateResult, { readonly kind: "response" }> {
   const pin = args.patch.model === null ? autoSelectionPin() : preparedPin;
   if (pin === null) {
     throw new Error("Prepared model selection is missing");
@@ -230,65 +159,13 @@ function resolveModelColumns(
         validateCodexServiceTier({ catalog, pin, codexServiceTier: "fast" }) ===
         undefined,
       selectedModel: pin.selectedModel,
-      modelSettings: effort.modelSettings,
       modelSettingsPatch: effort.modelSettingsPatch,
-      codexServiceTier,
     },
   };
 }
 
-function metadataEvents(
-  args: ChatThreadMetadataUpdateArgs,
-  columns: ModelColumns | undefined,
-  createdAt: Date,
-) {
-  const base = {
-    userId: args.principal.userId,
-    orgId: args.principal.orgId,
-    chatThreadId: args.threadId,
-    createdAt,
-  };
-  return [
-    ...(hasTitle(args.patch)
-      ? [
-          {
-            ...base,
-            kind: "renamed" as const,
-            title: args.patch.title,
-            eventId: args.eventIds?.title,
-          },
-        ]
-      : []),
-    // The event carries the resolved model the snapshot stores, so replay
-    // never restores a replaced model.
-    ...(columns
-      ? [
-          {
-            ...base,
-            kind: "model_selection_updated" as const,
-            selectedModel: columns.selectedModel,
-            modelSettingsPatch: columns.modelSettingsPatch,
-            eventId: args.eventIds?.model,
-          },
-        ]
-      : []),
-    ...(columns && args.emitServiceTierEvent
-      ? [
-          {
-            ...base,
-            kind: "service_tier_updated" as const,
-            serviceTier: chatThreadServiceTierFromCodex(
-              columns.codexServiceTier,
-            ),
-            eventId: args.eventIds?.serviceTier,
-          },
-        ]
-      : []),
-  ];
-}
-
 interface PreparedMetadataModel {
-  readonly catalog: ModelCatalog | null;
+  readonly catalog: ModelCatalog;
   readonly pin: PreparedPin;
 }
 
@@ -300,12 +177,9 @@ type PreparedMetadataOutcome =
 const prepareMetadataModel$ = command(
   async (
     { set },
-    args: ChatThreadMetadataUpdateArgs,
+    args: ModelMetadataUpdateArgs,
     signal: AbortSignal,
   ): Promise<PreparedMetadataModel> => {
-    if (!hasModel(args.patch)) {
-      return { catalog: null, pin: null };
-    }
     const catalog = await set(loadModelCatalog$, signal);
     signal.throwIfAborted();
     if (args.patch.model === null) {
@@ -339,10 +213,12 @@ function metadataPreparationDisposition(prepared: PreparedMetadataOutcome) {
   return { kind: "ready" as const, value: prepared.value };
 }
 
+const updatedRowSchema = object({ id: uuid() });
+
 const commitMetadata$ = command(
   async (
     { get, set },
-    args: ChatThreadMetadataUpdateArgs,
+    args: ModelMetadataUpdateArgs,
     prepared: PreparedMetadataOutcome,
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
@@ -374,31 +250,24 @@ const commitMetadata$ = command(
       return { kind: "not_found" };
     }
     if (
-      hasModel(args.patch) &&
       args.patch.model !== null &&
-      args.patch.model !== AUTO_SELECTED_MODEL
+      args.patch.model !== AUTO_SELECTED_MODEL &&
+      (await set(
+        isPlatformTaskThread$,
+        {
+          threadId: args.threadId,
+          orgId: args.principal.orgId,
+          userId: args.principal.userId,
+        },
+        signal,
+      ))
     ) {
-      if (
-        await set(
-          isPlatformTaskThread$,
-          {
-            threadId: args.threadId,
-            orgId: args.principal.orgId,
-            userId: args.principal.userId,
-          },
-          signal,
-        )
-      ) {
-        return {
-          kind: "response",
-          response: badRequestMessage("Platform task threads use Okou"),
-        };
-      }
+      return {
+        kind: "response",
+        response: badRequestMessage("Platform task threads use Okou"),
+      };
     }
     const { catalog, pin } = proposal.value;
-    if (catalog === null) {
-      throw new Error("Prepared model catalog is missing");
-    }
     const model = resolveModelColumns(catalog, args, current, pin);
     if (model.kind === "response") {
       return model;
@@ -410,124 +279,76 @@ const commitMetadata$ = command(
       .update(chatThreads)
       .set({
         updatedAt,
-        ...(hasTitle(args.patch)
-          ? { title: args.patch.title, renamedAt: updatedAt }
-          : {}),
-        ...(columns
+        selectedModel: columns.selectedModel,
+        ...(columns.modelSettingsPatch
           ? {
-              selectedModel: columns.selectedModel,
-              ...(columns.modelSettingsPatch
-                ? {
-                    modelSettings: metadataModelSettingsPatchSql(
-                      columns.modelSettingsPatch,
-                    ),
-                  }
-                : {}),
-              ...(args.codexServiceTier.kind === "set"
-                ? { codexServiceTier: args.codexServiceTier.value }
-                : {}),
+              modelSettings: metadataModelSettingsPatchSql(
+                columns.modelSettingsPatch,
+              ),
             }
+          : {}),
+        ...(args.codexServiceTier.kind === "set"
+          ? { codexServiceTier: args.codexServiceTier.value }
           : {}),
       })
       .where(
         and(
           threadCondition(args),
-          columns &&
-            args.codexServiceTier.kind === "preserve" &&
-            !columns.fastSupported
+          args.codexServiceTier.kind === "preserve" && !columns.fastSupported
             ? sql`${chatThreads.codexServiceTier} IS DISTINCT FROM ${sql.param("fast", chatThreads.codexServiceTier)}`
             : undefined,
         ),
       )
       .returning({
         id: chatThreads.id,
-        title: chatThreads.title,
         selectedModel: chatThreads.selectedModel,
-        modelSettings: chatThreads.modelSettings,
         codexServiceTier: chatThreads.codexServiceTier,
         updatedAt: chatThreads.updatedAt,
       });
     const commitQuery = metadataCommitWithEventsSql({
       updated: updated.getSQL(),
       ...args.principal,
-      events: metadataEvents(args, columns, updatedAt),
+      // The event carries the resolved model the snapshot stores, so replay
+      // never restores a replaced model.
+      events: [
+        {
+          kind: "model_selection_updated",
+          modelSettingsPatch: columns.modelSettingsPatch,
+          eventId: args.eventIds?.model,
+        },
+        {
+          kind: "service_tier_updated",
+          eventId: args.eventIds?.serviceTier,
+        },
+      ],
     });
-    const rowSchema = metadataCommitRowSchema;
-    const [row] = await (async () => {
-      return parseRawRows(rowSchema, await db.execute(commitQuery));
-    })();
+    const [row] = parseRawRows(updatedRowSchema, await db.execute(commitQuery));
     signal.throwIfAborted();
-    return row ? metadataResult(row) : { kind: "not_found" };
+    return row ? { kind: "ok" } : { kind: "not_found" };
   },
 );
-
-// Preserve real column decoding; annotations do not decode driver values.
-const metadataCommitRowSchema = object({
-  threadId: uuid(),
-  title: string().nullable(),
-  titleTruncated: boolean(),
-  selectedModel: string().nullable(),
-  modelSettings: zUnknown().transform((value) => {
-    return value === null
-      ? null
-      : nullableDriverValueDecoder(
-          chatThreads.modelSettings,
-        ).mapFromDriverValue(value);
-  }),
-  codexServiceTier: string()
-    .nullable()
-    .transform((value) => {
-      return value === null
-        ? null
-        : nullableDriverValueDecoder(
-            chatThreads.codexServiceTier,
-          ).mapFromDriverValue(value);
-    }),
-  updatedAt: pgTimestampWithoutTimezoneToDateSchema,
-});
-
-const titleMetadataStateSchema = object({
-  threadId: uuid(),
-  title: string().nullable(),
-  titleTruncated: boolean(),
-  selectedModel: string().nullable(),
-  codexServiceTier: zEnum(["fast", "ultrafast"]).nullable(),
-  updatedAt: pgTimestampWithoutTimezoneToDateSchema,
-});
 
 /** One statement owns a manual rename and its ordered list event. */
 const commitTitleMetadata$ = command(
   async (
     { set },
-    args: ChatThreadMetadataUpdateArgs,
+    args: TitleMetadataUpdateArgs,
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
     signal.throwIfAborted();
     const db = set(writeDb$);
     const updatedAt = nowDate();
-    const update = db
+    const updated = db
       .update(chatThreads)
       .set({
         updatedAt,
-        ...(hasTitle(args.patch)
-          ? { title: args.patch.title, renamedAt: updatedAt }
-          : {}),
+        title: args.patch.title,
+        renamedAt: updatedAt,
       })
-      .where(threadCondition(args));
-    if (!hasTitle(args.patch)) {
-      const [state] = await update.returning(currentSelection);
-      signal.throwIfAborted();
-      return state ? metadataResult(state) : { kind: "not_found" };
-    }
-    const updated = update.returning({
-      id: chatThreads.id,
-      title: chatThreads.title,
-      selectedModel: chatThreads.selectedModel,
-      codexServiceTier: chatThreads.codexServiceTier,
-      updatedAt: chatThreads.updatedAt,
-    });
+      .where(threadCondition(args))
+      .returning({ id: chatThreads.id });
     const [state] = parseRawRows(
-      titleMetadataStateSchema,
+      updatedRowSchema,
       await db.execute(
         chatThreadEventInsertSql(
           {
@@ -536,22 +357,19 @@ const commitTitleMetadata$ = command(
             orgId: args.principal.orgId,
             chatThreadId: args.threadId,
             title: args.patch.title,
-            eventId: args.eventIds?.title,
+            eventId: args.eventId,
             createdAt: updatedAt,
           },
           {
             cte: sql`updated AS (${updated.getSQL()})`,
             gate: sql`EXISTS (SELECT 1 FROM updated)`,
-            result: sql`SELECT id AS "threadId", left(title, 500) AS title,
-        COALESCE(length(title) > 500, false) AS "titleTruncated",
-        selected_model AS "selectedModel", codex_service_tier AS "codexServiceTier",
-        updated_at::text AS "updatedAt" FROM updated`,
+            result: sql`SELECT id FROM updated`,
           },
         ),
       ),
     );
     signal.throwIfAborted();
-    return state ? metadataResult(state) : { kind: "not_found" };
+    return state ? { kind: "ok" } : { kind: "not_found" };
   },
 );
 
@@ -562,7 +380,7 @@ export const updateChatThreadMetadata$ = command(
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
     signal.throwIfAborted();
-    if (!hasModel(args.patch)) {
+    if (!("codexServiceTier" in args)) {
       return await set(commitTitleMetadata$, args, signal);
     }
     // Ownership remains the first returned refusal even if independent model

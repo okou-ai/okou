@@ -79,7 +79,7 @@ export const persistChatThreadDraft$ = command(
           ],
         }
       : document;
-    const rows = await db
+    const saved = await db
       .insert(chatThreadDrafts)
       .select(
         db
@@ -113,10 +113,9 @@ export const persistChatThreadDraft$ = command(
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,
         },
-      })
-      .returning({ id: chatThreadDrafts.chatThreadId });
+      });
     signal.throwIfAborted();
-    return rows.length > 0;
+    return Boolean(saved.rowCount);
   },
 );
 

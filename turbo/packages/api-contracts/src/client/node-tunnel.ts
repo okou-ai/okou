@@ -7,6 +7,30 @@ import type { ClientDescriptor } from "./types";
 export const nodeTunnelContract: ClientDescriptor<
   typeof OriginalNodeTunnelContract
 > = {
+  sandboxActivity: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/activity",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
+  openSandboxPort: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/port",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   openAgentContext: {
     method: "POST",
     path: "/api/node-tunnel/sandbox/context",

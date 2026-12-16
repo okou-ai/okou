@@ -180,7 +180,6 @@ function stripeRefundFailureReason(refund: StripeRefund): string {
 function logTerminalRefundFailure(
   row: UsagePackCreditRefundRow,
   args: {
-    readonly stripeCreditNoteId?: string | null;
     readonly stripeRefundId?: string | null;
     readonly failureReason: string;
   },
@@ -190,8 +189,7 @@ function logTerminalRefundFailure(
     orgId: row.orgId,
     userId: row.userId,
     stripeInvoiceId: row.stripeInvoiceId,
-    stripeCreditNoteId:
-      args.stripeCreditNoteId ?? row.stripeCreditNoteId ?? null,
+    stripeCreditNoteId: row.stripeCreditNoteId ?? null,
     stripeRefundId: args.stripeRefundId ?? row.stripeRefundId ?? null,
     attempt: row.attempt,
     failureReason: args.failureReason,
@@ -381,33 +379,6 @@ const loadRefundableInvoicePaymentIntentId$ = command(
   },
 );
 
-const loadOrCreateInvoiceRefund$ = command(
-  async function loadOrCreateInvoiceRefund(
-    { set },
-    stripe: StripeClient,
-    row: UsagePackCreditRefundRow,
-    refundAmountCents: number,
-  ): Promise<StripeRefund | null> {
-    if (row.stripeRefundId) {
-      return await stripe.refunds.retrieve(row.stripeRefundId);
-    }
-    const paymentIntentId = await set(
-      loadRefundableInvoicePaymentIntentId$,
-      stripe,
-      row,
-      refundAmountCents,
-    );
-    if (!paymentIntentId) {
-      return null;
-    }
-    return await set(createOrReconcileRefund$, stripe, row, {
-      paymentIntentId,
-      amountCents: refundAmountCents,
-      idempotencyKey: `usage-pack-credit-refund:${row.creditGrantId}:${row.attempt}:refund`,
-    });
-  },
-);
-
 const reconcileAlreadyRefundedCharge$ = command(
   async function reconcileAlreadyRefundedCharge(
     { set },
@@ -555,12 +526,25 @@ const processInvoiceRefund$ = command(async function processInvoiceRefund(
   if (refundAmountCents === null) {
     return;
   }
-  const stripeRefund = await set(
-    loadOrCreateInvoiceRefund$,
-    stripe,
-    row,
-    refundAmountCents,
-  );
+  let stripeRefund: StripeRefund | null;
+  if (row.stripeRefundId) {
+    stripeRefund = await stripe.refunds.retrieve(row.stripeRefundId);
+  } else {
+    const paymentIntentId = await set(
+      loadRefundableInvoicePaymentIntentId$,
+      stripe,
+      row,
+      refundAmountCents,
+    );
+    if (!paymentIntentId) {
+      return;
+    }
+    stripeRefund = await set(createOrReconcileRefund$, stripe, row, {
+      paymentIntentId,
+      amountCents: refundAmountCents,
+      idempotencyKey: `usage-pack-credit-refund:${row.creditGrantId}:${row.attempt}:refund`,
+    });
+  }
   if (!stripeRefund) {
     return;
   }
@@ -614,7 +598,7 @@ export const refundUsagePackMemberCredits$ = command(
     { get, set },
     args: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = get(db$);
     signal.throwIfAborted();
     const refunds = await db
@@ -633,7 +617,6 @@ export const refundUsagePackMemberCredits$ = command(
       await set(processCreditRefund$, refund);
       signal.throwIfAborted();
     }
-    return refunds.length;
   },
 );
 
@@ -641,7 +624,7 @@ export const reconcileUsagePackCreditRefunds$ = command(
   async function reconcileUsagePackCreditRefunds(
     { get, set },
     signal: AbortSignal,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = get(db$);
     signal.throwIfAborted();
     const refunds = await db
@@ -665,6 +648,5 @@ export const reconcileUsagePackCreditRefunds$ = command(
         });
       }
     }
-    return refunds.length;
   },
 );

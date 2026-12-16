@@ -13,7 +13,6 @@ export interface ArtifactChannelRecipient {
 
 export type ChannelMemberAccess =
   | { readonly kind: "covered" }
-  | { readonly kind: "invited" }
   | { readonly kind: "unknown"; readonly memberId: string }
   | { readonly kind: "recipient"; readonly value: ArtifactChannelRecipient };
 

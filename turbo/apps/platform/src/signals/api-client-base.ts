@@ -5,6 +5,7 @@ import {
 import type {
   ClientRouter,
   ApiFetcherArgs,
+  ApiFetcherResponse,
   InitClientArgs,
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
@@ -31,7 +32,6 @@ interface AuthedClientOptions {
   readonly getToken: AuthTokenProvider;
   readonly getTokenGuard?: () => () => void;
   readonly getVercelProtectionBypass: () => string | undefined;
-  readonly validateResponse?: boolean;
   readonly resolvePath?: (
     path: string,
     ctx: { method: string },
@@ -80,7 +80,7 @@ function takeBootstrapResponse(
   requestUrl: string,
   baseUrl: string,
 ): {
-  readonly status: 200;
+  readonly status: 200 | 409;
   readonly body: unknown;
   readonly headers: Headers;
 } | null {
@@ -93,12 +93,11 @@ function takeBootstrapResponse(
     return null;
   }
 
-  // The Worker emits this inert script after parsing a successful JSON API
-  // response. Parsing here makes it the first response for the same request.
+  // Bootstrap can also carry the preferences initialization response (409).
   const body: unknown = JSON.parse(script.textContent ?? "");
   const headers = new Headers({ "Content-Type": "application/json" });
   script.remove();
-  return { status: 200, body, headers };
+  return { status: script.dataset.status === "409" ? 409 : 200, body, headers };
 }
 
 export function createAuthedContractClient<T extends ClientRouter>(
@@ -138,51 +137,45 @@ export function createAuthedContractClient<T extends ClientRouter>(
         });
       };
 
-      const bootstrapResponse = takeBootstrapResponse(
+      let response: ApiFetcherResponse | null = takeBootstrapResponse(
         args.method,
         path,
         options.baseUrl,
       );
-      const response =
-        bootstrapResponse ??
-        (await (async () => {
-          const validateToken = options.getTokenGuard?.();
-          signal?.throwIfAborted();
-          validateToken?.();
-          const token = await options.getToken(signal);
-          signal?.throwIfAborted();
-          validateToken?.();
-          const measurement = startClientTelemetryMeasurement();
-          const requestTelemetry = {
-            event_name: "http.request",
-            method: args.route.method,
-            route: args.route.path,
-          } satisfies ClientTelemetryOperation;
-          // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
-          const networkResponse = await onRejection(
-            requestWithToken(token),
-            (error) => {
-              recordClientTelemetry(
-                measurement,
-                requestTelemetry,
-                clientTelemetryOutcomeForError(error),
-              );
-            },
-          );
+      if (!response) {
+        const validateToken = options.getTokenGuard?.();
+        signal?.throwIfAborted();
+        validateToken?.();
+        const token = await options.getToken(signal);
+        signal?.throwIfAborted();
+        validateToken?.();
+        const measurement = startClientTelemetryMeasurement();
+        const requestTelemetry = {
+          event_name: "http.request",
+          method: args.route.method,
+          route: args.route.path,
+        } satisfies ClientTelemetryOperation;
+        // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
+        response = await onRejection(requestWithToken(token), (error) => {
           recordClientTelemetry(
             measurement,
-            {
-              ...requestTelemetry,
-              response_status_code: networkResponse.status,
-            },
-            networkResponse.status >= 500 ? "error" : "success",
+            requestTelemetry,
+            clientTelemetryOutcomeForError(error),
           );
-          return networkResponse;
-        })());
+        });
+        recordClientTelemetry(
+          measurement,
+          {
+            ...requestTelemetry,
+            response_status_code: response.status,
+          },
+          response.status >= 500 ? "error" : "success",
+        );
+      }
 
       reportForceUpgradeResponse(response);
 
-      if (IN_VITEST || options.validateResponse) {
+      if (IN_VITEST) {
         return validateClientResponse(args.route, response);
       }
 

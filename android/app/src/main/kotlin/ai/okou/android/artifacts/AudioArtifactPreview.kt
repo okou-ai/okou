@@ -11,21 +11,22 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import java.io.File
-import okhttp3.HttpUrl
 
 @Composable
 internal fun AudioArtifactPreview(
-    content: ArtifactContent.Media?,
+    source: ViewerMediaSource,
     active: Boolean,
     playerOpened: MutableState<Boolean>,
     playbackPosition: MutableLongState,
-    failed: Boolean,
     onPlaybackFailure: () -> Unit,
-    localFile: File? = null,
     paging: Boolean = false,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
+    val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
+    val readableLocal =
+        when (source) {
+            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
+            is ViewerMediaSource.Artifact -> source.localFile
+        }
     val controller =
         rememberArtifactMediaPlayer(
             content = content,
@@ -33,11 +34,11 @@ internal fun AudioArtifactPreview(
             active = active,
             paging = paging,
             autoPlay = false,
-            localFile = localFile,
+            localFile = readableLocal,
             playerOpened = playerOpened,
             playbackPosition = playbackPosition,
-            failed = failed,
-            onRenewMediaAccess = onRenewMediaAccess,
+            failed = false,
+            onRenewMediaAccess = source.renewMediaAccessAction(),
             onPlaybackFailure = onPlaybackFailure,
         )
     val showLoading = rememberPreparationSkeleton(controller.preparing)
@@ -50,7 +51,7 @@ internal fun AudioArtifactPreview(
         } else {
             MediaPlaybackControlBar(
                 controller = controller,
-                active = active && !paging && !failed,
+                active = active && !paging,
             )
         }
     }

@@ -331,12 +331,7 @@ function* hostedSiteAllocationPlan(
     return { kind: "owner_conflict" };
   }
   for (let attempt = 0; attempt < MAX_PUBLIC_SLUG_ATTEMPTS; attempt += 1) {
-    const publicSlug = publicSlugCandidate(
-      args.body.site,
-      args.orgId,
-      "organization",
-      attempt,
-    );
+    const publicSlug = publicSlugCandidate(args.body.site, args.orgId, attempt);
     const previousOwner = (yield {
       kind: "site",
       condition: hostedSiteAddressCondition(publicSlug),

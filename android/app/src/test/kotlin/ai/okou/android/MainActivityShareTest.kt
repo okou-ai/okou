@@ -233,6 +233,8 @@ class MainActivityShareTest {
 
     @Test
     fun shareWaitsForInFlightOutsideProjectFirstSendThenOpensFreshNewChat() {
+        // Hold the input before history can confirm it ahead of the send response.
+        app.fixture.beforeCreateReturn = { app.sendGate.await() }
         app.contextGate.countDown()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
@@ -262,7 +264,8 @@ class MainActivityShareTest {
                             ?.entry(ComposerTarget())
                             ?.pending != null
                 }
-                pending
+                pending &&
+                    app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
             }
 
             val share = IncomingShare(text = "Second shared question")
@@ -272,12 +275,8 @@ class MainActivityShareTest {
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
             app.sendGate.countDown()
-            waitUntilIdle {
-                compose
-                    .onAllNodes(hasSetTextAction() and hasText("Second shared question"))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            val sharedDraft = hasSetTextAction() and hasText(share.text)
+            waitUntilIdle { compose.onAllNodes(sharedDraft).fetchSemanticsNodes().size == 1 }
             assertNull(app.incomingShares.pending.value)
             assertEquals(1, app.fixture.created.size)
         } finally {

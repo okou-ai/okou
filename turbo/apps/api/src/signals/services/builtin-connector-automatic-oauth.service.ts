@@ -734,7 +734,6 @@ export const completeBuiltinConnectorAutomatic$ = command(
       readonly state: string;
       readonly code?: string;
       readonly error?: string;
-      readonly errorDescription?: string;
       readonly issuer?: string;
       readonly redirectUri: string;
     },
@@ -1091,28 +1090,6 @@ function accessTokenRemainsValid(
   );
 }
 
-const acceptedCredentialContract$ = command(
-  async (
-    { set },
-    args: ResolveAutomaticCredentialArgs,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly contract: BuiltinAutomaticContract;
-    readonly accessName: string;
-  } | null> => {
-    const contract = await set(
-      currentBuiltinAutomaticContract$,
-      { connectorSlug: args.connectorSlug, authMethodId: args.authMethodId },
-      signal,
-    );
-    const accessName = contract && tokenStorageName(contract, "accessToken");
-    if (!contract || !accessName) {
-      return null;
-    }
-    return { contract, accessName };
-  },
-);
-
 const loadAutomaticMcpCredentialRow$ = command(
   async (
     { set },
@@ -1209,11 +1186,15 @@ export const resolveBuiltinConnectorAutomaticMcpCredential = command(
     if (account.automaticAuthType === "none") {
       return { kind: "none" };
     }
-    const accepted = await set(acceptedCredentialContract$, args, signal);
-    if (!accepted) {
+    const contract = await set(
+      currentBuiltinAutomaticContract$,
+      { connectorSlug: args.connectorSlug, authMethodId: args.authMethodId },
+      signal,
+    );
+    const accessName = contract && tokenStorageName(contract, "accessToken");
+    if (!contract || !accessName) {
       return { kind: "unavailable", reason: "stale-contract" };
     }
-    const { contract, accessName } = accepted;
     if (account.automaticAuthType !== "oauth" || account.needsReconnect) {
       return { kind: "unavailable", reason: "reconnect" };
     }

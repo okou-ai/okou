@@ -492,9 +492,6 @@ export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
   ]),
 ];
 
-type OptionalEnvReader = (name: string) => string | undefined;
-type LineWriter = (message: string) => void;
-
 /**
  * Build the managed OpenRouter built_in_model_keys rows from the environment.
  * Development and previews share one key between members' Runs and
@@ -502,14 +499,11 @@ type LineWriter = (message: string) => void;
  * configured key, seed the obvious fake sentinel so the managed routes exist
  * locally; the provider rejects it like any invalid key.
  */
-export function buildBuiltInModelKeys(
-  readEnv: OptionalEnvReader = optionalEnv,
-  logLine: LineWriter = writeLine,
-): (typeof builtInModelKeys.$inferInsert)[] {
+function buildBuiltInModelKeys(): (typeof builtInModelKeys.$inferInsert)[] {
   const envVar = "DEV_MODEL_OPENROUTER_KEY";
-  const apiKey = readEnv(envVar);
+  const apiKey = optionalEnv(envVar);
   if (!apiKey) {
-    logLine(
+    writeLine(
       `Seeding the fake OpenRouter sentinel key: ${envVar} is not configured`,
     );
   }
@@ -524,7 +518,7 @@ export function buildBuiltInModelKeys(
   });
 }
 
-export function devSeedUsagePricing(environment: string | undefined) {
+function devSeedUsagePricing(environment: string | undefined) {
   if (environment !== "development" && environment !== "preview") {
     throw new Error(
       "Development pricing seed is restricted to development/preview",
@@ -577,10 +571,9 @@ const seedPreparedSkills$ = command(
           commitSha: sql`excluded.commit_sha`,
           updatedAt: timestamp,
         },
-      })
-      .returning({ url: builtInSkills.url });
+      });
     signal.throwIfAborted();
-    return upserted.length;
+    return upserted.rowCount ?? 0;
   },
 );
 

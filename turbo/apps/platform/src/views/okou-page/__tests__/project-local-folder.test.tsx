@@ -570,7 +570,7 @@ test("shows the folder and its access status in a local project thread", async (
   });
 });
 
-test("a local folder opens the bound terminal and desktop and grants two hours of Mac access without changing the chat", async () => {
+test("a local folder opens the bound terminal and desktop and grants an hour of Mac access without changing the chat", async () => {
   const localProject = {
     ...project("Build"),
     connectionId: CONNECTION_ID,
@@ -580,9 +580,6 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     projectId: localProject.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
-  });
   let expiresAt: string | null = null;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -618,11 +615,11 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     ({ respond, body, params }) => {
       if (
         params.deviceId === DEVICE_ID &&
-        body.service === "all" &&
+        body.service === "control" &&
         body.action === "allow" &&
-        body.expiresIn === "2h"
+        body.expiresIn === "1h"
       ) {
-        expiresAt = new Date(now() + 7_200_000).toISOString();
+        expiresAt = new Date(now() + 3_600_000).toISOString();
       }
       return respond(204);
     },
@@ -646,11 +643,12 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   click(await findFastControl("button", "gfw"));
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Build Mac")).toBeInTheDocument();
-  click(await menu.findByText("Agent access"));
-  click(await menu.findByText("All services"));
-  click(await menu.findByText("Allow 2h"));
-  await menu.findByText("2 hours");
-  click(await menu.findByText("Terminal"));
+  click(await menu.findByText("Allow for 1h"));
+  await waitFor(() => {
+    expect(expiresAt).not.toBeNull();
+  });
+  click(await findFastControl("button", "gfw"));
+  click(await screen.findByText("Terminal"));
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
@@ -668,7 +666,7 @@ test("searches a project by computer or path and clears it from the new chat", a
     path: "/Users/ethan/dev/site",
   };
   await projectEditor(context, [local, project("Cloud notes")], {
-    projectPicker: true,
+    computers: true,
   });
   click(await findFastControl("button", "Project"));
   const menu = within(
@@ -680,11 +678,9 @@ test("searches a project by computer or path and clears it from the new chat", a
   expect(menu.queryByText("Cloud notes")).toBeNull();
   await fill(search, "dev/site");
   click(await menu.findByText("Build"));
-  const trigger = await findFastControl(
-    "button",
-    /Build.*MacBook Pro.*dev\/site/,
-  );
-  click(trigger);
+  const device = await findFastControl("button", /MacBook Pro.*dev\/site/);
+  const composer = device.closest<HTMLElement>("[data-chat-composer]")!;
+  click(await findFastControl("button", "Build", composer));
   click(await findFastControl("button", "No project"));
   await waitFor(() => {
     expect(location.pathname).toBe("/");
@@ -692,7 +688,7 @@ test("searches a project by computer or path and clears it from the new chat", a
   await expect(findFastControl("button", "Project")).resolves.toBeEnabled();
 });
 
-test("shows the existing chat's project and device folder as read-only context", async () => {
+test("shows the existing chat's project beside its computer menu", async () => {
   installDesktopDevice();
   const local = {
     ...project("Website"),
@@ -702,21 +698,18 @@ test("shows the existing chat's project and device folder as read-only context",
   const thread = chatListThread(904, "Edit site", { projectId: local.id });
   mockChatLifecycle(context, { threadId: thread.id });
   await projectEditor(context, [local], {
-    projectPicker: true,
+    computers: true,
     threads: [thread],
     path: "/chats/" + thread.id,
   });
-  const location = await screen.findByTitle(
-    "Ethan's MacBook Pro · /Users/ethan/dev/site",
-  );
-  expect(location.closest("button")).toBeNull();
+  const location = await findFastControl("button", /MacBook Pro.*dev\/site/);
   expect(location.closest("[data-chat-composer]")).toHaveTextContent("Website");
 });
 
 test("starts a project with a device folder from the new chat picker", async () => {
   installDesktopDevice();
   mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
-  await projectEditor(context, [], { projectPicker: true });
+  await projectEditor(context, [], { computers: true });
   click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
@@ -726,7 +719,7 @@ test("starts a project with a device folder from the new chat picker", async () 
   await fill(search, "missing");
   await within(dialog).findByText("No matching devices");
   await fill(search, "macbook");
-  await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" });
+  await within(dialog).findByRole("option", { name: /Ethan's MacBook Pro/ });
   await userEvent.keyboard("{Enter}");
   await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
 });
@@ -735,7 +728,7 @@ test.each(["ask", "deny"] as const)(
   "browses project folders when Agent file access is set to %s",
   async (action) => {
     context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+      return respond(200, { enabled: [FeatureSwitchKey.Computers] });
     });
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
       return respond(200, {
@@ -803,10 +796,7 @@ test.each(["project", "chat"])(
     mockChatLifecycle(context, { threadId: thread.id });
     context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
       return respond(200, {
-        enabled: [
-          FeatureSwitchKey.RemoteNodeSidebar,
-          FeatureSwitchKey.ComposerProjectPicker,
-        ],
+        enabled: [FeatureSwitchKey.Computers],
       });
     });
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -846,8 +836,8 @@ test.each(["project", "chat"])(
     );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
-      findFastControl("button", "Dashboard", node),
-    ).resolves.toHaveAttribute("aria-pressed", "true");
+      findFastControl("tab", "Dashboard", node),
+    ).resolves.toHaveAttribute("aria-selected", "true");
     expect(location.pathname).toBe(path);
   },
 );
@@ -864,14 +854,14 @@ test("the project menu manages this user's permissions on the bound shared compu
     path: "/Users/dev/site",
   };
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+    return respond(200, { enabled: [FeatureSwitchKey.Computers] });
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
     ({ body, params, respond }) => {
       if (
         params.deviceId === DEVICE_ID &&
-        body.service === "fs" &&
+        body.service === "control" &&
         body.action === "allow" &&
         body.expiresIn === "1h"
       ) {
@@ -888,15 +878,10 @@ test("the project menu manages this user's permissions on the bound shared compu
   await user.keyboard("{ArrowDown}");
   expect(permissions).toHaveFocus();
   await user.keyboard("{Enter}");
-  const dialog = await screen.findByRole("dialog", {
-    name: "Ethan's MacBook Pro",
+  await user.click(await findFastControl("menuitem", "Allow for 1h"));
+  await waitFor(() => {
+    expect(fileAccess.expiresAt).not.toBeNull();
   });
-  const group = await within(dialog).findByRole("group", {
-    name: "Access files",
-  });
-  await user.click(await findFastControl("button", "Allow", group));
-  await within(group).findByText("1 hour");
-  await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(trigger).toHaveFocus();
   });

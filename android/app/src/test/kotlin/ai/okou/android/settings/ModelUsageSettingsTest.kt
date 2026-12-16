@@ -10,9 +10,11 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -156,6 +158,55 @@ class ModelUsageSettingsTest {
                 listOf("today" to "Asia/Shanghai", "today" to "America/New_York"),
                 fixture.modelUsageReads.toList(),
             )
+        }
+    }
+
+    @Test
+    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = runTest {
+        val release = CompletableDeferred<Unit>()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                val refreshReady = CompletableDeferred<Unit>()
+                var reads = 0
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun subscriptionTokenUsage(
+                            query: SubscriptionTokenUsageQuery,
+                        ): UsageSubscriptionTokens {
+                            val response = api.service.subscriptionTokenUsage(query)
+                            if (++reads == 2) {
+                                refreshReady.complete(Unit)
+                                withContext(NonCancellable) { release.await() }
+                            }
+                            return response
+                        }
+                    }
+                val model =
+                    ModelUsageSettings(backgroundScope, service, { true }, {}, {}, TestTimeSource())
+                model.show("UTC")
+                val cached = model.state.first { it.data.value != null }.data.value
+                model.hide()
+                model.show("UTC")
+                assertEquals(cached, model.state.value.data.value)
+                refreshReady.await()
+
+                model.clearUsage()
+                assertNull(model.state.value.data.value)
+                release.complete(Unit)
+                runCurrent()
+                assertNull(model.state.value.data.value)
+                model.hide()
+
+                fixture.modelUsageStatus = 400
+                model.show("UTC")
+                assertNull(model.state.value.data.value)
+                val failed = model.state.first { it.data.unavailable }
+                assertTrue(failed.data.initialFailure)
+                assertNull(failed.data.refreshFailure)
+            }
+        } finally {
+            release.complete(Unit)
         }
     }
 

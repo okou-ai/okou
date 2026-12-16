@@ -13,6 +13,7 @@ permissions:
 
 env:
   npm_config_audit: false
+  OKOU_ANDROID_CI_BUILD_CACHE: "true"
   # Match the hosted Android publishing build's Gradle heap.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
@@ -73,6 +74,9 @@ jobs:
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
+    # Only shard 0 sets the output. Actions omits empty outputs from the other shards.
+    outputs:
+      build-cache-sha256: ${{ steps.publish-build-cache.outputs.sha256 }}
     steps:
       - &android-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,11 +98,23 @@ jobs:
           path: ~/.gradle/android-r2.sha256
           key: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
+      - &android-build-checksums
+        name: Restore trusted Android Build Cache checksums
+        id: build-checksums
+        # On main pushes only the nonzero test shards read previous task outputs.
+        if: github.event_name != 'push' || (env.SHARD_INDEX != '' && env.SHARD_INDEX != '0')
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/android-build
+          key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-
       - &restore-android-r2
-        name: Restore Android dependencies from R2
+        name: Restore Android Gradle caches from R2
         id: gradle-r2
         if: >-
-          (steps.gradle-checksum.outputs.cache-matched-key != '' || github.event_name == 'push') &&
+          (steps.gradle-checksum.outputs.cache-matched-key != '' ||
+          steps.build-checksums.outputs.cache-matched-key != '' || github.event_name == 'push') &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -177,17 +193,32 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - &publish-build-cache
+        name: Upload Android Build Cache snapshot
+        id: publish-build-cache
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (github.job == 'build' || github.job == 'release-smoke' || env.SHARD_INDEX == '0')
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 -I android/scripts/gradle-cache.py publish-build
 
   build:
     needs: detect
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      build-cache-sha256: ${{ steps.publish-build-cache.outputs.sha256 }}
     steps:
       - *android-checkout
       - *android-java
       - *android-gradle
       - *android-cache-checksum
+      - *android-build-checksums
       - *restore-android-r2
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
@@ -217,6 +248,7 @@ jobs:
           python3 android/scripts/check-jvm-test-counts.py
           android/core/api/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
+      - *publish-build-cache
 
   instrumentation:
     needs: detect
@@ -230,6 +262,8 @@ jobs:
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
+    outputs:
+      build-cache-sha256: ${{ steps.publish-build-cache.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch complete history for versioned builds
@@ -244,6 +278,7 @@ jobs:
         with:
           cache-provider: external
       - *android-cache-checksum
+      - *android-build-checksums
       - *restore-android-r2
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
@@ -324,6 +359,7 @@ jobs:
         with:
           path: ~/.gradle/android-r2.sha256
           key: ${{ steps.gradle-checksum.outputs.cache-primary-key }}
+      - *publish-build-cache
 
   release-smoke:
     needs: detect
@@ -331,6 +367,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
+      refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
+      build-cache-sha256: ${{ steps.publish-build-cache.outputs.sha256 }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -346,10 +384,44 @@ jobs:
         with:
           cache-provider: external
       - *android-cache-checksum
+      - *android-build-checksums
       - *restore-android-r2
+      - name: Restore the Release emulator snapshot receipt
+        id: avd-receipt
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-
+      - name: Authorize a single Release emulator snapshot download
+        id: authorize-avd
+        if: >-
+          steps.avd-receipt.outputs.cache-matched-key != '' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/avd-v1/$digest.tar.zst" \
+            --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
+          echo "::add-mask::$url"
+          printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/avd-url"
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
-      - name: Enable emulator hardware acceleration
+      - &android-kvm
+        name: Enable emulator hardware acceleration
         run: |
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
@@ -358,7 +430,11 @@ jobs:
         id: release-smoke
         timeout-minutes: 20
         env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          GRADLE_OPTS: >-
+            ${{ env.GRADLE_OPTS }}
+            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
         id: release-artifacts
@@ -393,6 +469,54 @@ jobs:
           path: android/build/reports/release/
           if-no-files-found: warn
           retention-days: 1
+      - *publish-build-cache
+
+  # Refresh only from a clean main runner that never installs the app. Cache
+  # maintenance is outside the Android validation gate.
+  release-avd:
+    needs: release-smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-smoke.outputs.refresh-avd == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: android/scripts
+          persist-credentials: false
+      - *android-java
+      - *android-kvm
+      - name: Prepare an empty API 35 device
+        env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
+        run: |
+          export ANDROID_HOME="$OKOU_AVD_ROOT/sdk" ANDROID_SDK_ROOT="$OKOU_AVD_ROOT/sdk"
+          bash android/scripts/setup-sdk.sh --accept-licenses
+          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            emulator 'system-images;android-35;google_apis;x86_64'
+          python3 android/scripts/release-smoke.py --save-quick-boot
+      - name: Publish the clean Release emulator snapshot
+        id: publish-avd
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_MAX_ATTEMPTS: "1"
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+        run: |
+          set -euo pipefail
+          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/avd-v1/$digest.tar.zst" \
+            --body "$RUNNER_TEMP/okou-release/avd.tar.zst" >/dev/null
+      - name: Trust the published emulator snapshot
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   retrace-failure:
     needs: release-smoke
@@ -504,3 +628,33 @@ jobs:
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"
           python3 android/scripts/check-native-results.py "${prefix}0" 22 "${prefix}1" "${prefix}2"
+      - name: Prepare validated Android Build Cache checksums
+        id: build-checksums
+        if: >-
+          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.detect.outputs.needed == 'true'
+        continue-on-error: true
+        env:
+          DEBUG_SHA: ${{ needs.build.outputs.build-cache-sha256 }}
+          UNIT_TEST_SHA: ${{ needs.build-test.outputs.build-cache-sha256 }}
+          ANDROID_TEST_SHA: ${{ needs.instrumentation.outputs.build-cache-sha256 }}
+          RELEASE_SHA: ${{ needs.release-smoke.outputs.build-cache-sha256 }}
+        run: |
+          set -euo pipefail
+          # Keep the previous set if any upload was unavailable.
+          for digest in "$DEBUG_SHA" "$UNIT_TEST_SHA" "$ANDROID_TEST_SHA" "$RELEASE_SHA"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 0
+          done
+          mkdir -p ~/.gradle/android-build
+          echo "$DEBUG_SHA" > ~/.gradle/android-build/debug.sha256
+          echo "$UNIT_TEST_SHA" > ~/.gradle/android-build/unit-test.sha256
+          echo "$ANDROID_TEST_SHA" > ~/.gradle/android-build/android-test.sha256
+          echo "$RELEASE_SHA" > ~/.gradle/android-build/release.sha256
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Trust the validated Android Build Cache snapshots
+        if: steps.build-checksums.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/android-build
+          key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}

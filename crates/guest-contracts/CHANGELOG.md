@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.45.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.44.0...guest-contracts-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+## [0.44.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.1...guest-contracts-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+## [0.43.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.0...guest-contracts-v0.43.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **guest-contracts:** reject duplicate inline archive paths during preflight ([#56698](https://github.com/okou-ai/okou/issues/56698)) ([dbacfea](https://github.com/okou-ai/okou/commit/dbacfeae5b28e8400c12c9f9241bf465faa33226))
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.43.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.3...guest-contracts-v0.43.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
 ## [0.42.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.2...guest-contracts-v0.42.3) (2026-12-15)
 
 

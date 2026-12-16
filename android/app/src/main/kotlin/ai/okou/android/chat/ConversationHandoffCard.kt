@@ -31,9 +31,9 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         remember(model, request) { model.observe(request) }
             .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
     val status = entry.result?.status
-    val settledFollowup = entry.followup.takeIf { it.isSettled }
-    val showUnconfirmed =
-        !entry.busy && entry.followupUnconfirmed && status == HandoffStatus.Authorized
+    val settledFollowup = entry.followup.takeIf { it.isReceipt }
+    val showFollowupFailed =
+        !entry.busy && entry.followup == FollowupState.Failed && status == HandoffStatus.Authorized
     val canOpenProviderWithoutStatus =
         settledFollowup == null &&
             when (status) {
@@ -56,14 +56,16 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
     val notice =
         when {
+            entry.followup == FollowupState.Sending ->
+                ActionStatusNote(R.string.chat_connector_sending)
             entry.busy -> ActionStatusNote(R.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)
             (entry.failed && !entry.isSettled) || canOpenProviderWithoutStatus ->
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
-            showUnconfirmed ->
-                ActionStatusNote(R.string.conversation_action_access_followup_unconfirmed)
+            showFollowupFailed ->
+                ActionStatusNote(R.string.chat_connector_followup_failed, error = true)
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 ActionStatusNote(R.string.handoff_wallet_spend_pending)
             status == HandoffStatus.Pending ->

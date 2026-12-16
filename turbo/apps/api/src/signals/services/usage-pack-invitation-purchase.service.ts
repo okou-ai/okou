@@ -912,7 +912,7 @@ const persistSuccessfulPayment$ = command(
         const retiredAt = nowDate();
         // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: competing checkout retirement and this payment's identity/amount/refund disposition must commit together; single-statement alternative: retirement-first CTEs retain retirement on a zero target UPDATE, while target-first publication cannot use the retirement UPDATE's actual RETURNING.
         return await db.transaction(async (tx) => {
-          const [retired] = await tx
+          const retired = await tx
             .update(usagePackInvitationPurchases)
             .set({
               status: "failed",
@@ -924,9 +924,8 @@ const persistSuccessfulPayment$ = command(
                 eq(usagePackInvitationPurchases.id, competing.id),
                 eq(usagePackInvitationPurchases.status, "checkout_pending"),
               ),
-            )
-            .returning({ id: usagePackInvitationPurchases.id });
-          const superseded = !retired;
+            );
+          const superseded = !retired.rowCount;
           const publication = successfulPaymentPublication(
             purchase,
             args,
@@ -1253,7 +1252,7 @@ const refundUndeliveredInvitation$ = command(
         invitationId,
       });
     }
-    const [refundPending] = await db
+    const refundPending = await db
       .update(usagePackInvitationPurchases)
       .set({
         status: "refund_pending",
@@ -1266,10 +1265,9 @@ const refundUndeliveredInvitation$ = command(
           eq(usagePackInvitationPurchases.status, "creating_invitation"),
           eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal.throwIfAborted();
-    if (refundPending) {
+    if (refundPending.rowCount) {
       await set(refundPurchase$, purchase.id, allowRecovery, signal);
     }
   },
@@ -1627,20 +1625,6 @@ const refundPurchase$ = command(
   },
 );
 
-const handleRecordedPayment$ = command(
-  async (
-    { set },
-    purchase: UsagePackInvitationPurchaseRow,
-    signal: AbortSignal,
-  ): Promise<string | undefined> => {
-    if (purchase.status === "refund_pending") {
-      await set(refundPurchase$, purchase.id, false, signal);
-      return;
-    }
-    return await set(ensurePaidInvitationCreated$, purchase.id, false, signal);
-  },
-);
-
 interface InvitationPaymentWebhookOutcome {
   readonly handled: boolean;
   readonly orgId: string | null;
@@ -1654,11 +1638,17 @@ const completeInvitationPaymentWebhook$ = command(
     signal: AbortSignal,
   ): Promise<InvitationPaymentWebhookOutcome> => {
     const purchase = await set(recordSuccessfulPayment$, payment, signal);
-    const getStartedTaskEventId = await set(
-      handleRecordedPayment$,
-      purchase,
-      signal,
-    );
+    let getStartedTaskEventId: string | undefined;
+    if (purchase.status === "refund_pending") {
+      await set(refundPurchase$, purchase.id, false, signal);
+    } else {
+      getStartedTaskEventId = await set(
+        ensurePaidInvitationCreated$,
+        purchase.id,
+        false,
+        signal,
+      );
+    }
     return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
@@ -2084,25 +2074,6 @@ const failCheckoutPendingPurchase$ = command(
   },
 );
 
-const expireInvitationPurchasePreviewIfNeeded$ = command(
-  async (
-    { set },
-    purchase: UsagePackInvitationPurchaseRow,
-    signal?: AbortSignal,
-  ): Promise<boolean> => {
-    const expiresAt = purchase.stripeCheckoutExpiresAt;
-    if (expiresAt && expiresAt > nowDate()) {
-      return false;
-    }
-    await set(
-      failCheckoutPendingPurchase$,
-      { purchaseId: purchase.id, failureReason: "preview_expired" },
-      signal,
-    );
-    return true;
-  },
-);
-
 type InvitationPurchaseSubscriptionState =
   | {
       readonly status: "ready";
@@ -2286,7 +2257,15 @@ export const confirmUsagePackInvitationPurchase$ = command(
       );
     }
     const { purchase } = purchaseState;
-    if (await set(expireInvitationPurchasePreviewIfNeeded$, purchase, signal)) {
+    if (
+      !purchase.stripeCheckoutExpiresAt ||
+      purchase.stripeCheckoutExpiresAt <= nowDate()
+    ) {
+      await set(
+        failCheckoutPendingPurchase$,
+        { purchaseId: purchase.id, failureReason: "preview_expired" },
+        signal,
+      );
       return { status: "expired" };
     }
     if (
@@ -2322,7 +2301,6 @@ export const confirmUsagePackInvitationPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: activeSubscription.stripeCustomerId,
         subscriptionId: stripeSubscriptionId,
       },
@@ -2355,10 +2333,10 @@ export const handleUsagePackInvitationCheckoutFailed$ = command(
     { set },
     session: UsagePackInvitationCheckoutSessionInput,
     signal?: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
-      return false;
+      return;
     }
     await set(
       failCheckoutPendingPurchase$,
@@ -2369,7 +2347,6 @@ export const handleUsagePackInvitationCheckoutFailed$ = command(
       },
       signal,
     );
-    return true;
   },
 );
 
@@ -2488,7 +2465,7 @@ const activateAcceptedPurchase$ = command(
           throw new Error("Invitation credit grant payment identity changed");
         }
       }
-      const [activated] = await tx
+      const activated = await tx
         .update(usagePackAllocations)
         .set({ status: "active", updatedAt: at })
         .where(
@@ -2500,9 +2477,8 @@ const activateAcceptedPurchase$ = command(
               "active",
             ]),
           ),
-        )
-        .returning({ id: usagePackAllocations.id });
-      if (!activated) {
+        );
+      if (!activated.rowCount) {
         throw new Error(
           "Invitation allocation was retired or reassigned during activation",
         );
@@ -2574,7 +2550,7 @@ const markLateAcceptanceForRefund$ = command(
     const db = set(writeDb$);
     // Conditional transition: only a still-acceptable purchase moves to
     // refund_pending; anything else is a deterministic "not marked".
-    const [marked] = await db
+    const marked = await db
       .update(usagePackInvitationPurchases)
       .set({
         status: "refund_pending",
@@ -2590,10 +2566,9 @@ const markLateAcceptanceForRefund$ = command(
             ...ACCEPTABLE_INVITATION_PURCHASE_STATUSES,
           ]),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal?.throwIfAborted();
-    return marked !== undefined;
+    return Boolean(marked.rowCount);
   },
 );
 
@@ -2904,7 +2879,7 @@ const revokeAndRefundPurchase$ = command(
         signal.throwIfAborted();
       }
     }
-    const [markedForRefund] = await db
+    const markedForRefund = await db
       .update(usagePackInvitationPurchases)
       .set({ status: "refund_pending", updatedAt: nowDate() })
       .where(
@@ -2916,10 +2891,9 @@ const revokeAndRefundPurchase$ = command(
             "invitation_pending",
           ]),
         ),
-      )
-      .returning({ id: usagePackInvitationPurchases.id });
+      );
     signal.throwIfAborted();
-    if (!markedForRefund) {
+    if (!markedForRefund.rowCount) {
       const current = await set(loadPurchase$, purchase.id, signal);
       if (current && ACCEPTED_PURCHASE_STATUSES.has(current.status)) {
         return { status: "accepted" };
@@ -3079,10 +3053,9 @@ export const reconcileUsagePackInvitationPurchases$ = command(
                 .limit(RECONCILIATION_BATCH_SIZE),
             ),
           ),
-        )
-        .returning({ id: usagePackInvitationPurchases.id });
+        );
       signal.throwIfAborted();
-      expiredCount = expired.length;
+      expiredCount = expired.rowCount ?? 0;
     } while (expiredCount === RECONCILIATION_BATCH_SIZE);
     let reconciled = 0;
     let cursor: string | undefined;

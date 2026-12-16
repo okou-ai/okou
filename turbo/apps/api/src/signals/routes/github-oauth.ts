@@ -160,49 +160,6 @@ async function githubAppInstallRequestedScopes(
     : undefined;
 }
 
-const writeGithubConnectorConnection$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly method: ResolvedConnectorActionMethod;
-      readonly outputs: Readonly<Record<string, string | null | undefined>>;
-      readonly userInfo: {
-        readonly id: string;
-        readonly username: string | null;
-        readonly email: string | null;
-      };
-      readonly oauthRequestedScopes: readonly string[];
-      readonly oauthGrantedScopes: readonly string[];
-      readonly extraConnectorSecrets?: Readonly<Record<string, string>>;
-      readonly account: { readonly intent: "add" };
-    },
-    signal: AbortSignal,
-  ) => {
-    const result = await set(
-      upsertBuiltinConnectorTokenConnection$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeMethod: args.method.runtimeMethod,
-        snapshot: args.method.snapshot,
-        outputs: args.outputs,
-        userInfo: args.userInfo,
-        oauthRequestedScopes: args.oauthRequestedScopes,
-        oauthGrantedScopes: args.oauthGrantedScopes,
-        extraConnectorSecrets: args.extraConnectorSecrets,
-        account: args.account,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return result.status === "connected"
-      ? { getStartedTaskEventId: result.getStartedTaskEventId }
-      : null;
-  },
-);
-
 function githubAppUserOauthCredentials():
   { readonly clientId: string; readonly clientSecret: string } | undefined {
   const clientId = optionalEnv("GITHUB_APP_CLIENT_ID");
@@ -385,11 +342,10 @@ const githubAppUpdateCallbackResponse$ = command(
     args: {
       readonly request: Request;
       readonly installationId: string | undefined;
-      readonly replayPersistedSetup: boolean;
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    if (!args.replayPersistedSetup || !args.installationId) {
+    if (!args.installationId) {
       return redirectResponse(appUrl("/workflows"));
     }
 
@@ -603,11 +559,12 @@ const connectGithubUserAfterSetup$ = command(
     }
     const identity = args.identity;
     const connected = await set(
-      writeGithubConnectorConnection$,
+      upsertBuiltinConnectorTokenConnection$,
       {
         orgId: args.orgId,
         userId,
-        method: identity.method,
+        runtimeMethod: identity.method.runtimeMethod,
+        snapshot: identity.method.snapshot,
         outputs: { accessToken: identity.accessToken },
         userInfo: identity.userInfo,
         oauthRequestedScopes: identity.oauthRequestedScopes,
@@ -616,7 +573,8 @@ const connectGithubUserAfterSetup$ = command(
       },
       signal,
     );
-    if (!connected) {
+    signal.throwIfAborted();
+    if (connected.status !== "connected") {
       return githubSetupUserConnectionError(
         "Connector account could not be selected",
       );
@@ -890,7 +848,7 @@ const encryptGithubInstallationAccessToken$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const { token } = await getGithubInstallationAccessToken(args, signal);
+    const token = await getGithubInstallationAccessToken(args, signal);
     signal.throwIfAborted();
     const context = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
@@ -1157,7 +1115,6 @@ const completeCallbackGithubOauth$ = command(
         {
           request,
           installationId: query.installation_id,
-          replayPersistedSetup: true,
         },
         signal,
       );

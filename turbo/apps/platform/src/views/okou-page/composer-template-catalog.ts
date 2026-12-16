@@ -10,6 +10,12 @@ import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 
+export function hasPresentationTemplateThemes(
+  item: BuiltinPresentationTemplateItem,
+): boolean {
+  return Object.keys(item.cardPreviewImagesByTheme).length > 0;
+}
+
 export function defaultPresentationTemplateThemeId(
   item: BuiltinPresentationTemplateItem,
 ): string {
@@ -22,15 +28,17 @@ export function presentationTemplateColorSystemId(themeId: string): string {
 
 export function toPresentationGenerationTemplate(
   item: BuiltinPresentationTemplateItem,
-  colorSystemId = presentationTemplateColorSystemId(
-    defaultPresentationTemplateThemeId(item),
-  ),
+  colorSystemId = hasPresentationTemplateThemes(item)
+    ? presentationTemplateColorSystemId(
+        defaultPresentationTemplateThemeId(item),
+      )
+    : undefined,
 ): GenerationTemplateRequest {
   return {
     type: "presentation",
     selection: {
       templateId: item.templateId,
-      colorSystemId,
+      ...(colorSystemId ? { colorSystemId } : {}),
       previewUrl: item.embedUrl,
     },
   };

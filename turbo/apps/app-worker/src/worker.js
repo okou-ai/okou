@@ -22,11 +22,7 @@ const PREVIEW_API_ORIGIN_PATTERN =
 const APP_ASSET_PATH_PREFIX = "/okou-app/assets/";
 const APP_API_PREFETCH_PATHS = [
   "/api/feature-switches/enabled",
-  "/api/feature-guides/current",
-  "/api/feed/summary?creditExpiry=1",
-  "/api/user-preferences",
-  "/api/onboarding/status",
-  "/api/org",
+  "/api/bootstrap",
   "/api/realtime/token",
   "/api/v2/models",
 ];
@@ -203,8 +199,35 @@ async function fetchAppApiJson(path, origin, headers, fetcher, signal) {
   return { body };
 }
 
-function appApiPrefetchScript(path, body) {
-  return `<script type="application/json" data-okou-api-bootstrap="" data-method="GET" data-path="${encodeURIComponent(path)}" data-content-type="application/json">${serializeJsonForScript(body)}</script>`;
+function appApiPrefetchScript(path, body, status = 200) {
+  return `<script type="application/json" data-okou-api-bootstrap="" data-method="GET" data-path="${encodeURIComponent(path)}" data-content-type="application/json" data-status="${status}">${serializeJsonForScript(body)}</script>`;
+}
+
+// Keep the App's existing one-shot responses and independent refresh paths.
+function appApiPrefetchScripts(path, body) {
+  if (path !== "/api/bootstrap") {
+    return appApiPrefetchScript(path, body);
+  }
+  // An incomplete aggregate must not interrupt the HTML stream.
+  if (
+    !body?.onboarding ||
+    !body.featureGuide ||
+    !body.preferences?.body ||
+    (body.preferences.status !== 200 && body.preferences.status !== 409)
+  ) {
+    return "";
+  }
+  const { org, onboarding, preferences, featureGuide } = body;
+  return [
+    org ? appApiPrefetchScript("/api/org", org) : "",
+    appApiPrefetchScript("/api/onboarding/status", onboarding),
+    appApiPrefetchScript(
+      "/api/user-preferences",
+      preferences.body,
+      preferences.status,
+    ),
+    appApiPrefetchScript("/api/feature-guides/current", featureGuide),
+  ].join("");
 }
 
 function appApiPrefetchStream(request, requestUrl, fetcher) {
@@ -228,7 +251,7 @@ function appApiPrefetchStream(request, requestUrl, fetcher) {
             return;
           }
           controller.enqueue(
-            encoder.encode(appApiPrefetchScript(path, result.body)),
+            encoder.encode(appApiPrefetchScripts(path, result.body)),
           );
         }),
       );

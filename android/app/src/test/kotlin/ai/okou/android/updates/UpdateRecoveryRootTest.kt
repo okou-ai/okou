@@ -1,6 +1,5 @@
 package ai.okou.android.updates
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.MainActivity
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
@@ -11,7 +10,7 @@ import android.os.Build
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.File
@@ -45,7 +44,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
             fixture,
             MemoryUpdateStore(
                 UpdateRecord(
-                    BuildConfig.VERSION_NAME,
+                    installedVersion.name,
                     AndroidUpdates(null, latest),
                     blocked = true,
                     minimum = selected.version,
@@ -53,7 +52,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
                     target = selected,
                 ),
             ),
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             Build.VERSION.SDK_INT,
         )
     }

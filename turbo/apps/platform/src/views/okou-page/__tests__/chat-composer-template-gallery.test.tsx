@@ -5,6 +5,7 @@ import { test, expect } from "vitest";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import {
@@ -25,7 +26,10 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
+import { HttpResponse } from "msw";
 import {
   chatThreadDraftContract,
   type UserMessageDocument,
@@ -522,4 +526,110 @@ test("chat-composer-presentation-options-005 removing presentation discards the 
   expect((await sent.promise).userMessage?.parts).toStrictEqual([
     { type: "text", text: "Our launch" },
   ]);
+});
+
+test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when the feature switch is off", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.NewTemplate]: false,
+    },
+  });
+  click(await findAction("button", "Presentation"));
+  await findAction("button", deck.title);
+  expect(queryAction("button", "Mediterranean")).toBeNull();
+  expect(queryAction("button", "Ambient Tide")).toBeNull();
+  expect(queryAction("button", "Bold Signal")).toBeNull();
+});
+
+test("the selected Ambient scene reaches the request as its own template", async () => {
+  const sent = captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Present the coastal survey.");
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Ambient Soundings"));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent("Ambient Soundings");
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual(
+    expect.objectContaining({
+      type: "template",
+      template: {
+        type: "presentation",
+        selection: {
+          templateId: "template:html-ppt-ambient-soundings",
+          previewUrl: expect.stringContaining("/ambient-soundings.html"),
+        },
+      },
+    }),
+  );
+});
+
+test("chat-composer-presentation-gallery-mediterranean fixed-theme template preserves root theme attributes and inline raster images without a theme picker", async () => {
+  const mediterranean = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
+    return item.slug === "mediterranean";
+  });
+  if (!mediterranean) {
+    throw new Error("Missing mediterranean presentation template");
+  }
+  const rasterDataUrl =
+    "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+  const sent = captureTemplateSubmission(context);
+  context.mocks.http.get(mediterranean.embedUrl, () => {
+    return HttpResponse.html(
+      `<!doctype html><html lang="en" data-color-system="riviera"><head><style>:root[data-color-system="riviera"]{--paper:#fcf8ed;}</style></head><body><section class="slide"><img src="${rasterDataUrl}" alt="Riviera cliff" /><img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="Blocked svg" /><a href="data:text/html,blocked">Link</a>Casa Maris</section><section class="slide">Contents</section></body></html>`,
+    );
+  });
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.NewTemplate]: true,
+    },
+  });
+  const editor = await screen.findByLabelText("Message");
+  const prompt = "Create a Mediterranean coastal brand deck.";
+  await fill(editor, prompt);
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Preview template " + mediterranean.title));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByText("1 / 2");
+  expect(within(modal).queryByText("Theme")).toBeNull();
+  const stageFrame = within(modal).getByTitle(
+    `${mediterranean.title} HTML preview`,
+  );
+  const srcDoc = stageFrame.getAttribute("srcdoc") ?? "";
+  expect(srcDoc).toContain('data-color-system="riviera"');
+  expect(srcDoc).toContain(rasterDataUrl);
+  expect(srcDoc).not.toContain("data:image/svg+xml");
+  expect(srcDoc).not.toContain("data:text/html");
+  click(await findAction("button", "Use this template", modal));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent(mediterranean.title);
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual({ type: "text", text: prompt });
+  expect(parts).toContainEqual({
+    type: "template",
+    titleSnapshot: mediterranean.title,
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: mediterranean.templateId,
+        previewUrl: mediterranean.embedUrl,
+      },
+    },
+  });
 });

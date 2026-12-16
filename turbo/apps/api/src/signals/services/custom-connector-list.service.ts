@@ -1,3 +1,8 @@
+import {
+  customConnectorVisibleTo,
+  connectorAccess,
+  customConnectorSharing,
+} from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
   isIntegrationManagedCustomConnector,
@@ -54,7 +59,12 @@ export function createCustomConnectorList(
           eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
         ),
       )
-      .where(eq(orgCustomConnectors.orgId, args.orgId))
+      .where(
+        and(
+          eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
+        ),
+      )
       .orderBy(orgCustomConnectors.displayName);
     return connectorRows.map((row) => {
       return normaliseCustomConnectorRow(row.connector, row.oauthConfig);
@@ -77,17 +87,23 @@ export function createCustomConnectorList(
   const connectedConnections$ =
     createCustomConnectorConnectedConnections(managedOwner$);
   return computed(async (get): Promise<readonly CustomConnectorResponse[]> => {
-    const [definitions, markers, connectedConnections] = await Promise.all([
-      get(definitions$),
-      get(markers$),
-      get(connectedConnections$),
-    ]);
+    const scope = get(scope$);
+    const [definitions, markers, connectedConnections, sharing] =
+      await Promise.all([
+        get(definitions$),
+        get(markers$),
+        get(connectedConnections$),
+        get(customConnectorSharing(scope)),
+      ]);
     return definitions.map((definition) => {
-      return serialiseCustomConnectorWithManagedStatus({
+      const response = serialiseCustomConnectorWithManagedStatus({
         definition,
         valueMarkers: markers,
         connectedConnections,
       });
+      return !isIntegrationManagedCustomConnector(definition)
+        ? { ...response, ...connectorAccess(definition, scope.userId, sharing) }
+        : response;
     });
   });
 }

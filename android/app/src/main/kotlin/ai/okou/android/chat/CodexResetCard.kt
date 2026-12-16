@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +33,13 @@ internal fun CodexResetCard(
     val account = entry.account
     val refreshing = entry.phase == Phase.Reading
     val canReset = entry.phase == Phase.Ready && account?.canReset() == true
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            request,
+            busy = refreshing || entry.phase == Phase.Applying,
+            enabled = canReset,
+        )
     val status =
         when (entry.phase) {
             Phase.Ready -> {
@@ -47,7 +55,6 @@ internal fun CodexResetCard(
                 }
             }
             Phase.ReadFailed -> R.string.recovery_read_failed
-            Phase.CheckingReset,
             Phase.Applying -> R.string.recovery_checking_reset
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
@@ -95,8 +102,9 @@ internal fun CodexResetCard(
                     onClick = {
                         if (entry.phase == Phase.RetryApply) model.retryReset(request)
                         else if (canReset)
-                            cards.showOverlay(ConversationCardOverlay.Reset(request, account))
+                            focus.open(ConversationCardOverlay.Reset(request, account))
                     },
+                    modifier = Modifier.focusRequester(focus.requester),
                     enabled = canReset || entry.phase == Phase.RetryApply,
                 ) {
                     Text(stringResource(action))

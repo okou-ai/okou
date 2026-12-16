@@ -322,10 +322,9 @@ export const removeFeishuInstallation$ = command(
           eq(feishuOrgInstallations.installationType, "custom"),
           isNull(feishuOrgInstallations.removedAt),
         ),
-      )
-      .returning({ id: feishuOrgInstallations.id });
+      );
     signal.throwIfAborted();
-    return removed.length > 0;
+    return (removed.rowCount ?? 0) > 0;
   },
 );
 
@@ -414,10 +413,6 @@ export const updateFeishuInstallationAgent$ = command(
     const [installation] = await db
       .select({
         botOpenId: feishuOrgInstallations.botOpenId,
-        platform: feishuOrgInstallations.platform,
-        installationType: feishuOrgInstallations.installationType,
-        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(
@@ -455,10 +450,9 @@ export const updateFeishuInstallationAgent$ = command(
     const rows = await db
       .update(feishuOrgInstallations)
       .set(feishuInstallationAgentUpdateValues(args, botInfo))
-      .where(feishuInstallationAgentUpdateCondition(args))
-      .returning({ id: feishuOrgInstallations.id });
+      .where(feishuInstallationAgentUpdateCondition(args));
     signal.throwIfAborted();
-    if (rows.length === 0) {
+    if ((rows.rowCount ?? 0) === 0) {
       return { kind: "installation_not_found" };
     }
     if (args.setupCompleted) {

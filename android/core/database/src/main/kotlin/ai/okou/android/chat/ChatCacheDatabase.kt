@@ -224,6 +224,9 @@ interface ChatCacheDao {
     @Query("SELECT * FROM history_scopes WHERE scope = :scope AND threadId = :threadId")
     suspend fun historyScope(scope: String, threadId: String): HistoryScopeRecord?
 
+    @Query("SELECT * FROM history_scopes WHERE scope = :scope AND threadId IN (:threadIds)")
+    suspend fun historyScopes(scope: String, threadIds: List<String>): List<HistoryScopeRecord>
+
     @Upsert suspend fun putHistoryScope(value: HistoryScopeRecord)
 
     @Query(

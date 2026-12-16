@@ -1,4 +1,9 @@
-import { serviceLabel } from "./remote-service-permissions.tsx";
+import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import {
+  serviceGroupLabel,
+  serviceLabel,
+} from "./remote-service-permissions.tsx";
 import {
   Button,
   Dialog,
@@ -23,7 +28,6 @@ import {
   remoteDeviceApprovalLinkSignals$,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -189,20 +193,7 @@ function RemoteDeviceApprovalLayout({
   readonly actions: ReactNode;
 }) {
   const { t } = useTranslation();
-  const reason =
-    scope === "batch"
-      ? t(($) => {
-          return $.remoteDevices.macAccessScope;
-        }) +
-        "\n" +
-        purpose
-      : scope === "exec"
-        ? t(($) => {
-            return $.remoteDevices.fileAccessWarning;
-          }) +
-          "\n" +
-          purpose
-        : purpose;
+  const reason = scope ? scope + "\n" + purpose : purpose;
   const detail = (
     <>
       <DialogHeader className="pr-8 text-left">
@@ -259,53 +250,65 @@ function RemoteDeviceApprovalLayout({
   );
 }
 
-export function RemoteDeviceApprovalCard({
-  signals,
-  onCancel,
-  presentation = "inline",
-}: {
-  readonly signals: RemoteDeviceApprovalSignals;
-  readonly onCancel?: () => void;
-  readonly presentation?: "inline" | "dialog";
-}) {
+function useApprovalCopy(
+  deviceName: string | undefined,
+  scope: ReturnType<typeof remoteApprovalScope>,
+) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  const monitor = useSet(mountRemoteHostStatus$);
-  const load = useLoadable(signals.status$);
-  const lastStatus = useLastResolved(signals.status$);
-  const statusData = load.state === "hasData" ? load.data : lastStatus;
-  const device = statusData?.device;
-  const allowed = statusData?.allowed ?? false;
-  const cancelled = useGet(signals.cancelled$);
-  const needsContinuation = useGet(signals.needsContinuation$);
-  const cancel = useSet(signals.cancel$);
-  const [operation, confirm] = useLoadableSet(signals.confirm$);
-  const pending = operation.state === "loading";
-  const canContinue = allowed && needsContinuation;
-  if (cancelled) {
-    return null;
-  }
-  const title = device
+  const title = deviceName
     ? t(
         ($) => {
           return $.remoteDevices.approvalTitle;
         },
-        { device: device.displayName },
+        { device: deviceName },
       )
     : t(($) => {
         return $.remoteDevices.approval;
       });
-  const canApprove = !allowed && device !== undefined;
-  const loading = load.state === "loading";
-  const status = (
-    <RemoteDeviceApprovalStatus
-      granted={allowed}
-      unavailable={!allowed && !device && !loading}
-      failure={approvalFailure(operation.state === "hasError", canContinue)}
-    />
-  );
-  const actions = (canApprove || (canContinue && !pending)) && (
+  const group =
+    scope && scope.target !== "mac"
+      ? serviceGroupLabel(scope.target)
+      : undefined;
+  const description =
+    scope?.target === "mac"
+      ? t(($) => {
+          return $.remoteDevices.macAccessScope;
+        })
+      : scope?.services
+          .map(({ service }) => {
+            return serviceLabel(service);
+          })
+          .join(" · ");
+  return { title: group ? group + " · " + title : title, description };
+}
+
+function useApprovalActions({
+  signals,
+  presentation,
+  onCancel,
+  canApprove,
+  allowed,
+  canRevokeForward,
+  loading,
+}: {
+  readonly signals: RemoteDeviceApprovalSignals;
+  readonly presentation: "inline" | "dialog";
+  readonly onCancel: (() => void) | undefined;
+  readonly canApprove: boolean;
+  readonly allowed: boolean;
+  readonly canRevokeForward: boolean;
+  readonly loading: boolean;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const needsContinuation = useGet(signals.needsContinuation$);
+  const cancel = useSet(signals.cancel$);
+  const [operation, confirm] = useLoadableSet(signals.confirm$);
+  const [revocation, revokeForward] = useLoadableSet(signals.revokeForward$);
+  const pending =
+    operation.state === "loading" || revocation.state === "loading";
+  const canContinue = allowed && needsContinuation;
+  const requestActions = (canApprove || (canContinue && !pending)) && (
     <RemoteDeviceApprovalActions
       confirmAccess={canApprove}
       pending={pending}
@@ -319,18 +322,83 @@ export function RemoteDeviceApprovalCard({
       }}
     />
   );
+  const actions = canRevokeForward ? (
+    <>
+      {requestActions}
+      <Button
+        variant="neutral"
+        size={presentation === "inline" ? "sm" : "default"}
+        disabled={pending || loading}
+        onClick={() => {
+          detach(revokeForward(signal), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.remoteDevices.stopForwarding;
+        })}
+      </Button>
+    </>
+  ) : (
+    requestActions
+  );
+
+  const failure =
+    revocation.state === "hasError"
+      ? "save"
+      : approvalFailure(operation.state === "hasError", canContinue);
+  return { pending, actions, failure } as const;
+}
+
+export function RemoteDeviceApprovalCard({
+  signals,
+  onCancel,
+  presentation = "inline",
+}: {
+  readonly signals: RemoteDeviceApprovalSignals;
+  readonly onCancel?: () => void;
+  readonly presentation?: "inline" | "dialog";
+}) {
+  const sidebar = useLastResolved(computersEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
+  const load = useLoadable(signals.status$);
+  const lastStatus = useLastResolved(signals.status$);
+  const statusData = load.state === "hasData" ? load.data : lastStatus;
+  const device = statusData?.device;
+  const allowed = statusData?.allowed ?? false;
+  const cancelled = useGet(signals.cancelled$);
+  const canRevokeForward = allowed && statusData?.scope?.target === "forward";
+  const loading = load.state === "loading";
+  const { pending, actions, failure } = useApprovalActions({
+    signals,
+    presentation,
+    onCancel,
+    canApprove: !allowed && device !== undefined,
+    allowed,
+    canRevokeForward,
+    loading,
+  });
+  const { title, description } = useApprovalCopy(
+    device?.displayName,
+    statusData?.scope,
+  );
+  if (cancelled) {
+    return null;
+  }
+  const status = (
+    <RemoteDeviceApprovalStatus
+      granted={allowed}
+      unavailable={!allowed && !device && !loading}
+      failure={failure}
+    />
+  );
   return (
     <>
       {sidebar && <span hidden ref={monitor} />}
       <RemoteDeviceApprovalLayout
         presentation={presentation}
-        title={
-          signals.action.service
-            ? serviceLabel(signals.action.service) + " · " + title
-            : title
-        }
+        title={title}
         reason={signals.action.reason}
-        scope={statusData?.scope}
+        scope={description}
         refreshing={loading}
         showSkeleton={loading && !device}
         busy={loading || pending}

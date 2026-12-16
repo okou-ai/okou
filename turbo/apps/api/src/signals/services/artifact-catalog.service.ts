@@ -73,6 +73,7 @@ import {
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
@@ -285,44 +286,46 @@ const resolveAuthorAndThread$ = command(
     readonly chatThreadId: string | null;
   }> => {
     const db = get(db$);
-    let chatThreadId = args.chatThreadId ?? null;
-    if (!chatThreadId && args.runId) {
-      // Bounded rollout fallback for existing runner/sandbox tokens minted
-      // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
-      // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
-      // finalization). Remove after pre-cutover API instances and sandboxes
-      // finish draining.
-      const [run] = await db
-        .select({ chatThreadId: activeAgentRuns.chatThreadId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.orgId, args.orgId),
-            isNotNull(activeAgentRuns.triggerSource),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      chatThreadId = run?.chatThreadId ?? null;
-    }
-    if (!chatThreadId) {
-      return { authorUserId: args.userId, chatThreadId: null };
-    }
-    const [thread] = await db
-      .select({ userId: chatThreads.userId })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, chatThreadId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
+    const [thread] = args.chatThreadId
+      ? await db
+          .select({ id: chatThreads.id, userId: chatThreads.userId })
+          .from(chatThreads)
+          .where(
+            and(
+              eq(chatThreads.id, args.chatThreadId),
+              eq(chatThreads.orgId, args.orgId),
+            ),
+          )
+          .limit(1)
+      : args.runId
+        ? // Bounded rollout fallback for existing runner/sandbox tokens minted
+          // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
+          // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
+          // finalization). Remove after pre-cutover API instances and sandboxes
+          // finish draining.
+          await db
+            .select({ id: chatThreads.id, userId: chatThreads.userId })
+            .from(activeAgentRuns)
+            .innerJoin(
+              chatThreads,
+              and(
+                eq(chatThreads.id, activeAgentRuns.chatThreadId),
+                eq(chatThreads.orgId, args.orgId),
+              ),
+            )
+            .where(
+              and(
+                eq(activeAgentRuns.runId, args.runId),
+                eq(activeAgentRuns.orgId, args.orgId),
+                isNotNull(activeAgentRuns.triggerSource),
+              ),
+            )
+            .limit(1)
+        : [];
     signal.throwIfAborted();
     return {
       authorUserId: thread?.userId ?? args.userId,
-      chatThreadId: thread ? chatThreadId : null,
+      chatThreadId: thread?.id ?? null,
     };
   },
 );
@@ -344,7 +347,7 @@ function isSharedCatalogRow(
   );
 }
 
-function ownedChatThreadJoin(viewer: {
+export function ownedChatThreadJoin(viewer: {
   readonly orgId: string;
   readonly userId: string;
 }) {
@@ -384,19 +387,12 @@ export const upsertFileArtifact$ = command(
       readonly filename: string;
       readonly contentType: string | null;
       readonly sourceUrl: string;
-      readonly aliasUrl?: string | null;
-      readonly thumbnail?: ArtifactThumbnail | null;
-      readonly displayKind?: ArtifactCatalogKind;
       readonly runId?: string | null;
       readonly chatThreadId?: string | null;
       readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly authorUserId: string;
-    readonly chatThreadId: string | null;
-  }> => {
+  ): Promise<void> => {
     const ownership = await set(
       resolveAuthorAndThread$,
       {
@@ -408,9 +404,11 @@ export const upsertFileArtifact$ = command(
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const displayKind: ArtifactCatalogKind =
-      args.displayKind ??
-      (args.filename.toLowerCase().endsWith(".pptx") ? "presentation" : "file");
+    const displayKind: ArtifactCatalogKind = args.filename
+      .toLowerCase()
+      .endsWith(".pptx")
+      ? "presentation"
+      : "file";
     const effectiveContentType =
       args.contentType ?? inferMimetype(args.filename);
     const category = inferFileArtifactCategory(
@@ -418,18 +416,15 @@ export const upsertFileArtifact$ = command(
       effectiveContentType,
       args.filename,
     );
-    const thumbnail =
-      args.thumbnail !== undefined
-        ? args.thumbnail
-        : effectiveContentType.startsWith("image/")
-          ? { url: args.sourceUrl }
-          : null;
+    const thumbnail = effectiveContentType.startsWith("image/")
+      ? { url: args.sourceUrl }
+      : null;
     const createdAt = args.createdAt ?? nowDate();
     const metadata = {
       displayKind,
       entityId: args.fileId,
       sourceUrl: args.sourceUrl,
-      aliasUrl: args.aliasUrl ?? null,
+      aliasUrl: null,
       title: args.filename,
       thumbnail,
       category,
@@ -473,7 +468,6 @@ export const upsertFileArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return row;
   },
 );
 
@@ -490,11 +484,9 @@ export const upsertGeneratedImageArtifact$ = command(
       readonly model: string | null;
       readonly provider: string | null;
       readonly runId?: string | null;
-      readonly chatThreadId?: string | null;
-      readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
     const [image] = await db
@@ -523,12 +515,10 @@ export const upsertGeneratedImageArtifact$ = command(
         orgId: args.orgId,
         userId: args.userId,
         runId: args.runId,
-        chatThreadId: args.chatThreadId,
       },
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const createdAt = args.createdAt ?? updatedAt;
     const [row] = await db
       .insert(artifacts)
       .values({
@@ -544,7 +534,7 @@ export const upsertGeneratedImageArtifact$ = command(
         thumbnail: { url: args.sourceUrl },
         visibility: "private",
         category: "image",
-        createdAt,
+        createdAt: updatedAt,
         updatedAt,
       })
       .onConflictDoUpdate({
@@ -568,7 +558,6 @@ export const upsertGeneratedImageArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return { id: row.id };
   },
 );
 
@@ -584,7 +573,6 @@ interface UpsertHostedSiteArtifactArgs {
   readonly thumbnail?: ArtifactThumbnail | null;
   readonly visibility?: ArtifactVisibility;
   readonly runId?: string | null;
-  readonly chatThreadId?: string | null;
   readonly createdAt?: Date;
 }
 
@@ -593,7 +581,7 @@ export const upsertHostedSiteArtifact$ = command(
     { get, set },
     args: UpsertHostedSiteArtifactArgs,
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
     let entityId = args.siteId;
@@ -644,7 +632,6 @@ export const upsertHostedSiteArtifact$ = command(
             orgId: args.orgId,
             userId: args.userId,
             runId: args.runId,
-            chatThreadId: args.chatThreadId,
           },
           signal,
         );
@@ -707,7 +694,6 @@ export const upsertHostedSiteArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, saved);
     signal.throwIfAborted();
-    return { id: saved.id };
   },
 );
 
@@ -729,7 +715,7 @@ interface ListArtifactCatalogResult {
   readonly nextCursor: string | null;
 }
 
-function toArtifactSummary(row: {
+export function toArtifactSummary(row: {
   readonly id: string;
   readonly entityId: string;
   readonly kind: ArtifactKind;
@@ -1249,6 +1235,40 @@ export const getOwnedArtifactCatalogFromReference$ = command(
   },
 );
 
+function formatFileDetail(
+  row: {
+    readonly storageKey: string | null;
+    readonly filename: string | null;
+    readonly contentType: string | null;
+    readonly sizeBytes: number | null;
+  } | null,
+  args: {
+    readonly fileId: string;
+    readonly sourceUrl: string | null;
+    readonly thumbnail: ArtifactThumbnail | null;
+  },
+) {
+  if (!row?.storageKey || !row.filename) {
+    return null;
+  }
+  const url =
+    args.sourceUrl ??
+    (row.storageKey.startsWith("private-artifacts/")
+      ? new URL(
+          artifactReferencePath(args.fileId, row.filename),
+          env("APP_URL"),
+        ).href
+      : buildFileUrlFromKey(row.storageKey, "current"));
+  return {
+    id: args.fileId,
+    filename: row.filename,
+    contentType: row.contentType || inferMimetype(row.filename),
+    size: row.sizeBytes ?? 0,
+    url,
+    previewImageUrl: args.thumbnail?.url ?? null,
+  };
+}
+
 const fileDetail$ = command(
   async (
     { get },
@@ -1259,18 +1279,9 @@ const fileDetail$ = command(
       readonly thumbnail: ArtifactThumbnail | null;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly filename: string;
-    readonly contentType: string;
-    readonly size: number;
-    readonly url: string;
-    readonly previewImageUrl: string | null;
-  } | null> => {
-    const db = get(db$);
-    const [row] = await db
+  ) => {
+    const [row] = await get(db$)
       .select({
-        id: files.id,
         storageKey: files.storageKey,
         filename: files.filename,
         contentType: files.contentType,
@@ -1280,25 +1291,7 @@ const fileDetail$ = command(
       .where(eq(files.id, args.currentFileId ?? args.fileId))
       .limit(1);
     signal.throwIfAborted();
-    if (!row?.storageKey || !row.filename) {
-      return null;
-    }
-    const url =
-      args.sourceUrl ??
-      (row.storageKey.startsWith("private-artifacts/")
-        ? new URL(
-            artifactReferencePath(args.fileId, row.filename),
-            env("APP_URL"),
-          ).href
-        : buildFileUrlFromKey(row.storageKey, "current"));
-    return {
-      id: args.fileId,
-      filename: row.filename,
-      contentType: row.contentType || inferMimetype(row.filename),
-      size: row.sizeBytes ?? 0,
-      url,
-      previewImageUrl: args.thumbnail?.url ?? null,
-    };
+    return formatFileDetail(row ?? null, args);
   },
 );
 
@@ -1312,8 +1305,13 @@ const hostedSiteDetail$ = command(
     const db = get(db$);
     const selectSite = (
       table: typeof hostedDeployments | typeof privateHostedDeployments,
+      isPublic: boolean,
     ) => {
       return {
+        isPublic: (isPublic ? sql`true` : sql`false`)
+          .mapWith(pgBooleanDecoder)
+          .as("is_public"),
+        createdAt: table.createdAt,
         id: hostedSites.id,
         slug: hostedSites.slug,
         requestedSlug: hostedSites.requestedSlug,
@@ -1321,15 +1319,15 @@ const hostedSiteDetail$ = command(
         linkLayoutSegment: hostedSites.linkLayoutSegment,
         url: table.url,
         deploymentVersion:
-          sql`(${table.manifest}->>'deploymentVersion')::integer`.mapWith(
-            nullableDriverValueDecoder(pgIntegerDecoder),
-          ),
+          sql`(${table.manifest}->>'deploymentVersion')::integer`
+            .mapWith(nullableDriverValueDecoder(pgIntegerDecoder))
+            .as("deployment_version"),
         entrypoint: table.entrypoint,
         spaFallback: table.spaFallback,
       };
     };
-    const [publicRow] = await db
-      .select(selectSite(hostedDeployments))
+    const [row] = await db
+      .select(selectSite(hostedDeployments, true))
       .from(hostedSites)
       .innerJoin(
         hostedDeployments,
@@ -1338,13 +1336,9 @@ const hostedSiteDetail$ = command(
       .where(
         and(eq(hostedSites.id, hostedSiteId), isNull(hostedSites.deletedAt)),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    const row =
-      publicRow ??
-      (
-        await db
-          .select(selectSite(privateHostedDeployments))
+      .unionAll(
+        db
+          .select(selectSite(privateHostedDeployments, false))
           .from(hostedSites)
           .innerJoin(
             privateHostedDeployments,
@@ -1358,10 +1352,10 @@ const hostedSiteDetail$ = command(
               eq(privateHostedDeployments.status, "ready"),
               isNull(hostedSites.deletedAt),
             ),
-          )
-          .orderBy(desc(privateHostedDeployments.createdAt))
-          .limit(1)
-      )[0];
+          ),
+      )
+      .orderBy(sql`"is_public" DESC, "created_at" DESC`)
+      .limit(1);
     signal.throwIfAborted();
     if (!row) {
       return null;
@@ -1370,7 +1364,7 @@ const hostedSiteDetail$ = command(
       id: row.id,
       slug: row.requestedSlug ?? row.slug,
       publicSlug: row.publicSlug,
-      url: publicRow
+      url: row.isPublic
         ? hostedLinkOrigin(
             linkLayoutFromSegment(row.linkLayoutSegment),
             row.publicSlug,
@@ -1499,12 +1493,28 @@ export const getArtifactCatalogEntry$ = command(
           fileId: imageArtifacts.fileId,
           model: imageArtifacts.model,
           provider: imageArtifacts.provider,
+          storageKey: files.storageKey,
+          filename: files.filename,
+          contentType: files.contentType,
+          sizeBytes: files.sizeBytes,
         })
         .from(imageArtifacts)
+        .innerJoin(
+          files,
+          row.currentFileId
+            ? eq(files.id, row.currentFileId)
+            : eq(files.id, imageArtifacts.fileId),
+        )
         .where(eq(imageArtifacts.id, row.entityId))
         .limit(1);
       signal.throwIfAborted();
-      const file = entity ? await loadFileDetail(entity.fileId) : null;
+      const file = entity
+        ? formatFileDetail(entity, {
+            fileId: entity.fileId,
+            sourceUrl: row.sourceUrl,
+            thumbnail: row.thumbnail,
+          })
+        : null;
       return entity && file
         ? {
             ...summary,

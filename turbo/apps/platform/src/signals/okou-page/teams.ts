@@ -64,10 +64,6 @@ export const teamsClient$ = computed(async (get) => {
   const identity = get(authenticatedSessionKey$);
   const createClient = get(apiClient$);
   const clerk = await get(clerk$);
-  const orgId = clerk.organization?.id;
-  if (!orgId) {
-    throw new DOMException("Teams owner changed", "AbortError");
-  }
   const assertCurrent = () => {
     if (
       !identity ||
@@ -87,7 +83,6 @@ export const teamsClient$ = computed(async (get) => {
   return {
     assertCurrent,
     identity,
-    orgId,
     client: createClient(teamsConnectContract, {
       getTokenGuard: () => {
         assertCurrent();

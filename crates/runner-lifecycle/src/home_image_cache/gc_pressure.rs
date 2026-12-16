@@ -1,13 +1,15 @@
-//! Complete LRU continuations; actual filesystem observations authorize recovery.
+//! Bounded eviction turns. Only observed free space establishes recovery.
 
+use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use runner_host::home_observation::HomeObservationOutcome;
 use runner_types::types::MAX_HELD_HOME_STATES;
 
-use super::HomeImageCache;
 use super::gc::GcCandidate;
+use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
 
 const MAX_VICTIM_ATTEMPTS: usize = 16;
@@ -76,11 +78,24 @@ pub(super) struct GcContinuation {
 
 impl GcContinuation {
     pub(super) fn new(mut candidates: Vec<GcCandidate>, prospective_released_bytes: u64) -> Self {
-        candidates.sort_by(|left, right| {
+        candidates.sort_unstable_by(|left, right| {
             left.last_used_at
                 .cmp(&right.last_used_at)
                 .then_with(|| left.cache_key.cmp(&right.cache_key))
         });
+        // Under the entry cap only byte pressure can cause eviction. Give a
+        // large image twice its idle age, keeping LRU order for equal scores.
+        if candidates.len() <= MAX_HELD_HOME_STATES
+            && candidates.iter().any(|c| c.image_bytes >= GIB)
+        {
+            let now = Utc::now();
+            candidates.sort_by_cached_key(|candidate| {
+                let used = DateTime::parse_from_rfc3339(&candidate.last_used_at).ok()?;
+                let idle_ms = now.signed_duration_since(used).num_milliseconds().max(0);
+                let weight = if candidate.image_bytes >= GIB { 2 } else { 1 };
+                Some(Reverse(idle_ms * weight))
+            });
+        }
         Self {
             entry_count: candidates.len(),
             candidates: candidates.into(),
@@ -164,8 +179,7 @@ impl HomeImageCache {
                 authority_changed = true;
                 continue;
             }
-            // Discovery needs only identity and LRU order. Measure allocation
-            // once a selected image is revalidated under its entry guard.
+            // Measure the full entry only after revalidation under its guard.
             let Ok(allocated_bytes) = super::fs::measured_entry_bytes(
                 &self.home_image_cache_entry_dir(&current.cache_key),
             )

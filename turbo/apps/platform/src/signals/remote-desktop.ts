@@ -1,14 +1,20 @@
+import type {
+  ClipboardOperation,
+  ClipboardAction,
+  ClipboardControls,
+} from "../lib/desktop/clipboard.ts";
 import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import {
   runDesktopClient,
+  type CaptureHeight,
   type DesktopClient,
   type DesktopPhase,
 } from "./remote-desktop-client.ts";
@@ -37,50 +43,20 @@ export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
 
-const requestDesktopPairing$ = command(
-  (
-    { get },
-    connectionId: string,
-    rtcSession: string | undefined,
-    signal: AbortSignal,
-  ) => {
-    return accept(
-      get(apiClient$)(nodeTunnelContract).openDesktop({
-        query: { screen: "native", rtcSession },
-        body: { connectionId },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 404, 409, 503],
-      signal,
-      { showErrorToast: false },
-    );
-  },
-);
+interface CapturePreference {
+  readonly connectionId: string;
+  readonly resolution: CaptureHeight;
+  readonly watching: boolean;
+}
 
-export function createDesktopSignals() {
-  const status$ = state<DesktopPhase>("connecting");
-  const current$ = state<DesktopClient | undefined>(undefined);
-  const attempt$ = state(0);
-  const stats$ = state<DesktopStats | null>(null);
-  const statsHost$ = state<HTMLDivElement | null>(null);
-  const monitor$ = onRef(
-    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
-      set(statsHost$, host);
-      get(current$)?.monitor(signal, (stats) => {
-        set(stats$, stats);
-      });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(statsHost$, null);
-          set(stats$, null);
-        },
-        { once: true },
-      );
-    }),
-  );
+function desktopMount(
+  status$: State<DesktopPhase>,
+  current$: State<DesktopClient | undefined>,
+  preference$: State<CapturePreference | undefined>,
+  syncClipboard$: Command<void, []>,
+) {
   const resetSession$ = resetSignal();
-  const mount$ = onRef(
+  return onRef(
     command(
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
         const update = (status: DesktopPhase, client?: DesktopClient) => {
@@ -97,12 +73,14 @@ export function createDesktopSignals() {
           }
           set(current$, client);
           set(status$, status);
+          set(syncClipboard$);
         };
         update("connecting");
         signal.addEventListener(
           "abort",
           () => {
             set(current$, undefined);
+            set(syncClipboard$);
           },
           { once: true },
         );
@@ -120,7 +98,20 @@ export function createDesktopSignals() {
         }
         using rtc = prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
-          set(requestDesktopPairing$, connectionId, rtc?.session, signal),
+          accept(
+            get(apiClient$)(nodeTunnelContract).openDesktop({
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                screen: "native",
+                rtcSession: rtc?.session,
+              },
+              body: { connectionId },
+              fetchOptions: { signal },
+            }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          ),
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {
@@ -140,8 +131,18 @@ export function createDesktopSignals() {
         }
         const expiresAt = issued.body.authorization.ticketExp * 1000;
         const lifetime = set(resetSession$, signal);
+        const preference = get(preference$);
         await runDesktopClient(
-          { ...issued.body, rtc },
+          {
+            ...issued.body,
+            rtc,
+            watching:
+              preference?.connectionId === connectionId && preference.watching,
+            resolution:
+              preference?.connectionId === connectionId
+                ? preference.resolution
+                : 0,
+          },
           __OKOU_APP_VERSION__,
           element,
           {
@@ -159,8 +160,101 @@ export function createDesktopSignals() {
       },
     ),
   );
+}
+
+function createClipboardSignals(
+  current$: State<DesktopClient | undefined>,
+  status$: State<DesktopPhase>,
+) {
+  const reset$ = resetSignal();
+  const controls$ = state<ClipboardControls | undefined>(undefined);
+  const operation$ = state<ClipboardOperation>(null);
+  const percent$ = state(0);
+
+  // Cancelling replaces just the side stream for the current controller.
+  const syncClipboard$ = command(({ get, set }) => {
+    const owner = set(reset$);
+    set(controls$, undefined);
+    set(operation$, null);
+    if (get(status$) !== "controlling") {
+      return;
+    }
+    get(current$)?.clipboard(owner, {
+      ready(controls) {
+        if (!owner.aborted) {
+          set(controls$, controls);
+        }
+      },
+      publish(operation) {
+        if (!owner.aborted) {
+          set(percent$, 0);
+          set(operation$, operation);
+        }
+      },
+      progress(percent) {
+        if (!owner.aborted) {
+          set(percent$, percent);
+        }
+      },
+    });
+  });
   return {
-    mount$,
+    syncClipboard$,
+    clipboardOperation$: computed((get) => {
+      return get(operation$);
+    }),
+    clipboardProgress$: computed((get) => {
+      return get(percent$);
+    }),
+    clipboardConnected$: computed((get) => {
+      return get(controls$) !== undefined;
+    }),
+    restartClipboard$: syncClipboard$,
+    confirmClipboard$: command(({ get }, action: ClipboardAction) => {
+      return get(controls$)?.confirm(action);
+    }),
+    dismissNotice$: command(({ get, set }) => {
+      get(controls$)?.dismiss();
+      set(operation$, null);
+    }),
+  };
+}
+
+export function createDesktopSignals() {
+  const status$ = state<DesktopPhase>("connecting");
+  const current$ = state<DesktopClient | undefined>(undefined);
+  const attempt$ = state(0);
+  const preference$ = state<CapturePreference | undefined>(undefined);
+  const retry$ = command(({ set }) => {
+    set(attempt$, (n) => {
+      return n + 1;
+    });
+  });
+  const { syncClipboard$, ...clipboard } = createClipboardSignals(
+    current$,
+    status$,
+  );
+  const stats$ = state<DesktopStats | null>(null);
+  const statsHost$ = state<HTMLDivElement | null>(null);
+  const monitor$ = onRef(
+    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
+      set(statsHost$, host);
+      get(current$)?.monitor(signal, (stats) => {
+        set(stats$, stats);
+      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(statsHost$, null);
+          set(stats$, null);
+        },
+        { once: true },
+      );
+    }),
+  );
+  return {
+    mount$: desktopMount(status$, current$, preference$, syncClipboard$),
+    ...clipboard,
     monitor$,
     stats$: computed((get) => {
       return get(stats$);
@@ -171,14 +265,38 @@ export function createDesktopSignals() {
     phase$: computed((get) => {
       return get(status$);
     }),
+    resolution$: computed((get) => {
+      return get(current$)?.resolution;
+    }),
+    selectResolution$: command(
+      ({ get, set }, connectionId: string, resolution: CaptureHeight) => {
+        const current = get(current$)?.resolution;
+        if (current === undefined || current === resolution) {
+          return;
+        }
+        set(preference$, {
+          connectionId,
+          resolution,
+          watching: get(status$) === "watching",
+        });
+        set(retry$);
+      },
+    ),
     generation$: computed((get) => {
       return get(attempt$);
     }),
-    retry$: command(({ set }) => {
-      set(attempt$, (n) => {
-        return n + 1;
-      });
+    manualResolution$: computed((get) => {
+      const preference = get(preference$);
+      return preference?.resolution ? preference.connectionId : undefined;
     }),
+    retryAutomatic$: command(({ get, set }) => {
+      const preference = get(preference$);
+      if (preference) {
+        set(preference$, { ...preference, resolution: 0 });
+        set(retry$);
+      }
+    }),
+    retry$,
     toggle$: command(({ get }) => {
       get(current$)?.control(get(status$) === "watching");
     }),

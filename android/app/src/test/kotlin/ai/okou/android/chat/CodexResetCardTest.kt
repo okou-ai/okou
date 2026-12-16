@@ -198,21 +198,11 @@ class CodexResetCardTest {
         ChatListApiFixture().use { fixture ->
             val email = AtomicReference(identity)
             val writes = AtomicInteger()
-            val reads = AtomicInteger()
-            val preflightStarted = CountDownLatch(1)
-            val releasePreflight = CountDownLatch(1)
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
                 when (request.path) {
-                    "/api/me/subscriptions/$accountId" -> {
-                        val response =
-                            subscriptionResponse(if (writes.get() == 0) 1 else 0, email.get())
-                        if (reads.incrementAndGet() == 2) {
-                            preflightStarted.countDown()
-                            check(releasePreflight.await(5, TimeUnit.SECONDS))
-                        }
-                        response
-                    }
+                    "/api/me/subscriptions/$accountId" ->
+                        subscriptionResponse(if (writes.get() == 0) 1 else 0, email.get())
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
                         writes.incrementAndGet()
                         jsonResponse("""{"outcome":"reset"}""")
@@ -224,21 +214,17 @@ class CodexResetCardTest {
             tap("Reset usage")
             waitFor("This uses one reset credit for $identity.")
             val replacement = "newest@example.test"
-            email.set("updated@example.test")
-            try {
-                tap("Reset usage", fromDialog = true)
-                assertTrue(preflightStarted.await(5, TimeUnit.SECONDS))
-                compose.onNodeWithText(identity).assertIsDisplayed()
-                compose.runOnIdle {
-                    email.set(replacement)
-                    check(changes.tryEmit(Unit))
-                }
-            } finally {
-                releasePreflight.countDown()
+            compose.runOnIdle {
+                email.set(replacement)
+                check(changes.tryEmit(Unit))
             }
             waitFor(replacement)
+            compose
+                .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
+                .assertIsNotEnabled()
             assertEquals(0, writes.get())
 
+            tap("Cancel", fromDialog = true)
             tap("Reset usage")
             waitFor("This uses one reset credit for $replacement.")
             compose

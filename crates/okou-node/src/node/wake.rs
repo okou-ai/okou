@@ -173,6 +173,28 @@ impl WakeDispatcher {
         });
     }
 
+    pub(crate) fn rendezvous(
+        &mut self,
+        payload: &serde_json::Value,
+        signals: Option<mpsc::Receiver<super::link_webrtc::prepared::Signal>>,
+    ) {
+        let _ = self.dispatch_with(payload, |request, ctx, cancel| async move {
+            if let Some(inbox) = signals
+                && !request.delegated
+            {
+                let direct = super::link_webrtc::prepared::serve(
+                    request.clone(),
+                    ctx.clone(),
+                    cancel.clone(),
+                    inbox,
+                );
+                let relay = link_relay::run_woken_tunnel(request, ctx, cancel, None);
+                tokio::join!(relay, direct).0
+            } else {
+                link_relay::run_woken_tunnel(request, ctx, cancel, None).await
+            }
+        });
+    }
     fn dispatch_with<F, Fut>(&mut self, payload: &serde_json::Value, runner: F) -> WakeOutcome
     where
         F: FnOnce(PipeWakeRequest, Arc<NodeContext>, CancellationToken) -> Fut,
@@ -180,6 +202,9 @@ impl WakeDispatcher {
     {
         while self.tasks.try_join_next().is_some() {}
 
+        let Ok(activity) = self.ctx.activity.clone().try_read_owned() else {
+            return WakeOutcome::Invalid("Node is restarting".into());
+        };
         let mut request = match parse_wake_request(payload, self.shareable) {
             Ok(request) => request,
             Err(outcome) => return outcome,
@@ -204,6 +229,7 @@ impl WakeDispatcher {
         let cancel = ctx.session_token();
         let fut = runner(request, ctx, cancel);
         self.tasks.spawn(async move {
+            let _activity = activity;
             let _guard = guard;
             let reason = fut.await;
             tracing::info!(%reason, "Relay tunnel session closed");
@@ -268,6 +294,50 @@ mod tests {
             obj["desktop"] = desktop;
         }
         obj
+    }
+
+    #[tokio::test]
+    async fn restart_reservation_excludes_new_wakes_and_waits_for_open_pipes_and_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("node.json");
+        let ctx = test_ctx(NodeKind::Standalone);
+        let listener = crate::doctor::listen(&config, ctx.clone()).unwrap();
+        let mut dispatcher = WakeDispatcher::new(ctx.clone(), false);
+        let payload = wake_payload(&pipe_id("a"), 1, None);
+        let start = |dispatcher: &mut WakeDispatcher| {
+            dispatcher.dispatch_with(&payload, |_, _, _| std::future::pending())
+        };
+        let session = ctx.goaway_receiver();
+        assert!(
+            crate::doctor::reserve_restart(&config)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        drop(session);
+        let permit = crate::doctor::reserve_restart(&config)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(start(&mut dispatcher), WakeOutcome::Invalid(_)));
+        drop(permit);
+        // The server releases the guard on EOF before handling the next request.
+        let session = ctx.goaway_receiver();
+        assert!(
+            crate::doctor::reserve_restart(&config)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        drop(session);
+        assert_eq!(start(&mut dispatcher), WakeOutcome::Started);
+        assert!(
+            crate::doctor::reserve_restart(&config)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        listener.abort();
     }
 
     #[tokio::test]

@@ -10,14 +10,12 @@ export function AuditResourceView({
   fadeBelow,
   events,
   formatters,
-  activeRowId,
-  onSelectEvent,
+  onFilterByRun,
 }: {
   readonly fadeBelow: boolean;
   readonly events: readonly AuditEvent[];
   readonly formatters: AuditFormatters;
-  readonly activeRowId: string | null;
-  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
+  readonly onFilterByRun: (runId: string) => void;
 }) {
   const current = nowDate();
   const sections = groupEventsByDay(events, (date) => {
@@ -25,23 +23,32 @@ export function AuditResourceView({
   });
 
   return (
-    <div data-audit-layout="resource" className="flex flex-col gap-5">
+    <div data-audit-layout="resource" className="flex flex-col gap-6">
       {sections.map((section) => {
         return (
           <section key={section.dayKey}>
-            <h2 className="mb-2 text-sm font-medium">
+            {/* The artifact library's day heading and the workflow list's
+              inset rows, divided by hairlines that stop short of the edge. */}
+            <h3 className="mb-3 text-sm font-medium text-muted-foreground">
               {formatAuditDayHeading(section.sampleDate, current, formatters)}
-            </h2>
-            <div className={surfaceVariants({ className: "overflow-hidden" })}>
-              {section.events.map((event) => {
+            </h3>
+            <div
+              className={surfaceVariants({
+                className: "overflow-hidden p-2 max-sm:p-1",
+              })}
+            >
+              {section.events.map((event, index) => {
                 return (
-                  <AuditEventRow
-                    key={event.id}
-                    event={event}
-                    formatters={formatters}
-                    selected={activeRowId === event.id}
-                    onSelect={onSelectEvent}
-                  />
+                  <div key={event.id}>
+                    {index > 0 ? (
+                      <div className="mx-3 h-px bg-divider/50 max-sm:mx-2.5" />
+                    ) : null}
+                    <AuditEventRow
+                      event={event}
+                      formatters={formatters}
+                      onFilterByRun={onFilterByRun}
+                    />
+                  </div>
                 );
               })}
               {fadeBelow && section === sections.at(-1) && (

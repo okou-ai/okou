@@ -96,7 +96,6 @@ function createSubmitMessage(
           ...(options.title ? { title: options.title } : {}),
           draft,
           prompt: submission.prompt,
-          generationTemplate: submission.generationTemplate,
           editorDocument: submission.editorDocument,
           ...(options.dialog ? { preserveWorkspaceDraft: true } : {}),
           ...(options.forward ? { forward: options.forward } : {}),

@@ -67,6 +67,7 @@ internal fun BrowserUserActionSheet(
     entry: BrowserActionEntry,
     editor: BrowserActionEditor,
     model: BrowserUserActionModel,
+    onDismiss: () -> Unit = { model.dismiss(entry.request) },
 ) {
     val request = entry.request
     val form = editor.form
@@ -126,15 +127,16 @@ internal fun BrowserUserActionSheet(
                 ActionStatusNote(R.string.browser_input_preflight_failed)
             editor.problem == BrowserEditorProblem.FileFailed ->
                 ActionStatusNote(R.string.browser_input_files_failed, error = true)
+            entry.problem == BrowserActionProblem.WriteFailed ->
+                ActionStatusNote(R.string.browser_input_write_failed, error = true)
             entry.problem == BrowserActionProblem.ReadFailed ->
                 ActionStatusNote(R.string.conversation_action_check_failed)
             form?.resetFields == true -> ActionStatusNote(R.string.browser_input_fields_changed)
             else -> null
         }
-    val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = entry.action?.title ?: stringResource(R.string.browser_input_title),
-        onDismiss = dismiss,
+        onDismiss = onDismiss,
         modifier = Modifier.testTag("browser-input-sheet"),
         contentKey = request.token,
         secure = secure,
@@ -149,7 +151,7 @@ internal fun BrowserUserActionSheet(
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
                     confirmLabel = stringResource(confirmLabel),
-                    cancel = dismiss,
+                    cancel = onDismiss,
                     confirm = {
                         val textEdits = form?.currentEdits(inputs).orEmpty()
                         if (preflightNeeded) {
@@ -213,6 +215,7 @@ private val browserFormStatusLabels =
         R.string.browser_input_invalid,
         R.string.browser_input_preflight_failed,
         R.string.browser_input_files_failed,
+        R.string.browser_input_write_failed,
         R.string.conversation_action_check_failed,
         R.string.browser_input_fields_changed,
     )

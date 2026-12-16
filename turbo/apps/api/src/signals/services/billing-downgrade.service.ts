@@ -15,6 +15,7 @@ import {
   usagePackSubscriptions,
 } from "@okouai/db/schema/usage-pack-subscription";
 import {
+  nullableDriverValueDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
@@ -345,7 +346,7 @@ async function scheduleDowngradeToPro(
   const currentItem = subscriptionCurrentItem(subscription);
   const proPriceId = isUsagePackPlanPriceId(currentItem.price.id)
     ? activeUsagePackPlanPriceId("pro")
-    : activeLegacyPlanPriceId("pro");
+    : activeLegacyPlanPriceId();
   if (!proPriceId) {
     throw new Error("Pro plan price ID not configured");
   }
@@ -465,91 +466,105 @@ const downgradeSnapshot$ = command(
     signal: AbortSignal,
   ): Promise<DowngradeSnapshot | null> => {
     const db = set(writeDb$);
-    const [org] = await db
+    const removal = args.usagePackRemoval;
+    const [row] = await db
       .select({
-        tier: orgMetadata.tier,
-        stripeCustomerId: orgMetadata.stripeCustomerId,
-        stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-        currentPeriodEnd: orgMetadata.currentPeriodEnd,
-        pendingSubscriptionScheduleId:
-          orgMetadata.pendingSubscriptionScheduleId,
-        pendingSubscriptionTargetTier:
-          orgMetadata.pendingSubscriptionTargetTier,
+        org: {
+          tier: orgMetadata.tier,
+          stripeCustomerId: orgMetadata.stripeCustomerId,
+          stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+          currentPeriodEnd: orgMetadata.currentPeriodEnd,
+          pendingSubscriptionScheduleId:
+            orgMetadata.pendingSubscriptionScheduleId,
+          pendingSubscriptionTargetTier:
+            orgMetadata.pendingSubscriptionTargetTier,
+        },
+        concurrency: {
+          cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
+          currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
+          scheduledSlots: orgConcurrencySubscriptions.scheduledSlots,
+          scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
+        },
+        usagePack: {
+          id: usagePackAllocationChanges.id,
+          subscriptionSnapshot: sql`${usagePackSubscriptions}::text`.mapWith(
+            nullableDriverValueDecoder(pgTextDecoder),
+          ),
+          subscriptionRowVersion:
+            sql`${usagePackSubscriptions}.xmin::text`.mapWith(
+              nullableDriverValueDecoder(pgTextDecoder),
+            ),
+          changeSnapshot: sql`${usagePackAllocationChanges}::text`.mapWith(
+            nullableDriverValueDecoder(pgTextDecoder),
+          ),
+          changeRowVersion:
+            sql`${usagePackAllocationChanges}.xmin::text`.mapWith(
+              nullableDriverValueDecoder(pgTextDecoder),
+            ),
+        },
       })
       .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, args.orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!org?.stripeSubscriptionId) {
-      return null;
-    }
-    const [concurrency] = await db
-      .select({
-        cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
-        currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
-        scheduledSlots: orgConcurrencySubscriptions.scheduledSlots,
-        scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
-      })
-      .from(orgConcurrencySubscriptions)
-      .where(
+      .leftJoin(
+        orgConcurrencySubscriptions,
         and(
-          eq(orgConcurrencySubscriptions.orgId, args.orgId),
+          eq(orgConcurrencySubscriptions.orgId, orgMetadata.orgId),
           eq(
             orgConcurrencySubscriptions.stripeSubscriptionId,
-            org.stripeSubscriptionId,
+            orgMetadata.stripeSubscriptionId,
           ),
         ),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    const removal = args.usagePackRemoval;
-    const [usagePack] = removal
-      ? await db
-          .select({
-            subscriptionSnapshot: sql`${usagePackSubscriptions}::text`.mapWith(
-              pgTextDecoder,
-            ),
-            subscriptionRowVersion:
-              sql`${usagePackSubscriptions}.xmin::text`.mapWith(pgTextDecoder),
-            changeSnapshot: sql`${usagePackAllocationChanges}::text`.mapWith(
-              pgTextDecoder,
-            ),
-            changeRowVersion:
-              sql`${usagePackAllocationChanges}.xmin::text`.mapWith(
-                pgTextDecoder,
+      .leftJoin(
+        usagePackSubscriptions,
+        removal
+          ? and(
+              eq(usagePackSubscriptions.id, removal.usagePackSubscriptionId),
+              eq(usagePackSubscriptions.orgId, orgMetadata.orgId),
+              eq(
+                usagePackSubscriptions.stripeSubscriptionId,
+                orgMetadata.stripeSubscriptionId,
               ),
-          })
-          .from(usagePackSubscriptions)
-          .innerJoin(
-            usagePackAllocationChanges,
-            and(
+            )
+          : sql`false`,
+      )
+      .leftJoin(
+        usagePackAllocationChanges,
+        removal
+          ? and(
               eq(
                 usagePackAllocationChanges.usagePackSubscriptionId,
                 usagePackSubscriptions.id,
               ),
               eq(usagePackAllocationChanges.id, removal.allocationChangeId),
-              eq(usagePackAllocationChanges.orgId, args.orgId),
+              eq(usagePackAllocationChanges.orgId, orgMetadata.orgId),
               eq(usagePackAllocationChanges.kind, "removal"),
               eq(usagePackAllocationChanges.status, "applying"),
-            ),
-          )
-          .where(
-            and(
-              eq(usagePackSubscriptions.id, removal.usagePackSubscriptionId),
-              eq(usagePackSubscriptions.orgId, args.orgId),
-              eq(
-                usagePackSubscriptions.stripeSubscriptionId,
-                org.stripeSubscriptionId,
-              ),
-            ),
-          )
-          .limit(1)
-      : [];
+            )
+          : sql`false`,
+      )
+      .where(eq(orgMetadata.orgId, args.orgId))
+      .limit(1);
     signal.throwIfAborted();
+    if (!row?.org.stripeSubscriptionId) {
+      return null;
+    }
+    const { usagePack } = row;
     return {
-      org: { ...org, stripeSubscriptionId: org.stripeSubscriptionId },
-      concurrency: concurrency ?? null,
-      usagePack: usagePack ?? null,
+      org: { ...row.org, stripeSubscriptionId: row.org.stripeSubscriptionId },
+      concurrency: row.concurrency,
+      usagePack:
+        usagePack?.id &&
+        usagePack.subscriptionSnapshot !== null &&
+        usagePack.subscriptionRowVersion !== null &&
+        usagePack.changeSnapshot !== null &&
+        usagePack.changeRowVersion !== null
+          ? {
+              subscriptionSnapshot: usagePack.subscriptionSnapshot,
+              subscriptionRowVersion: usagePack.subscriptionRowVersion,
+              changeSnapshot: usagePack.changeSnapshot,
+              changeRowVersion: usagePack.changeRowVersion,
+            }
+          : null,
     };
   },
 );

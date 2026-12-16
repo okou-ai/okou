@@ -153,12 +153,15 @@ class ConversationCodeSourceTest {
         val bytes = "data:image/png;base64,dGVzdA=="
         val html =
             checkNotNull(
-                staticChatDocument(source) {
+                staticChatDocument(source, ink = 0xff123456.toInt()) {
                     assertEquals(url, it)
                     bytes
                 },
             )
         val document = Jsoup.parse(html)
+        val styles = document.head().select("style").map { it.data() }
+        assertTrue(styles.first().contains("background:transparent;color:#123456"))
+        assertEquals("p{color:green}", styles.last())
         assertEquals("Growth 24%", document.select("p").text())
         assertEquals("Sales", document.select("svg text").text())
         assertEquals(bytes, document.select("img").attr("src"))

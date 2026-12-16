@@ -17,6 +17,7 @@ import {
   inArray,
   lte,
   not,
+  notExists,
   or,
   sql,
   type SQL,
@@ -534,7 +535,6 @@ const disconnect$ = hostRouteCommand(
         and(eq(devices.id, device.id), eq(devices.generation, data.generation)),
       )
       .returning({
-        id: devices.id,
         auditEventId: remoteConnectionAuditSql(
           devices,
           "ios",
@@ -627,28 +627,6 @@ const stoppedPhoneRun$ = command(
       .limit(1);
     signal.throwIfAborted();
     return Boolean(stopped);
-  },
-);
-const closeRunAdmission$ = command(
-  async (
-    { set },
-    claim: { runId: string; grantId: string; deviceGeneration: number },
-    signal: AbortSignal,
-  ) => {
-    await set(
-      retirePhoneOperations$,
-      {
-        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
-        error:
-          "Run phone admission closed; authorized in-flight effects may finish",
-        where: and(
-          eq(operations.runId, claim.runId),
-          eq(operations.grantId, claim.grantId),
-          phoneOperationGenerationMatches(claim.deviceGeneration),
-        ),
-      },
-      signal,
-    );
   },
 );
 type PhoneRunGrant = Awaited<ReturnType<(typeof runGrant$)["write"]>>;
@@ -786,8 +764,17 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (stopping) {
     await set(
-      closeRunAdmission$,
-      { runId: grant.runId, grantId: grant.id, deviceGeneration },
+      retirePhoneOperations$,
+      {
+        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
+        error:
+          "Run phone admission closed; authorized in-flight effects may finish",
+        where: and(
+          eq(operations.runId, grant.runId),
+          eq(operations.grantId, grant.id),
+          phoneOperationGenerationMatches(deviceGeneration),
+        ),
+      },
       signal,
     );
   }
@@ -908,41 +895,6 @@ const screenshot$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: { url } };
 });
-const retireEndedOperations$ = command(
-  async (
-    { get, set },
-    device: typeof devices.$inferSelect,
-    signal: AbortSignal,
-  ) => {
-    await set(
-      retirePhoneOperations$,
-      {
-        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
-        error:
-          "Operation expired or its Run/grant ended; inspect uncertain effects before another input",
-        where: and(
-          eq(operations.deviceId, device.id),
-          exists(
-            get(db$)
-              .select({ id: devices.id })
-              .from(devices)
-              .where(
-                and(
-                  eq(devices.id, device.id),
-                  eq(devices.generation, device.generation),
-                ),
-              ),
-          ),
-          or(
-            lte(operations.expiresAt, nowDate()),
-            not(phoneOperationDeviceAuthority(device, false)),
-          ),
-        ),
-      },
-      signal,
-    );
-  },
-);
 const activeNativeRun$ = command(
   async (
     { get, set },
@@ -1003,7 +955,7 @@ const activeNativeRun$ = command(
 );
 const claimPhoneOperation$ = command(
   async (
-    { get, set },
+    { set },
     device: typeof devices.$inferSelect,
     claim: {
       readonly threadId?: string;
@@ -1012,20 +964,8 @@ const claimPhoneOperation$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const [running] = await get(db$)
-      .select({ id: operations.id })
-      .from(operations)
-      .where(
-        and(
-          eq(operations.deviceId, device.id),
-          inArray(operations.status, ["running", "approval_required"]),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (running) {
-      return { status: 200 as const, body: { operation: null } };
-    }
+    const db = set(writeDb$);
+    const now = nowDate();
     const liveGrant = and(
       phoneOperationDeviceAuthority(device, true, claim.threadId),
       claim.activeRunId ? eq(operations.runId, claim.activeRunId) : undefined,
@@ -1033,34 +973,38 @@ const claimPhoneOperation$ = command(
         ? eq(operations.grantId, claim.activeGrantId)
         : undefined,
     );
-    const [candidate] = await get(db$)
-      .select()
+    const candidateId = db
+      .select({ id: operations.id })
       .from(operations)
       .where(
         and(
           eq(operations.deviceId, device.id),
           eq(operations.status, "queued"),
-          gt(operations.expiresAt, nowDate()),
+          gt(operations.expiresAt, now),
           liveGrant,
         ),
       )
       .orderBy(asc(operations.createdAt))
       .limit(1);
-    signal.throwIfAborted();
-    if (!candidate) {
-      return { status: 200 as const, body: { operation: null } };
-    }
-    const [row] = await set(writeDb$)
+    const [row] = await db
       .update(operations)
       .set({ status: "running", claimedGeneration: device.generation })
       .where(
         and(
-          liveGrant,
-          eq(operations.id, candidate.id),
-          eq(operations.status, "queued"),
-          gt(operations.expiresAt, nowDate()),
+          inArray(operations.id, candidateId),
+          notExists(
+            db
+              .select({ id: operations.id })
+              .from(operations)
+              .where(
+                and(
+                  eq(operations.deviceId, device.id),
+                  inArray(operations.status, ["running", "approval_required"]),
+                ),
+              ),
+          ),
           exists(
-            get(db$)
+            db
               .select({ id: devices.id })
               .from(devices)
               .where(
@@ -1087,8 +1031,34 @@ const claimPhoneOperation$ = command(
 const next$ = hostRouteCommand(
   bodyResultOf(contract.next),
   pathParamsOf(contract.next),
-  command(async ({ set }, device, data, signal: AbortSignal) => {
-    await set(retireEndedOperations$, device, signal);
+  command(async ({ get, set }, device, data, signal: AbortSignal) => {
+    await set(
+      retirePhoneOperations$,
+      {
+        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
+        error:
+          "Operation expired or its Run/grant ended; inspect uncertain effects before another input",
+        where: and(
+          eq(operations.deviceId, device.id),
+          exists(
+            get(db$)
+              .select({ id: devices.id })
+              .from(devices)
+              .where(
+                and(
+                  eq(devices.id, device.id),
+                  eq(devices.generation, device.generation),
+                ),
+              ),
+          ),
+          or(
+            lte(operations.expiresAt, nowDate()),
+            not(phoneOperationDeviceAuthority(device, false)),
+          ),
+        ),
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (data.activeRunId) {
       const active = await set(
@@ -1141,7 +1111,7 @@ const retainScreenshot$ = command(
     const key = `phone-use/${upload.orgId}/${upload.userId}/${upload.operationId}/screenshot.png`;
     // Link retention before the external upload. Cancellation may retire the
     // result while upload is in flight; its private image must remain collectible.
-    const [linked] = await set(writeDb$)
+    const linked = await set(writeDb$)
       .update(operations)
       .set({ screenshotKey: key })
       .where(
@@ -1149,10 +1119,9 @@ const retainScreenshot$ = command(
           eq(operations.id, upload.operationId),
           eq(operations.claimedGeneration, upload.generation),
         ),
-      )
-      .returning({ id: operations.id });
+      );
     signal.throwIfAborted();
-    if (!linked) {
+    if (!linked.rowCount) {
       missing();
     }
     await set(
@@ -1279,7 +1248,6 @@ const validate$ = hostRouteCommand(
   command(async ({ get, set }, device, data, signal: AbortSignal) => {
     const [operation] = await get(db$)
       .select({
-        id: operations.id,
         runId: operations.runId,
         grantId: operations.grantId,
       })

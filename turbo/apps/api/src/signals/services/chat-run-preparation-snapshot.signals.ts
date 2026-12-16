@@ -1,3 +1,4 @@
+import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -96,7 +97,7 @@ export function chatRunBelowCapacity(orgId: string, capacity: number) {
     new QueryBuilder()
       .select({ runId: activeAgentRuns.runId })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.orgId, orgId))
+      .where(occupiesOrgSlot(orgId))
       .offset(capacity - 1)
       .limit(1),
   );
@@ -115,9 +116,7 @@ function buildPreparationTables(
       .from(activeAgentRuns)
       // An unlimited context needs no active-table scan. The aggregate still
       // supplies the single envelope row when this predicate is constant false.
-      .where(
-        capacity === 0 ? sql`false` : eq(activeAgentRuns.orgId, claim.orgId),
-      ),
+      .where(capacity === 0 ? sql`false` : occupiesOrgSlot(claim.orgId)),
   );
   // This request already validated and committed its canonical input facts.
   // Other FIFO heads still read and strictly decode their stored payload.
@@ -155,6 +154,7 @@ function buildPreparationTables(
           canonicalChatInputModelSelection(modelSelection).as(
             "model_selection",
           ),
+        sourceNodeAccess: chatEvents.sourceNodeAccess,
         autonomyBudget: sql`${chatEvents.autonomyBudget}`
           .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
           .as("event_autonomy_budget"),
@@ -374,7 +374,9 @@ function preparationSnapshotQuery(
     requestInput,
   );
   const hasCapacity =
-    capacity === 0 ? sql`true` : lt(occupancy.activeCount, capacity);
+    capacity === 0
+      ? sql`true`
+      : sql`(${lt(occupancy.activeCount, capacity)} OR COALESCE(${eq(head.contextType, "proactive")}, false))`;
   const { chatThreadId, ...headFields } = head._.selectedFields;
   const threadHasActiveRun = exists(
     new QueryBuilder()
@@ -484,7 +486,7 @@ function materializePreparationSnapshot(
     userMessage: owned ? owned.userMessage : picked.userMessage,
     modelSelection: owned ? owned.modelSelection : picked.modelSelection,
     requiredOfficialWorkflowIds: owned
-      ? (owned.requiredOfficialWorkflowIds ?? null)
+      ? null
       : picked.requiredOfficialWorkflowIds,
     userId: thread.userId,
     thread,
@@ -543,16 +545,17 @@ export const enqueuedChatPreparationSchema = object({
   ).nullable(),
 });
 
-/** Scalar read owned by normal input publication, whose CTEs share one snapshot. */
-export function enqueuedChatPreparationSql(
+/**
+ * Shared claim gate for normal input publication. Winning the idle lease and
+ * matching snapshot last_seq_id + 1 proves no concurrent append or earlier head
+ * was hidden by that snapshot; checking active runs and earlier queued inputs
+ * here lets both preparation and folded environment reads short-circuit.
+ */
+export function enqueuedChatClaimGateSql(
   input: EnqueuedChatInputFacts,
   claimId: string,
-) {
+): SQL {
   const query = new QueryBuilder();
-  const activeCount = query
-    .select({ count: count() })
-    .from(activeAgentRuns)
-    .where(eq(activeAgentRuns.orgId, input.orgId));
   const activeRun = query
     .select({ runId: activeAgentRuns.runId })
     .from(activeAgentRuns)
@@ -565,6 +568,26 @@ export function enqueuedChatPreparationSql(
     .select({ lastSeqId: chatEventSequences.lastSeqId })
     .from(chatEventSequences)
     .where(eq(chatEventSequences.chatThreadId, input.chatThreadId));
+  return sql`SELECT 1 WHERE CASE
+    WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid THEN
+      CASE
+        WHEN COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
+        THEN ${and(notExists(activeRun), notExists(earlierQueuedInputs))}
+        ELSE false
+      END
+    ELSE false
+  END`;
+}
+
+/** Scalar preparation read gated by `enqueuedChatClaimGateSql` in one snapshot. */
+export function enqueuedChatPreparationFactsSql(
+  input: EnqueuedChatInputFacts,
+): SQL {
+  const query = new QueryBuilder();
+  const activeCount = query
+    .select({ count: count() })
+    .from(activeAgentRuns)
+    .where(occupiesOrgSlot(input.orgId));
   const { memory, revision, archiveCache } = memberMemoryHeadFields;
   const facts = query
     .select({
@@ -603,17 +626,9 @@ export function enqueuedChatPreparationSql(
         eq(chatThreads.id, input.chatThreadId),
         eq(chatThreads.orgId, input.orgId),
         eq(chatThreads.userId, input.userId),
-        notExists(activeRun),
-        notExists(earlierQueuedInputs),
       ),
     );
-  // The sequence reservation observes concurrent appends even when this
-  // statement's snapshot cannot see them. Winning the idle lease and matching
-  // snapshot last_seq_id + 1 proves no concurrent append or earlier head was
-  // hidden by that snapshot.
-  return sql`CASE WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
-    AND COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
-    THEN (${facts}) END`;
+  return sql`(${facts})`;
 }
 
 export type EnqueuedChatPreparation = ReturnType<
@@ -641,6 +656,7 @@ export function materializeEnqueuedChatPreparation(
           ...event,
           id: input.id,
           eventType: "input.prompt",
+          sourceNodeAccess: input.sourceNodeAccess ?? null,
           autonomyBudget: input.sourceAutonomyBudget ?? null,
           userMessage: null,
           modelSelection: null,

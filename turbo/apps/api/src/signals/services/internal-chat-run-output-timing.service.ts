@@ -3,7 +3,7 @@ import {
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { and, eq, isNotNull, max } from "drizzle-orm";
+import { and, eq, isNotNull, max, or, sql } from "drizzle-orm";
 
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
@@ -13,40 +13,35 @@ import { chatEventTypeIn } from "./chat-event-type.service";
 /** The completion callback owns this admitted background metric's lifetime. */
 export const recordLastEventToComplete$ = command(
   async ({ get }, runId: string, completedAt?: Date | null): Promise<void> => {
-    const db = get(db$);
-    let resolvedCompletedAt = completedAt ?? null;
-    if (!resolvedCompletedAt) {
-      const [terminal] = await db
-        .select({ createdAt: chatEvents.createdAt })
-        .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.runId, runId),
-            chatEventTerminalPredicate(chatEvents.eventType),
-          ),
-        )
-        .limit(1);
-      resolvedCompletedAt = terminal?.createdAt ?? null;
-    }
-    if (!resolvedCompletedAt) {
-      return;
-    }
-
-    const [event] = await db
+    const outputFilter = and(
+      chatEventTypeIn(["output.message"]),
+      isNotNull(chatEvents.runEventSequenceNumber),
+    );
+    const terminalFilter = chatEventTerminalPredicate(chatEvents.eventType);
+    const [timing] = await get(db$)
       .select({
-        lastEventAt: max(chatEvents.createdAt).mapWith(
-          nullableDriverValueDecoder(chatEvents.createdAt),
-        ),
+        terminalAt: completedAt
+          ? sql`NULL`.mapWith(nullableDriverValueDecoder(chatEvents.createdAt))
+          : sql`MIN(${chatEvents.createdAt}) FILTER (WHERE ${terminalFilter})`.mapWith(
+              nullableDriverValueDecoder(chatEvents.createdAt),
+            ),
+        lastEventAt: completedAt
+          ? max(chatEvents.createdAt).mapWith(
+              nullableDriverValueDecoder(chatEvents.createdAt),
+            )
+          : sql`MAX(${chatEvents.createdAt}) FILTER (WHERE ${outputFilter})`.mapWith(
+              nullableDriverValueDecoder(chatEvents.createdAt),
+            ),
       })
       .from(chatEvents)
       .where(
         and(
           eq(chatEvents.runId, runId),
-          chatEventTypeIn(["output.message"]),
-          isNotNull(chatEvents.runEventSequenceNumber),
+          completedAt ? outputFilter : or(outputFilter, terminalFilter),
         ),
       );
-    if (!event?.lastEventAt) {
+    const resolvedCompletedAt = completedAt ?? timing?.terminalAt ?? null;
+    if (!resolvedCompletedAt || !timing?.lastEventAt) {
       return;
     }
 
@@ -55,7 +50,7 @@ export const recordLastEventToComplete$ = command(
       actionType: "last_event_to_complete",
       durationMs: Math.max(
         0,
-        resolvedCompletedAt.getTime() - event.lastEventAt.getTime(),
+        resolvedCompletedAt.getTime() - timing.lastEventAt.getTime(),
       ),
       success: true,
       runId,

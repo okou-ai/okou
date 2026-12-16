@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,12 @@ android_workflow = json.loads(subprocess.check_output(
 android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
+smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
+    '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+assert shlex.split(smoke_opts) == [
+    *shlex.split(publisher['env']['GRADLE_OPTS']),
+    '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
+]
 screenshot_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
 screenshots = screenshot_workflow['jobs']['capture']
@@ -114,6 +121,51 @@ credentials = {
 cache_drivers = set()
 ci_restores = set()
 checksums = []
+avd_steps = android['release-smoke']['steps']
+authorize, = (s for s in avd_steps if s.get('id') == 'authorize-avd')
+assert authorize['env'] == credentials
+assert 'github.event.pull_request.head.repo.full_name == github.repository' in authorize['if']
+assert 'dependabot[bot]' in authorize['if']
+assert avd_steps.index(authorize) < avd_steps.index(smoke)
+avd_job = android['release-avd']
+assert avd_job['needs'] == 'release-smoke'
+assert 'release-avd' not in android['ci-gate-android']['needs']
+assert avd_job['if'].startswith("github.event_name == 'push' && github.ref == 'refs/heads/main' && ")
+publish_avd, = (s for s in avd_job['steps'] if 'secrets.R2_' in str(s))
+assert credentials.items() <= publish_avd['env'].items()
+save_avd, = (s for s in avd_job['steps'] if s.get('uses', '').startswith('actions/cache/save@'))
+restore_avd, = (s for s in avd_steps if s.get('id') == 'avd-receipt')
+assert avd_job['steps'].index(publish_avd) < avd_job['steps'].index(save_avd)
+assert not publish_avd.get('continue-on-error', False)
+assert save_avd['with']['path'] == restore_avd['with']['path']
+assert save_avd['with']['key'].startswith(restore_avd['with']['restore-keys'])
+with tempfile.TemporaryDirectory() as temp:
+    runner = Path(temp)
+    receipt = runner / 'avd-receipt'
+    sha = 'b' * 64
+    key = f'android-gradle-dependencies/avd-v1/{sha}.tar.zst'
+    aws = runner / 'aws'
+    aws.write_text('#!/bin/bash\necho "$@" > "$RUNNER_TEMP/request"\necho https://example.org/snapshot\n')
+    aws.chmod(0o755)
+    for step in (authorize, publish_avd):
+        for bucket, digest, allowed in [('cache-dev', sha, True), ('cache-prod', sha, False),
+                                        ('cache-dev', '../other', False)]:
+            receipt.write_text(f'{digest} inputs time device\n')
+            request = runner / 'request'
+            request.unlink(missing_ok=True)
+            env = dict(PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
+                       R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample')
+            result = subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True, text=True)
+            assert (result.returncode == 0) == allowed, result.stderr
+            assert request.exists() == allowed
+            if allowed:
+                args = shlex.split(request.read_text())
+                if step is authorize:
+                    assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
+                    assert args[args.index('--expires-in') + 1] == '600'
+                else:
+                    assert args[:2] == ['s3api', 'put-object']
+                    assert args[args.index('--key') + 1] == key
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
     steps = consumer['steps']
@@ -159,6 +211,17 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
+    build_writers = [s for s in steps if s.get('id') == 'publish-build-cache']
+    if consumer is screenshots:
+        assert not build_writers
+    else:
+        build_writer, = build_writers
+        assert build_writer['if'] == (
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "(github.job == 'build' || github.job == 'release-smoke' || env.SHARD_INDEX == '0')"
+        )
+        assert build_writer['env'] == credentials
+        assert consumer['outputs']['build-cache-sha256'] == '${{ steps.publish-build-cache.outputs.sha256 }}'
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
@@ -177,13 +240,55 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         assert not saves and not writers
     for step in steps:
-        if step is not reader and step not in writers:
+        if step is not reader and step is not authorize and step not in writers + build_writers:
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
 ci_restore, = ci_restores
 assert screenshot_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
+
+# Only trust a complete set from a successful main validation, after device coverage.
+gate_steps = android['ci-gate-android']['steps']
+prepare, = (s for s in gate_steps if s.get('id') == 'build-checksums')
+save, = (s for s in gate_steps if s.get('uses', '').startswith('actions/cache/save@'))
+coverage, = (s for s in gate_steps if 'check-native-results.py' in s.get('run', ''))
+assert gate_steps.index(coverage) < gate_steps.index(prepare) < gate_steps.index(save)
+assert "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'" in prepare['if']
+assert prepare['env'] == {
+    'DEBUG_SHA': '${{ needs.build.outputs.build-cache-sha256 }}',
+    'UNIT_TEST_SHA': '${{ needs.build-test.outputs.build-cache-sha256 }}',
+    'ANDROID_TEST_SHA': '${{ needs.instrumentation.outputs.build-cache-sha256 }}',
+    'RELEASE_SHA': '${{ needs.release-smoke.outputs.build-cache-sha256 }}',
+}
+assert save['if'] == "steps.build-checksums.outputs.ready == 'true'"
+for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
+    steps = android[name]['steps']
+    pointer, = (s for s in steps if s.get('id') == 'build-checksums')
+    reader, = (s for s in steps if s.get('id') == 'gradle-r2')
+    assert pointer['if'] == "github.event_name != 'push' || (env.SHARD_INDEX != '' && env.SHARD_INDEX != '0')"
+    assert steps.index(pointer) < steps.index(reader)
+    assert pointer['with']['path'] == save['with']['path']
+    assert pointer['with']['key'] == save['with']['key']
+    assert save['with']['key'].startswith(pointer['with']['restore-keys'])
+    assert 'steps.build-checksums.outputs.cache-matched-key' in reader['if']
+
+digests = dict(DEBUG_SHA='a' * 64, UNIT_TEST_SHA='b' * 64, ANDROID_TEST_SHA='c' * 64, RELEASE_SHA='d' * 64)
+for invalid in [{}, *({name: ''} for name in digests), {'RELEASE_SHA': 'd' * 64 + '\nready=true'}]:
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp) / 'output'
+        output.touch()
+        subprocess.run(['bash', '-e', '-c', prepare['run']], check=True,
+                       env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output)) | digests | invalid)
+        assert output.read_text() == ('' if invalid else 'ready=true\n')
+        saved = Path(save['with']['path'].replace('~', tmp))
+        if invalid:
+            assert not saved.exists()
+        else:
+            assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
+            assert (saved / 'unit-test.sha256').read_text().strip() == digests['UNIT_TEST_SHA']
+            assert (saved / 'android-test.sha256').read_text().strip() == digests['ANDROID_TEST_SHA']
+            assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
 
 # A PR or screenshot target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,
@@ -494,7 +599,7 @@ assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retr
 
 # Run the real workflow command and APK builder. Neither tool can finish until
 # both have started. A surviving child would also keep the output pipe open.
-for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
+for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         sdk = work / 'sdk'
@@ -503,6 +608,10 @@ for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
             (work / filename).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / filename, work / filename)
         (work / 'android/version.txt').write_text('1.2.3')
+        (work / 'android/scripts/release_avd.py').write_text(
+            'import os, pathlib, subprocess\n'
+            'pathlib.Path(os.environ["FIXTURE"], "restore.ready").touch()\n'
+            'subprocess.run(["sleep", "30"], check=True)\n')
         git(work, 'init', '-q')
         git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
             '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
@@ -527,18 +636,20 @@ fi
 touch "$FIXTURE/$name.ready"
 until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
 if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
 exec sleep 30
 ''')
             tool.chmod(0o755)
         env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
                    ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
-                   GITHUB_OUTPUT=str(work / 'output'))
+                   GITHUB_OUTPUT=str(work / 'output'), OKOU_AVD_ROOT=str(work / 'device'))
         with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             try:
-                if failure == 'cancel':
+                if failure.startswith('cancel'):
                     deadline = time.monotonic() + 5
-                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', 'sdkmanager')):
+                    ready = 'restore' if failure == 'cancel-restore' else 'sdkmanager'
+                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
                         assert process.poll() is None and time.monotonic() < deadline
                         time.sleep(0.01)
                     process.terminate()
@@ -548,6 +659,7 @@ exec sleep 30
                 if process.poll() is None:
                     process.terminate()
         assert not Path((work / 'device-sdk').read_text().strip()).exists()
+        assert not (work / 'device').exists()
         assert not (work / 'output').exists()
 
 with tempfile.TemporaryDirectory() as temp:
@@ -600,7 +712,8 @@ fi
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
-                            env=env | android_env | {'GRADLE_EXIT': '7'},
+                            env=env | android_env | {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
+                                                     'GRADLE_EXIT': '7'},
                             text=True, capture_output=True)
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
@@ -1135,3 +1248,4 @@ print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
+python3 "$root/android/scripts/release-avd.test.py"

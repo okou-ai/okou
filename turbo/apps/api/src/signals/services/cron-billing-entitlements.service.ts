@@ -16,12 +16,13 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   notInArray,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
-import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { union, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
@@ -75,7 +76,6 @@ import {
   reconcilePaidStripeCheckoutSession$,
   reconcilePaidStripeInvoice$,
   reconcileStripeSubscriptionSnapshot$,
-  type StripeSubscriptionSnapshotReconciliation,
 } from "./webhooks-stripe.service";
 import { concurrencySubscriptionUpdatedAt } from "./concurrency-subscription-write";
 import { stripePlanEntitlementInsertSql } from "./subscription-plan-projection";
@@ -147,18 +147,6 @@ interface ConcurrencyCandidate {
   readonly rowVersion: string;
 }
 
-interface DowngradedSubscription {
-  readonly orgId: string;
-  readonly subscriptionId: string | null;
-  readonly status: string | null;
-}
-
-interface ExpiredConcurrencySubscription {
-  readonly orgId: string;
-  readonly subscriptionId: string;
-  readonly status: string | null;
-}
-
 interface UsagePackMigrationReconciliation {
   readonly reconciled: number;
   readonly orgIds: readonly string[];
@@ -188,41 +176,13 @@ interface ReconcileBillingContext {
 }
 
 interface ReconciledCandidateRows {
-  readonly downgraded: readonly DowngradedSubscription[];
-  readonly expiredConcurrency: readonly ExpiredConcurrencySubscription[];
+  readonly downgradedOrgIds: readonly string[];
+  readonly expiredConcurrencyIds: readonly string[];
 }
 
 interface StripeSubscriptionDiscovery {
   readonly subscriptions: readonly StripeSubscription[];
   readonly missingSubscriptionIds: readonly string[];
-  readonly failedSubscriptionIds: readonly string[];
-}
-
-interface StripeSubscriptionSweepResult {
-  readonly attempted: number;
-  readonly reconciled: number;
-  readonly failed: number;
-  readonly paidInvoices: number;
-  readonly changedOrgIds: readonly string[];
-  readonly downgraded: readonly DowngradedSubscription[];
-}
-
-interface UndeliveredPaidSweepResult {
-  readonly discovered: number;
-  readonly replayed: number;
-  readonly failed: number;
-  readonly orgIds: readonly string[];
-}
-
-function localSubscriptionStatusIsReconcileable(
-  status: string | null,
-): boolean {
-  return (
-    status === null ||
-    !TERMINAL_LOCAL_SUBSCRIPTION_STATUSES.includes(
-      status as (typeof TERMINAL_LOCAL_SUBSCRIPTION_STATUSES)[number],
-    )
-  );
 }
 
 function stripeSubscriptionIsDiscoverable(
@@ -243,70 +203,52 @@ function stripeSubscriptionLooksBillingRelated(
   );
 }
 
-async function listStripeSubscriptionPages(
-  stripe: ReturnType<typeof getStripeClient>,
-  params: {
-    readonly status: StripeSubscriptionListStatus;
-  },
-  signal: AbortSignal,
-): Promise<readonly StripeSubscription[]> {
-  return await listAllStripeSubscriptions(
-    stripe,
-    {
-      ...params,
-      expand: ["data.latest_invoice"],
-    },
-    signal,
-  );
-}
-
 const loadKnownStripeSubscriptionIds$ = command(
   async function loadKnownStripeSubscriptionIds({
     get,
   }): Promise<readonly string[]> {
     const db = get(db$);
-    const [planRows, concurrencyRows, usagePackRows] = await Promise.all([
+    const rows = await union(
       db
         .select({ subscriptionId: orgMetadata.stripeSubscriptionId })
         .from(orgMetadata)
-        .where(isNotNull(orgMetadata.stripeSubscriptionId)),
+        .where(
+          and(
+            isNotNull(orgMetadata.stripeSubscriptionId),
+            ne(orgMetadata.stripeSubscriptionId, ""),
+          ),
+        ),
       db
         .select({
           subscriptionId: orgConcurrencySubscriptions.stripeSubscriptionId,
-          status: orgConcurrencySubscriptions.subscriptionStatus,
         })
-        .from(orgConcurrencySubscriptions),
+        .from(orgConcurrencySubscriptions)
+        .where(
+          or(
+            isNull(orgConcurrencySubscriptions.subscriptionStatus),
+            notInArray(orgConcurrencySubscriptions.subscriptionStatus, [
+              ...TERMINAL_LOCAL_SUBSCRIPTION_STATUSES,
+            ]),
+          ),
+        ),
       db
         .select({
           subscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-          status: usagePackSubscriptions.subscriptionStatus,
         })
         .from(usagePackSubscriptions)
         .where(
           and(
             isNotNull(usagePackSubscriptions.stripeSubscriptionId),
+            ne(usagePackSubscriptions.stripeSubscriptionId, ""),
             notInArray(usagePackSubscriptions.subscriptionStatus, [
               ...TERMINAL_LOCAL_SUBSCRIPTION_STATUSES,
             ]),
           ),
         ),
-    ]);
-
-    return [
-      ...new Set([
-        ...planRows.flatMap((row) => {
-          return row.subscriptionId ? [row.subscriptionId] : [];
-        }),
-        ...concurrencyRows.flatMap((row) => {
-          return localSubscriptionStatusIsReconcileable(row.status)
-            ? [row.subscriptionId]
-            : [];
-        }),
-        ...usagePackRows.flatMap((row) => {
-          return row.subscriptionId ? [row.subscriptionId] : [];
-        }),
-      ]),
-    ];
+    );
+    return rows.flatMap((row) => {
+      return row.subscriptionId ? [row.subscriptionId] : [];
+    });
   },
 );
 
@@ -321,7 +263,11 @@ const discoverStripeSubscriptions$ = command(
     const listedSubscriptions = (
       await Promise.all(
         DISCOVERABLE_STRIPE_SUBSCRIPTION_STATUSES.map(async (status) => {
-          return await listStripeSubscriptionPages(stripe, { status }, signal);
+          return await listAllStripeSubscriptions(
+            stripe,
+            { status, expand: ["data.latest_invoice"] },
+            signal,
+          );
         }),
       )
     ).flat();
@@ -340,7 +286,6 @@ const discoverStripeSubscriptions$ = command(
     const knownSubscriptionIds = await set(loadKnownStripeSubscriptionIds$);
     signal.throwIfAborted();
     const missingSubscriptionIds: string[] = [];
-    const failedSubscriptionIds: string[] = [];
     for (const subscriptionId of knownSubscriptionIds) {
       if (discovered.has(subscriptionId)) {
         continue;
@@ -356,7 +301,6 @@ const discoverStripeSubscriptions$ = command(
       } else if (isStripeResourceMissingError(retrieved.error)) {
         missingSubscriptionIds.push(subscriptionId);
       } else {
-        failedSubscriptionIds.push(subscriptionId);
         L.warn("Stripe subscription retrieval failed during discovery", {
           subscriptionId,
           error: retrieved.error,
@@ -367,39 +311,15 @@ const discoverStripeSubscriptions$ = command(
     return {
       subscriptions: [...discovered.values()],
       missingSubscriptionIds,
-      failedSubscriptionIds,
     };
   },
 );
 
-function collectStripeSubscriptionSnapshot(
-  changedOrgIds: Set<string>,
-  downgraded: DowngradedSubscription[],
-  subscriptionId: string,
-  status: string | null,
-  result: StripeSubscriptionSnapshotReconciliation,
-): number {
-  for (const orgId of result.orgIds) {
-    changedOrgIds.add(orgId);
-  }
-  for (const orgId of result.downgradedOrgIds) {
-    downgraded.push({ orgId, subscriptionId, status });
-  }
-  return result.paidInvoiceId ? 1 : 0;
-}
-
 const reconcileStripeSubscriptionSnapshots$ = command(
-  async (
-    { set },
-    signal: AbortSignal,
-  ): Promise<StripeSubscriptionSweepResult> => {
+  async ({ set }, signal: AbortSignal): Promise<readonly string[]> => {
     const stripe = getStripeClient();
     const discovery = await set(discoverStripeSubscriptions$, stripe, signal);
-    const changedOrgIds = new Set<string>();
-    const downgraded: DowngradedSubscription[] = [];
-    let paidInvoices = 0;
-    let reconciled = 0;
-    let failed = discovery.failedSubscriptionIds.length;
+    const downgradedOrgIds: string[] = [];
 
     for (const subscription of discovery.subscriptions) {
       const result = await settle(
@@ -407,7 +327,6 @@ const reconcileStripeSubscriptionSnapshots$ = command(
         signal,
       );
       if (!result.ok) {
-        failed += 1;
         L.warn("Stripe subscription snapshot reconciliation failed", {
           subscriptionId: subscription.id,
           status: subscription.status,
@@ -415,14 +334,9 @@ const reconcileStripeSubscriptionSnapshots$ = command(
         });
         continue;
       }
-      reconciled += 1;
-      paidInvoices += collectStripeSubscriptionSnapshot(
-        changedOrgIds,
-        downgraded,
-        subscription.id,
-        subscription.status,
-        result.value,
-      );
+      if (result.value) {
+        downgradedOrgIds.push(result.value);
+      }
     }
     for (const subscriptionId of discovery.missingSubscriptionIds) {
       const result = await settle(
@@ -430,34 +344,18 @@ const reconcileStripeSubscriptionSnapshots$ = command(
         signal,
       );
       if (!result.ok) {
-        failed += 1;
         L.warn("missing Stripe subscription reconciliation failed", {
           subscriptionId,
           error: result.error,
         });
         continue;
       }
-      reconciled += 1;
-      collectStripeSubscriptionSnapshot(
-        changedOrgIds,
-        downgraded,
-        subscriptionId,
-        null,
-        result.value,
-      );
+      if (result.value) {
+        downgradedOrgIds.push(result.value);
+      }
     }
 
-    return {
-      attempted:
-        discovery.subscriptions.length +
-        discovery.missingSubscriptionIds.length +
-        discovery.failedSubscriptionIds.length,
-      reconciled,
-      failed,
-      paidInvoices,
-      changedOrgIds: [...changedOrgIds],
-      downgraded,
-    };
+    return downgradedOrgIds;
   },
 );
 
@@ -472,98 +370,69 @@ function paidInvoiceBelongsToCurrentEnvironment(
   });
 }
 
-async function replayUndeliveredStripeEvents<T>(
-  events: readonly T[],
-  signal: AbortSignal,
-  replay: (event: T) => Promise<readonly string[]>,
-  onFailure: (event: T, error: unknown) => void,
-): Promise<UndeliveredPaidSweepResult> {
-  const orgIds = new Set<string>();
-  let replayed = 0;
-  let failed = 0;
-  for (const event of events) {
-    const result = await settle(replay(event), signal);
-    if (!result.ok) {
-      failed += 1;
-      onFailure(event, result.error);
-      continue;
-    }
-    replayed += 1;
-    for (const orgId of result.value) {
-      orgIds.add(orgId);
-    }
-  }
-  return {
-    discovered: events.length,
-    replayed,
-    failed,
-    orgIds: [...orgIds],
-  };
-}
-
 export const reconcileUndeliveredStripePaidCheckoutSessions$ = command(
-  async ({ set }, signal: AbortSignal): Promise<UndeliveredPaidSweepResult> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const events = await listUndeliveredStripePaidCheckoutSessions(signal);
-    const summary = await replayUndeliveredStripeEvents(
-      events,
-      signal,
-      (event) => {
-        return set(
+    const orgIds = new Set<string>();
+    let replayed = 0;
+    let failed = 0;
+    for (const event of events) {
+      const result = await settle(
+        set(
           reconcilePaidStripeCheckoutSession$,
           {
             session: event.session,
             paidAt: new Date(event.created * 1000),
           },
           signal,
-        );
-      },
-      (event, error) => {
+        ),
+        signal,
+      );
+      if (!result.ok) {
+        failed += 1;
         L.warn("undelivered Stripe paid Checkout reconciliation failed", {
           eventId: event.eventId,
           eventType: event.eventType,
           sessionId: event.session.id,
-          error,
+          error: result.error,
         });
-      },
-    );
+        continue;
+      }
+      replayed += 1;
+      for (const orgId of result.value) {
+        orgIds.add(orgId);
+      }
+    }
     if (events.length > 0) {
       L.warn("undelivered Stripe paid Checkouts reconciled", {
-        discovered: summary.discovered,
-        replayed: summary.replayed,
-        failed: summary.failed,
-        orgs: summary.orgIds.length,
+        discovered: events.length,
+        replayed,
+        failed,
+        orgs: orgIds.size,
       });
     }
-    return summary;
   },
 );
 
 export const reconcileUndeliveredStripePaidInvoices$ = command(
-  async ({ set }, signal: AbortSignal): Promise<UndeliveredPaidSweepResult> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const events = await listUndeliveredStripePaidInvoices(signal);
-    const eligible = events.filter((event) => {
-      return paidInvoiceBelongsToCurrentEnvironment(event.invoice);
-    });
-    const summary = await replayUndeliveredStripeEvents(
-      eligible,
-      signal,
-      async (event) => {
-        const orgId = await set(
-          reconcilePaidStripeInvoice$,
-          event.invoice,
-          signal,
-        );
-        return orgId ? [orgId] : [];
-      },
-      (event, error) => {
+    for (const event of events) {
+      if (!paidInvoiceBelongsToCurrentEnvironment(event.invoice)) {
+        continue;
+      }
+      const result = await settle(
+        set(reconcilePaidStripeInvoice$, event.invoice, signal),
+        signal,
+      );
+      if (!result.ok) {
         L.warn("undelivered Stripe paid invoice reconciliation failed", {
           eventId: event.eventId,
           invoiceId: event.invoice.id,
-          error,
+          error: result.error,
         });
-      },
-    );
-    return { ...summary, discovered: events.length };
+      }
+    }
   },
 );
 
@@ -590,17 +459,14 @@ function subscriptionIsPaymentFailed(subscription: SubscriptionInput): boolean {
   );
 }
 
-function stripeSubscriptionPlanSnapshotArgs(
-  args: {
-    readonly orgId: string;
-    readonly tier: OrgTier;
-    readonly subscription: SubscriptionInput;
-    readonly stripeSubscriptionId: string | null;
-    readonly stripePriceId?: string | null;
-    readonly status?: string;
-  },
-  showUsagePack: boolean,
-): UpsertOrgPlanEntitlementArgs & {
+function stripeSubscriptionPlanSnapshotArgs(args: {
+  readonly orgId: string;
+  readonly tier: OrgTier;
+  readonly subscription: SubscriptionInput;
+  readonly stripeSubscriptionId: string | null;
+  readonly stripePriceId?: string | null;
+  readonly status?: string;
+}): UpsertOrgPlanEntitlementArgs & {
   readonly stripeSubscriptionId: string | null;
 } {
   const scheduledEnd = subscriptionScheduledEnd(args.subscription);
@@ -617,7 +483,7 @@ function stripeSubscriptionPlanSnapshotArgs(
     currentPeriodEnd: scheduledEnd,
     cancelAt,
     expiresAt: cancelAt,
-    showUsagePack,
+    showUsagePack: false,
     sourceMetadata: args.subscription.metadata ?? {},
   };
 }
@@ -674,17 +540,14 @@ function stripePlanSnapshotProjectionCte(
     readonly at?: Date;
   },
 ) {
-  const entitlementArgs = stripeSubscriptionPlanSnapshotArgs(
-    {
-      orgId: args.candidate.orgId,
-      tier: args.tier,
-      subscription: args.subscription,
-      stripeSubscriptionId: args.candidate.stripeSubscriptionId,
-      stripePriceId: args.stripePriceId,
-      status: args.status,
-    },
-    false,
-  );
+  const entitlementArgs = stripeSubscriptionPlanSnapshotArgs({
+    orgId: args.candidate.orgId,
+    tier: args.tier,
+    subscription: args.subscription,
+    stripeSubscriptionId: args.candidate.stripeSubscriptionId,
+    stripePriceId: args.stripePriceId,
+    status: args.status,
+  });
   const values = orgPlanEntitlementValues(
     entitlementArgs,
     resolveStripeSubscriptionSnapshot(entitlementArgs),
@@ -743,7 +606,7 @@ const reconcileCanceledBillingCandidate$ = command(
     candidate: StripeBillingCandidate,
     subscription: SubscriptionInput,
     signal: AbortSignal,
-  ): Promise<DowngradedSubscription[]> {
+  ): Promise<string[]> {
     const { now } = context;
     const db = set(writeDb$);
     const changed = db.$with("reconciled_canceled_organization").as(
@@ -758,10 +621,7 @@ const reconcileCanceledBillingCandidate$ = command(
           updatedAt: now,
         })
         .where(currentBillingCandidateWhere(candidate))
-        .returning({
-          orgId: orgMetadata.orgId,
-          status: orgMetadata.subscriptionStatus,
-        }),
+        .returning({ orgId: orgMetadata.orgId }),
     );
     // A stale candidate returns no identity, so it cannot change entitlements.
     // The capability upsert and organization transition commit or fail together.
@@ -780,7 +640,7 @@ const reconcileCanceledBillingCandidate$ = command(
     signal.throwIfAborted();
 
     return rows.map((row) => {
-      return { ...row, subscriptionId: candidate.stripeSubscriptionId };
+      return row.orgId;
     });
   },
 );
@@ -888,7 +748,7 @@ const downgradePaymentFailedBillingCandidate$ = command(
     subscription: SubscriptionInput,
     syncedFields: SyncedBillingFields,
     signal: AbortSignal,
-  ): Promise<DowngradedSubscription[]> {
+  ): Promise<string[]> {
     const db = set(writeDb$);
     const changed = db.$with("downgraded_payment_failed_organization").as(
       db
@@ -898,11 +758,7 @@ const downgradePaymentFailedBillingCandidate$ = command(
           ...syncedFields,
         })
         .where(currentBillingCandidateWhere(candidate))
-        .returning({
-          orgId: orgMetadata.orgId,
-          subscriptionId: orgMetadata.stripeSubscriptionId,
-          status: orgMetadata.subscriptionStatus,
-        }),
+        .returning({ orgId: orgMetadata.orgId }),
     );
     // A stale candidate cannot publish capabilities. Both writes share one
     // snapshot and commit, including the subscription's duplicate-owner decision.
@@ -917,7 +773,9 @@ const downgradePaymentFailedBillingCandidate$ = command(
     });
     const rows = await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
-    return rows;
+    return rows.map((row) => {
+      return row.orgId;
+    });
   },
 );
 
@@ -927,7 +785,7 @@ const reconcileBillingCandidate$ = command(
     context: ReconcileBillingContext,
     candidate: BillingCandidate,
     signal: AbortSignal,
-  ): Promise<DowngradedSubscription[]> {
+  ): Promise<string[]> {
     const { stripe, now, staleBefore } = context;
     if (!candidate.stripeSubscriptionId) {
       return [];
@@ -1054,7 +912,7 @@ const reconcileAtomGrantCandidate$ = command(
     context: ReconcileBillingContext,
     candidate: AtomGrantCandidate,
     signal: AbortSignal,
-  ): Promise<DowngradedSubscription[]> {
+  ): Promise<string[]> {
     const { now } = context;
     const db = set(writeDb$);
     const changed = db.$with("reconciled_expired_atom_organization").as(
@@ -1082,11 +940,7 @@ const reconcileAtomGrantCandidate$ = command(
             lte(orgMetadata.currentPeriodEnd, now),
           ),
         )
-        .returning({
-          orgId: orgMetadata.orgId,
-          subscriptionId: orgMetadata.stripeSubscriptionId,
-          status: orgMetadata.subscriptionStatus,
-        }),
+        .returning({ orgId: orgMetadata.orgId }),
     );
     // Only the actual expired organization can publish free capabilities.
     const projected = canceledPlanSnapshotProjectionCte(
@@ -1101,7 +955,9 @@ const reconcileAtomGrantCandidate$ = command(
     );
     const rows = await db.with(changed, projected).select().from(changed);
     signal.throwIfAborted();
-    return rows;
+    return rows.map((row) => {
+      return row.orgId;
+    });
   },
 );
 
@@ -1111,7 +967,7 @@ const reconcileConcurrencyCandidate$ = command(
     context: ReconcileBillingContext,
     candidate: ConcurrencyCandidate,
     signal: AbortSignal,
-  ): Promise<ExpiredConcurrencySubscription[]> {
+  ): Promise<string[]> {
     const { stripe, now, staleBefore } = context;
     const db = set(writeDb$);
     const subscription = await stripe.subscriptions.retrieve(
@@ -1146,12 +1002,12 @@ const reconcileConcurrencyCandidate$ = command(
         .set(fields)
         .where(currentCandidate)
         .returning({
-          orgId: orgConcurrencySubscriptions.orgId,
           subscriptionId: orgConcurrencySubscriptions.stripeSubscriptionId,
-          status: orgConcurrencySubscriptions.subscriptionStatus,
         });
       signal.throwIfAborted();
-      return rows;
+      return rows.map((row) => {
+        return row.subscriptionId;
+      });
     };
 
     if (subscription.status === "canceled") {
@@ -1281,8 +1137,8 @@ const reconcileCandidateRows$ = command(async function reconcileCandidateRows(
   rows: ReconcileCandidateRows,
   signal: AbortSignal,
 ): Promise<ReconciledCandidateRows> {
-  const downgraded: DowngradedSubscription[] = [];
-  const expiredConcurrency: ExpiredConcurrencySubscription[] = [];
+  const downgradedOrgIds: string[] = [];
+  const expiredConcurrencyIds: string[] = [];
 
   for (const candidate of rows.candidates) {
     const result = await settle(
@@ -1297,7 +1153,7 @@ const reconcileCandidateRows$ = command(async function reconcileCandidateRows(
       });
       continue;
     }
-    downgraded.push(...result.value);
+    downgradedOrgIds.push(...result.value);
   }
   for (const candidate of rows.atomGrantCandidates) {
     const result = await settle(
@@ -1311,7 +1167,7 @@ const reconcileCandidateRows$ = command(async function reconcileCandidateRows(
       });
       continue;
     }
-    downgraded.push(...result.value);
+    downgradedOrgIds.push(...result.value);
   }
   for (const candidate of rows.concurrencyCandidates) {
     const result = await settle(
@@ -1326,9 +1182,9 @@ const reconcileCandidateRows$ = command(async function reconcileCandidateRows(
       });
       continue;
     }
-    expiredConcurrency.push(...result.value);
+    expiredConcurrencyIds.push(...result.value);
   }
-  return { downgraded, expiredConcurrency };
+  return { downgradedOrgIds, expiredConcurrencyIds };
 });
 
 /**
@@ -1398,12 +1254,12 @@ export const reconcileBillingEntitlements$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const usagePackReconciliation = await set(
+    const emptyCancellations = await set(
       reconcileUsagePackSubscriptions$,
       signal,
     );
     signal.throwIfAborted();
-    for (const cancellation of usagePackReconciliation.emptyCancellations) {
+    for (const cancellation of emptyCancellations) {
       const canceled = await settle(
         set(cancelEmptyUsagePackSubscription$, cancellation, signal),
         signal,
@@ -1423,55 +1279,48 @@ export const reconcileBillingEntitlements$ = command(
       reconcileUsagePackInvitationsAndConfiguration$,
       signal,
     );
-    const stripeSubscriptionSweep = await set(
+    const stripeDowngradedOrgIds = await set(
       reconcileStripeSubscriptionSnapshots$,
       signal,
     );
     signal.throwIfAborted();
 
-    const candidateRows = await (async (): Promise<ReconcileCandidateRows> => {
-      const plans = reconcileCandidateReadPlans(now, staleBefore);
-      const [candidates, atomGrantCandidates, concurrencyCandidates] =
-        await Promise.all([
-          db
-            .select(plans.billing.columns)
-            .from(orgMetadata)
-            .where(plans.billing.condition),
-          db
-            .select(plans.atomGrant.columns)
-            .from(orgMetadata)
-            .where(plans.atomGrant.condition),
-          db
-            .select(plans.concurrency.columns)
-            .from(orgConcurrencySubscriptions)
-            .where(plans.concurrency.condition),
-        ]);
-      return { candidates, atomGrantCandidates, concurrencyCandidates };
-    })();
+    const plans = reconcileCandidateReadPlans(now, staleBefore);
+    const [candidates, rawGrantCandidates, concurrencyCandidates] =
+      await Promise.all([
+        db
+          .select(plans.billing.columns)
+          .from(orgMetadata)
+          .where(plans.billing.condition),
+        db
+          .select(plans.atomGrant.columns)
+          .from(orgMetadata)
+          .where(plans.atomGrant.condition),
+        db
+          .select(plans.concurrency.columns)
+          .from(orgConcurrencySubscriptions)
+          .where(plans.concurrency.condition),
+      ]);
     signal.throwIfAborted();
 
     const atomGrantCandidates = await set(
       expireAtomGrantCandidates$,
-      { candidates: candidateRows.atomGrantCandidates, at: now },
+      { candidates: rawGrantCandidates, at: now },
       signal,
     );
     const reconciledCandidates = await set(
       reconcileCandidateRows$,
       { stripe, now, staleBefore },
-      { ...candidateRows, atomGrantCandidates },
+      { candidates, atomGrantCandidates, concurrencyCandidates },
       signal,
     );
-    const downgraded = [
-      ...stripeSubscriptionSweep.downgraded,
-      ...reconciledCandidates.downgraded,
+    const downgradedOrgIds = [
+      ...stripeDowngradedOrgIds,
+      ...reconciledCandidates.downgradedOrgIds,
     ];
-    const { expiredConcurrency } = reconciledCandidates;
+    const { expiredConcurrencyIds } = reconciledCandidates;
 
-    for (const orgId of new Set(
-      downgraded.map((subscription) => {
-        return subscription.orgId;
-      }),
-    )) {
+    for (const orgId of new Set(downgradedOrgIds)) {
       await set(
         disableIneligibleWorkflowWebhookAutomationsForOrg$,
         { orgId },
@@ -1480,12 +1329,10 @@ export const reconcileBillingEntitlements$ = command(
       signal.throwIfAborted();
     }
 
-    if (expiredConcurrency.length > 0) {
+    if (expiredConcurrencyIds.length > 0) {
       L.warn("stale payment-failed concurrency subscriptions expired", {
-        count: expiredConcurrency.length,
-        subscriptionIds: expiredConcurrency.slice(0, 10).map((row) => {
-          return row.subscriptionId;
-        }),
+        count: expiredConcurrencyIds.length,
+        subscriptionIds: expiredConcurrencyIds.slice(0, 10),
       });
     }
     logUsagePackMigrationReconciliation(usagePackMigrationReconciliation);
@@ -1494,6 +1341,6 @@ export const reconcileBillingEntitlements$ = command(
         count: invitationPurchasesReconciled,
       });
     }
-    return { downgraded: downgraded.length };
+    return { downgraded: downgradedOrgIds.length };
   },
 );

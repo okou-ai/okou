@@ -5,8 +5,24 @@ export const PRESENTATION_EMBED_ASSET_BASE =
   "https://static.vm0.io/vm0/artifact-templates/presentation";
 
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
+  "precision-minimal":
+    "17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
+  "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",
+  "editorial-luxury":
+    "092790d3-0d22-47c3-b2c2-667f4a9cfd8d/editorial-luxury.html",
+  "ambient-tide": "d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
+  "ambient-soundings":
+    "5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html",
+  "ambient-air": "42e8277a-fcf0-580a-9d67-50f29177c0ac/ambient-air.html",
+  "ambient-voile": "00f03506-0e34-5279-8108-4b5018357645/ambient-voile.html",
+  "ambient-canopy": "e65c2451-4f68-5442-9aad-ec95c69105c3/ambient-canopy.html",
+  "ambient-borealis":
+    "1ea1969a-c1a8-58ef-b5de-9456c7ce393e/ambient-borealis.html",
+  "ambient-prism": "9ab692ed-7a1b-5dd0-abf6-da80dc4a784a/ambient-prism.html",
+  "ambient-groove": "3e6fb899-2763-54be-bb52-07b41a541fe5/ambient-groove.html",
   "data-report-presentation":
     "920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
+  mediterranean: "e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
   "editorial-magazine-deck":
     "85360bd6-8b80-43ba-9c9c-001b7d96f205/editorial-magazine-deck.html",
   vantage: "acada4b0-952c-4354-a382-56dcf49bb7e9/vantage.html",

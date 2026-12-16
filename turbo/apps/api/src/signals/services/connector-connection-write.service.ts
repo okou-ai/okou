@@ -82,16 +82,6 @@ export type ReadyConnectorConnectionMutation =
       readonly insertIfMissing: InsertConnectorConnectionMutation | null;
     };
 
-/**
- * Outcome of a connection write whose resolution was read without locks: a
- * concurrent writer may have deleted the reconnected row, or a
- * single-account target may have received its first account meanwhile.
- */
-export type ConnectorConnectionWriteOutcome =
-  | { readonly kind: "written"; readonly row: StoredConnectorConnectionRow }
-  | { readonly kind: "missing" }
-  | { readonly kind: "sibling-disabled" };
-
 export type ConnectorConnectionMutationResolution =
   | {
       readonly kind: "ready";
@@ -332,7 +322,6 @@ export const resolveConnectorConnectionMutation$ = command(
   ): Promise<{
     readonly resolution: ConnectorConnectionMutationResolution;
     readonly accountRevision: string | null;
-    readonly revisions: ReadonlyMap<string, string>;
   }> => {
     const db = set(writeDb$);
     const revisions = new Map<string, string>();
@@ -373,7 +362,6 @@ export const resolveConnectorConnectionMutation$ = command(
         return {
           resolution: result.resolution,
           accountRevision,
-          revisions,
         };
       }
       read = result.read;
@@ -604,30 +592,16 @@ function connectorConnectionIdentityWrite(
   };
 }
 
-type ConnectorConnectionMetadataWriteResult =
-  | { readonly kind: "write"; readonly write: ConnectorConnectionMetadataWrite }
-  | {
-      readonly kind: "resolved";
-      readonly outcome: ConnectorConnectionWriteOutcome;
-    };
-
 /** Each miss advances once through the existing arbitration, never retries. */
 export function connectorConnectionMetadataWriteResult(
   write: ConnectorConnectionMetadataWrite,
-  row: StoredConnectorConnectionRow | undefined,
-): ConnectorConnectionMetadataWriteResult {
-  if (row) {
-    return { kind: "resolved", outcome: { kind: "written", row } };
-  }
+): ConnectorConnectionMetadataWrite | null {
   const { context, insert } = write;
   if (insert === null) {
-    return { kind: "resolved", outcome: { kind: "missing" } };
+    return null;
   }
   if (write.phase === "existing") {
-    return {
-      kind: "write",
-      write: connectorConnectionMetadataInsert(context, insert, true),
-    };
+    return connectorConnectionMetadataInsert(context, insert, true);
   }
   if (write.phase === "sibling") {
     throw new Error(
@@ -635,23 +609,17 @@ export function connectorConnectionMetadataWriteResult(
     );
   }
   if (write.phase === "default" && insert.matchExternalId !== null) {
-    return {
-      kind: "write",
-      write: connectorConnectionIdentityWrite(
-        context,
-        insert,
-        insert.matchExternalId,
-      ),
-    };
+    return connectorConnectionIdentityWrite(
+      context,
+      insert,
+      insert.matchExternalId,
+    );
   }
   if (!insert.allowSiblings) {
     log.debug("Concurrent first connector account create lost", {
       targetKind: context.args.target.kind,
     });
-    return { kind: "resolved", outcome: { kind: "sibling-disabled" } };
+    return null;
   }
-  return {
-    kind: "write",
-    write: connectorConnectionMetadataInsert(context, insert, false),
-  };
+  return connectorConnectionMetadataInsert(context, insert, false);
 }

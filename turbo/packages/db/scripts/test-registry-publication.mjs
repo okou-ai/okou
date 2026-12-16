@@ -604,17 +604,6 @@ try {
     const htmlBefore = await registryState(native.sql, initial);
     const originalObjects = new Map(objects);
     await assert.rejects(
-      run(
-        ["publish", "--output-dir", next.output, "--initialize-missing-heads"],
-        native.env,
-      ),
-      (error) => {
-        return /--initialize-missing-heads requires --format pptx/.test(
-          error.stderr,
-        );
-      },
-    );
-    await assert.rejects(
       run(publishArgs(nativeInitial), native.env),
       (error) => {
         return /registry HEAD is missing; reconcile before publication/.test(
@@ -821,7 +810,7 @@ try {
   try {
     const htmlBefore = await registryState(site.sql, initial);
     await assert.rejects(run(publishArgs(website, true), site.env), (error) => {
-      return /--initialize-missing-heads requires --format pptx/.test(
+      return /--initialize-missing-heads is not supported for --format website/.test(
         error.stderr,
       );
     });

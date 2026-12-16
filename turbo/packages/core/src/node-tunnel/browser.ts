@@ -1,3 +1,4 @@
+import { answerNode } from "./trickle";
 import type { PreparedRtc } from "./webrtc";
 import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
@@ -30,6 +31,7 @@ export async function openBrowserService(options: {
     ...link,
     grant: options.grant,
     rtc: options.rtc,
+    answerNode,
   });
   try {
     signal.throwIfAborted();
@@ -81,7 +83,7 @@ function counter() {
 export async function secureDesktopStream(
   stream: NodeTunnelStream,
   pairingKey: string,
-  purpose: "okou-screen-v2" | "okou-terminal-v1",
+  purpose: "okou-screen-v2" | "okou-terminal-v1" | "okou-clipboard-v1",
 ) {
   const reader = stream.readable.getReader();
   const read = exactReader(async () => {

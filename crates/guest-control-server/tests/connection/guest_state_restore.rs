@@ -79,27 +79,35 @@ fn guest_state_restore_runs_fixed_root_helper_argv_and_entropy_stdin() {
 [ "$1" = "--restore-state" ]
 [ "$2" = "1778000000" ]
 [ "$3" = "123000000" ]
-[ "$4" = "required" ]
-[ "$5" = "Asia/Shanghai" ]
 [ "$(wc -c)" = "256" ]
-printf 'helper stderr\n' >&2
+shift 3
+printf '%s\n' "$@" >&2
 "#,
     );
     let (handle, mut host_stream) =
         start_guest_connection_with_guest_state_restore_program(program);
 
-    send_request(
-        &mut host_stream,
-        501,
-        1_000,
-        GuestStateRestoreTimezone::Required("Asia/Shanghai"),
-    );
-    let result = read_result(&mut host_stream, 501);
+    for (seq, timezone, expected_args) in [
+        (501, GuestStateRestoreTimezone::None, "none\n"),
+        (
+            502,
+            GuestStateRestoreTimezone::BestEffort("Etc/GMT+1"),
+            "best-effort\nEtc/GMT+1\n",
+        ),
+        (
+            503,
+            GuestStateRestoreTimezone::Required("Asia/Shanghai"),
+            "required\nAsia/Shanghai\n",
+        ),
+    ] {
+        send_request(&mut host_stream, seq, 1_000, timezone);
+        let result = read_result(&mut host_stream, seq);
 
-    assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
-    assert_eq!(result.stderr, b"helper stderr\n");
-    assert!(!result.stderr_truncated);
-    assert!(result.diagnostic.is_empty());
+        assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
+        assert_eq!(result.stderr, expected_args.as_bytes());
+        assert!(!result.stderr_truncated);
+        assert!(result.diagnostic.is_empty());
+    }
     finish_guest_connection(handle, host_stream);
 }
 

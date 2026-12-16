@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 internal sealed interface ConversationHandoff {
     val url: String
@@ -121,15 +120,9 @@ internal constructor(
         val busy: Boolean = false,
         val failed: Boolean = false,
         val followup: FollowupState = FollowupState.Idle,
-        val pendingPrompt: String? = null,
-        // Expired consent omits the ID, but a follow-up can still be recorded under it.
-        val consentId: String? = result?.authorizationId,
     ) {
         val isSettled: Boolean
-            get() = followup.isSettled || result?.status == HandoffStatus.Continued
-
-        val followupUnconfirmed: Boolean
-            get() = followup == FollowupState.Unconfirmed
+            get() = followup.isReceipt || result?.status == HandoffStatus.Continued
     }
 
     private val continuation = ChatActionContinuation(composer, history)
@@ -161,15 +154,17 @@ internal constructor(
 
     internal fun refreshWallet() {
         for (request in cards.visibleKeys) {
-            val entry = mutable.value[request] ?: continue
-            if (request !is ConversationHandoff.Consent && request !is ConversationHandoff.Spend)
+            val raw = mutable.value[request] ?: continue
+            if (request !is ConversationHandoff.Consent && request !is ConversationHandoff.Spend) {
                 continue
+            }
+            val entry = syncEntry(request, raw)
             if (entry.isSettled) continue
             when (entry.result?.status) {
                 HandoffStatus.Expired,
                 HandoffStatus.Failed,
                 HandoffStatus.Stopped,
-                HandoffStatus.Unavailable -> if (entry.followupUnconfirmed) refresh(request)
+                HandoffStatus.Unavailable -> Unit
                 else -> refresh(request)
             }
         }
@@ -181,14 +176,21 @@ internal constructor(
 
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || !cards.isVisible(request)) return
-        val entry = mutable.value[request] ?: Entry()
-        if (entry.isSettled) return
-        if (entry.busy) {
+        val raw = mutable.value[request]
+        if (raw?.busy == true || cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
-        put(request, entry.copy(busy = true, failed = false))
-        scope.launch {
+        val entry = raw?.let { syncEntry(request, it) } ?: Entry()
+        if (entry.isSettled) return
+        cards.launchExclusive(
+            key = request,
+            onStarted = { put(request, entry.copy(busy = true, failed = false)) },
+            onFinally = {
+                if (cards.takePending(request)) refresh(request)
+                pruneInactive(request)
+            },
+        ) {
             try {
                 val next =
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
@@ -196,51 +198,32 @@ internal constructor(
                     }
                 put(request, next)
                 if (
-                    request is ConversationHandoff.Consent &&
-                        entry.followupUnconfirmed &&
-                        next.followup == FollowupState.Sent
-                )
-                    onAccepted(request.threadId)
-                if (
                     request is ConversationHandoff.Plan &&
                         entry.result != null &&
                         entry.result != next.result
-                )
+                ) {
                     onPlanChanged()
+                }
             } catch (cancelled: CancellationException) {
                 put(request, entry)
                 throw cancelled
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
-            } finally {
-                if (cards.takePending(request)) refresh(request)
-                pruneInactive(request)
             }
         }
     }
 
     private suspend fun readEntry(request: ConversationHandoff, entry: Entry): Entry {
-        if (request !is ConversationHandoff.Consent) return Entry(read(request))
-        val consentId = entry.consentId
-        if (consentId != null) {
-            continuation.receipt(request.threadId, consentId)?.toFollowupState()?.let {
-                val result =
-                    entry.result
-                        ?: HandoffResult(HandoffStatus.Authorized, authorizationId = consentId)
-                return Entry(result, followup = it, consentId = consentId)
-            }
-        }
         val result = read(request)
-        val id = result.authorizationId
-        val followup =
-            if (id != null && id != consentId) {
-                continuation.receipt(request.threadId, id)?.toFollowupState()
-            } else null
-        return entry.withStatus(result, followup)
+        if (request !is ConversationHandoff.Consent) return Entry(result)
+        val id = result.authorizationId ?: entry.result?.authorizationId
+        val recorded = id?.let { continuation.recorded(request.threadId, it)?.toFollowupState() }
+        return entry.withStatus(result, recorded)
     }
 
     internal fun continueConsent(request: ConversationHandoff.Consent, prompt: String) {
-        val entry = mutable.value[request] ?: return
+        val raw = mutable.value[request] ?: return
+        val entry = syncEntry(request, raw)
         val authorized = entry.result ?: return
         val id = authorized.authorizationId ?: return
         if (
@@ -248,59 +231,44 @@ internal constructor(
                 entry.busy ||
                 entry.isSettled ||
                 authorized.status != HandoffStatus.Authorized
-        )
+        ) {
             return
-        val followupPrompt = entry.pendingPrompt ?: prompt
-        put(request, entry.copy(busy = true, failed = false))
-        scope.launch {
-            var pendingSubmission: Entry? = null
-            try {
-                val delivery =
-                    continuation.sendIfAllowed(request.threadId, id, followupPrompt) {
-                        val verified = readWithBoundedRetry({ scope.isActive }) { read(request) }
-                        val allowed =
-                            verified.authorizationId == id &&
-                                verified.status == HandoffStatus.Authorized
-                        if (allowed) {
-                            val pending =
-                                Entry(
-                                    verified,
-                                    followup = FollowupState.Unconfirmed,
-                                    pendingPrompt = followupPrompt,
-                                    consentId = id,
-                                )
-                            pendingSubmission = pending
-                            put(request, pending.copy(busy = true))
-                        } else {
-                            put(request, entry.withStatus(verified))
-                        }
-                        allowed
-                    }
-                if (delivery == FollowupDelivery.Unconfirmed) {
-                    put(request, checkNotNull(pendingSubmission))
-                } else if (delivery != FollowupDelivery.PrerequisiteLost) {
-                    put(
-                        request,
-                        Entry(authorized, followup = delivery.toFollowupState(), consentId = id),
-                    )
-                    if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
-                }
-            } catch (cancelled: CancellationException) {
-                put(request, pendingSubmission ?: entry)
-                throw cancelled
-            } catch (failure: ApiFailure) {
-                val pending = pendingSubmission
-                if (pending == null) {
-                    fail(request, entry, failure)
-                } else {
-                    put(request, pending)
-                    if (failure.isWorkspaceSessionFailure()) onFailure(failure)
-                }
-            } finally {
+        }
+        cards.launchExclusive(
+            key = request,
+            onStarted = {
+                put(
+                    request,
+                    entry.copy(busy = true, failed = false, followup = FollowupState.Sending),
+                )
+            },
+            onFinally = {
                 if (cards.takePending(request)) refresh(request)
                 pruneInactive(request)
+            },
+        ) {
+            try {
+                val delivery = continuation.send(request.threadId, id, prompt)
+                put(request, Entry(authorized, followup = delivery.toFollowupState()))
+                if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
+            } catch (failure: ApiFailure) {
+                put(
+                    request,
+                    reconcile(
+                        request,
+                        Entry(authorized, followup = FollowupState.Failed),
+                        history?.value,
+                    ),
+                )
+                if (failure.isWorkspaceSessionFailure()) onFailure(failure)
             }
         }
+    }
+
+    private fun syncEntry(request: ConversationHandoff, raw: Entry): Entry {
+        val entry = reconcile(request, raw, history?.value)
+        if (entry != raw && !raw.busy) put(request, entry)
+        return entry
     }
 
     private fun reconcile(
@@ -309,30 +277,25 @@ internal constructor(
         ui: ConversationUiState?,
     ): Entry {
         if (request !is ConversationHandoff.Consent) return entry
-        val id = entry.consentId ?: return entry
+        val id = entry.result?.authorizationId ?: return entry
         val next = entry.followup.reconcile(continuation.recorded(request.threadId, id, ui))
-        return if (next == entry.followup) entry
-        else
-            entry.copy(
-                followup = next,
-                pendingPrompt = entry.pendingPrompt.takeUnless { next.isSettled },
-            )
+        return if (next == entry.followup) entry else entry.copy(followup = next)
     }
 
     private fun Entry.withStatus(result: HandoffResult, followup: FollowupState? = null): Entry {
-        val id = result.authorizationId ?: consentId
+        val sameAuthorization =
+            result.authorizationId != null && result.authorizationId == this.result?.authorizationId
         val nextFollowup =
-            followup ?: this.followup.takeIf { id == consentId } ?: FollowupState.Idle
-        return Entry(
-            result,
-            followup = nextFollowup,
-            pendingPrompt = pendingPrompt.takeIf { id == consentId && !nextFollowup.isSettled },
-            consentId = id,
-        )
+            followup ?: this.followup.takeIf { sameAuthorization } ?: FollowupState.Idle
+        return Entry(result, followup = nextFollowup)
     }
 
     private fun fail(request: ConversationHandoff, entry: Entry, failure: ApiFailure) {
-        if (failure is ApiFailure.Http && failure.status == 403) {
+        val settled = reconcile(request, entry, history?.value)
+        if (settled.isSettled) {
+            put(request, settled.copy(busy = false, failed = false))
+            if (failure.isWorkspaceSessionFailure()) onFailure(failure)
+        } else if (failure is ApiFailure.Http && failure.status == 403) {
             put(request, entry.withStatus(HandoffResult(HandoffStatus.Unavailable)))
         } else {
             put(request, entry.copy(busy = false, failed = true))
@@ -350,15 +313,16 @@ internal constructor(
         val entry = entries[request] ?: return
         if (
             cards.isVisible(request) ||
+                cards.hasJob(request) ||
                 cards.hasPending(request) ||
-                entry.busy ||
-                entry.followup.isPending
-        )
+                entry.busy
+        ) {
             return
+        }
         val retain =
-            entry.followup.isSettled ||
+            entry.followup.isReceipt ||
                 request is ConversationHandoff.Plan && entry.result != null ||
-                request is ConversationHandoff.Consent && entry.consentId != null ||
+                request is ConversationHandoff.Consent && entry.result?.authorizationId != null ||
                 when (entry.result?.status) {
                     HandoffStatus.Continued,
                     HandoffStatus.Expired,
@@ -368,6 +332,6 @@ internal constructor(
                     else -> false
                 }
         val evicted = cards.keyToEvict(request, retain) ?: return
-        mutable.value = entries - evicted
+        mutable.update { it - evicted }
     }
 }

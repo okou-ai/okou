@@ -75,14 +75,17 @@ class ImageViewerFirstFrameTest {
                         MaterialTheme {
                             zoom = rememberZoomState()
                             ImageViewerPage(
-                                preview = preview.value,
-                                model = null,
+                                source =
+                                    ViewerMediaSource.Artifact(
+                                        preview = preview.value,
+                                        model = null,
+                                        thumbnail = thumbnail,
+                                    ),
                                 description = "Photo",
                                 zoom = zoom,
                                 viewer = remember { ArtifactImageViewerState() },
                                 modifier = Modifier,
                                 animationScale = 1f,
-                                thumbnail = thumbnail,
                             )
                         }
                     }

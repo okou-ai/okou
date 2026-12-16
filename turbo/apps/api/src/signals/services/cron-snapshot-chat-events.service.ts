@@ -744,24 +744,20 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
         objectKey,
         createdAt: nowDate(),
       })
-      .where(exactSnapshotPointer(source))
-      .returning({ id: chatEventSnapshots.id });
-    return updated.length > 0;
+      .where(exactSnapshotPointer(source));
+    return (updated.rowCount ?? 0) > 0;
   }
 
-  const [inserted] = await db
-    .insert(chatEventSnapshots)
-    .values({
-      chatThreadId: candidate.chatThreadId,
-      lastSeqId,
-      lastEventId,
-      terminalSeqId,
-      terminalEventId,
-      archiveSchemaVersion: CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-      objectKey,
-    })
-    .returning({ id: chatEventSnapshots.id });
-  return inserted !== undefined;
+  const inserted = await db.insert(chatEventSnapshots).values({
+    chatThreadId: candidate.chatThreadId,
+    lastSeqId,
+    lastEventId,
+    terminalSeqId,
+    terminalEventId,
+    archiveSchemaVersion: CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+    objectKey,
+  });
+  return Boolean(inserted.rowCount);
 });
 
 interface ArchivedThread {
@@ -1053,11 +1049,7 @@ const archiveThread$ = command(async function archiveThread(
 
 /** Repair or extend one thread without running the global R2 garbage collector. */
 export const refreshChatEventSnapshotThread$ = command(
-  async (
-    { set },
-    chatThreadId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ set }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
     // Preserve primary receiver initialization before the selection preflight.
     set(writeDb$);
     const [candidate] = await set(
@@ -1069,9 +1061,9 @@ export const refreshChatEventSnapshotThread$ = command(
     );
     signal.throwIfAborted();
     if (candidate === undefined) {
-      return false;
+      return;
     }
-    const archived = await set(
+    await set(
       archiveThread$,
       {
         bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
@@ -1081,7 +1073,6 @@ export const refreshChatEventSnapshotThread$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return archived.archivedEvents !== null;
   },
 );
 
@@ -1142,15 +1133,16 @@ const findR2SnapshotGarbage$ = command(
     const references = await db
       .select({ objectKey: chatEventSnapshots.objectKey })
       .from(chatEventSnapshots)
-      .where(inArray(chatEventSnapshots.objectKey, keys));
-    signal.throwIfAborted();
-    const exportReferences = await db
-      .selectDistinct({ objectKey: userExportEntries.sourceKey })
-      .from(userExportEntries)
-      .where(inArray(userExportEntries.sourceKey, keys));
+      .where(inArray(chatEventSnapshots.objectKey, keys))
+      .union(
+        db
+          .select({ objectKey: userExportEntries.sourceKey })
+          .from(userExportEntries)
+          .where(inArray(userExportEntries.sourceKey, keys)),
+      );
     signal.throwIfAborted();
     const protectedKeys = new Set(
-      [...references, ...exportReferences].map((reference) => {
+      references.map((reference) => {
         return reference.objectKey;
       }),
     );
@@ -1285,13 +1277,12 @@ const collectR2SnapshotGarbage$ = command(
           cycleId: page.isTruncated ? state.cycleId : randomUUID(),
         };
         // Fence only progress publication, not idempotent external deletion.
-        const [advanced] = await db
+        const advanced = await db
           .update(chatEventSnapshotGcState)
           .set(nextState)
-          .where(exactSnapshotGcState(bucket, prefix, state))
-          .returning({ bucket: chatEventSnapshotGcState.bucket });
+          .where(exactSnapshotGcState(bucket, prefix, state));
         workSignal.throwIfAborted();
-        if (!advanced || page.isTruncated) {
+        if (!advanced.rowCount || page.isTruncated) {
           stats.r2GcDeferred = true;
         }
       })();
@@ -1891,7 +1882,7 @@ const finalizeGlobalSnapshotScanState$ = command(
       signal.throwIfAborted();
       return false;
     }
-    const [updated] = await set(writeDb$)
+    const updated = await set(writeDb$)
       .update(chatEventSnapshotScanState)
       .set(next)
       .where(
@@ -1903,10 +1894,9 @@ const finalizeGlobalSnapshotScanState$ = command(
             expected.cycleUpperBoundLastMessageAt,
           ),
         ),
-      )
-      .returning({ scope: chatEventSnapshotScanState.scope });
+      );
     signal.throwIfAborted();
-    return updated !== undefined;
+    return Boolean(updated.rowCount);
   },
 );
 

@@ -10,10 +10,11 @@ import { projects } from "@okouai/db/schema/project";
 import { workspaces } from "@okouai/db/schema/workspace";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import {
+  publishChatDatabaseSignal,
   publishComputerUseWorkspacesChangedSafely,
   publishWorkspacesChangedSafely,
-  publishWorkspaceSkillsChangedSafely,
 } from "../external/realtime";
 
 export function defaultWorkspaceName(rawPath: string): string {
@@ -84,13 +85,19 @@ function activeOwnedHostWhere(params: {
 function publishHostWorkspacesChangedIfConnected(
   params: { readonly orgId: string; readonly userId: string },
   host:
-    { readonly id: string; readonly connectionGeneration: number } | undefined,
+    | {
+        readonly id: string;
+        readonly connectionGeneration: number;
+        readonly supportedCapabilities: readonly string[];
+      }
+    | undefined,
 ): void {
   if (host && host.connectionGeneration > 0) {
     publishComputerUseWorkspacesChangedSafely({
       userId: params.userId,
       orgId: params.orgId,
       hostId: host.id,
+      supportedCapabilities: host.supportedCapabilities,
       connectionGeneration: host.connectionGeneration,
     });
   }
@@ -115,6 +122,7 @@ export const upsertWorkspace$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
+        supportedCapabilities: computerUseHosts.supportedCapabilities,
         connectionGeneration: computerUseHosts.connectionGeneration,
         status: computerUseHosts.status,
       })
@@ -138,9 +146,7 @@ export const upsertWorkspace$ = command(
 
     const [existing] = await db
       .select({
-        id: workspaces.id,
         archivedAt: workspaces.archivedAt,
-        name: workspaces.name,
       })
       .from(workspaces)
       .where(
@@ -288,6 +294,7 @@ export const updateWorkspace$ = command(
       const [host] = await db
         .select({
           id: computerUseHosts.id,
+          supportedCapabilities: computerUseHosts.supportedCapabilities,
           connectionGeneration: computerUseHosts.connectionGeneration,
         })
         .from(computerUseHosts)
@@ -326,6 +333,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
+        supportedCapabilities: computerUseHosts.supportedCapabilities,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -463,7 +471,6 @@ export const listHostWorkspaceTargets$ = command(
     signal.throwIfAborted();
     const [host] = await get(db$)
       .select({
-        id: computerUseHosts.id,
         personalSkillsHash: computerUseHosts.personalSkillsHash,
       })
       .from(computerUseHosts)
@@ -521,7 +528,7 @@ type SyncSkillsResult =
     }
   | { readonly status: "not_found" };
 
-const syncOwnedSkills$ = command(
+export const syncOwnedSkills$ = command(
   async (
     { set },
     args: {
@@ -599,9 +606,10 @@ const syncOwnedSkills$ = command(
           .where(eq(computerUseHosts.id, existing.id))
           .returning({ revision: computerUseHosts.personalSkillsRevision });
     signal.throwIfAborted();
-    await publishWorkspaceSkillsChangedSafely(
+    await publishChatDatabaseSignal(
       { userId: args.userId, orgId: args.orgId },
-      isWorkspace ? existing.id : undefined,
+      workspaceSkillsChangedEvent,
+      isWorkspace && existing.id ? { workspaceId: existing.id } : null,
     );
     signal.throwIfAborted();
     return {
@@ -609,38 +617,5 @@ const syncOwnedSkills$ = command(
       changed: true,
       revision: updated?.revision ?? existing.revision + 1,
     };
-  },
-);
-
-export const syncHostPersonalSkills$ = command(
-  async (
-    { set },
-    params: {
-      readonly hostId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly skillsHash: string;
-      readonly skills: readonly WorkspaceSkill[];
-    },
-    signal: AbortSignal,
-  ): Promise<SyncSkillsResult> => {
-    return await set(syncOwnedSkills$, params, signal);
-  },
-);
-
-export const syncWorkspaceSkills$ = command(
-  async (
-    { set },
-    params: {
-      readonly hostId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workspaceId: string;
-      readonly skillsHash: string;
-      readonly skills: readonly WorkspaceSkill[];
-    },
-    signal: AbortSignal,
-  ): Promise<SyncSkillsResult> => {
-    return await set(syncOwnedSkills$, params, signal);
   },
 );

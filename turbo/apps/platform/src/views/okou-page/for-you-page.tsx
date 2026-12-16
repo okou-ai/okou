@@ -454,10 +454,7 @@ export function ForYouPage() {
         {hasStack ? (
           <>
             {remaining?.length === 0 && deck.cards.length === 0 && (
-              <SuggestionsComplete
-                celebrate={deck.settled.length > 0}
-                className="absolute inset-x-4 top-58 mx-auto max-w-160 pt-8 sm:top-56 sm:pt-12"
-              />
+              <SuggestionsComplete celebrate={deck.settled.length > 0} />
             )}
             <ForYouStack deck={deck} />
           </>

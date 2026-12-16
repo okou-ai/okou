@@ -16,11 +16,9 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.DrawableRes
@@ -188,42 +186,38 @@ internal fun ImageViewerSurface(
 
 @Composable
 internal fun ImageViewerPage(
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     zoom: ZoomState?,
     viewer: ArtifactImageViewerState?,
     modifier: Modifier,
     animationScale: Float,
-    localFile: LocalFileState? = null,
-    thumbnail: Bitmap? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    saveResult: ArtifactSaveResult? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    sharing: Boolean = false,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
 ) {
+    val preview = source.preview
+    val model = source.model
+    val thumbnail = source.thumbnail
+    val localFileState = source.rememberLocalFileState()
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
-    val focusOnEntry: (() -> Boolean)? =
-        if (remember(adjacent) { preserveEntryFocus() }) null else ({ !preserveEntryFocus() })
+    val focusOnEntry =
+        rememberEntryFocusPredicate(enabled = true, adjacent, pagingFocus.preserveEntryFocus)
     val showEarlySkeleton = remember { adjacent }
-    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
-    val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
-    val source = (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
+    val unavailable =
+        (source is ViewerMediaSource.Local && localFileState is LocalFileState.Unavailable) ||
+            preview?.problem.isImageUnavailable
+    val remoteOriginal =
+        (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
-    val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
-    val sourceFile = source?.source
+    val sourceFile = remoteOriginal?.source
     DisposableEffect(sourceFile) {
         val pin = sourceFile?.pin?.invoke()
         onDispose { pin?.close() }
     }
-    val localReady = (localFile as? LocalFileState.Ready)?.file
-    val data = (sourceFile?.file ?: localReady).takeUnless { unavailable || originalUnavailable }
+    val localReady = (localFileState as? LocalFileState.Ready)?.file
+    val data = (sourceFile?.file ?: localReady).takeUnless { unavailable }
     val decoded =
         data
             ?.takeIf { imageSize.width > 0 && imageSize.height > 0 }
@@ -233,7 +227,7 @@ internal fun ImageViewerPage(
     val original = decoded as? AsyncImagePainter.State.Success
     if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null) {
         LaunchedWhenInteractive(sourceFile) {
-            model?.discardUnreadableImage(preview.id, sourceFile)
+            model?.previewStore?.discardUnreadableImage(preview.id, sourceFile)
         }
     }
     val independentThumbnail =
@@ -241,18 +235,8 @@ internal fun ImageViewerPage(
             preview?.let { model?.independentThumbnailUrl(it) }
         }
     val thumbnailUrl =
-        if (
-            bitmap == null &&
-                thumbnail == null &&
-                original == null &&
-                !adjacent &&
-                !unavailable &&
-                !originalUnavailable
-        ) {
-            independentThumbnail
-                ?: preview?.info?.thumbnailUrl?.takeIf {
-                    useOpeningThumbnail && preview.access != null
-                }
+        if (bitmap == null && thumbnail == null && original == null && !adjacent && !unavailable) {
+            independentThumbnail ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
         } else null
     val readThumbnail = thumbnailUrl?.let { url ->
         model?.rememberThumbnail(
@@ -262,10 +246,7 @@ internal fun ImageViewerPage(
             cacheOnly = independentThumbnail == null,
         )
     }
-    val fallback =
-        (bitmap ?: thumbnail.takeIf { useOpeningThumbnail } ?: readThumbnail).takeUnless {
-            unavailable || originalUnavailable && bitmap == null
-        }
+    val fallback = (bitmap ?: thumbnail ?: readThumbnail).takeUnless { unavailable }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val tileSource = remember(data) { data?.let { ImageSource.fromFile(it) } }
@@ -273,59 +254,45 @@ internal fun ImageViewerPage(
         LaunchedEffect(zoom, data, original) {
             zoom.setSubsamplingImage(tileSource.takeIf { original != null })
             val decodedBitmap = (original?.result?.image as? BitmapImage)?.bitmap
-            if (preview != null && source != null && decodedBitmap != null)
-                model?.retainDecodedImage(
-                    preview.id,
-                    source,
-                    decodedBitmap,
-                    original.result.memoryCacheKey,
-                )
+            if (preview != null && remoteOriginal != null && decodedBitmap != null)
+                model
+                    ?.previewStore
+                    ?.retainDecodedImage(
+                        preview.id,
+                        remoteOriginal,
+                        decodedBitmap,
+                        original.result.memoryCacheKey,
+                    )
         }
     val problem =
         when {
             unavailable -> R.string.artifact_image_unavailable
-            originalUnavailable ->
-                if (image != null) R.string.artifact_image_original_unavailable
-                else R.string.artifact_image_unavailable
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
-                decoded is AsyncImagePainter.State.Error && (source != null || model == null) ->
-                R.string.artifact_image_load_failed
+                decoded is AsyncImagePainter.State.Error &&
+                    (remoteOriginal != null || model == null) -> R.string.artifact_image_load_failed
             else -> null
         }
     val emptyPageFocus =
-        if (image == null && focusForPaging) {
-            val focus = remember { FocusRequester() }
-            val label =
+        Modifier.viewportPagingFocus(
+            enabled = image == null && pagingFocus.focusForPaging,
+            contentDescription =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
-                else description
+                else description,
+            pagingActions = pagingFocus.actions,
+            focusOnEntry = focusOnEntry,
             // Let a pending source return reach the image once it replaces the loading state.
-            val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onFailureFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onFailureFocusRestored()
-                }
-            }
-            if (unavailable) {
-                LaunchedWhenInteractive(focus) { focus.requestFocus() }
-            }
-            Modifier.focusRequester(focus).focusable().semantics {
-                if (label != null) contentDescription = label
-                customActions = pagingActions
-            }
-        } else Modifier
+            onFocusRestored = pagingFocus.onViewportFocusRestored.takeIf { problem != null },
+            focusOnCondition = unavailable,
+        )
     val waiting = !adjacent && image == null && problem == null
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val loading =
         when {
-            startupLoading != null -> waiting && startupLoading
-            model == null || localFile != null ->
+            chrome.startupLoading != null -> waiting && chrome.startupLoading
+            model == null || localFileState is LocalFileState.Loading || localReady != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
-            else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+            else -> rememberContentReadSkeleton(readStartedAt)
         }
     val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)
     val ratio =
@@ -340,9 +307,9 @@ internal fun ImageViewerPage(
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
         loadingLabel = loading,
         previewOnly = preview?.access?.previewOnly == true,
-        saveResult = saveResult,
-        shareSnackbar = shareSnackbar,
-        sharing = sharing,
+        saveResult = chrome.saveResult,
+        shareSnackbar = chrome.shareSnackbar,
+        sharing = chrome.sharing,
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
@@ -354,9 +321,9 @@ internal fun ImageViewerPage(
                     zoom,
                     viewport,
                     viewer,
-                    pagingActions,
+                    pagingFocus.actions,
                     focusOnEntry,
-                    onViewportFocusRestored,
+                    pagingFocus.onViewportFocusRestored,
                     reducedMotion = animationScale == 0f,
                 )
             } else if (image != null) {
@@ -420,7 +387,6 @@ internal fun ImageViewerToolbar(
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
-    onActionsFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
@@ -530,7 +496,6 @@ internal fun ImageViewerToolbar(
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
-                onFocusChanged = onActionsFocusChanged,
             )
         } else {
             Spacer(Modifier.size(48.dp))
@@ -641,51 +606,19 @@ private fun ImageViewport(
             ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
         val feedback =
-            if (sharing) R.string.artifact_share_preparing
-            else
-                when (saveResult) {
-                    ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                    ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                    ArtifactSaveResult.Saved,
-                    null ->
-                        if (hasImage) {
-                            problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
-                        } else null
-                }
-        Column(
-            Modifier.align(Alignment.BottomCenter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (feedback != null) {
-                Surface(
-                    modifier = Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(4.dp),
-                ) {
-                    Text(
-                        stringResource(feedback),
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-        }
-    }
-}
-
-@Composable
-internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    BoxWithConstraints(
-        modifier.background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (loading) ViewerLoadingSkeleton(4f / 3f, rememberSystemAnimationScale(), announce = true)
+            resolveViewerActionFeedback(
+                sharing = sharing,
+                saveResult = saveResult,
+                fallbackMessage =
+                    if (hasImage) {
+                        problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
+                    } else null,
+            )
+        ViewerActionFeedbackOverlay(
+            feedback = feedback,
+            snackbar = shareSnackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
@@ -723,7 +656,8 @@ internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
             }
             Modifier.graphicsLayer { alpha = opacity }
         }
-    val label = if (announce) stringResource(loadingLabel) else null
+    val label =
+        if (announce && LocalDestinationInteractive.current) stringResource(loadingLabel) else null
     Box(
         Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
             .then(fade)
@@ -817,16 +751,11 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry != null) {
-        LaunchedWhenInteractive(focus) {
-            if (focusOnEntry()) focus.requestFocus()
-        }
-    }
-    if (onViewportFocusRestored != null) {
-        LaunchedWhenInteractive(focus) {
-            if (focus.requestFocus()) onViewportFocusRestored()
-        }
-    }
+    ViewportFocusEffects(
+        focus = focus,
+        focusOnEntry = focusOnEntry,
+        onFocusRestored = onViewportFocusRestored,
+    )
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image
     // at the captured viewpoint until the interactive surface has restored it.
     if (!transformReady) RestoringViewerImage(image, zoomable, previousPoint)

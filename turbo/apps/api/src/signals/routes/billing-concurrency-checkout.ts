@@ -1,7 +1,4 @@
 import { object, string, number, literal } from "zod";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { resolvePurchasePromotion } from "../services/stripe-billing-helpers";
 import { settle } from "../utils";
 import { command } from "ccstate";
@@ -13,7 +10,6 @@ import {
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { badRequestMessage, conflict } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import {
@@ -230,8 +226,6 @@ const revalidateConcurrencyPaymentPreview$ = command(
   },
 );
 
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-
 // Wrap the saved-card proof so older servers reject a discounted checkout.
 // The original proof still binds org, customer, card, subscription, target and expiry.
 const quoteSchema = object({
@@ -311,7 +305,6 @@ const quoteConcurrency$ = command(
           subscriptionId: payment.subscriptionId,
           priceId: args.target.priceId,
           quantity: currentQuantity + args.quantity,
-          mode: "absolute",
           hasScheduledConcurrencyChange: false,
           quote,
         },
@@ -376,51 +369,6 @@ const quoteConcurrency$ = command(
   },
 );
 
-const previewQuotedSlots$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly target: ReadyConcurrencyPurchaseTarget;
-      readonly quantity: number;
-      readonly promotionCode?: string;
-      readonly baseToken?: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { promotionCode, quantity, target, baseToken } = args;
-    if (
-      baseToken &&
-      !hasScheduledChange(target) &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(features$),
-      )
-    ) {
-      const priced = await set(
-        quoteConcurrency$,
-        {
-          target,
-          baseToken,
-          quantity,
-          prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
-          code: promotionCode,
-        },
-        signal,
-      );
-      if (priced) {
-        return { status: 200 as const, body: priced.body };
-      }
-    }
-    if (promotionCode) {
-      return badRequestMessage(
-        "Promotion code does not apply to these cloud computers",
-      );
-    }
-
-    return null;
-  },
-);
-
 const concurrencyCheckoutRouteOptions = {
   requiredCapability: "billing:write",
   adminMessage: "Only org admins can add cloud computers",
@@ -428,7 +376,7 @@ const concurrencyCheckoutRouteOptions = {
 
 const verifySlotPurchase$ = command(
   async (
-    { get, set },
+    { set },
     {
       orgId,
       target,
@@ -465,12 +413,7 @@ const verifySlotPurchase$ = command(
     }
 
     const priced =
-      signed &&
-      paymentMethod &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(features$),
-      )
+      signed && paymentMethod
         ? await set(
             quoteConcurrency$,
             {
@@ -533,18 +476,29 @@ export const billingConcurrencyCheckoutRoutes: readonly RouteEntry[] = [
         );
       }
 
-      const promoted = await set(
-        previewQuotedSlots$,
-        {
-          target,
-          baseToken: paymentPreview.paymentMethodPreviewToken,
-          quantity: body.quantity,
-          promotionCode: body.promotionCode,
-        },
-        signal,
-      );
-      if (promoted) {
-        return promoted;
+      if (
+        paymentPreview.paymentMethodPreviewToken &&
+        !hasScheduledChange(target)
+      ) {
+        const priced = await set(
+          quoteConcurrency$,
+          {
+            target,
+            baseToken: paymentPreview.paymentMethodPreviewToken,
+            quantity: body.quantity,
+            prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
+            code: body.promotionCode,
+          },
+          signal,
+        );
+        if (priced) {
+          return { status: 200 as const, body: priced.body };
+        }
+      }
+      if (body.promotionCode) {
+        return badRequestMessage(
+          "Promotion code does not apply to these cloud computers",
+        );
       }
       const result = target.existingSubscription
         ? await set(
@@ -624,7 +578,6 @@ export const billingConcurrencyCheckoutRoutes: readonly RouteEntry[] = [
           quantity: priced?.body.targetQuantity ?? quantity,
           quote: priced?.quote,
           priceId: target.priceId,
-          hasScheduledConcurrencyChange: hasScheduledChange(target),
           successUrl,
           paymentMethod,
         },

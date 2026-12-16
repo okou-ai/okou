@@ -1,8 +1,10 @@
 //! Only the installed service follows the official release feed. A candidate
 //! must prove its provenance and answer a real worker probe before promotion.
 use crate::{
-    config::NODE_VERSION,
-    node::{context::NodeContext, worker::Worker},
+    config::{NODE_VERSION, config_path, home_dir},
+    instance::{self, Instance, Status},
+    node::worker::Worker,
+    service::{ServiceFile, service_file},
 };
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -28,6 +30,7 @@ const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
 const AUTO: &str = ".okou-node-auto-update";
 const REQUEST: &str = ".okou-node-update-request";
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const METADATA_LIMIT: usize = 1024 * 1024;
 
 fn stable(raw: &str) -> io::Result<Version> {
@@ -164,71 +167,45 @@ impl Rollback {
         })
     }
     fn restore(self, exe: &Path) -> io::Result<()> {
-        if fs::metadata(exe)?.ino() == self.installed {
-            fs::rename(self.dir.path().join("resident"), exe)?;
+        if fs::metadata(exe)?.ino() != self.installed {
+            return Err(io::Error::other(
+                "Node changed externally. Skipping rollback and restart",
+            ));
         }
-        Ok(())
+        fs::rename(self.dir.path().join("resident"), exe)
     }
 }
 
-async fn install(
-    exe: &Path,
-    current: &str,
-    automatic: bool,
-    minimum: Option<&str>,
-    rollback: Option<&mut Option<Rollback>>,
-) -> io::Result<Option<Arc<Worker>>> {
-    let version = latest().await?;
-    if let Some(floor) = minimum
-        && floor != "latest"
-        && version < stable(floor)?
-    {
-        return Err(io::Error::other(
-            "Published node is below the required version",
-        ));
-    }
-    if version <= stable(current)? {
-        return Ok(None);
-    }
-    let staged = stage(exe, &version).await?;
-    let worker = Worker::start(&staged, &version.to_string()).await?;
-    if automatic && !enabled(exe) {
-        return Ok(None);
-    }
-    let target = if let Some(slot) = rollback {
-        if slot.is_none() {
-            *slot = Some(Rollback::capture(exe)?);
-        }
-        slot.as_mut()
-    } else {
-        None
-    };
-    let inode = fs::metadata(&staged)?.ino();
-    if let Some(previous) = target.as_ref()
-        && fs::metadata(exe)?.ino() != previous.installed
-    {
-        return Err(io::Error::other(
-            "Node installation changed outside this service",
-        ));
-    }
-    staged.persist(exe).map_err(|err| err.error)?;
-    if let Some(previous) = target {
-        previous.installed = inode;
-    }
-    Ok(Some(worker))
-}
-
-fn service_lock(exe: &Path) -> io::Result<Option<File>> {
+fn try_lock(path: &Path) -> io::Result<Option<File>> {
+    use std::os::unix::fs::OpenOptionsExt;
     let file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(exe.with_file_name(".okou-node-service.lock"))?;
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(err)) => Err(err),
     }
+}
+
+fn service_lock(exe: &Path) -> io::Result<Option<File>> {
+    try_lock(&exe.with_file_name(".okou-node-service.lock"))
+}
+
+// Serialize the actual cutover with install/uninstall, never with the
+// lifetime of the service or a potentially unbounded wait for idle.
+pub fn lifecycle_lock(config: &Path) -> io::Result<File> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(config.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    try_lock(&config.with_added_extension("lifecycle.lock"))?
+        .ok_or_else(|| io::Error::other("Another service change is in progress"))
 }
 
 pub async fn command(check: bool, enable: bool, disable: bool) -> io::Result<()> {
@@ -243,83 +220,386 @@ pub async fn command(check: bool, enable: bool, disable: bool) -> io::Result<()>
         println!("Automatic service updates: {}", enabled(&exe));
     } else if check {
         println!("Installed: {NODE_VERSION}, latest: {}", latest().await?);
-    } else if let Some(_lock) = service_lock(&exe)? {
-        if let Some(worker) = install(&exe, NODE_VERSION, false, None, None).await? {
-            println!("Installed Okou Node {}", worker.version);
-        } else {
-            println!("Already up to date");
-        }
     } else {
-        touch(exe.with_file_name(REQUEST))?;
-        println!("Requested live update from the running service");
+        // A command launched through this node shares its systemd cgroup.
+        // Hand off before restart so the manager cannot kill the updater.
+        #[cfg(target_os = "linux")]
+        {
+            let service = service_file(&home_dir()?)?;
+            if fs::read_to_string("/proc/self/cgroup").is_ok_and(|text| {
+                text.lines()
+                    .any(|line| line.split('/').any(|part| part == service.name))
+            }) && let Some(state) = managed(&config_path()?, &service, &exe)?
+            {
+                crate::manager::schedule_update(&exe, state.generation, false)?;
+                println!(
+                    "Update started outside this session. Check okou-node status after reconnecting."
+                );
+                return Ok(());
+            }
+        }
+        apply(None, false).await?;
     }
     Ok(())
 }
 
+async fn candidate(exe: &Path, version: &Version) -> io::Result<(tempfile::TempPath, Arc<Worker>)> {
+    let staged = stage(exe, version).await?;
+    let worker = Worker::start(&staged, &version.to_string()).await?;
+    Ok((staged, worker))
+}
+
+// Registration was refused before any work could start. The service
+// manager already restarts the node when registration exits.
 pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
     if enabled(exe)
         && let Some(_lock) = service_lock(exe)?
     {
-        install(exe, NODE_VERSION, true, Some(minimum), None).await?;
+        let version = latest().await?;
+        if minimum != "latest" && version < stable(minimum)? {
+            return Err(io::Error::other(
+                "Published node is below the required version",
+            ));
+        }
+        if version > stable(NODE_VERSION)? {
+            let inode = exe.metadata()?.ino();
+            let (staged, _worker) = candidate(exe, &version).await?;
+            let _change = lifecycle_lock(&config_path()?)?;
+            if enabled(exe) && exe.metadata()?.ino() == inode {
+                staged.persist(exe).map_err(|e| e.error)?;
+            }
+        }
     }
     Ok(())
 }
 
-pub(crate) async fn supervise(exe: PathBuf, node: Arc<NodeContext>) -> io::Result<()> {
-    let _lock = service_lock(&exe)?.ok_or_else(|| io::Error::other("Another updater is active"))?;
-    let mut next = Instant::now();
-    let mut rollback = None;
-    let mut active: Option<Arc<Worker>> = None;
+pub(crate) fn supports_remote_update(config: &Path, exe: &Path) -> bool {
+    home_dir()
+        .and_then(|home| service_file(&home))
+        .and_then(|service| managed(config, &service, exe))
+        .is_ok_and(|state| state.is_some())
+}
+
+fn managed(config: &Path, service: &ServiceFile, exe: &Path) -> io::Result<Option<Status>> {
+    if !crate::service::default_config(&home_dir()?, config) {
+        return Ok(None);
+    }
+    let current = instance::status(config)?.filter(|s| s.instance == Instance::Service);
+    if current.is_none() || !service.path.try_exists()? || !service.uses(exe)? {
+        return Ok(None);
+    }
+    Ok(current)
+}
+
+async fn wait_idle(
+    config: &Path,
+    exe: &Path,
+    generation: u64,
+) -> io::Result<tokio::net::UnixStream> {
     loop {
-        let candidate = next_worker(&exe, node.node_version(), &mut next, &mut rollback);
-        active = match &active {
-            Some(worker) => worker.replacement(candidate).await,
-            None => Some(candidate.await),
-        };
-        node.set_worker(active.clone());
-        if let Some(worker) = &active {
-            tracing::info!(version = %worker.version, "Activated node worker");
-        } else {
-            tracing::error!("Worker exited, restoring resident services");
-            if let Some(previous) = rollback.take() {
-                previous.restore(&exe)?;
-            }
+        if !enabled(exe) || !instance::status(config)?.is_some_and(|s| s.generation == generation) {
+            return Err(io::Error::other("Automatic update cancelled"));
         }
+        if let Some(permit) = tokio::time::timeout(
+            Duration::from_secs(25),
+            crate::doctor::reserve_restart(config),
+        )
+        .await??
+        {
+            return Ok(permit);
+        }
+        sleep(POLL_INTERVAL).await;
     }
 }
 
-// Keep the entire check (including slow downloads and the readiness probe)
-// interruptible until the synchronous rename and handoff.
-async fn next_worker(
-    exe: &Path,
-    current: String,
-    next: &mut Instant,
-    rollback: &mut Option<Rollback>,
-) -> Arc<Worker> {
-    loop {
-        let manual = match remove(exe.with_file_name(REQUEST)) {
-            Ok(requested) => requested,
-            Err(error) => {
-                tracing::warn!(%error, "Unable to consume manual update request");
-                false
-            }
+pub async fn apply(generation: Option<u64>, automatic: bool) -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let inode = exe.metadata()?.ino();
+    let config = config_path()?;
+    let service = service_file(&home_dir()?)?;
+    let previous = managed(&config, &service, &exe)?;
+    let original = previous.as_ref().map(|s| s.generation);
+    if (generation.is_some() && generation != original) || (automatic && !enabled(&exe)) {
+        return Ok(());
+    }
+    let _auto_lock = if automatic {
+        // A busy host can stay online across multiple polling intervals.
+        let Some(lock) = try_lock(&config.with_added_extension("automatic.lock"))? else {
+            return Ok(());
         };
-        if manual || (enabled(exe) && Instant::now() >= *next) {
+        Some(lock)
+    } else {
+        None
+    };
+    let version = latest().await?;
+    let newer = version > stable(NODE_VERSION)?;
+    let target = if newer {
+        version.to_string()
+    } else {
+        NODE_VERSION.to_owned()
+    };
+    if !newer
+        && previous
+            .as_ref()
+            .is_none_or(|s| s.version.as_deref() == Some(NODE_VERSION))
+    {
+        println!("Already up to date");
+        return Ok(());
+    }
+    let candidate = if newer {
+        Some(candidate(&exe, &version).await?)
+    } else {
+        None
+    };
+    let _permit = if automatic {
+        let generation = generation.ok_or(io::ErrorKind::InvalidInput)?;
+        let idle = wait_idle(&config, &exe, generation);
+        Some(match &candidate {
+            Some((_, worker)) => worker
+                .while_alive(idle)
+                .await
+                .ok_or_else(|| io::Error::other("Candidate exited while waiting for idle"))??,
+            None => idle.await?,
+        })
+    } else {
+        None
+    };
+
+    let _change = lifecycle_lock(&config)?;
+    if exe.metadata()?.ino() != inode
+        || managed(&config, &service, &exe)?.map(|s| s.generation) != original
+    {
+        return Err(io::Error::other("Node installation changed during update"));
+    }
+    if automatic && !enabled(&exe) {
+        return Ok(());
+    }
+    let staged = candidate.map(|(file, _)| file);
+    let Some(previous) = previous else {
+        // Do not take over foreground, embedded or externally supervised nodes.
+        let _lock = service_lock(&exe)?.ok_or_else(|| {
+            io::Error::other("Cannot identify the running service. Run okou-node install first.")
+        })?;
+        if let Some(file) = staged {
+            file.persist(&exe).map_err(|e| e.error)?;
+        }
+        println!("Installed Okou Node {target}. Restart any foreground node manually.");
+        return Ok(());
+    };
+    activate(&exe, staged, &target, &config, &previous, || {
+        crate::manager::restart(&service).map_err(io::Error::other)
+    })
+    .await?;
+    println!("Connected to Okou with service version {target}");
+    Ok(())
+}
+
+async fn activate(
+    exe: &Path,
+    staged: Option<tempfile::TempPath>,
+    version: &str,
+    config: &Path,
+    previous: &Status,
+    restart: impl Fn() -> io::Result<()>,
+) -> io::Result<()> {
+    let rollback = if let Some(file) = staged {
+        let mut backup = Rollback::capture(exe)?;
+        backup.installed = fs::metadata(&file)?.ino();
+        file.persist(exe).map_err(|e| e.error)?;
+        Some(backup)
+    } else {
+        // The installer or a previous live update already changed the CLI.
+        None
+    };
+    let result = async {
+        restart()?;
+        instance::wait_connected(config, &previous.identity, Some(previous), version).await
+    }
+    .await;
+    if let Err(error) = result {
+        if let Some(backup) = rollback {
+            backup.restore(exe)?;
+            let before = instance::status(config)?;
+            restart().map_err(|e| {
+                io::Error::other(format!("{error}. Restored binary but restart failed: {e}"))
+            })?;
+            instance::wait_connected(config, &previous.identity, before.as_ref(), NODE_VERSION)
+                .await
+                .map_err(|e| {
+                    io::Error::other(format!(
+                        "{error}. Restored binary but reconnect failed: {e}"
+                    ))
+                })?;
+            return Err(io::Error::other(format!(
+                "{error}. Previous release restored and connected"
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) async fn supervise(
+    exe: PathBuf,
+    config: PathBuf,
+    requests: Arc<tokio::sync::Notify>,
+) -> io::Result<()> {
+    let _lock = loop {
+        if let Some(lock) = service_lock(&exe)? {
+            break lock;
+        }
+        sleep(POLL_INTERVAL).await;
+    };
+    let mut requested = false;
+    let mut next = Instant::now();
+    loop {
+        // Accept requests left by older CLIs during a rolling upgrade.
+        let manual = remove(exe.with_file_name(REQUEST))? || requested;
+        if manual || (enabled(&exe) && Instant::now() >= next) {
             let jitter = uuid::Uuid::new_v4().as_u128() % 1800;
-            *next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
-            match install(exe, &current, !manual, None, Some(rollback)).await {
-                Ok(Some(worker)) => return worker,
-                Ok(None) => {}
-                Err(error) => tracing::warn!(%error, "Update failed, keeping current node"),
+            next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
+            // During a rollback the previous service starts under the same
+            // lifecycle lock. Avoid immediately retrying the failed release.
+            if let Ok(_change) = lifecycle_lock(&config)
+                && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
+                && let Err(error) = crate::manager::schedule_update(&exe, state.generation, !manual)
+            {
+                tracing::warn!(%error, "Could not schedule service update");
             }
         }
-        sleep(Duration::from_secs(5)).await;
+        requested = tokio::select! {
+            () = requests.notified() => true,
+            () = sleep(POLL_INTERVAL) => false,
+        };
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::poll;
+
+    #[tokio::test(start_paused = true)]
+    async fn supervisor_takes_over_after_manual_update_releases_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("okou-node");
+        let manual = service_lock(&exe).unwrap().unwrap();
+        let mut supervisor = Box::pin(supervise(
+            exe.clone(),
+            dir.path().join("config"),
+            Arc::default(),
+        ));
+        assert!(poll!(&mut supervisor).is_pending());
+
+        drop(manual);
+        sleep(POLL_INTERVAL).await;
+        assert!(poll!(&mut supervisor).is_pending());
+        // Even with automatic updates disabled, the service owns live requests.
+        assert!(service_lock(&exe).unwrap().is_none());
+        drop(supervisor);
+        assert!(service_lock(&exe).unwrap().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_a_waiting_supervisor_leaves_the_lock_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("okou-node");
+        let manual = service_lock(&exe).unwrap().unwrap();
+        let mut supervisor = Box::pin(supervise(
+            exe.clone(),
+            dir.path().join("config"),
+            Arc::default(),
+        ));
+        assert!(poll!(&mut supervisor).is_pending());
+
+        drop(supervisor);
+        drop(manual);
+        sleep(POLL_INTERVAL).await;
+        assert!(service_lock(&exe).unwrap().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn activation_requires_a_fresh_connected_service_and_rolls_back_on_failure() {
+        use crate::instance::{Identity, RunningNode};
+        use std::cell::{Cell, RefCell};
+        for outcome in [
+            "connected",
+            "stale",
+            "offline",
+            "wrong-version",
+            "restart-error",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("node.json");
+            let exe = dir.path().join("okou-node");
+            fs::write(&exe, "original").unwrap();
+            let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            fs::write(file.path(), "candidate").unwrap();
+            let identity = Identity::new("api", "device", "credential", "node".into());
+            let start = |connected| {
+                let node = RunningNode::acquire(&config, Instance::Service, &identity).unwrap();
+                node.set_connected(connected).unwrap();
+                node
+            };
+            let node = RefCell::new(Some(start(true)));
+            let previous = instance::status(&config).unwrap().unwrap();
+            let calls = Cell::new(0);
+            let result = activate(
+                &exe,
+                Some(file.into_temp_path()),
+                if outcome == "wrong-version" {
+                    "9.99.99"
+                } else {
+                    NODE_VERSION
+                },
+                &config,
+                &previous,
+                || {
+                    calls.set(calls.get() + 1);
+                    let first = calls.get() == 1;
+                    assert_eq!(
+                        fs::read_to_string(&exe).unwrap(),
+                        if first { "candidate" } else { "original" }
+                    );
+                    if first && outcome == "restart-error" {
+                        return Err(io::Error::other("restart failed"));
+                    }
+                    if !first || outcome != "stale" {
+                        node.take();
+                        node.replace(Some(start(!first || outcome != "offline")));
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+            if outcome == "connected" {
+                result.unwrap();
+                assert_eq!(calls.get(), 1);
+            } else {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("restored and connected"),
+                    "{outcome}"
+                );
+                assert_eq!(calls.get(), 2);
+            }
+            let state = instance::status(&config).unwrap().unwrap();
+            assert!(state.connected);
+            assert_ne!(state.generation, previous.generation);
+        }
+    }
+
+    #[test]
+    fn lifecycle_changes_are_exclusive() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("node.json");
+        let guard = lifecycle_lock(&config).unwrap();
+        assert!(lifecycle_lock(&config).is_err());
+        drop(guard);
+        assert!(lifecycle_lock(&config).is_ok());
+    }
 
     #[test]
     fn restore_only_replaces_the_failed_release() {
@@ -338,7 +618,7 @@ mod tests {
             if external {
                 replace(b"manual");
             }
-            rollback.restore(&exe).unwrap();
+            assert_eq!(rollback.restore(&exe).is_err(), external);
             let expected = if external { "manual" } else { "resident" };
             assert_eq!(fs::read_to_string(exe).unwrap(), expected);
         }

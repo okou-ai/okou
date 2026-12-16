@@ -40,6 +40,40 @@ describe("okou connector custom readers", () => {
     process.exitCode = undefined;
   });
 
+  it("saves workspace edit access without sending the definition", async () => {
+    const connector = {
+      ...customConnector({}),
+      access: { owner: true, mode: "private" },
+    };
+    const path = "http://localhost:3000/api/custom-connectors/" + connector.id;
+    const writes: unknown[] = [];
+    server.use(
+      http.get(path, () => {
+        return HttpResponse.json(connector);
+      }),
+      http.put(path + "/access", async ({ request }) => {
+        writes.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await customConnectorCommand.parseAsync([
+      "node",
+      "okou",
+      "share",
+      connector.id,
+      "--access",
+      "editor",
+      "--json",
+    ]);
+    expect(writes).toEqual([{ mode: "editor" }]);
+    expect(consoleLog).toHaveBeenCalledWith(
+      JSON.stringify({
+        id: connector.id,
+        access: { mode: "editor", owner: true },
+      }),
+    );
+  });
+
   it("reports saved-account membership and Chat allowance inside a Run", async () => {
     const connector = customConnector({});
     const mcp = customMcpConnector();

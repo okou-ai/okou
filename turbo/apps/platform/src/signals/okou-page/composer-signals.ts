@@ -18,12 +18,12 @@ import {
   type ComposerVoiceInputSignals,
 } from "./composer-voice-input.ts";
 import type {
-  GenerationTemplateRequest,
   ImageAnnotation,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   checkPaidToolForCreation$,
+  disabledPaidTools$,
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
@@ -186,7 +186,6 @@ type ComposerTemplateUiSignals = ComposerUiSignalGroups["template"];
 
 export interface ComposerSubmission {
   readonly prompt: string;
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
 }
 
@@ -276,11 +275,6 @@ interface ComposerQueueSignals {
 
 interface ComposerTemplateSignals
   extends ComposerTemplateEditorSignals, ComposerTemplateUiSignals {
-  readonly generationTemplate$: Computed<GenerationTemplateRequest | undefined>;
-  readonly setGenerationTemplate$: Command<
-    void,
-    [GenerationTemplateRequest | undefined]
-  >;
   readonly selectTemplateAndSave$: ReturnType<
     typeof createComposerTemplateSelection
   >;
@@ -293,7 +287,7 @@ export interface ComposerSignals {
   readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
-  readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
+  readonly blockedPaidTools$: Computed<Promise<readonly AvailablePaidToolId[]>>;
   readonly create: ComposerCreateSignals;
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
@@ -616,28 +610,29 @@ function createComposerVoiceInput(
   );
 }
 
-function createPaidToolHints(
+function createBlockedPaidTools(
   create: ComposerCreateSignals,
-  draft: DraftSignals,
   composer: WorkflowComposerSignals,
 ) {
-  return computed((get) => {
+  return computed(async (get) => {
     const mode = get(create.mode$);
     const tools = new Set<AvailablePaidToolId>();
     if (mode === "image") {
       tools.add("image-generation");
     }
-    const selectedTemplate = get(draft.generationTemplate$);
-    const templates = get(composer.templateRequests$);
-    for (const template of selectedTemplate
-      ? [...templates, selectedTemplate]
-      : templates) {
+    for (const template of get(composer.templateRequests$)) {
       const tool = templatePaidTool(template);
       if (tool) {
         tools.add(tool);
       }
     }
-    return [...tools];
+    if (tools.size === 0) {
+      return [];
+    }
+    const disabled = await get(disabledPaidTools$);
+    return [...tools].filter((tool) => {
+      return disabled.includes(tool);
+    });
   });
 }
 
@@ -732,7 +727,7 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
+    blockedPaidTools$: createBlockedPaidTools(create, workflowComposer),
     create,
     addMenu: ui.addMenu,
     googleDrivePicker,
@@ -781,8 +776,6 @@ export function createComposerSignals(
       ),
       ...composerTemplateSignals(workflowComposer),
       ...ui.template,
-      generationTemplate$: draft.generationTemplate$,
-      setGenerationTemplate$: draft.setGenerationTemplate$,
     },
     ...annotation,
     setLifecycleRef$: createComposerLifecycleRef(
@@ -1149,7 +1142,6 @@ function createSubmitCurrentInput({
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
-        generationTemplate: get(draft.generationTemplate$),
         editorDocument,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {

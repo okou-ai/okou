@@ -522,7 +522,7 @@ async fn artifact_delivery_reads_validated_decoded_entries_and_rejects_corruptio
             let entry = home
                 .storages_dir()
                 .join(short_digest("name"))
-                .join(format!("decoded-v2-{}", short_digest("v1")));
+                .join(format!("decoded-v3-{}", short_digest("v1")));
             std::fs::write(entry.join("index.json"), b"{").unwrap();
         }
         let cache = decoded::DecodedCache::new(home.clone());

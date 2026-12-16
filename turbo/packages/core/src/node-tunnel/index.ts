@@ -6,8 +6,7 @@
  */
 import {
   openWebRtcLink,
-  nativePeer,
-  type PeerFactory,
+  type AnswerNode,
   type PreparedRtc,
   type RtcChannels,
   type WebRtcStage,
@@ -26,6 +25,7 @@ export interface NodeTunnelPipeGrant {
   readonly port: number;
   readonly exp: number;
   readonly clientSig: string;
+  readonly rtcSocket?: string;
   readonly webRtcToken?: string;
   readonly rtcChannels?: RtcChannels;
 }
@@ -67,7 +67,7 @@ interface RelayTunnelOptions {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
-  readonly createPeer?: PeerFactory;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
 }
 
@@ -84,21 +84,26 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
-  const { pipeId, webRtcToken, port } = options.grant;
-  if (!options.grant.rtcChannels) options.rtc?.[Symbol.dispose]();
-  const createPeer = options.createPeer ?? nativePeer();
-  if (!webRtcToken || !createPeer || port === DELEGATED_PORT) return;
+  const { webRtcToken, rtcChannels, rtcSocket, port } = options.grant;
+  const { rtc, answerNode } = options;
+  const transport =
+    rtcSocket && answerNode
+      ? { socket: rtcSocket, answerNode }
+      : rtc && webRtcToken && rtcChannels
+        ? { rtc, token: webRtcToken, channels: rtcChannels }
+        : undefined;
+  if (!transport || port === DELEGATED_PORT) {
+    rtc?.[Symbol.dispose]();
+    return;
+  }
+  if (rtcSocket) rtc?.[Symbol.dispose]();
 
   const signal = AbortSignal.any([
     options.signal,
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(createPeer, pipeId, webRtcToken, signal, {
-      onStage: options.onStage,
-      channels: options.grant.rtcChannels,
-      rtc: options.rtc,
-    });
+    const link = await openWebRtcLink(transport, signal, options.onStage);
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
@@ -184,7 +189,7 @@ export async function openWokenRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
-  readonly createPeer?: PeerFactory;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;

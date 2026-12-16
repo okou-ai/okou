@@ -55,7 +55,7 @@ export const collectHostedSiteDependencies$ = command(
     >,
     bucket: string,
     signal: AbortSignal,
-  ): Promise<HostedSiteSnapshotDependencies> => {
+  ): Promise<void> => {
     const hash = sourceManifestHash(deployment.manifest);
     const existing = deployment.manifest.snapshotDependencies;
     if (existing) {
@@ -64,7 +64,7 @@ export const collectHostedSiteDependencies$ = command(
           "Hosted dependency index does not match its deployment manifest",
         );
       }
-      return existing;
+      return;
     }
     const entries = Object.entries(deployment.manifest.files).filter(
       ([, file]) => {
@@ -143,6 +143,5 @@ export const collectHostedSiteDependencies$ = command(
         ),
       );
     signal.throwIfAborted();
-    return index;
   },
 );

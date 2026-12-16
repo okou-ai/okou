@@ -188,7 +188,7 @@ async def test_catalog_content_type_skips_unrelated_oversized_name_before_bypass
     upstream_response = owner.response
     fields = upstream_response.headers.fields
 
-    assert catalog_cache.handle_response_headers(owner)
+    assert catalog_cache.handle_response_headers(owner) == "continue"
 
     assert value.decoded_sizes == []
     assert owner.response is upstream_response

@@ -28,6 +28,7 @@ import {
 } from "./run-environment";
 import {
   DEFAULT_DISALLOWED_TOOLS,
+  sandboxNodeSources,
   runPlatformEnvironment,
 } from "./run-execution-defaults";
 import type { prepareExecutionNetworkPolicy$ } from "./run-execution-publication.service";
@@ -76,7 +77,18 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
+      // Runner usage diagnostics also consume this flag, independently of Node access.
       OKOU_LIVE_AGENT_CONTEXT: "1",
+      ...(facts.nodeAccess &&
+      run.triggerSource &&
+      sandboxNodeSources.includes(run.triggerSource)
+        ? {
+            OKOU_SANDBOX_NODE: "1",
+            ...(framework === "pi" && facts.piDelegation
+              ? { OKOU_PI_DELEGATION: "1" }
+              : {}),
+          }
+        : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
       ...(provider.type === "antigravity"
@@ -162,12 +174,27 @@ export const prepareExecutionRuntimeContext$ = command(
         (async () => {
           const memory = await resources.memory;
           signal.throwIfAborted();
+          const framework = run.framework;
           const prepared: PreparedExecutionContext = {
-            ...executionModelConfiguration(
-              run,
-              model,
-              run.triggerSource === "proactive",
-            ),
+            cliAgentType: framework,
+            modelUsageProvider:
+              run.modelProvider === "built-in"
+                ? (run.modelUsageProvider ?? undefined)
+                : run.selectedModel,
+            modelUsageLongContextMinTotalInputTokens:
+              run.modelProvider === "built-in"
+                ? (run.modelLongContextMinTotalInputTokens ?? undefined)
+                : 0,
+            codexRuntimeConfig: model.provider.codexRuntimeConfig ?? null,
+            piModelConfig: model.piModelConfig,
+            piLaunchConfig:
+              framework === "pi" ? { schemaVersion: 2 } : undefined,
+            piSessionId:
+              framework === "pi"
+                ? run.triggerSource === "proactive"
+                  ? run.id
+                  : run.chatThreadId
+                : undefined,
             featureFlags: facts.featureFlags,
             realAgentInPreview: facts.realAgentInPreview,
             apiStartTime: facts.apiStartTime,
@@ -219,43 +246,3 @@ export const prepareExecutionRuntimeContext$ = command(
     };
   },
 );
-
-function executionModelConfiguration(
-  run: ExecutionContextRun,
-  model: {
-    readonly provider: AdmittedExecutionFacts["modelProvider"];
-    readonly piModelConfig: AdmittedExecutionFacts["modelProvider"]["piModelConfig"];
-  },
-  useRunSession: boolean,
-): Pick<
-  PreparedExecutionContext,
-  | "cliAgentType"
-  | "modelUsageProvider"
-  | "modelUsageLongContextMinTotalInputTokens"
-  | "codexRuntimeConfig"
-  | "piModelConfig"
-  | "piLaunchConfig"
-  | "piSessionId"
-> {
-  const framework = run.framework;
-  return {
-    cliAgentType: framework,
-    modelUsageProvider:
-      run.modelProvider === "built-in"
-        ? (run.modelUsageProvider ?? undefined)
-        : run.selectedModel,
-    modelUsageLongContextMinTotalInputTokens:
-      run.modelProvider === "built-in"
-        ? (run.modelLongContextMinTotalInputTokens ?? undefined)
-        : 0,
-    codexRuntimeConfig: model.provider.codexRuntimeConfig ?? null,
-    piModelConfig: model.piModelConfig,
-    piLaunchConfig: framework === "pi" ? { schemaVersion: 2 } : undefined,
-    piSessionId:
-      framework === "pi"
-        ? useRunSession
-          ? run.id
-          : run.chatThreadId
-        : undefined,
-  };
-}

@@ -9,6 +9,39 @@ from tests.repeated_bytes_helpers import repeat_bytes
 from usage.json_selective import JsonSelectiveExtractor, ScalarField
 
 
+def test_nonempty_string_observes_only_a_boolean_across_chunks():
+    extractor = JsonSelectiveExtractor(
+        scalar_fields={("text",): ScalarField("nonempty_string")}, max_work_units=32
+    )
+    for text, expected in [
+        (b"", False),
+        (rb"\n", True),
+        ("雪".encode(), True),
+        (b"x" * 8192, True),
+    ]:
+        extractor.reset()
+        extractor.feed(b'{"text":"')
+        extractor.feed(text)
+        extractor.feed(b'"}')
+        result = extractor.finish()
+        assert result.complete
+        assert result.values[("text",)] is expected
+
+
+def test_nonempty_string_requires_the_final_value_and_a_valid_document():
+    extractor = JsonSelectiveExtractor(scalar_fields={("text",): ScalarField("nonempty_string")})
+    extractor.feed(b'{"text":"hello","text":null}')
+    result = extractor.finish()
+    assert result.complete
+    assert result.values == {}
+
+    extractor.reset()
+    extractor.feed(b'{"text":"hello","other":"unfinished')
+    result = extractor.finish()
+    assert not result.complete
+    assert result.values == {}
+
+
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [

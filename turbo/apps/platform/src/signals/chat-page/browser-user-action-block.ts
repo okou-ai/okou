@@ -12,7 +12,14 @@ import type {
   BrowserUserActionPrepareFileUploadRequest,
   BrowserUserActionResponse,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -286,19 +293,15 @@ function actionMatches(
 async function readBrowserUserAction(
   client: ApiClientFactory,
   descriptor: BrowserUserActionDescriptor,
-  signal?: AbortSignal,
 ): Promise<BrowserUserActionRequestState> {
-  signal?.throwIfAborted();
   const result = await accept(
     client(browserUserActionsContract).get({
       params: { requestToken: descriptor.requestToken },
-      fetchOptions: { signal },
     }),
     [200, 403, 404, 409, 410],
-    signal,
+    undefined,
     { showErrorToast: false },
   );
-  signal?.throwIfAborted();
   if (result.status === 410) {
     return { kind: "expired" };
   }
@@ -308,10 +311,16 @@ async function readBrowserUserAction(
   return { kind: "action", action: result.body };
 }
 
-function createRequestSignals(descriptor: BrowserUserActionDescriptor) {
+function createRequestSignals(
+  descriptor: BrowserUserActionDescriptor,
+  sharedRevision$?: State<number>,
+) {
   const revision$ = state(0);
   const request$ = computed(
     async (get): Promise<BrowserUserActionRequestState> => {
+      if (sharedRevision$) {
+        get(sharedRevision$);
+      }
       get(revision$);
       return await readBrowserUserAction(get(apiClient$), descriptor);
     },
@@ -1111,8 +1120,9 @@ function createMutationSignals({
 
 export function createBrowserUserActionSignals(
   descriptor: BrowserUserActionDescriptor,
+  sharedRevision$?: State<number>,
 ): BrowserUserActionSignals {
-  const requestSignals = createRequestSignals(descriptor);
+  const requestSignals = createRequestSignals(descriptor, sharedRevision$);
   const subscriptionSignals = createSubscriptionSignals(
     descriptor.threadId,
     requestSignals.refresh$,
@@ -1137,11 +1147,49 @@ export function createBrowserUserActionSignals(
 }
 
 export function createBrowserUserActionCardSignalsRegistry(): BrowserUserActionCardSignalsRegistry {
-  return createCardSignalsRegistry(
-    browserUserActionResourceKey,
-    createBrowserUserActionSignals,
-    (signals) => {
-      return signals.subscribe$;
+  const threadSub = createCardSignalsRegistry(
+    (threadId: string) => {
+      return threadId;
+    },
+    (threadId: string) => {
+      const revision$ = state(0);
+      return {
+        revision$,
+        ...createSubscriptionSignals(
+          threadId,
+          command(({ set }) => {
+            set(revision$, (revision) => {
+              return revision + 1;
+            });
+          }),
+        ),
+      };
+    },
+    (entry) => {
+      return entry.subscribe$;
     },
   );
+  const revisions = new Map<string, State<number>>();
+  const registry = createCardSignalsRegistry(
+    browserUserActionResourceKey,
+    (descriptor) => {
+      return createBrowserUserActionSignals(
+        descriptor,
+        revisions.get(descriptor.threadId),
+      );
+    },
+  );
+  return {
+    values$: registry.values$,
+    register$: command(({ set }, descriptor: BrowserUserActionDescriptor) => {
+      if (!revisions.has(descriptor.threadId)) {
+        revisions.set(
+          descriptor.threadId,
+          set(threadSub.register$, descriptor.threadId).revision$,
+        );
+      }
+      return set(registry.register$, descriptor);
+    }),
+    subscribe$: threadSub.subscribe$,
+  };
 }

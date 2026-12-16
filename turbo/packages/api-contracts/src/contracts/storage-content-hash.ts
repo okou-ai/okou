@@ -6,10 +6,6 @@ export interface FileEntryWithHash {
   readonly size: number;
 }
 
-export function hashFileContent(content: Buffer): string {
-  return createHash("sha256").update(content).digest("hex");
-}
-
 export function computeContentHashFromHashes(
   storageId: string,
   files: readonly FileEntryWithHash[],

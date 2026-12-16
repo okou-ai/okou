@@ -48,6 +48,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,9 @@ import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -108,7 +112,8 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
             }
             block(model, fixture)
         }
@@ -119,40 +124,43 @@ class ArtifactDocumentOverlayTest {
         withLoadedSummary { model, fixture ->
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(
+                    model.previewStore.openDocumentVisit(
                         fixture.summary.id,
                         "link:checklist",
                         documentVisit(fixture.checklist.id),
                     ),
                 )
-                val first = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                val first = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
                 assertEquals(fixture.summary.id, first.openerArtifactId)
                 assertEquals("link:checklist", first.openingFocus)
                 assertEquals(fixture.checklist.id, first.visit.initialLink)
 
                 assertTrue(
-                    model.replaceDocumentOverlayVisit(
+                    model.previewStore.replaceDocumentOverlayVisit(
                         first,
                         documentVisit(fixture.site.id),
                         initiallyExpanded = true,
                     ),
                 )
-                val second = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                val second = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
                 assertEquals(fixture.summary.id, second.openerArtifactId)
                 assertEquals("link:checklist", second.openingFocus)
                 assertEquals(fixture.site.id, second.visit.initialLink)
                 assertTrue(second.initiallyExpanded)
                 // Stale overlay handle cannot replace the current overlay.
                 assertFalse(
-                    model.replaceDocumentOverlayVisit(first, documentVisit(fixture.slides.id)),
+                    model.previewStore.replaceDocumentOverlayVisit(
+                        first,
+                        documentVisit(fixture.slides.id),
+                    ),
                 )
 
-                model.closeDocumentOverlay(first)
-                assertNotNull(model.documentOverlay)
-                model.closeDocumentOverlay(second)
-                assertNull(model.documentOverlay)
-                assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
-                assertEquals("link:checklist", model.documentReturn?.openingFocus)
+                model.previewStore.closeDocumentOverlay(first)
+                assertNotNull(model.previewStore.documentOverlay)
+                model.previewStore.closeDocumentOverlay(second)
+                assertNull(model.previewStore.documentOverlay)
+                assertEquals(fixture.summary.id, model.previewStore.documentReturn?.artifactId)
+                assertEquals("link:checklist", model.previewStore.documentReturn?.openingFocus)
             }
         }
     }
@@ -163,95 +171,53 @@ class ArtifactDocumentOverlayTest {
             compose.runOnUiThread {
                 val doc =
                     checkNotNull(
-                        (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown,
+                        (model.observePreview(fixture.summary.id).value?.content
+                                as? ArtifactContent.Text)
+                            ?.markdown,
                     )
                 val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
-                assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 42))
-                assertTrue(model.documentOverlay is ArtifactDocumentOverlay.FullCode)
+                assertTrue(model.previewStore.openDocumentFullCode(fixture.summary.id, target, 42))
+                assertTrue(model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode)
 
-                model.reconcileDocumentState(
+                model.previewStore.reconcileDocumentState(
                     artifactId = fixture.summary.id,
                     markdownRevision = doc.revision,
                     hasContent = true,
                     unavailable = false,
                 )
-                assertNotNull(model.documentOverlay)
+                assertNotNull(model.previewStore.documentOverlay)
 
-                model.closeDocumentOverlay()
-                assertNull(model.documentOverlay)
-                val codeReturn = model.documentReturn
+                model.previewStore.closeDocumentOverlay()
+                assertNull(model.previewStore.documentOverlay)
+                val codeReturn = model.previewStore.documentReturn
                 assertNotNull(codeReturn?.codeVisit)
                 assertEquals(42, codeReturn?.codeVisit?.previewOffsetPx)
 
-                model.reconcileDocumentState(
+                model.previewStore.reconcileDocumentState(
                     artifactId = fixture.summary.id,
                     markdownRevision = doc.revision,
                     hasContent = true,
                     unavailable = false,
                 )
-                assertEquals(codeReturn, model.documentReturn)
+                assertEquals(codeReturn, model.previewStore.documentReturn)
 
-                model.reconcileDocumentState(
+                model.previewStore.reconcileDocumentState(
                     artifactId = fixture.summary.id,
                     markdownRevision = "other-revision".encodeUtf8(),
                     hasContent = true,
                     unavailable = false,
                 )
-                assertNull(model.documentReturn)
+                assertNull(model.previewStore.documentReturn)
             }
         }
     }
 
     @Test
-    fun unavailableChatAndFocusReturnConsumeIndependentlyInEitherOrder() {
+    fun selectingSameRootKeepsOverlayAndSelectingAnotherRootClearsOverlayAndReturn() {
         withLoadedSummary { model, fixture ->
             compose.runOnUiThread {
-                val rev = "rev-1".encodeUtf8()
-                assertFalse(model.reportDocumentChatUnavailable())
-
-                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
-                assertTrue(model.reportDocumentChatUnavailable())
-                assertTrue(model.hasPendingDocumentReturn(fixture.summary.id))
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-
-                // Consuming unavailable feedback first keeps focus return pending.
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertFalse(model.documentReturn?.chatUnavailable == true)
-                assertEquals("link:chat", model.documentReturn?.openingFocus)
-                model.finishDocumentReturn(model.documentReturn)
-                assertNull(model.documentReturn)
-
-                // Finishing focus return first keeps unavailable feedback pending.
-                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
-                assertTrue(model.reportDocumentChatUnavailable())
-                model.finishDocumentReturn(model.documentReturn)
-                assertNull(model.documentReturn?.openingFocus)
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertNull(model.documentReturn)
-            }
-        }
-    }
-
-    @Test
-    fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
-        withLoadedSummary { model, fixture ->
-            compose.runOnUiThread {
-                model.openDocumentSourceChat(fixture.summary.id)
-                assertFalse(model.hasPendingDocumentReturn(fixture.summary.id))
-                model.clearDocumentSourceChat(fixture.summary.id)
-                assertNull(model.documentReturn)
-
-                model.openDocumentSourceChat(fixture.summary.id)
-                assertTrue(model.reportDocumentChatUnavailable())
-                // Normal source-focus completion leaves pending unavailable feedback intact.
-                model.clearDocumentSourceChat(fixture.summary.id)
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertNull(model.documentReturn)
-
                 assertTrue(
-                    model.openDocumentVisit(
+                    model.previewStore.openDocumentVisit(
                         fixture.summary.id,
                         "link:checklist",
                         documentVisit(fixture.checklist.id),
@@ -259,12 +225,12 @@ class ArtifactDocumentOverlayTest {
                 )
                 // Selecting the same root keeps the overlay intact.
                 model.select(fixture.summary.id)
-                assertNotNull(model.documentOverlay)
+                assertNotNull(model.previewStore.documentOverlay)
 
                 // Selecting another root clears both overlay and document return.
                 model.select(fixture.checklist.id)
-                assertNull(model.documentOverlay)
-                assertNull(model.documentReturn)
+                assertNull(model.previewStore.documentOverlay)
+                assertNull(model.previewStore.documentReturn)
             }
         }
     }
@@ -275,13 +241,13 @@ class ArtifactDocumentOverlayTest {
             val checklistVisit = documentVisit(fixture.checklist.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(
+                    model.previewStore.openDocumentVisit(
                         fixture.summary.id,
                         "link:checklist",
                         checklistVisit,
                     ),
                 )
-                model.selectForVisit(checklistVisit, fixture.checklist.id)
+                model.previewStore.selectForVisit(checklistVisit, fixture.checklist.id)
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -298,7 +264,7 @@ class ArtifactDocumentOverlayTest {
                             as? ArtifactContent.Text)
                         ?.markdown,
                 )
-            val firstOverlay = model.documentOverlay as ArtifactDocumentOverlay.Visit
+            val firstOverlay = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
             val feedback = mutableListOf<CopyFeedbackNotice>()
             var sourceOpened = false
             var captured: ArtifactDocumentActions? = null
@@ -339,7 +305,7 @@ class ArtifactDocumentOverlayTest {
                             active = true,
                             allowDocumentOverlay = false,
                             onReplaceDocumentVisit = { nextVisit, expanded ->
-                                model.replaceDocumentOverlayVisit(
+                                model.previewStore.replaceDocumentOverlayVisit(
                                     firstOverlay,
                                     nextVisit,
                                     expanded,
@@ -364,11 +330,11 @@ class ArtifactDocumentOverlayTest {
                     listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true)),
                     feedback,
                 )
-                assertNull(model.documentReturn)
+                assertNull(model.previewStore.documentReturn)
 
                 // Artifact links replace the root's single overlay in place without nesting.
                 actions.media.open("/artifacts/seconddoc1.md", "link:second")
-                val replaced = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                val replaced = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
                 assertEquals(fixture.summary.id, replaced.openerArtifactId)
                 assertEquals("link:checklist", replaced.openingFocus)
                 assertEquals("/artifacts/seconddoc1.md", replaced.visit.initialLink)
@@ -410,9 +376,10 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
             }
-            val preview = checkNotNull(model.state.value.preview)
+            val preview = checkNotNull(model.observePreview(fixture.summary.id).value)
             val markdown = checkNotNull((preview.content as? ArtifactContent.Text)?.markdown)
             var interactive by mutableStateOf(true)
             val anchorFocus = FocusRequester()
@@ -451,16 +418,14 @@ class ArtifactDocumentOverlayTest {
                                     active = interactive,
                                 )
                             ArtifactPreview(
-                                preview = preview,
+                                source = ViewerMediaSource.Artifact(preview, model = null),
                                 position = rememberScrollState(),
                                 wide = false,
-                                source = null,
+                                sourceChat = null,
                                 restoreSourceFocus = false,
                                 onSourceFocusRestored = {},
                                 onSource = {},
-                                saveResult = null,
-                                sharing = false,
-                                shareSnackbar = null,
+                                chrome = ViewerPageChrome(),
                                 onBrowserLaunchFailure = null,
                                 active = interactive,
                                 documentActions = actions,
@@ -492,7 +457,7 @@ class ArtifactDocumentOverlayTest {
             compose.onNode(clickableImage, useUnmergedTree = true).performClick()
             compose.onNodeWithText("Checklist").performFirstLinkClick()
             compose.waitForIdle()
-            assertNull(model.documentOverlay)
+            assertNull(model.previewStore.documentOverlay)
         }
     }
 
@@ -536,42 +501,53 @@ class ArtifactDocumentOverlayTest {
 
             val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
             compose.runOnUiThread {
-                assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 12))
-                assertNotNull(model.documentOverlay)
+                assertTrue(model.previewStore.openDocumentFullCode(fixture.summary.id, target, 12))
+                assertNotNull(model.previewStore.documentOverlay)
                 unavailable.value = setOf(CHAT_PERSONAL)
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentOverlay == null &&
+                model.previewStore.documentOverlay == null &&
                     model.observePreview(fixture.summary.id).value?.problem ==
                         ArtifactProblem.Missing
             }
-            assertNull(model.documentReturn)
+            assertNull(model.previewStore.documentReturn)
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
                     ?.markdown != null
             }
-            val doc =
-                checkNotNull(
-                    (model.observePreview(fixture.summary.id).value?.content
-                            as? ArtifactContent.Text)
-                        ?.markdown,
-                )
             compose.runOnUiThread {
-                model.openDocumentChat(fixture.summary.id, doc.revision, "link:chat")
-                assertNotNull(model.documentReturn)
+                assertTrue(
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        documentVisit(fixture.checklist.id),
+                    ),
+                )
+                model.previewStore.closeDocumentOverlay()
+                assertNotNull(model.previewStore.documentReturn)
                 unavailable.value = setOf(CHAT_PERSONAL)
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentReturn == null
+                model.previewStore.documentReturn == null
             }
 
             // Shared-model overlay tracks unavailable threads immediately and recovers cleanly.
-            compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+            compose.runOnUiThread {
+                unavailable.value = setOf(CHAT_IN_PROJECT)
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
@@ -580,9 +556,13 @@ class ArtifactDocumentOverlayTest {
             val overlayVisit = documentVisit(fixture.checklist.id, threadId = CHAT_IN_PROJECT)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", overlayVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        overlayVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     overlayVisit,
                     fixture.checklist.id,
                     sourceChatId = CHAT_IN_PROJECT,
@@ -594,7 +574,12 @@ class ArtifactDocumentOverlayTest {
             }
             assertNull(model.observePreview(fixture.checklist.id).value?.content)
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
@@ -671,9 +656,13 @@ class ArtifactDocumentOverlayTest {
                 val overlayVisit = documentVisit(fixture.checklist.id, threadId = CHAT_IN_PROJECT)
                 compose.runOnUiThread {
                     assertTrue(
-                        model.openDocumentVisit(fixture.summary.id, "link:checklist", overlayVisit),
+                        model.previewStore.openDocumentVisit(
+                            fixture.summary.id,
+                            "link:checklist",
+                            overlayVisit,
+                        ),
                     )
-                    model.selectForVisit(
+                    model.previewStore.selectForVisit(
                         overlayVisit,
                         fixture.checklist.id,
                         sourceChatId = CHAT_IN_PROJECT,
@@ -713,30 +702,26 @@ class ArtifactDocumentOverlayTest {
             val checklistVisit = documentVisit(fixture.checklist.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(
+                    model.previewStore.openDocumentVisit(
                         fixture.summary.id,
                         "link:checklist",
                         checklistVisit,
                     ),
                 )
-                model.selectForVisit(checklistVisit, fixture.checklist.id)
+                model.previewStore.selectForVisit(checklistVisit, fixture.checklist.id)
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            compose.runOnUiThread {
-                model.expectSaveConfirmation(fixture.checklist.id)
-                model.save(fixture.checklist.id) { ByteArrayOutputStream() }
-            }
+            compose.runOnUiThread { model.save(fixture.checklist.id) { ByteArrayOutputStream() } }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
             }
-            compose.runOnUiThread { model.closeDocumentOverlay() }
-            assertNull(model.documentOverlay)
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
+            assertNull(model.previewStore.documentOverlay)
             assertNull(model.saveResult.value)
-            assertNull(model.state.value.saveResult)
             assertTrue(
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
@@ -745,12 +730,16 @@ class ArtifactDocumentOverlayTest {
             val sameIdVisit = documentVisit(fixture.summary.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:self", sameIdVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:self",
+                        sameIdVisit,
+                    ),
                 )
-                model.selectForVisit(sameIdVisit, fixture.summary.id)
-                model.closeDocumentOverlay()
+                model.previewStore.selectForVisit(sameIdVisit, fixture.summary.id)
+                model.previewStore.closeDocumentOverlay()
             }
-            assertNull(model.documentOverlay)
+            assertNull(model.previewStore.documentOverlay)
             assertTrue(
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
@@ -764,30 +753,40 @@ class ArtifactDocumentOverlayTest {
             val secondVisit = documentVisit(fixture.site.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        firstVisit,
+                    ),
                 )
-                model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
-                val first = model.documentOverlay as ArtifactDocumentOverlay.Visit
-                assertTrue(model.replaceDocumentOverlayVisit(first, secondVisit))
-                val second = model.documentOverlay as ArtifactDocumentOverlay.Visit
+                model.previewStore.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
+                val first = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
+                assertTrue(model.previewStore.replaceDocumentOverlayVisit(first, secondVisit))
+                val second = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
 
                 // A stale overlay visit must never fall back to root select() and close the active
                 // replacement overlay or replace the root preview.
-                model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
-                assertEquals(second, model.documentOverlay)
-                assertEquals(fixture.summary.id, model.state.value.preview?.id)
+                model.previewStore.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
+                assertEquals(second, model.previewStore.documentOverlay)
                 assertTrue(
                     model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
                 )
 
-                model.closeDocumentOverlay(second)
-                assertNull(model.documentOverlay)
-                model.selectForVisit(secondVisit, fixture.site.id, overlay = true)
-                assertNull(model.documentOverlay)
-                assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
-                assertEquals(fixture.summary.id, model.state.value.preview?.id)
+                model.previewStore.closeDocumentOverlay(second)
+                assertNull(model.previewStore.documentOverlay)
+                model.previewStore.selectForVisit(secondVisit, fixture.site.id, overlay = true)
+                assertNull(model.previewStore.documentOverlay)
+                assertEquals(fixture.summary.id, model.previewStore.documentReturn?.artifactId)
                 assertTrue(
                     model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+                )
+                // Only the selected root document can open another overlay.
+                assertTrue(
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        firstVisit,
+                    ),
                 )
             }
         }
@@ -831,32 +830,44 @@ class ArtifactDocumentOverlayTest {
             val firstVisit = documentVisit(fixture.checklist.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        firstVisit,
+                    ),
                 )
-                model.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
+                model.previewStore.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.previewVisitProblem(fixture.checklist.id) == ArtifactProblem.Denied
+                model.observePreview(fixture.checklist.id).value?.problem == ArtifactProblem.Denied
             }
 
-            compose.runOnUiThread { model.closeDocumentOverlay() }
-            assertNull(model.documentOverlay)
-            assertNull(model.previewVisitProblem(fixture.checklist.id))
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
+            assertNull(model.previewStore.documentOverlay)
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
 
             denyChecklist.set(false)
             val reopenedVisit = documentVisit(fixture.checklist.id)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", reopenedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        reopenedVisit,
+                    ),
                 )
-                model.selectForVisit(reopenedVisit, fixture.checklist.id, overlay = true)
+                model.previewStore.selectForVisit(
+                    reopenedVisit,
+                    fixture.checklist.id,
+                    overlay = true,
+                )
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            assertNull(model.previewVisitProblem(fixture.checklist.id))
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
             assertTrue(
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
@@ -907,9 +918,13 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", scopedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        scopedVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     scopedVisit,
                     fixture.checklist.id,
                     sourceChatId = scopedVisit.threadId,
@@ -920,8 +935,8 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            compose.runOnUiThread { model.closeDocumentOverlay() }
-            assertNull(model.documentOverlay)
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
+            assertNull(model.previewStore.documentOverlay)
             assertTrue(
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
             )
@@ -935,7 +950,12 @@ class ArtifactDocumentOverlayTest {
             }
 
             // Open document-scoped overlay must also evict its cached preview on parent eviction.
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
@@ -948,9 +968,13 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", openScopedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        openScopedVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     openScopedVisit,
                     fixture.checklist.id,
                     sourceChatId = openScopedVisit.threadId,
@@ -964,7 +988,7 @@ class ArtifactDocumentOverlayTest {
             compose.runOnUiThread { unavailable.value = setOf(CHAT_PERSONAL) }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentOverlay == null &&
+                model.previewStore.documentOverlay == null &&
                     model.observePreview(fixture.summary.id).value?.problem ==
                         ArtifactProblem.Missing &&
                     model.observePreview(fixture.checklist.id).value == null
@@ -1023,9 +1047,13 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstScopedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        firstScopedVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     firstScopedVisit,
                     fixture.checklist.id,
                     sourceChatId = firstScopedVisit.threadId,
@@ -1036,7 +1064,7 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            compose.runOnUiThread { model.closeDocumentOverlay() }
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             assertTrue(
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
             )
@@ -1066,13 +1094,13 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(
+                    model.previewStore.openDocumentVisit(
                         fixture.summary.id,
                         "link:checklist",
                         secondScopedVisit,
                     ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     secondScopedVisit,
                     fixture.checklist.id,
                     sourceChatId = secondScopedVisit.threadId,
@@ -1091,7 +1119,7 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentOverlay == null &&
+                model.previewStore.documentOverlay == null &&
                     model.observePreview(fixture.summary.id).value?.problem ==
                         ArtifactProblem.Denied &&
                     model.observePreview(fixture.checklist.id).value == null
@@ -1135,24 +1163,28 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.checklist.id, "link:self", selfOverlayVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.checklist.id,
+                        "link:self",
+                        selfOverlayVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     selfOverlayVisit,
                     fixture.checklist.id,
                     sourceChatId = selfOverlayVisit.threadId,
                     overlay = true,
                 )
                 // Re-selecting with a different overlay scope must also preserve root ownership.
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     selfOverlayVisit,
                     fixture.checklist.id,
                     sourceChatId = CHAT_IN_PROJECT,
                     overlay = true,
                 )
-                model.closeDocumentOverlay()
+                model.previewStore.closeDocumentOverlay()
             }
-            assertNull(model.documentOverlay)
+            assertNull(model.previewStore.documentOverlay)
 
             compose.runOnUiThread { unavailable.value = setOf(CHAT_PERSONAL) }
             compose.waitUntil(5_000) {
@@ -1224,9 +1256,13 @@ class ArtifactDocumentOverlayTest {
                 )
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", scopedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        scopedVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     scopedVisit,
                     fixture.checklist.id,
                     sourceChatId = scopedVisit.threadId,
@@ -1254,7 +1290,7 @@ class ArtifactDocumentOverlayTest {
                         ?.revision
                 nextRevision != null &&
                     nextRevision != v1Revision &&
-                    model.documentOverlay == null &&
+                    model.previewStore.documentOverlay == null &&
                     model.observePreview(fixture.checklist.id).value == null
             }
             assertTrue(replacedFileId.get())
@@ -1301,9 +1337,13 @@ class ArtifactDocumentOverlayTest {
             val healthyVisit = documentVisit(fixture.checklist.id, threadId = CHAT_PERSONAL)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", healthyVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        healthyVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     healthyVisit,
                     fixture.checklist.id,
                     sourceChatId = CHAT_PERSONAL,
@@ -1314,7 +1354,7 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            compose.runOnUiThread { model.closeDocumentOverlay() }
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             assertTrue(
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
             )
@@ -1324,9 +1364,13 @@ class ArtifactDocumentOverlayTest {
             val blockedVisit = documentVisit(fixture.checklist.id, threadId = CHAT_IN_PROJECT)
             compose.runOnUiThread {
                 assertTrue(
-                    model.openDocumentVisit(fixture.summary.id, "link:checklist", blockedVisit),
+                    model.previewStore.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        blockedVisit,
+                    ),
                 )
-                model.selectForVisit(
+                model.previewStore.selectForVisit(
                     blockedVisit,
                     fixture.checklist.id,
                     sourceChatId = CHAT_IN_PROJECT,
@@ -1342,11 +1386,147 @@ class ArtifactDocumentOverlayTest {
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
+        }
+    }
+
+    @Test
+    fun selectingOverlayImageAsRootDoesNotReuseCancelledOverlayPinOrScope() {
+        val gateRootDetail = AtomicBoolean(false)
+        val releaseRootDetail = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.image.id}" && gateRootDetail.get()
+                    ) {
+                        check(releaseRootDetail.await(10, TimeUnit.SECONDS))
+                    }
+                    previous(request)
+                }
+                val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                val model = compose.runOnUiThread {
+                    ViewModelProvider(
+                        compose.activity,
+                        viewModelFactory {
+                            initializer {
+                                ArtifactCatalogModel(
+                                    api.service.artifacts,
+                                    unavailableThreads = unavailable,
+                                    sessionFailure = {},
+                                )
+                            }
+                        },
+                    )[ArtifactCatalogModel::class.java]
+                }
+                compose.runOnUiThread {
+                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+                }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown != null
+                }
+
+                val imageItem =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val overlayVisit =
+                    ArtifactPreviewVisit(
+                        threadId = CHAT_IN_PROJECT,
+                        entries =
+                            listOf(
+                                ArtifactPreviewEntry(
+                                    fixture.image.id,
+                                    fixture.image.title,
+                                    item = imageItem,
+                                ),
+                            ),
+                        start = 0,
+                    )
+                compose.runOnUiThread {
+                    assertTrue(
+                        model.previewStore.openDocumentVisit(
+                            fixture.summary.id,
+                            "img:avatar",
+                            overlayVisit,
+                        ),
+                    )
+                    model.previewStore.selectForVisit(
+                        overlayVisit,
+                        fixture.image.id,
+                        item = imageItem,
+                        sourceChatId = CHAT_IN_PROJECT,
+                        overlay = true,
+                    )
+                }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.observePreview(fixture.image.id).value?.content is
+                        ArtifactContent.OriginalImage
+                }
+                val overlayContent =
+                    checkNotNull(
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage,
+                    )
+
+                gateRootDetail.set(true)
+                compose.runOnUiThread { model.select(fixture.image.id) }
+                compose.waitForIdle()
+                shadowOf(Looper.getMainLooper()).idle()
+
+                assertNull(model.previewStore.documentOverlay)
+                assertFalse(
+                    model.observePreview(fixture.image.id).value?.content
+                        is ArtifactContent.OriginalImage,
+                )
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    overlayContent.source.pin()?.also { it.close() } == null
+                }
+
+                releaseRootDetail.countDown()
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val content =
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage
+                    content != null && content.source !== overlayContent.source
+                }
+                val rootContent =
+                    checkNotNull(
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage,
+                    )
+                assertNotSame(overlayContent.source, rootContent.source)
+
+                // Evicting the former overlay chat must not evict root's CHAT_PERSONAL preview.
+                compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model
+                        .observeCatalog(ArtifactQuery(chatThreadId = CHAT_IN_PROJECT))
+                        .value
+                        .failedRead == ArtifactCatalogFailure.ChatUnavailable
+                }
+                assertSame(rootContent, model.observePreview(fixture.image.id).value?.content)
+            }
+        } finally {
+            releaseRootDetail.countDown()
         }
     }
 }

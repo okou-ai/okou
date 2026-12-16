@@ -42,17 +42,16 @@ describe("isFeatureEnabled", () => {
     },
   );
   it.each([
-    FeatureSwitchKey.ChannelAppDownloads,
-    FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.Computers,
-    FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
+    FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.WebsiteMotionPreviews,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -296,9 +295,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.ChannelAppDownloads].rolloutStage).toBe(
-      "beta",
-    );
+    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
   });
 });
 

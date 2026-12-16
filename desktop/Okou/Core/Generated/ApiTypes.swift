@@ -37,6 +37,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
   public let commandNotifications: CommandNotifications
+  public let rendezvous: Bool?
   public let livenessMode: LivenessMode?
   public let presenceOnly: Bool?
 
@@ -44,12 +45,14 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
     connectionGeneration: Int,
     hostId: String,
     commandNotifications: CommandNotifications,
+    rendezvous: Bool? = nil,
     livenessMode: LivenessMode? = nil,
     presenceOnly: Bool? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.commandNotifications = commandNotifications
+    self.rendezvous = rendezvous
     self.livenessMode = livenessMode
     self.presenceOnly = presenceOnly
   }
@@ -253,6 +256,34 @@ public struct AuthenticatedUser: Codable, Equatable, Sendable {
 
 /// `GET /api/org` success body.
 public struct CurrentOrganization: Codable, Equatable, Sendable {
+  public struct ComputerUpgrade: Codable, Equatable, Sendable {
+    /// Known wire values are constants; unknown values decode with their raw string.
+    public struct Tier: RawRepresentable, Codable, Hashable, Sendable {
+      public let rawValue: String
+
+      public init(rawValue: String) {
+        self.rawValue = rawValue
+      }
+
+      public static let pro = Self(rawValue: "pro")
+      public static let team = Self(rawValue: "team")
+
+      /// Every value the contract declared when this file was generated.
+      public static let knownValues: [Tier] = [
+        .pro,
+        .team,
+      ]
+    }
+
+    public let tier: Tier
+    public let limit: Int
+
+    public init(tier: Tier, limit: Int) {
+      self.tier = tier
+      self.limit = limit
+    }
+  }
+
   /// Known wire values are constants; unknown values decode with their raw string.
   public struct Role: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
@@ -274,6 +305,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   public let id: String
   public let name: String
   public let tier: String?
+  public let computerLimit: Int?
+  public let computerUpgrade: ComputerUpgrade?
   public let requireReverification: Bool?
   public let role: Role?
   public let createdBy: String?
@@ -282,6 +315,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     id: String,
     name: String,
     tier: String? = nil,
+    computerLimit: Int? = nil,
+    computerUpgrade: ComputerUpgrade? = nil,
     requireReverification: Bool? = nil,
     role: Role? = nil,
     createdBy: String? = nil
@@ -289,6 +324,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     self.id = id
     self.name = name
     self.tier = tier
+    self.computerLimit = computerLimit
+    self.computerUpgrade = computerUpgrade
     self.requireReverification = requireReverification
     self.role = role
     self.createdBy = createdBy
@@ -525,6 +562,36 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
     }
 
+    public struct Software: Codable, Equatable, Sendable {
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Product: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let desktop = Self(rawValue: "desktop")
+        public static let node = Self(rawValue: "node")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Product] = [
+          .desktop,
+          .node,
+        ]
+      }
+
+      public let product: Product
+      public let version: String
+      public let supportsRemoteUpdate: Bool
+
+      public init(product: Product, version: String, supportsRemoteUpdate: Bool) {
+        self.product = product
+        self.version = version
+        self.supportsRemoteUpdate = supportsRemoteUpdate
+      }
+    }
+
     public struct ResourcePolicy: Codable, Equatable, Sendable {
       /// Known wire values are constants; unknown values decode with their raw string.
       public struct Action: RawRepresentable, Codable, Hashable, Sendable {
@@ -589,9 +656,11 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let managed: Bool?
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
+    public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
     public let services: [ServicesElement]?
+    public let software: Software?
     public let resourcePolicy: ResourcePolicy?
 
     public init(
@@ -605,9 +674,11 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed: Bool? = nil,
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
+      desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
       services: [ServicesElement]? = nil,
+      software: Software? = nil,
       resourcePolicy: ResourcePolicy? = nil
     ) {
       self.id = id
@@ -620,9 +691,11 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.managed = managed
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
+      self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
       self.services = services
+      self.software = software
       self.resourcePolicy = resourcePolicy
     }
 
@@ -637,9 +710,11 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case managed = "managed"
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
+      case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
       case services = "services"
+      case software = "software"
       case resourcePolicy = "resourcePolicy"
     }
 
@@ -662,9 +737,12 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
+      desktopUpdateRequired = try container.decodeIfPresent(
+        Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
+      software = try container.decodeIfPresent(Software.self, forKey: .software)
       resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
     }
 
@@ -680,9 +758,11 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
+      try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(services, forKey: .services)
+      try container.encodeIfPresent(software, forKey: .software)
       try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)
     }
   }

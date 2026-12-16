@@ -81,10 +81,7 @@ import {
   loadAgentPhoneUserLink$,
   type AgentPhoneUserLink,
 } from "../services/agentphone-shared.service";
-import {
-  isWhatsappSupportedHandle,
-  whatsappEnabled$,
-} from "../services/whatsapp-config";
+import { isWhatsappSupportedHandle } from "../services/whatsapp-config";
 import { safeJsonParse, settle, tapError } from "../utils";
 import { integrationsAgentPhoneGroupRoutes } from "./integrations-agentphone-groups";
 
@@ -538,18 +535,36 @@ const startLink$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notConfigured();
   }
 
-  if (await set(loadAgentPhoneUserLink$, auth, signal)) {
-    return connectConflict("org-linked");
-  }
-
-  const [existingPhoneLink] = await get(db$)
-    .select({ id: agentphoneUserLinks.id })
+  const existingLinks = await get(db$)
+    .select({
+      orgId: agentphoneUserLinks.orgId,
+      userId: agentphoneUserLinks.userId,
+      phoneHandle: agentphoneUserLinks.phoneHandle,
+    })
     .from(agentphoneUserLinks)
-    .where(eq(agentphoneUserLinks.phoneHandle, phoneHandle))
-    .limit(1);
+    .where(
+      or(
+        and(
+          eq(agentphoneUserLinks.orgId, auth.orgId),
+          eq(agentphoneUserLinks.userId, auth.userId),
+        ),
+        eq(agentphoneUserLinks.phoneHandle, phoneHandle),
+      ),
+    );
   signal.throwIfAborted();
 
-  if (existingPhoneLink) {
+  if (
+    existingLinks.some((row) => {
+      return row.orgId === auth.orgId && row.userId === auth.userId;
+    })
+  ) {
+    return connectConflict("org-linked");
+  }
+  if (
+    existingLinks.some((row) => {
+      return row.phoneHandle === phoneHandle;
+    })
+  ) {
     return connectConflict("phone-handle-linked");
   }
 
@@ -601,11 +616,10 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(agentphoneUserLinks.userId, auth.userId),
         eq(agentphoneUserLinks.orgId, auth.orgId),
       ),
-    )
-    .returning({ id: agentphoneUserLinks.id });
+    );
   signal.throwIfAborted();
 
-  if (deleted.length === 0) {
+  if ((deleted.rowCount ?? 0) === 0) {
     return notFound("No linked phone number");
   }
 
@@ -1443,13 +1457,13 @@ const handleUnsupportedWhatsappEvent$ = command(
     ) {
       return false;
     }
-    const stored = await set(
+    const shouldDispatch = await set(
       storeInboundAgentPhoneMessage$,
       { event: agentPhoneEventForStorage(event, null) },
       signal,
     );
     signal.throwIfAborted();
-    if (!stored.dispatch) {
+    if (!shouldDispatch) {
       return true;
     }
     const sent = await settle(
@@ -1489,30 +1503,6 @@ const loadAgentPhoneSenderLink$ = command(
       .limit(1);
     signal.throwIfAborted();
     return link ?? null;
-  },
-);
-
-const acceptsWhatsappSender$ = command(
-  async (
-    { set },
-    event: AgentPhoneMessageEvent,
-    userLink: AgentPhoneUserLink | null,
-    signal: AbortSignal,
-  ) => {
-    if (event.channel !== "whatsapp") {
-      return true;
-    }
-    if (userLink) {
-      return await set(
-        whatsappEnabled$,
-        userLink.orgId,
-        userLink.userId,
-        signal,
-      );
-    }
-    // The authenticated connect page owns the feature check for a new sender.
-    // Ordinary messages and slash commands must reach the connection guide.
-    return true;
   },
 );
 
@@ -1593,11 +1583,8 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // A group sender never borrows a participant's or route owner's link.
   const userLink = await set(loadAgentPhoneSenderLink$, event, signal);
-  if (!(await set(acceptsWhatsappSender$, event, userLink, signal))) {
-    return okText();
-  }
 
-  const stored = await set(
+  const shouldDispatch = await set(
     storeInboundAgentPhoneMessage$,
     {
       event: agentPhoneEventForStorage(event, userLink),
@@ -1606,7 +1593,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (!stored.dispatch) {
+  if (!shouldDispatch) {
     return okText();
   }
 

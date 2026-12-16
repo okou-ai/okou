@@ -5,7 +5,7 @@ import {
   type LinkLayout,
 } from "@okouai/api-contracts/contracts/link-layout";
 import { hostedDeployments, hostedSites } from "@okouai/db/runtime/hosted-site";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, inArray, or } from "drizzle-orm";
 
 import { badRequestMessage } from "../../lib/error";
 import { env } from "../../lib/env";
@@ -18,10 +18,21 @@ import {
 } from "../external/s3";
 import { safeUriComponentDecode, safeUrlParse } from "../utils";
 import { resolveOwnedPublicArtifactKey$ } from "./artifact-storage.service";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
-import { resolveArtifactFileReference$ } from "./private-artifact-storage.service";
-import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
-import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
+import {
+  artifactPreviewUrlKey,
+  resolveArtifactPreviewUrls$,
+  type ArtifactPreviewUrlTarget,
+} from "./artifact-preview-url.service";
+import {
+  privateArtifactRecords$,
+  resolveArtifactFileReference$,
+} from "./private-artifact-storage.service";
+import { resolveStoredUpload$ } from "./uploaded-artifact.service";
+import {
+  readableSiteIds$,
+  readHostedSitePolicies$,
+  type SitePolicy,
+} from "./hosted-site-access.service";
 import { createHostedSiteDownloadGrant$ } from "./hosted-site-download.service";
 
 const IMMUTABLE_DEPLOYMENT_HOST_PATTERN =
@@ -42,6 +53,7 @@ interface HostedSiteUrlTarget {
 }
 
 interface HostedSiteDeploymentTarget {
+  readonly policy: NonNullable<SitePolicy>;
   readonly manifest: HostedSiteManifest;
   readonly r2Prefix: string;
 }
@@ -103,97 +115,160 @@ function hostedSiteUrlTarget(value: string): HostedSiteUrlTarget | null {
   return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
-const loadHostedSiteDeployment$ = command(
+const hostedReferenceDeployments$ = command(
   async (
-    { get },
-    orgId: string,
-    target: HostedSiteUrlTarget,
+    { get, set },
+    targets: readonly HostedSiteUrlTarget[],
+    args: ProviderReferenceUrlsArgs,
     signal: AbortSignal,
-  ): Promise<HostedSiteDeploymentTarget | null> => {
-    const db = get(db$);
-    const deploymentId = IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(
-      target.publicSlug,
-    )?.[1];
-    if (deploymentId) {
-      const [deployment] = await db
-        .select({
-          manifest: hostedDeployments.manifest,
-          r2Prefix: hostedDeployments.r2Prefix,
-          siteId: hostedDeployments.siteId,
-        })
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(hostedDeployments.id, deploymentId),
-            eq(hostedDeployments.orgId, orgId),
-            eq(
-              hostedDeployments.linkLayoutSegment,
-              linkLayoutSegment(target.layout),
-            ),
-            eq(hostedDeployments.status, "ready"),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!deployment) {
-        return null;
+  ) => {
+    const deployments = new Map<
+      HostedSiteUrlTarget,
+      HostedSiteDeploymentTarget
+    >();
+    if (!targets.length) {
+      return deployments;
+    }
+    const ids = new Set<string>();
+    const aliases = new Set<string>();
+    for (const target of targets) {
+      const id = IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(target.publicSlug)?.[1];
+      if (id) {
+        ids.add(id);
+      } else {
+        aliases.add(target.publicSlug);
       }
-      const [site] = await db
-        .select({ id: hostedSites.id })
-        .from(hostedSites)
-        .where(
-          and(
-            eq(hostedSites.id, deployment.siteId),
-            eq(hostedSites.orgId, orgId),
-            eq(hostedSites.linkLayoutSegment, linkLayoutSegment(target.layout)),
-            isNull(hostedSites.deletedAt),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      return site ? deployment : null;
     }
+    const d = hostedDeployments;
+    const site = hostedSites;
+    const rows = await get(db$)
+      .select({
+        id: d.id,
+        siteId: d.siteId,
+        manifest: d.manifest,
+        r2Prefix: d.r2Prefix,
+        slug: site.publicSlug,
+        activeId: site.activeDeploymentId,
+        segment: site.linkLayoutSegment,
+      })
+      .from(d)
+      .innerJoin(
+        site,
+        and(
+          eq(site.id, d.siteId),
+          eq(site.orgId, args.orgId),
+          eq(site.linkLayoutSegment, d.linkLayoutSegment),
+          isNull(site.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(d.orgId, args.orgId),
+          eq(d.status, "ready"),
+          or(
+            inArray(d.id, [...ids]),
+            and(
+              inArray(site.publicSlug, [...aliases]),
+              eq(site.activeDeploymentId, d.id),
+            ),
+          ),
+        ),
+      );
+    signal.throwIfAborted();
+    const byHost = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      byHost.set("dpl-" + row.id, row);
+      if (row.id === row.activeId && aliases.has(row.slug)) {
+        byHost.set(row.slug, row);
+      }
+    }
+    const matches = targets.flatMap((target) => {
+      const row = byHost.get(target.publicSlug);
+      if (
+        !row ||
+        row.segment !== linkLayoutSegment(target.layout) ||
+        !row.manifest.files[target.path]
+      ) {
+        return [];
+      }
+      return [{ target, row }];
+    });
+    if (!matches.length) {
+      return deployments;
+    }
+    const policies = await set(
+      readHostedSitePolicies$,
+      [
+        ...new Set(
+          matches.map(({ row }) => {
+            return row.siteId;
+          }),
+        ),
+      ],
+      signal,
+    );
+    const allowed = await set(readableSiteIds$, policies, args.userId, signal);
+    const bySite = new Map(
+      policies.map((policy) => {
+        return [policy.site.id, policy];
+      }),
+    );
+    for (const { target, row } of matches) {
+      const policy = bySite.get(row.siteId);
+      if (
+        !policy ||
+        row.manifest.siteId !== row.siteId ||
+        !allowed.has(row.siteId)
+      ) {
+        return badRequestMessage(
+          "Hosted site reference is not available to the current user",
+        );
+      }
+      deployments.set(target, {
+        manifest: row.manifest,
+        r2Prefix: row.r2Prefix,
+        policy,
+      });
+    }
+    return deployments;
+  },
+);
 
-    const [site] = await db
-      .select({
-        id: hostedSites.id,
-        activeDeploymentId: hostedSites.activeDeploymentId,
-      })
-      .from(hostedSites)
-      .where(
-        and(
-          eq(hostedSites.publicSlug, target.publicSlug),
-          eq(hostedSites.orgId, orgId),
-          eq(hostedSites.linkLayoutSegment, linkLayoutSegment(target.layout)),
-          isNull(hostedSites.deletedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!site?.activeDeploymentId) {
-      return null;
+const resolveHostedSiteReferenceUrl$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly hostedBucket: string;
+      readonly userId: string;
+      readonly hostedTarget: HostedSiteUrlTarget;
+      readonly deployment: HostedSiteDeploymentTarget;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { deployment } = args;
+    const grant = await set(
+      createHostedSiteDownloadGrant$,
+      {
+        manifest: deployment.manifest,
+        prefix: deployment.r2Prefix,
+        viewerId: args.userId,
+        authorizedPolicy: deployment.policy,
+      },
+      signal,
+    );
+    if (grant) {
+      const controlledUrl = new URL(grant);
+      controlledUrl.searchParams.set("path", args.hostedTarget.path);
+      return controlledUrl.href;
     }
-    const [deployment] = await db
-      .select({
-        manifest: hostedDeployments.manifest,
-        r2Prefix: hostedDeployments.r2Prefix,
-      })
-      .from(hostedDeployments)
-      .where(
-        and(
-          eq(hostedDeployments.id, site.activeDeploymentId),
-          eq(hostedDeployments.siteId, site.id),
-          eq(hostedDeployments.orgId, orgId),
-          eq(
-            hostedDeployments.linkLayoutSegment,
-            linkLayoutSegment(target.layout),
-          ),
-          eq(hostedDeployments.status, "ready"),
-        ),
-      )
-      .limit(1);
+    const presigned = await get(
+      generateHostedSitesPresignedGetUrl(
+        args.hostedBucket,
+        `${deployment.r2Prefix}${args.hostedTarget.path}`,
+      ),
+    );
     signal.throwIfAborted();
-    return deployment ?? null;
+    return presigned;
   },
 );
 
@@ -203,62 +278,30 @@ export const resolveProviderReferenceUrls$ = command(
     args: ProviderReferenceUrlsArgs,
     signal: AbortSignal,
   ): Promise<readonly string[] | ReturnType<typeof badRequestMessage>> => {
-    const resolved: string[] = [];
-    for (const url of args.urls) {
+    const urls = [...new Set(args.urls)];
+    const resolved = new Map<string, string>();
+    const references = new Map<string, string>();
+    const hosted = new Map<string, HostedSiteUrlTarget>();
+    const hostedBucket = env("R2_HOSTED_SITES_BUCKET_NAME");
+    // Short references, object metadata and public signatures use storage only.
+    for (const url of urls) {
       const reference = await set(resolveArtifactFileReference$, url, signal);
-      signal.throwIfAborted();
       if (reference) {
-        const object = await set(
-          uploadedArtifactObject$,
-          {
-            id: reference.id,
-            userId: args.userId,
-            orgId: args.orgId,
-            resolvePrivateUrl: false,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (!object) {
-          return badRequestMessage(
-            "Artifact reference is not available to the current user and organization",
-          );
-        }
-        const fetchUrl = object.isPrivate
-          ? (
-              await set(
-                resolveArtifactPreviewUrl$,
-                {
-                  bucket: object.bucket,
-                  key: object.key,
-                  signingDate: nowDate(),
-                },
-                signal,
-              )
-            ).url
-          : await get(
-              generatePresignedGetUrl(
-                object.bucket,
-                object.key,
-                undefined,
-                true,
-              ),
-            );
-        resolved.push(fetchUrl);
-        signal.throwIfAborted();
+        references.set(url, reference.id);
         continue;
       }
-      const artifactKey = await set(
+      const key = await set(
         resolveOwnedPublicArtifactKey$,
         { userId: args.userId, url },
         signal,
       );
-      if (artifactKey) {
-        resolved.push(
+      if (key) {
+        resolved.set(
+          url,
           await get(
             generatePresignedGetUrl(
               env("R2_USER_ARTIFACTS_BUCKET_NAME"),
-              artifactKey,
+              key,
               undefined,
               true,
             ),
@@ -267,63 +310,95 @@ export const resolveProviderReferenceUrls$ = command(
         signal.throwIfAborted();
         continue;
       }
-
-      const hostedTarget = hostedSiteUrlTarget(url);
-      const hostedBucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-      if (!hostedTarget || !hostedBucket) {
-        resolved.push(url);
-        continue;
+      const target = hostedBucket && hostedSiteUrlTarget(url);
+      if (target) {
+        hosted.set(url, target);
+      } else {
+        resolved.set(url, url);
       }
-      const deployment = await set(
-        loadHostedSiteDeployment$,
-        args.orgId,
-        hostedTarget,
+    }
+    signal.throwIfAborted();
+    const ids = [...new Set(references.values())];
+    const records = await set(privateArtifactRecords$, ids, signal);
+    const privateFiles = new Map<string, ArtifactPreviewUrlTarget>();
+    const byId = new Map<string, string>();
+    for (const id of ids) {
+      const stored = await set(
+        resolveStoredUpload$,
+        {
+          id,
+          userId: args.userId,
+          orgId: args.orgId,
+          resolvePrivateUrl: false,
+        },
+        records.get(id.toLowerCase()) ?? null,
         signal,
       );
-      signal.throwIfAborted();
-      if (!deployment?.manifest.files[hostedTarget.path]) {
-        resolved.push(url);
-        continue;
-      }
-      if (
-        !(
-          await set(
-            checkHostedSiteAccess$,
-            { siteId: deployment.manifest.siteId, userId: args.userId },
-            signal,
-          )
-        ).allowed
-      ) {
+      if (!stored) {
         return badRequestMessage(
-          "Hosted site reference is not available to the current user",
+          "Artifact reference is not available to the current user and organization",
         );
       }
-      const grant = await set(
-        createHostedSiteDownloadGrant$,
-        {
-          manifest: deployment.manifest,
-          prefix: deployment.r2Prefix,
-          viewerId: args.userId,
-        },
+      const { object } = stored;
+      if (object.isPrivate) {
+        privateFiles.set(id, object);
+      } else {
+        byId.set(
+          id,
+          await get(
+            generatePresignedGetUrl(object.bucket, object.key, undefined, true),
+          ),
+        );
+        signal.throwIfAborted();
+      }
+    }
+    const signed = await set(
+      resolveArtifactPreviewUrls$,
+      { targets: [...privateFiles.values()], signingDate: nowDate() },
+      signal,
+    );
+    for (const [id, file] of privateFiles) {
+      const preview = signed.get(artifactPreviewUrlKey(file));
+      if (!preview) {
+        throw new Error("Private artifact preview URL was not resolved");
+      }
+      byId.set(id, preview.url);
+    }
+    for (const [url, id] of references) {
+      resolved.set(url, byId.get(id)!);
+    }
+    if (hostedBucket && hosted.size) {
+      const deployments = await set(
+        hostedReferenceDeployments$,
+        [...hosted.values()],
+        args,
         signal,
       );
-      if (grant) {
-        const controlledUrl = new URL(grant);
-        controlledUrl.searchParams.set("path", hostedTarget.path);
-        resolved.push(controlledUrl.href);
-        continue;
+      if ("status" in deployments) {
+        return deployments;
       }
-      resolved.push(
-        await get(
-          generateHostedSitesPresignedGetUrl(
-            hostedBucket,
-            `${deployment.r2Prefix}${hostedTarget.path}`,
-            true,
-          ),
-        ),
-      );
-      signal.throwIfAborted();
+      for (const [url, target] of hosted) {
+        const deployment = deployments.get(target);
+        resolved.set(
+          url,
+          deployment
+            ? await set(
+                resolveHostedSiteReferenceUrl$,
+                {
+                  hostedBucket,
+                  hostedTarget: target,
+                  deployment,
+                  userId: args.userId,
+                },
+                signal,
+              )
+            : url,
+        );
+      }
     }
-    return resolved;
+    signal.throwIfAborted();
+    return args.urls.map((url) => {
+      return resolved.get(url)!;
+    });
   },
 );

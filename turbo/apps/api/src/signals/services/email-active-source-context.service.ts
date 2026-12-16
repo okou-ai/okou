@@ -133,18 +133,19 @@ const readActiveEmailMailboxes$ = command(
         ),
       );
     signal.throwIfAborted();
+    const mailboxes = rows.flatMap((row) => {
+      const binding = bindings.get(row.connectionId);
+      return binding ? [{ ...binding, ...row }] : [];
+    });
+    if (mailboxes.length === 0) {
+      return null;
+    }
     const memberRules = await db
       .select(memberConnectorPermissionColumns())
       .from(connectorPermissionGrants)
       .where(activeMemberConnectorPermissionCondition(args, nowDate()));
     signal.throwIfAborted();
-    return {
-      memberRules,
-      mailboxes: rows.flatMap((row) => {
-        const binding = bindings.get(row.connectionId);
-        return binding ? [{ ...binding, ...row }] : [];
-      }),
-    };
+    return { memberRules, mailboxes };
   },
 );
 

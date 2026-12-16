@@ -16,11 +16,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-export function McpMark({ size = 15 }: { readonly size?: number }) {
+export function McpMark() {
   return (
     <svg
-      width={size}
-      height={size}
+      width={15}
+      height={15}
       viewBox="0 0 195 195"
       fill="none"
       aria-hidden="true"

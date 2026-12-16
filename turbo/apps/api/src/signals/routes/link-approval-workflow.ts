@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { linkApprovalWorkflowContract } from "@okouai/api-contracts/contracts/link-approval-workflow";
 import { env } from "../../lib/env";
-import { verifyLinkApprovalSignature } from "../../lib/link-approval-verification";
+import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { request$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { safeJsonParse } from "../utils";
@@ -15,12 +15,12 @@ const poll$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (
     raw.length > 1024 ||
     !secret ||
-    !verifyLinkApprovalSignature(
+    !verifyTimestampedHmacHex({
       secret,
-      request.raw.headers.get("x-link-approval-timestamp"),
-      request.raw.headers.get("x-link-approval-signature"),
-      raw,
-    )
+      timestamp: request.raw.headers.get("x-link-approval-timestamp"),
+      signature: request.raw.headers.get("x-link-approval-signature"),
+      body: raw,
+    })
   ) {
     return Response.json(
       { error: "Invalid approval Worker request" },

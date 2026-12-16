@@ -463,10 +463,10 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
     }
 
     private fun awaitAutomationAndRelatedResources() {
-        val model = ready.chatArtifacts
+        val catalog = chatCatalog
         compose.waitUntil(10_000) {
             compose.runOnIdle {
-                val state = model.state.value
+                val state = catalog.value
                 state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
                     !state.workflows.checking &&
                     state.relatedChats.confirmed?.communicating != null &&

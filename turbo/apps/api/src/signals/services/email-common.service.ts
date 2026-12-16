@@ -5,10 +5,6 @@ import { escapeUTF8 as escapeHtml } from "entities";
 
 import { emailUserLinks } from "@okouai/db/schema/email-integration";
 import {
-  notifyMailSubjectSchema,
-  notifyMailTextSchema,
-} from "@okouai/api-contracts/contracts/notifications";
-import {
   renderAgentMorningBriefEmail,
   renderAgentNotificationEmail,
 } from "../../lib/agent-notification-email-renderer";
@@ -19,16 +15,6 @@ import { command } from "ccstate";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { Webhook } from "svix";
-import {
-  array,
-  discriminatedUnion,
-  literal,
-  number,
-  object,
-  string,
-  url as zUrl,
-  type output,
-} from "zod";
 
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
@@ -49,79 +35,74 @@ const USER_CACHE_TTL_MS = 900_000;
 export const CREDIT_LOW_BALANCE_EMAIL_SUBJECT =
   "Your credit balance is running low";
 
-const emailAttachmentSchema = object({
-  filename: string(),
-  contentType: string(),
-  path: zUrl(),
-}).strict();
+export interface EmailAttachment {
+  readonly filename: string;
+  readonly contentType: string;
+  readonly path: string;
+}
 
-export const emailTemplateSchema = discriminatedUnion("template", [
-  object({
-    template: literal("artifact-invitation"),
-    props: object({
-      inviterName: string(),
-      email: string(),
-      artifactUrl: zUrl(),
-      canEdit: literal(true).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("hosted-site-invitation"),
-    props: object({
-      inviterName: string(),
-      email: string(),
-      siteUrl: zUrl(),
-      canEdit: literal(true).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("email-channel"),
-    props: object({
-      text: string(),
-      userLinkId: string().optional(),
-      attachments: array(emailAttachmentSchema).max(1).optional(),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("agent-morning-brief"),
-    props: object({
-      subject: notifyMailSubjectSchema,
-      text: notifyMailTextSchema,
-      runUrl: zUrl().max(1024),
-      manageUrl: zUrl().max(1024),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("agent-notification"),
-    props: object({
-      subject: notifyMailSubjectSchema,
-      text: notifyMailTextSchema,
-      runUrl: zUrl().max(1024),
-    }).strict(),
-  }).strict(),
-  object({
-    template: literal("data-export-ready"),
-    props: object({
-      downloadUrl: string(),
-      expiresAt: string(),
-      artifactCount: number(),
-      unsubscribeUrl: string().optional(),
-    }),
-  }),
-  object({
-    template: literal("credit-low-balance"),
-    props: object({
-      orgName: string(),
-      remainingCredits: number(),
-      thresholdCredits: number(),
-      billingUrl: string(),
-      unsubscribeUrl: string().optional(),
-    }),
-  }),
-]);
-
-export type EmailTemplate = output<typeof emailTemplateSchema>;
-export type EmailAttachment = output<typeof emailAttachmentSchema>;
+export type EmailTemplate =
+  | {
+      readonly template: "artifact-invitation";
+      readonly props: {
+        readonly inviterName: string;
+        readonly email: string;
+        readonly artifactUrl: string;
+        readonly canEdit?: true;
+      };
+    }
+  | {
+      readonly template: "hosted-site-invitation";
+      readonly props: {
+        readonly inviterName: string;
+        readonly email: string;
+        readonly siteUrl: string;
+        readonly canEdit?: true;
+      };
+    }
+  | {
+      readonly template: "email-channel";
+      readonly props: {
+        readonly text: string;
+        readonly userLinkId?: string;
+        readonly attachments?: readonly EmailAttachment[];
+      };
+    }
+  | {
+      readonly template: "agent-morning-brief";
+      readonly props: {
+        readonly subject: string;
+        readonly text: string;
+        readonly runUrl: string;
+        readonly manageUrl: string;
+      };
+    }
+  | {
+      readonly template: "agent-notification";
+      readonly props: {
+        readonly subject: string;
+        readonly text: string;
+        readonly runUrl: string;
+      };
+    }
+  | {
+      readonly template: "data-export-ready";
+      readonly props: {
+        readonly downloadUrl: string;
+        readonly expiresAt: string;
+        readonly unsubscribeUrl?: string;
+      };
+    }
+  | {
+      readonly template: "credit-low-balance";
+      readonly props: {
+        readonly orgName: string;
+        readonly remainingCredits: number;
+        readonly thresholdCredits: number;
+        readonly billingUrl: string;
+        readonly unsubscribeUrl?: string;
+      };
+    };
 
 export interface OutboundEmail {
   readonly id?: string;
@@ -132,11 +113,6 @@ export interface OutboundEmail {
   readonly headers?: Readonly<Record<string, string>>;
   readonly template: EmailTemplate;
 }
-
-export type SendEmailOutcome =
-  | { readonly kind: "sent"; readonly resendId: string }
-  | { readonly kind: "skipped"; readonly reason: "revoked" | "suppressed" }
-  | { readonly kind: "failed"; readonly error: string };
 
 interface ProviderEnvelope {
   readonly from: string;
@@ -434,28 +410,22 @@ function buildResendPayload(request: ProviderRequest) {
   };
 }
 
-function failedEmailOutcome(
+function logFailedEmail(
   template: EmailTemplate["template"],
   error: unknown,
-): SendEmailOutcome {
-  const errorMessage = error instanceof Error ? error.message : String(error);
+): void {
   log.error("Failed to send email via Resend", {
     template,
     error,
-    errorMessage,
+    errorMessage: error instanceof Error ? error.message : String(error),
   });
-  return { kind: "failed", error: errorMessage };
 }
 
 const attemptSendEmail$ = command(
-  async (
-    { get, set },
-    email: OutboundEmail,
-    signal: AbortSignal,
-  ): Promise<SendEmailOutcome> => {
+  async ({ get, set }, email: OutboundEmail, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (await set(emailConnectionRevoked$, email, signal)) {
-      return { kind: "skipped", reason: "revoked" };
+      return;
     }
     const toAddresses = typeof email.to === "string" ? [email.to] : email.to;
     if (toAddresses.length > 0) {
@@ -466,18 +436,17 @@ const attemptSendEmail$ = command(
         .limit(1);
       signal.throwIfAborted();
       if (suppressed) {
-        return { kind: "skipped", reason: "suppressed" };
+        return;
       }
     }
 
     const apiKey = optionalEnv("RESEND_API_KEY");
     if (!apiKey) {
-      const message = "RESEND_API_KEY is not configured";
       log.error("Failed to send email via Resend", {
         template: email.template.template,
-        errorMessage: message,
+        errorMessage: "RESEND_API_KEY is not configured",
       });
-      return { kind: "failed", error: message };
+      return;
     }
 
     const sent = await new Resend(apiKey).emails.send(
@@ -487,15 +456,12 @@ const attemptSendEmail$ = command(
     const data = sent?.data;
     const error = sent?.error;
     if (error || !data) {
-      const errorMessage = error?.message ?? "unknown";
       log.error("Resend rejected email send", {
         template: email.template.template,
         errorName: error?.name ?? "unknown",
-        errorMessage,
+        errorMessage: error?.message ?? "unknown",
       });
-      return { kind: "failed", error: errorMessage };
     }
-    return { kind: "sent", resendId: data.id };
   },
 );
 
@@ -504,15 +470,11 @@ const attemptSendEmail$ = command(
  * retrying, and log any delivery failure for later inspection.
  */
 export const sendEmail$ = command(
-  async (
-    { set },
-    email: OutboundEmail,
-    signal: AbortSignal,
-  ): Promise<SendEmailOutcome> => {
+  async ({ set }, email: OutboundEmail, signal: AbortSignal): Promise<void> => {
     const settled = await settle(set(attemptSendEmail$, email, signal), signal);
-    return settled.ok
-      ? settled.value
-      : failedEmailOutcome(email.template.template, settled.error);
+    if (!settled.ok) {
+      logFailedEmail(email.template.template, settled.error);
+    }
   },
 );
 

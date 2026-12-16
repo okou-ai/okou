@@ -21,6 +21,7 @@ import {
   writePiPreparationTiming,
 } from "./pi-startup-timing";
 
+import { piSubagentRunDirectory } from "./pi-subagents";
 import { piContextService } from "./remote/agent-context";
 import { publishSandbox } from "./remote/sandbox-node";
 import { PI_EFFECTIVE_THINKING_ENV } from "./pi-session-env";
@@ -53,6 +54,7 @@ export interface PiSandboxAgentConfig {
   /** guest-agent owns the sandbox operation log and opts this child in. */
   readonly reportPreparationTiming: boolean;
   readonly liveContext?: boolean;
+  readonly piDelegation?: boolean;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -188,7 +190,8 @@ export async function piSandboxAgentConfigFromEnv(
       runId,
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
-      ...(env.OKOU_LIVE_AGENT_CONTEXT === "1" ? { liveContext: true } : {}),
+      ...(env.OKOU_SANDBOX_NODE === "1" ? { liveContext: true } : {}),
+      ...(env.OKOU_PI_DELEGATION === "1" ? { piDelegation: true } : {}),
       reportPreparationTiming: env[PI_PREPARATION_TIMING_ENV] === "1",
       model: await materializeSandboxModel(parsedModel, env),
     };
@@ -239,12 +242,11 @@ async function materializeSandboxModel(
  */
 export async function runPiSandboxAgentLoop(args: {
   readonly config: PiSandboxAgentConfig;
-  readonly cwd?: string;
   readonly agentDir?: string;
   readonly sessionDir?: string;
 }): Promise<void> {
   const sessionDir = args.sessionDir ?? CANONICAL_PI_SESSION_DIR;
-  const cwd = args.cwd ?? process.cwd();
+  const cwd = process.cwd();
   const sessionFile = await resolvePiSessionFile({
     sessionDir,
     sessionId: args.config.sessionId,
@@ -254,13 +256,23 @@ export async function runPiSandboxAgentLoop(args: {
     sessionRole: "parent",
     ...(args.config.liveContext
       ? {
-          onContextReady(read) {
+          onContextReady(read, steer) {
             const controller = new AbortController();
+            let subagentsDirectory: string | undefined;
+            try {
+              subagentsDirectory = piSubagentRunDirectory(args.config.runId);
+            } catch {
+              // Keep optional live subagent progress from affecting context reporting.
+            }
             // Keep optional transport failures off the RPC stdout channel.
             void publishSandbox(
               {
                 ports: [],
-                context: piContextService(read),
+                context: piContextService(
+                  read,
+                  subagentsDirectory,
+                  args.config.piDelegation ? steer : undefined,
+                ),
                 log: console.error,
                 ready: () => {
                   return undefined;

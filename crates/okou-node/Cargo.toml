@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.20.0"
+version = "1.24.2"
 edition.workspace = true
 
 [[bin]]
@@ -8,7 +8,7 @@ name = "okou-node"
 path = "src/main.rs"
 
 [dependencies]
-nix = { workspace = true, features = ["term","fs"] }
+nix = { workspace = true, features = ["term", "fs", "user"] }
 vt100.workspace = true
 sysinfo = { workspace = true }
 ably-subscriber = { workspace = true }
@@ -43,6 +43,7 @@ yamux = { workspace = true }
 
 [dev-dependencies]
 httpmock = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

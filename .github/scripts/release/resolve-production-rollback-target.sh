@@ -375,6 +375,17 @@ if [[ ! "$wechat_workflows_only_commit" =~ ^[0-9a-f]{40}$ ]]; then
   fail "Cannot resolve the merged WeChat Workflows-only receiver on main."
 fi
 
+# Luna jobs retain their mainline model; older APIs always charge GPT-4.1.
+# Resolve the preparation marker on main so squash merges preserve the floor.
+openai_image_accounting_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- .github/rollback-floors/openai-image-mainline-accounting-api | sed -n '1p')
+if [[ ! "$openai_image_accounting_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged OpenAI image accounting preparation on main."
+fi
+if ! git merge-base --is-ancestor "$openai_image_accounting_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates model-aware OpenAI image accounting: ${openai_image_accounting_commit}."
+fi
+
 # New-only Workflow edits leave legacy Storage packages stale. Resolve the
 # merged cutover itself, including squash merges, before any provider access.
 workflow_attachments_direct_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \

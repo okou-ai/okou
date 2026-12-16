@@ -1,4 +1,4 @@
-import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   Tooltip,
   TooltipContent,
@@ -64,7 +64,6 @@ export function ResourceControls() {
       <RemoteGuideButton />
       <div className="min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
-          id="connector-directory-search"
           label={t(($) => {
             return $.remoteDevices.find;
           })}
@@ -78,7 +77,7 @@ export function ResourceControls() {
 
 export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
-  const sidebar = useLastResolved(computerSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">

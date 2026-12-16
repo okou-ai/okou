@@ -164,7 +164,7 @@
     <string name="chat_remote_approval_failed">Okou से कनेक्ट नहीं हो सका।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
     <string name="conversation_action_access_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
-    <string name="conversation_action_access_followup_unconfirmed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश की पुष्टि नहीं हो सकी।</string>
+    <string name="conversation_action_access_followup_failed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश नहीं भेजा जा सका।</string>
     <string name="conversation_action_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
     <string name="chat_followup_rejected">फ़ॉलो-अप संदेश अस्वीकार कर दिया गया</string>
     <string name="chat_followup_revoked">फ़ॉलो-अप संदेश वापस ले लिया गया</string>
@@ -182,7 +182,6 @@
     <string name="banking_connect">बैंक कनेक्ट करें</string>
     <string name="banking_review">खाते चुनें</string>
     <string name="banking_manage">प्रबंधित करें</string>
-    <string name="banking_followup_unconfirmed">अगले संदेश की पुष्टि नहीं हुई। जारी रखने से पहले स्थिति जाँचें।</string>
     <string name="banking_write_failed">ऐक्सेस अपडेट नहीं हुआ। आपका चयन सुरक्षित है।</string>
     <string name="banking_read_failed">बैंकिंग ऐक्सेस लोड नहीं हुआ।</string>
     <string name="banking_pending">बैंक कनेक्शन की प्रतीक्षा है…</string>
@@ -211,7 +210,6 @@
     <string name="browser_input_write_failed">अनुरोध अपडेट नहीं हो सका। फिर कोशिश करें।</string>
     <string name="browser_input_applying">जानकारी लागू हो रही है…</string>
     <string name="browser_input_cancelling">अनुरोध रद्द हो रहा है…</string>
-    <string name="browser_input_followup_unconfirmed">आगे के संदेश की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले स्थिति देखें।</string>
     <string name="browser_input_succeeded">जानकारी लागू हो गई</string>
     <string name="browser_input_stale">वेबसाइट बदल गई है। जानकारी भरने का नया अनुरोध माँगें।</string>
     <string name="browser_input_uncertain">जानकारी शायद लागू हो गई है। Okou से वेबसाइट की जाँच करने को कहें।</string>
@@ -251,7 +249,6 @@
     <string name="elicitation_submitting">सबमिट हो रहा है…</string>
     <string name="elicitation_select">कोई विकल्प चुनें</string>
     <string name="elicitation_write_failed">आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
-    <string name="elicitation_unconfirmed">आपके उत्तर की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले स्थिति जाँचें।</string>
     <string name="elicitation_required">यह फ़ील्ड आवश्यक है।</string>
     <string name="elicitation_invalid_value">मान्य मान दर्ज करें।</string>
     <string name="elicitation_invalid_date">मान्य तारीख दर्ज करें।</string>

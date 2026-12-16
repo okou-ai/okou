@@ -1,5 +1,6 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createBddApi } from "./helpers/api-bdd";
+import { stripeGet, stripePost } from "./helpers/stripe-requests";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -1774,11 +1775,26 @@ describe("POST /api/billing/concurrency-checkout", () => {
       const fixedNow = Date.parse("2026-06-01T00:00:00.000Z");
       mockNow(fixedNow);
       const prorationTimestamp = Math.floor(fixedNow / 1000);
-      const plan = await seedPlanWorkspace({ tier: "team" });
-      await updateFeatureSwitchesForUser(context, plan, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
-      const stripe = context.mocks.stripe;
+      configureBillingEnv();
+      const actor = newActor();
+      mockClerkOrg(actor);
+      const periodEnd = Math.floor(
+        Date.parse("2099-05-20T00:00:00.000Z") / 1000,
+      );
+      const grant = await createRunsApi(context).grantProEntitlement(
+        createBddApi(context).user(actor),
+        {
+          tier: "team",
+          periodEndUnix: periodEnd,
+          stripeTransport: "http",
+        },
+      );
+      const plan = {
+        ...grant,
+        periodEnd,
+        periodStart: periodEnd - 30 * DAY_SECONDS,
+      };
+      signIn(actor);
       const subscription = {
         id: plan.subscriptionId,
         customer: plan.customerId,
@@ -1791,12 +1807,14 @@ describe("POST /api/billing/concurrency-checkout", () => {
           data: [planItem(TEAM_PRICE, plan.periodStart, plan.periodEnd)],
         },
       };
-      stripe.subscriptions.retrieve.mockResolvedValue(subscription);
-      stripe.subscriptions.update.mockResolvedValue({
-        ...subscription,
-        latest_invoice: null,
+      stripeGet(`subscriptions/${plan.subscriptionId}`, subscription);
+      const updates = stripePost(`subscriptions/${plan.subscriptionId}`, () => {
+        return {
+          ...subscription,
+          latest_invoice: null,
+        };
       });
-      stripe.customers.retrieve.mockResolvedValue({
+      stripeGet(`customers/${plan.customerId}`, {
         id: plan.customerId,
         invoice_settings: { default_payment_method: "pm_saved_card" },
       });
@@ -1806,7 +1824,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
         duration_in_months: null,
         valid: true,
       };
-      stripe.promotionCodes.list.mockResolvedValue({
+      stripeGet("promotion_codes", {
         data: [
           {
             id: "promo_slots",
@@ -1818,30 +1836,23 @@ describe("POST /api/billing/concurrency-checkout", () => {
       });
       let due = 0;
       let subtotal = 30_000;
-      stripe.invoices.createPreview.mockImplementation((params: unknown) => {
-        if (
-          typeof params === "object" &&
-          params &&
-          "preview_mode" in params &&
-          params.preview_mode === "next"
-        ) {
-          return Promise.resolve(
-            previewInvoice({
-              lines: [
-                prorationLine({
-                  amount: due,
-                  prorationTimestamp,
-                  periodEnd: plan.periodEnd,
-                }),
-              ],
-            }),
-          );
+      stripePost("invoices/create_preview", (form) => {
+        if (form.get("preview_mode") === "next") {
+          return previewInvoice({
+            lines: [
+              prorationLine({
+                amount: due,
+                prorationTimestamp,
+                periodEnd: plan.periodEnd,
+              }),
+            ],
+          });
         }
         const period = {
           periodStart: plan.periodEnd,
           periodEnd: plan.periodEnd + 30 * DAY_SECONDS,
         };
-        return Promise.resolve({
+        return {
           ...previewInvoice({
             lines: [
               {
@@ -1865,9 +1876,8 @@ describe("POST /api/billing/concurrency-checkout", () => {
             },
             { amount: 10_000, discount: "di_other" },
           ],
-        });
+        };
       });
-      clearStripeMocks();
       const body = {
         quantity: 3,
         supportsInAppPreview: true,
@@ -1919,23 +1929,23 @@ describe("POST /api/billing/concurrency-checkout", () => {
       });
       if (mode === "expired" || mode === "repriced") {
         await accept(confirm, [409]);
-        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        expect(updates).toHaveLength(0);
         return;
       }
       await accept(confirm, [200]);
-      expect(stripe.subscriptions.update).toHaveBeenCalledWith(
-        plan.subscriptionId,
-        expect.objectContaining({
-          items: [
-            {
-              price: CONCURRENCY_PRICE,
-              quantity: 3,
-              discounts: [{ promotion_code: "promo_slots" }],
-            },
-          ],
-          proration_date: prorationTimestamp,
-        }),
-      );
+      expect(updates).toHaveLength(2);
+      expect(Object.fromEntries(updates[0] ?? [])).toStrictEqual({
+        default_payment_method: "pm_saved_card",
+      });
+      const fields = Array.from(updates[1] ?? []).filter(([key]) => {
+        return key.startsWith("items[") || key === "proration_date";
+      });
+      expect(Object.fromEntries(fields)).toStrictEqual({
+        "items[0][price]": CONCURRENCY_PRICE,
+        "items[0][quantity]": "3",
+        "items[0][discounts][0][promotion_code]": "promo_slots",
+        proration_date: String(prorationTimestamp),
+      });
     },
   );
   it("billing-concurrency-checkout-003 previews a first concurrency purchase on the Plan subscription", async () => {

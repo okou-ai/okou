@@ -1,6 +1,6 @@
 [package]
 name = "sandbox-firecracker"
-version = "0.56.18"
+version = "0.56.23"
 edition.workspace = true
 
 [features]
@@ -47,7 +47,7 @@ tracing-test-support.workspace = true
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 
 [target.'cfg(unix)'.dev-dependencies]
-nix = { workspace = true, features = ["resource"] }
+nix = { workspace = true, features = ["resource", "socket"] }
 
 [lints]
 workspace = true

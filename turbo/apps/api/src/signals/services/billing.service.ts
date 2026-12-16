@@ -73,8 +73,7 @@ export const createBillingPortalSession$ = command(
 );
 
 type UpdateAutoRechargeResult =
-  | { readonly ok: true; readonly data: AutoRechargeConfig }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 interface UpdateAutoRechargeArgs {
   readonly orgId: string;
@@ -134,13 +133,6 @@ export const updateAutoRechargeConfig$ = command(
       .where(eq(orgMetadata.orgId, orgId));
     signal.throwIfAborted();
 
-    return {
-      ok: true,
-      data: {
-        enabled,
-        threshold: enabled ? (threshold ?? null) : null,
-        amount: enabled ? (amount ?? null) : null,
-      },
-    };
+    return { ok: true };
   },
 );

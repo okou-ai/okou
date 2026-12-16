@@ -419,41 +419,41 @@ export const readChatThreadRunEstimates$ = command(
     // Read the primary like settled usage: the estimate is written moments
     // after launch and a replica may not have it yet.
     const db = set(writeDb$);
-    const [thread] = await db
-      .select({ id: chatThreads.id })
+    const rows = await db
+      .select({
+        run: {
+          runId: runEstimates.runId,
+          kind: runEstimates.kind,
+          pages: runEstimates.pages,
+          images: runEstimates.images,
+          estimatedSeconds: runEstimates.estimatedSeconds,
+          estimatedCredits: runEstimates.estimatedCredits,
+        },
+      })
       .from(chatThreads)
+      .leftJoin(
+        runEstimates,
+        and(
+          eq(runEstimates.chatThreadId, chatThreads.id),
+          inArray(runEstimates.runId, [...new Set(args.runIds)]),
+        ),
+      )
       .where(
         and(
           eq(chatThreads.id, args.threadId),
           eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.userId, args.userId),
         ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      return null;
-    }
-    const runs = await db
-      .select({
-        runId: runEstimates.runId,
-        kind: runEstimates.kind,
-        pages: runEstimates.pages,
-        images: runEstimates.images,
-        estimatedSeconds: runEstimates.estimatedSeconds,
-        estimatedCredits: runEstimates.estimatedCredits,
-      })
-      .from(runEstimates)
-      .where(
-        and(
-          eq(runEstimates.chatThreadId, args.threadId),
-          inArray(runEstimates.runId, [...new Set(args.runIds)]),
-        ),
       );
     signal.throwIfAborted();
+    if (rows.length === 0) {
+      return null;
+    }
     return {
-      runs: runs.map((run) => {
-        return { ...run, kind: estimateKindSchema.parse(run.kind) };
+      runs: rows.flatMap(({ run }) => {
+        return run
+          ? [{ ...run, kind: estimateKindSchema.parse(run.kind) }]
+          : [];
       }),
     };
   },

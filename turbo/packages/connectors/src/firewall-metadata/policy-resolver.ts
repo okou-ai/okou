@@ -26,8 +26,6 @@ export interface FirewallMetadataPolicyResolver {
   permission(name: string): FirewallPolicyValue;
   unknown(): FirewallPolicyValue;
   list(permissionNames: readonly string[]): FirewallMetadataPolicyListState;
-  isPermissionOverridden(name: string): boolean;
-  isUnknownOverridden(): boolean;
 }
 
 function buildMetadataOverrideLookup(
@@ -100,15 +98,6 @@ export function createFirewallMetadataPolicyResolver(
         }
       }
       return first ?? "mixed";
-    },
-    isPermissionOverridden: (name) => {
-      return permission(name) !== metadataPermission(name);
-    },
-    isUnknownOverridden: () => {
-      return (
-        (overlay?.unknownPolicy ?? metadata.defaultPolicy.unknownPolicy) !==
-        metadata.defaultPolicy.unknownPolicy
-      );
     },
   };
 }

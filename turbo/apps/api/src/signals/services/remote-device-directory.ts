@@ -9,6 +9,7 @@ import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
 import {
   REMOTE_SHARE_CAPABILITY,
+  REMOTE_UPDATE_CAPABILITY,
   type RemoteDevice,
   type RemoteServicePolicy,
   type RemoteDeviceConnectionKind,
@@ -78,11 +79,10 @@ export function remoteDeviceView(
     typeof computerUseHosts.$inferSelect,
     keyof ReturnType<typeof connectionFields>
   >,
-  now: Date = nowDate(),
 ): RemoteDevice {
   const expired =
     row.accessExpiresAt !== null &&
-    row.accessExpiresAt.getTime() <= now.getTime();
+    row.accessExpiresAt.getTime() <= nowDate().getTime();
   return {
     id: row.id,
     displayName: row.displayName,
@@ -108,6 +108,7 @@ const sharedDevices$ = command(
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
         capabilities: computerUseHosts.supportedCapabilities,
+        appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -144,6 +145,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
@@ -183,12 +185,21 @@ function terminalFeatures(
     : {};
 }
 
-function browserFeatures(capabilities: readonly string[] | undefined) {
+function browserFeatures(
+  capabilities: readonly string[] | undefined,
+): Pick<
+  RemoteDeviceDirectoryItem,
+  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
+> {
   if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
   }
+  const outdatedScreen =
+    capabilities.includes("node.screen.v1") &&
+    !capabilities.includes(NODE_SCREEN_CAPABILITY);
   return {
     ownerAccess: true,
+    ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
   };
 }
@@ -226,12 +237,30 @@ function directoryAccess(
   };
 }
 
+function softwareFields(
+  version: string | undefined,
+  node: boolean | string | null | undefined,
+  supportsRemoteUpdate: boolean,
+): Pick<RemoteDeviceDirectoryItem, "software"> {
+  if (!version || typeof node !== "boolean") {
+    return {};
+  }
+  return {
+    software: {
+      product: node ? "node" : "desktop",
+      version,
+      supportsRemoteUpdate,
+    },
+  };
+}
+
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
     "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
   > & {
     sessionId?: string | null;
+    appVersion?: string;
     capabilities?: readonly string[];
   },
   lastSeenAt: Date,
@@ -267,6 +296,13 @@ function directoryDevice(
   return {
     ...remoteDeviceView(row),
     ...(!runActive ? features : {}),
+    ...(!runActive
+      ? softwareFields(
+          row.appVersion,
+          node,
+          row.capabilities?.includes(REMOTE_UPDATE_CAPABILITY) === true,
+        )
+      : {}),
     ...(managed ? { managed: true as const } : {}),
     ...(includeSharing && (managed || share)
       ? { sharing: audience(share ?? null) }
@@ -286,36 +322,6 @@ function directoryDevice(
   };
 }
 
-const inspectHost$ = command(
-  async (
-    { set },
-    host: Pick<
-      typeof computerUseHosts.$inferSelect,
-      keyof typeof hostAvailabilityFields
-    >,
-    signal: AbortSignal,
-  ): Promise<Pick<RemoteDeviceDirectoryItem, "status" | "ablyLatencyMs">> => {
-    const result = await settle(
-      set(computerUseHostAvailability$, host, nowDate(), signal),
-      signal,
-    );
-    if (!result.ok) {
-      // An unavailable presence provider must not make a host look offline.
-      if (
-        result.error instanceof HTTPException &&
-        result.error.status === 503
-      ) {
-        return {};
-      }
-      throw result.error;
-    }
-    return {
-      status: result.value.online ? "online" : "offline",
-      ablyLatencyMs: result.value.ablyLatencyMs,
-    };
-  },
-);
-
 function directoryFields(table: Connection, includeStatus: boolean) {
   return {
     ...connectionFields(table),
@@ -323,6 +329,7 @@ function directoryFields(table: Connection, includeStatus: boolean) {
     ...(table === computerUseHosts
       ? {
           sessionId: table.sessionId,
+          appVersion: table.appVersion,
           capabilities: table.supportedCapabilities,
           ...(includeStatus ? { host: hostAvailabilityFields } : {}),
         }
@@ -397,9 +404,26 @@ export const readRemoteDeviceDirectory$ = command(
         });
         // Each availability check revalidates host authority through the database.
         if (requested && host) {
-          const status = await set(inspectHost$, host, signal);
+          const result = await settle(
+            set(computerUseHostAvailability$, host, nowDate(), signal),
+            signal,
+          );
           signal.throwIfAborted();
-          devices.push({ ...device, ...status });
+          // An unavailable presence provider must not make a host look offline.
+          if (result.ok) {
+            devices.push({
+              ...device,
+              status: result.value.online ? "online" : "offline",
+              ablyLatencyMs: result.value.ablyLatencyMs,
+            });
+          } else if (
+            result.error instanceof HTTPException &&
+            result.error.status === 503
+          ) {
+            devices.push(device);
+          } else {
+            throw result.error;
+          }
         } else {
           devices.push(device);
         }

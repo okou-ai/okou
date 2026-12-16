@@ -48,7 +48,6 @@ interface ShareCandidate {
   readonly targetId: string;
   readonly ownerUrl: string;
   readonly layout: LinkLayout;
-  readonly candidateVersion: number | null;
   readonly target:
     | (Extract<ArtifactSharePolicy["target"], { kind: "file" }> & {
         readonly bucket: string;
@@ -92,7 +91,6 @@ const ownedShareTarget$ = command(
         targetId: file.id,
         ownerUrl,
         layout: file.layout,
-        candidateVersion: null,
         target: {
           kind: "file" as const,
           id: file.id,
@@ -132,7 +130,6 @@ const ownedShareTarget$ = command(
       targetId: deployment.siteId,
       ownerUrl: new URL(deployment.artifactUrl, env("APP_URL")).href,
       layout: linkLayoutFromSegment(deployment.linkLayoutSegment),
-      candidateVersion: deploymentVersion,
       target: {
         kind: "html" as const,
         id: deployment.id,
@@ -249,7 +246,6 @@ const authorizedLegacySharePolicy$ = command(
     args: {
       readonly id: string;
       readonly userId?: string;
-      readonly expectedTarget?: ArtifactShareTarget;
       readonly allowPrivateOwner?: boolean;
       readonly allowPublic?: boolean;
       readonly publicToken?: string;
@@ -266,9 +262,6 @@ const authorizedLegacySharePolicy$ = command(
       !policy ||
       (policy.status !== "active" &&
         !(args.allowPrivateOwner && policy.ownerId === args.userId)) ||
-      (args.expectedTarget &&
-        (policy.target.kind !== args.expectedTarget.kind ||
-          policy.target.id !== args.expectedTarget.id)) ||
       (args.publicToken !== undefined &&
         (policy.audience !== "public" ||
           policy.publicToken !== args.publicToken)) ||
@@ -302,12 +295,14 @@ export const resolveArtifactShare$ = command(
     args: {
       readonly id: string;
       readonly userId: string;
-      readonly expectedTarget?: ArtifactShareTarget;
-      readonly allowPrivateOwner?: boolean;
     },
     signal: AbortSignal,
   ) => {
-    const policy = await set(authorizedLegacySharePolicy$, args, signal);
+    const policy = await set(
+      authorizedLegacySharePolicy$,
+      { ...args, allowPrivateOwner: true },
+      signal,
+    );
     if (!policy || policy.target.kind === "html") {
       return null;
     }
@@ -363,7 +358,6 @@ export const resolveArtifactTargetShare$ = command(
     { set },
     args: {
       readonly target: ArtifactShareTarget;
-      readonly targetId: string;
       readonly userId: string;
     },
     signal: AbortSignal,
@@ -489,7 +483,6 @@ export const resolveArtifactShareDownload$ = command(
         resolveArtifactTargetShare$,
         {
           target: args.selector.target,
-          targetId: args.selector.targetId,
           userId: args.userId,
         },
         signal,
@@ -562,12 +555,7 @@ export const resolveHostedSitePublicationDownload$ = command(
             publicToken,
           }
         : await get(
-            artifactDeliveryRecord(
-              args.layout,
-              "html",
-              args.publicSlug,
-              signal,
-            ),
+            artifactDeliveryRecord(args.layout, args.publicSlug, signal),
           );
     signal.throwIfAborted();
     if (!record) {
@@ -819,12 +807,5 @@ export const lookupPublicArtifactUrl$ = command(
       signal,
     );
     return { ...signed, preview: source.preview };
-  },
-);
-
-export const resolvePublicArtifactUrl$ = command(
-  async ({ set }, args: PublicArtifactLookup, signal: AbortSignal) => {
-    const result = await set(lookupPublicArtifactUrl$, args, signal);
-    return "unavailable" in result ? null : result;
   },
 );

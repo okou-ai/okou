@@ -5,7 +5,7 @@ import { CdpFault } from "./cdp/errors.ts";
 import { isImageFailure } from "./viewer/diagnostic.ts";
 import type { ClipboardRecovery } from "./input/clipboard.ts";
 import type { BrowserNavigationAction } from "./navigation/action.ts";
-import type { DisplayModeResult, DisplayState } from "./display/sync.ts";
+import type { DisplayState } from "./display/sync.ts";
 import type { DisplaySize } from "./display/geometry.ts";
 import type { ImageRecovery } from "./viewer/image-recovery.ts";
 import type { BrowserRecoveryResult } from "./recovery.ts";
@@ -83,7 +83,6 @@ export interface BrowserControls {
   readonly canReload: boolean;
   readonly showImageRetry: boolean;
   readonly canRetryImage: boolean;
-  readonly retryingImage: boolean;
 }
 
 type Ref<E extends HTMLElement> = Command<(() => void) | undefined, [E | null]>;
@@ -151,7 +150,7 @@ export interface BrowserSignals {
     [ViewerTransport, AbortSignal]
   >;
   readonly changeWindowSizeSync$: Command<
-    Promise<DisplayModeResult>,
+    Promise<void>,
     [WindowSizeSync, AbortSignal]
   >;
   readonly syncDisplay$: Command<Promise<void>, [AbortSignal]>;

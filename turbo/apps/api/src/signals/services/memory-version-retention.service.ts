@@ -179,10 +179,9 @@ const deleteRetiredVersions$ = command(
           isNotNull(memoryVersions.retiringAt),
           notExists(headOfItsMemory()),
         ),
-      )
-      .returning({ id: memoryVersions.id });
+      );
     signal.throwIfAborted();
-    return deleted.length;
+    return deleted.rowCount ?? 0;
   },
 );
 

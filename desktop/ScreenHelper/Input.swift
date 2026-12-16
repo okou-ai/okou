@@ -25,13 +25,25 @@ final class Input {
     let fields = line.split(separator: " ")
     let values = fields.dropFirst().compactMap { Int($0) }
     if fields.first == "P", values.count == 3 {
-      position = CGPoint(
-        x: bounds.minX + CGFloat(values[1]) * bounds.width / CGFloat(width),
-        y: bounds.minY + CGFloat(values[2]) * bounds.height / CGFloat(height))
+      position = point(values[1], values[2])
       pointer(values[0])
+    } else if fields.first == "W", values.count == 4,
+      let dx = Int16(exactly: values[2]), let dy = Int16(exactly: values[3])
+    {
+      let event = CGEvent(
+        scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2,
+        wheel1: -Int32(dy), wheel2: -Int32(dx), wheel3: 0)
+      event?.location = point(values[0], values[1])
+      post(event)
     } else if fields.first == "K", values.count == 2 {
       key(values[1], down: values[0] == 1)
     }
+  }
+
+  private func point(_ x: Int, _ y: Int) -> CGPoint {
+    CGPoint(
+      x: bounds.minX + CGFloat(x) * bounds.width / CGFloat(width),
+      y: bounds.minY + CGFloat(y) * bounds.height / CGFloat(height))
   }
 
   func release() {

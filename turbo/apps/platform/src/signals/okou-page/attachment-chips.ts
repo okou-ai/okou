@@ -202,15 +202,6 @@ export const annotateLightboxImage$ = command(({ get, set }) => {
   set(closeLightboxImmediately$);
 });
 
-const disposeLightboxForDialogUnmountToken$ = command(
-  ({ get, set }, token: number) => {
-    if (get(internalLightboxDialogMountToken$) !== token) {
-      return;
-    }
-    set(disposeLightboxSession$);
-  },
-);
-
 export const lightboxUrl$ = computed((get) => {
   return get(internalLightboxState$);
 });
@@ -488,7 +479,9 @@ const ownLightboxDialogMount$ = command(
         // render or StrictMode check. Defer disposal so that replacement mount
         // can supersede this token; a real route unmount has no replacement.
         queueMicrotask(() => {
-          set(disposeLightboxForDialogUnmountToken$, mountToken);
+          if (get(internalLightboxDialogMountToken$) === mountToken) {
+            set(disposeLightboxSession$);
+          }
         });
       },
       { once: true },

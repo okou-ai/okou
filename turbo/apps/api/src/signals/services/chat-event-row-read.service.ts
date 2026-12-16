@@ -75,29 +75,31 @@ export function snapshotCandidateSelection() {
   };
 }
 
-const chatEventRowSelection = {
-  id: chatEvents.id,
-  chatThreadId: chatEvents.chatThreadId,
-  runId: chatEvents.runId,
-  revokesEventId: chatEvents.revokesEventId,
-  eventType: chatEvents.eventType,
-  payload: chatEvents.payload,
-  failureReason: chatEvents.failureReason,
-  contextType: chatEvents.contextType,
-  contextId: chatEvents.contextId,
-  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-  runEventId: chatEvents.runEventId,
-  seqId: chatEvents.seqId,
-  createdAt: chatEvents.createdAt,
-} as const;
+export function chatEventRowSelection() {
+  return {
+    id: chatEvents.id,
+    chatThreadId: chatEvents.chatThreadId,
+    runId: chatEvents.runId,
+    revokesEventId: chatEvents.revokesEventId,
+    eventType: chatEvents.eventType,
+    payload: chatEvents.payload,
+    failureReason: chatEvents.failureReason,
+    contextType: chatEvents.contextType,
+    contextId: chatEvents.contextId,
+    runEventSequenceNumber: chatEvents.runEventSequenceNumber,
+    runEventId: chatEvents.runEventId,
+    seqId: chatEvents.seqId,
+    createdAt: chatEvents.createdAt,
+  };
+}
 
 export function retentionEventRowSelection() {
   return {
-    id: chatEventRowSelection.id,
-    chatThreadId: chatEventRowSelection.chatThreadId,
-    runId: chatEventRowSelection.runId,
-    eventType: chatEventRowSelection.eventType,
-    seqId: chatEventRowSelection.seqId,
+    id: chatEvents.id,
+    chatThreadId: chatEvents.chatThreadId,
+    runId: chatEvents.runId,
+    eventType: chatEvents.eventType,
+    seqId: chatEvents.seqId,
     // Text keeps microseconds so the cursor compares at full precision.
     createdAt: sql`${chatEvents.createdAt}::text`.mapWith(pgTextDecoder),
   };
@@ -110,7 +112,7 @@ export function snapshotArchivePageReadPlan(args: {
   readonly limit: number;
 }) {
   return {
-    columns: { ...chatEventRowSelection },
+    columns: chatEventRowSelection(),
     condition: and(
       eq(chatEvents.chatThreadId, args.threadId),
       gt(chatEvents.seqId, args.afterSeqId),
@@ -138,7 +140,10 @@ export function isLegacyChatEventSnapshotObjectKey(objectKey: string): boolean {
 
 /** Preserve canonical storage when archiving or exporting retained history. */
 export function rawChatEventRowFromDbRow(
-  row: Pick<typeof chatEvents.$inferSelect, keyof typeof chatEventRowSelection>,
+  row: Pick<
+    typeof chatEvents.$inferSelect,
+    keyof ReturnType<typeof chatEventRowSelection>
+  >,
 ): ChatEventRow {
   return chatEventRowSchema.parse({
     id: row.id,
@@ -217,6 +222,23 @@ function currentSnapshotCondition(threadId: string) {
   );
 }
 
+export function assertValidSnapshotCursor(cursor: {
+  readonly lastSeqId: number | null;
+  readonly lastEventId: string | null;
+}): number {
+  if (
+    cursor.lastSeqId === null ||
+    !(
+      (cursor.lastSeqId === THREAD_START_SEQ_ID &&
+        cursor.lastEventId === null) ||
+      (cursor.lastSeqId > THREAD_START_SEQ_ID && cursor.lastEventId !== null)
+    )
+  ) {
+    throw new Error("Current Chat Event Snapshot cursor is incomplete");
+  }
+  return cursor.lastSeqId;
+}
+
 export const currentSnapshotPointer$ = command(
   async ({ get }, threadId: string): Promise<SnapshotPointer | null> => {
     const [pointer] = await get(db$)
@@ -231,18 +253,7 @@ export const currentSnapshotPointer$ = command(
     if (pointer === undefined) {
       return null;
     }
-    if (
-      pointer.lastSeqId === null ||
-      !(
-        (pointer.lastSeqId === THREAD_START_SEQ_ID &&
-          pointer.lastEventId === null) ||
-        (pointer.lastSeqId > THREAD_START_SEQ_ID &&
-          pointer.lastEventId !== null)
-      )
-    ) {
-      throw new Error("Current Chat Event Snapshot cursor is incomplete");
-    }
-    return { ...pointer, lastSeqId: pointer.lastSeqId };
+    return { ...pointer, lastSeqId: assertValidSnapshotCursor(pointer) };
   },
 );
 
@@ -354,7 +365,7 @@ export function chatThreadEventRows(
     }
 
     const physicalRows = await db
-      .select(chatEventRowSelection)
+      .select(chatEventRowSelection())
       .from(chatEvents)
       .where(
         and(

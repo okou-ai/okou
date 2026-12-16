@@ -18961,6 +18961,19 @@ data class RemoteDeviceDirectoryDevicesItemServicesItem(
 )
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemSoftwareProduct {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("node") NODE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSoftware(
+    val `product`: RemoteDeviceDirectoryDevicesItemSoftwareProduct,
+    val `version`: String,
+    val `supportsRemoteUpdate`: Boolean,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemResourcePolicyAction {
     @SerialName("ask") ASK,
     @SerialName("allow") ALLOW,
@@ -18985,9 +18998,11 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `managed`: CanonicalTrue? = null,
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
+    val `desktopUpdateRequired`: CanonicalTrue? = null,
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
 
@@ -19013,6 +19028,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19045,6 +19061,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19067,6 +19084,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19089,6 +19107,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19230,6 +19249,18 @@ data class ReverificationStatus(
 )
 
 @Serializable
+enum class OrganizationComputerUpgradeTier {
+    @SerialName("pro") PRO,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+data class OrganizationComputerUpgrade(
+    val `tier`: OrganizationComputerUpgradeTier,
+    val `limit`: Long,
+)
+
+@Serializable
 enum class OrganizationRole {
     @SerialName("admin") ADMIN,
     @SerialName("member") MEMBER,
@@ -19240,6 +19271,8 @@ data class Organization(
     val `id`: String,
     val `name`: String,
     val `tier`: String? = null,
+    val `computerLimit`: Long? = null,
+    val `computerUpgrade`: OrganizationComputerUpgrade? = null,
     val `requireReverification`: Boolean? = null,
     val `role`: OrganizationRole? = null,
     val `createdBy`: String? = null,

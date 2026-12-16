@@ -9,7 +9,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,8 +21,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -100,27 +97,34 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun rejectedAppliesAllowAnotherAttempt() = runTest {
+    fun rejectedAppliesPreserveDraftAndAllowDirectRetry() = runTest {
         withModel { api, model, _ ->
+            model.open(request)
+            model.settled { it.editor?.form != null }
+            model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
             for (status in listOf(429, 422, 413)) {
                 api.apply = { MockResponse().setResponseCode(status) }
-                model.open(request)
-                model.settled { it.editor?.form != null }
-                model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
                 model.submit(request)
 
-                val rejected = model.settled { true }
+                val rejected = model.settled { it.problem == BrowserActionProblem.WriteFailed }
                 assertEquals("HTTP $status", BrowserActionProblem.WriteFailed, rejected.problem)
-                assertNull(rejected.editor)
+                assertNotNull("HTTP $status keeps editor open", rejected.editor)
+                assertEquals(
+                    BrowserFieldEdit.Text("fixture input"),
+                    rejected.editor?.form?.edits?.get("password"),
+                )
                 assertFalse(rejected.showsCheck)
-                assertTrue(rejected.canStart)
+                assertFalse(rejected.canStart)
             }
             assertEquals(3, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+            assertTrue(model.dismiss(request))
+            val dismissed = model.settled { it.editor == null }
+            assertTrue(dismissed.canStart)
         }
     }
 
     @Test
-    fun connectionFailureKeepsActionsAvailable() = runTest {
+    fun connectionFailurePreservesDraftAndDismissRestoresCardActions() = runTest {
         withModel { api, model, _ ->
             val preflight = api.preflight
             api.preflight = { preflight().setHeader("Connection", "close") }
@@ -130,38 +134,54 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             api.composer.chats.server.shutdown()
             model.submit(request)
 
-            val rejected = model.settled { true }
+            val rejected = model.settled { it.problem == BrowserActionProblem.WriteFailed }
             assertEquals(BrowserActionProblem.WriteFailed, rejected.problem)
+            assertNotNull(rejected.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture input"),
+                rejected.editor?.form?.edits?.get("password"),
+            )
             assertFalse(rejected.showsCheck)
-            assertTrue(rejected.canStart)
+            assertTrue(model.dismiss(request))
+            assertTrue(model.settled { it.editor == null }.canStart)
             assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
         }
     }
 
     @Test
-    fun lostApplyWipesDraftAndReconcilesServerApplyingState() = runTest {
-        withModel { api, model, _ ->
+    fun serverApplyingStateShowsCheckUntilSucceededAndFollowupFailureRemainsRetryable() = runTest {
+        val accepted = mutableListOf<String>()
+        withModel(onAccepted = { accepted += it }) { api, model, _ ->
             api.apply = {
                 api.response = api.response.copy(state = ActionState.APPLYING)
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
             }
             model.open(request)
             model.settled { it.editor?.form != null }
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
-            val lost = model.settled { it.action?.state == ActionState.APPLYING }
-            assertNull(lost.editor)
-            assertTrue(lost.showsCheck)
-            assertFalse(lost.canStart)
+            val applying = model.settled { it.action?.state == ActionState.APPLYING }
+            assertNull(applying.editor)
+            assertTrue(applying.showsCheck)
+            assertFalse(applying.canStart)
             model.open(request)
             model.submit(request)
             api.response = api.response.copy(state = ActionState.SUCCEEDED)
             model.check(request)
             val succeeded = model.settled { it.action?.state == ActionState.SUCCEEDED }
             assertTrue(succeeded.canContinue)
+
             api.composer.disconnectSend = true
             model.continueRequest(request)
+            val failed = model.settled { it.followup == FollowupState.Failed }
+            assertTrue(failed.canContinue)
+            assertFalse(failed.showsCheck)
+            assertTrue(accepted.isEmpty())
+
+            api.composer.disconnectSend = false
+            model.continueRequest(request)
             model.settled { it.followup == FollowupState.Sent }
+            assertEquals(listOf(request.threadId), accepted)
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
             assertEquals(
                 setOf(api.response.callbackIds.success.clientEventId),
@@ -171,24 +191,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun lostCancellationReconcilesReadbackAndSendsItsContinuation() = runTest {
-        withModel { api, model, _ ->
-            api.cancel = {
-                api.response = api.response.copy(state = ActionState.CANCELLED)
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-            }
-            model.cancel(request)
-            model.settled { it.followup == FollowupState.Sent }
-            assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
-            assertEquals(
-                setOf(api.response.callbackIds.cancellation.clientEventId),
-                api.composer.inputs.keys,
-            )
-        }
-    }
-
-    @Test
-    fun lostApplyStillPendingWipesSecretAndAllowsRetryWithoutReplayingApply() = runTest {
+    fun lostApplyStillPendingPreservesDraftUntilDismissWithoutReplayingApply() = runTest {
         withModel { api, model, _ ->
             api.apply = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
             model.open(request)
@@ -196,9 +199,18 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
             val failed = model.settled { it.problem == BrowserActionProblem.WriteFailed }
-            assertNull(failed.editor)
-            assertTrue(failed.canStart)
+            assertNotNull(failed.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture secret"),
+                failed.editor?.form?.edits?.get("password"),
+            )
+            assertFalse(failed.canStart)
             assertFalse(failed.showsCheck)
+            assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+
+            assertTrue(model.dismiss(request))
+            val dismissed = model.settled { it.editor == null }
+            assertTrue(dismissed.canStart)
             model.open(request)
             val fresh = model.settled { it.editor?.form != null }
             assertTrue(fresh.editor!!.form!!.edits.isEmpty())
@@ -249,216 +261,34 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun failedReceiptReadBeforeFollowupKeepsContinueAndSendsOnlyAfterRetry() = runTest {
-        withModel { api, model, _ ->
-            val handler = api.composer.chats.commandResponse
-            api.composer.chats.commandResponse = { call ->
-                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
-
-            model.cancel(request)
-            val failed = model.settled { true }
-            assertEquals(ActionState.CANCELLED, failed.action?.state)
-            assertEquals(BrowserActionProblem.ReadFailed, failed.problem)
-            assertEquals(FollowupState.Ready, failed.followup)
-            assertTrue(failed.canContinue)
-            assertFalse(failed.showsCheck)
-            assertTrue(api.composer.requests.none { it.method == "POST" })
-
-            api.composer.chats.commandResponse = handler
-            model.continueRequest(request)
-            val sent = model.settled { true }
-            assertEquals(FollowupState.Sent, sent.followup)
-            assertNull(sent.problem)
-            assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
-            val callback = api.response.callbackIds.cancellation
-            val input = api.composer.inputs.getValue(callback.clientEventId)
-            assertEquals(
-                callback.chatThreadSortEventId,
-                input.getValue("chatThreadSortEventId").jsonPrimitive.content,
-            )
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
-        }
-    }
-
-    @Test
-    fun explicitReceiptCheckReportsFailureAndKeepsProofUntilTheOriginalSendIsFound() = runTest {
-        val sessionFailures = mutableListOf<ApiFailure>()
-        val accepted = mutableListOf<String>()
-        withModel(
-            initialState = ActionState.SUCCEEDED,
-            onAccepted = { accepted += it },
-            onSessionFailure = { sessionFailures += it },
-        ) { api, model, _ ->
-            val handler = api.composer.chats.commandResponse
-            val status = AtomicInteger(404)
-            api.composer.disconnectSend = true
-            api.composer.chats.commandResponse = { call ->
-                if (
-                    call.requestUrl?.encodedPath.orEmpty().endsWith("/status") &&
-                        api.composer.inputs.isNotEmpty()
-                )
-                    MockResponse().setResponseCode(status.get())
-                else handler(call)
-            }
-
-            model.continueRequest(request)
-            val uncertain = model.settled { true }
-            assertNull(uncertain.problem)
-            assertEquals(FollowupState.Unconfirmed, uncertain.followup)
-
-            model.check(request)
-            val failed = model.settled { true }
-            assertEquals(BrowserActionProblem.ReadFailed, failed.problem)
-            assertTrue(failed.showsCheck)
-            assertFalse(failed.canContinue)
-            assertEquals(FollowupState.Unconfirmed, failed.followup)
-            assertTrue(sessionFailures.isEmpty())
-
-            status.set(401)
-            model.check(request)
-            val sessionFailed = model.settled { true }
-            assertNull(sessionFailed.problem)
-            assertEquals(FollowupState.Unconfirmed, sessionFailed.followup)
-            assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
-
-            api.composer.chats.commandResponse = handler
-            model.check(request)
-            val found = model.settled { true }
-            assertEquals(FollowupState.Sent, found.followup)
-            assertNull(found.problem)
-            assertEquals(listOf(request.threadId), accepted)
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
-        }
-    }
-
-    @Test
-    fun failedExplicitReceiptCheckStaysVisibleWhenRealtimeCheckAlsoFails() = runTest {
-        withModel(initialState = ActionState.SUCCEEDED) { api, model, changes ->
-            val handler = api.composer.chats.commandResponse
-            api.composer.disconnectSend = true
-            api.composer.chats.commandResponse = { call ->
-                if (
-                    call.requestUrl?.encodedPath.orEmpty().endsWith("/status") &&
-                        api.composer.inputs.isNotEmpty()
-                )
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
-            model.continueRequest(request)
-            assertEquals(FollowupState.Unconfirmed, model.settled { true }.followup)
-
-            val explicitReadStarted = CompletableDeferred<Unit>()
-            val finishExplicitRead = CountDownLatch(1)
-            val receiptReads = AtomicInteger()
-            api.composer.chats.commandResponse = { call ->
-                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status")) {
-                    if (receiptReads.incrementAndGet() == 1) {
-                        explicitReadStarted.complete(Unit)
-                        check(finishExplicitRead.await(5, TimeUnit.SECONDS))
-                    }
-                    MockResponse().setResponseCode(503)
-                } else handler(call)
-            }
-
-            model.check(request)
-            try {
-                explicitReadStarted.await()
-                changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
-                testScheduler.runCurrent()
-            } finally {
-                finishExplicitRead.countDown()
-            }
-
-            val failed = model.settled { receiptReads.get() == 2 }
-            assertEquals(BrowserActionProblem.ReadFailed, failed.problem)
-            assertTrue(failed.showsCheck)
-            assertEquals(FollowupState.Unconfirmed, failed.followup)
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
-        }
-    }
-
-    @Test
-    fun prerequisiteReadCanConfirmCallbackWithoutSendingAgain() = runTest {
-        for (revoked in listOf(false, true)) {
-            val accepted = mutableListOf<String>()
-            val history = MutableStateFlow(ConversationUiState())
-            withModel(
-                initialState = ActionState.SUCCEEDED,
-                onAccepted = { accepted += it },
-                history = history,
-            ) { api, model, _ ->
-                api.response = api.response.copy(callbackDelivered = true)
-                if (revoked) {
-                    val id = api.response.callbackIds.success.clientEventId
-                    api.beforeRead = {
-                        history.value =
-                            historyWithInput(request.threadId, id, FollowupDelivery.Sent)
-                        api.composer.inputs[id] =
-                            JsonObject(mapOf("threadId" to JsonPrimitive(request.threadId)))
-                        api.composer.inputDisposition = "revoked"
-                    }
-                }
-                model.continueRequest(request)
-                assertEquals(
-                    if (revoked) FollowupState.Revoked else FollowupState.Sent,
-                    model.settled { true }.followup,
-                )
-                assertEquals(if (revoked) emptyList() else listOf(request.threadId), accepted)
-                assertTrue(api.composer.requests.none { it.method == "POST" })
-            }
-        }
-    }
-
-    private suspend fun BrowserUserActionFixture.submitFromAnotherClient() {
-        val ids = response.callbackIds.success
-        ChatActionContinuation(composer.service)
-            .sendOnce(
-                request.threadId,
-                ids.clientEventId,
-                request.callbackPrompt,
-                ids.chatThreadSortEventId,
-            )
-    }
-
-    @Test
     fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
-        checkFinalReceipt("revoked", FollowupState.Revoked)
+        checkFinalReceipt(FollowupDelivery.Revoked, FollowupState.Revoked)
     }
 
     @Test
     fun recordedRejectionTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
-        checkFinalReceipt("rejected", FollowupState.Rejected)
+        checkFinalReceipt(FollowupDelivery.Rejected, FollowupState.Rejected)
     }
 
     private suspend fun TestScope.checkFinalReceipt(
-        disposition: String,
+        delivery: FollowupDelivery,
         expected: FollowupState,
     ) {
         val accepted = mutableListOf<String>()
-        withModel(onAccepted = { accepted += it }) { api, model, _ ->
-            api.submitFromAnotherClient()
+        val history = MutableStateFlow(ConversationUiState())
+        withModel(onAccepted = { accepted += it }, history = history) { api, model, _ ->
             api.response =
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
             model.deactivate(request)
             model.activate(request)
             assertEquals(FollowupState.Sent, model.settled { true }.followup)
 
-            api.composer.inputDisposition = disposition
-            model.deactivate(request)
-            model.activate(request)
-            val recorded = model.settled { true }
+            val id = api.response.callbackIds.success.clientEventId
+            history.value = historyWithInput(request.threadId, id, delivery)
+            val recorded = model.settled { it.followup == expected }
             assertEquals(expected, recorded.followup)
             assertFalse(recorded.canContinue)
 
-            val handler = api.composer.chats.commandResponse
-            api.composer.chats.commandResponse = { call ->
-                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
             model.deactivate(request)
             model.activate(request)
             val refreshed = model.settled { true }
@@ -466,34 +296,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(refreshed.problem)
             assertFalse(refreshed.showsCheck)
             model.continueRequest(request)
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
+            assertTrue(api.composer.requests.none { it.method == "POST" })
             assertTrue(accepted.isEmpty())
-        }
-    }
-
-    @Test
-    fun newReceiptAfterLocalRefusalUpdatesTheCardWithoutResending() = runTest {
-        withModel(initialState = ActionState.SUCCEEDED) { api, model, _ ->
-            api.composer.rejectSend = true
-            model.continueRequest(request)
-            assertEquals(FollowupState.Refused, model.settled { true }.followup)
-            assertTrue(api.composer.inputs.isEmpty())
-            model.deactivate(request)
-            model.activate(request)
-            assertFalse(model.settled { true }.canContinue)
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
-
-            // Another client submits the same input, which is then revoked.
-            api.composer.rejectSend = false
-            api.submitFromAnotherClient()
-            api.composer.inputDisposition = "revoked"
-            api.response = api.response.copy(callbackDelivered = true)
-            model.deactivate(request)
-            model.activate(request)
-            val refreshed = model.settled { true }
-            assertEquals(FollowupState.Revoked, refreshed.followup)
-            assertFalse(refreshed.canContinue)
-            assertEquals(2, api.composer.requests.count { it.method == "POST" })
         }
     }
 
@@ -511,32 +315,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun callbackDeliveredProofNotifiesAcceptedAndNonInvalidConflictReconcilesState() = runTest {
-        val accepted = mutableListOf<String>()
-        withModel(
-            initialState = ActionState.SUCCEEDED,
-            onAccepted = { accepted += it },
-        ) { api, model, _ ->
-            val handler = api.composer.chats.commandResponse
-            api.composer.disconnectSend = true
-            api.composer.chats.commandResponse = { call ->
-                if (
-                    call.requestUrl?.encodedPath.orEmpty().endsWith("/status") &&
-                        api.composer.inputs.isNotEmpty()
-                )
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
-            model.continueRequest(request)
-            assertEquals(FollowupState.Unconfirmed, model.settled { true }.followup)
-            api.composer.inputs.clear()
-            api.composer.chats.commandResponse = handler
-            api.response =
-                api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
-            model.check(request)
-            model.settled { it.followup == FollowupState.Sent }
-            assertEquals(listOf(request.threadId), accepted)
-        }
+    fun nonInvalidConflictRefreshesStaleStateAndSessionFailureReportsFollowupError() = runTest {
         withModel { api, model, _ ->
             api.apply = {
                 api.response = api.response.copy(state = ActionState.STALE)
@@ -553,13 +332,19 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(reconciled.editor)
             assertNull(reconciled.problem)
         }
-        withModel(initialState = ActionState.SUCCEEDED) { api, model, _ ->
-            api.readFailure = MockResponse().setResponseCode(503)
+        val sessionFailures = mutableListOf<ApiFailure>()
+        withModel(
+            initialState = ActionState.SUCCEEDED,
+            onSessionFailure = { sessionFailures += it },
+        ) { api, model, _ ->
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.method == "POST") MockResponse().setResponseCode(401) else handler(call)
+            }
             model.continueRequest(request)
-            val failed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
-            assertEquals(FollowupState.Ready, failed.followup)
-            assertFalse(failed.showsCheck)
+            val failed = model.settled { it.followup == FollowupState.Failed }
             assertTrue(failed.canContinue)
+            assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
         }
     }
 
@@ -578,7 +363,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.submit(request)
             val expired = model.settled { it.problem == BrowserActionProblem.Expired }
             assertNull(expired.editor)
-            assertEquals(FollowupState.Ready, expired.followup)
+            assertEquals(FollowupState.Idle, expired.followup)
             model.deactivate(request)
             api.readFailure = MockResponse().setResponseCode(422)
             model.activate(request)
@@ -601,9 +386,14 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
             val bad = model.settled { it.problem == BrowserActionProblem.WriteFailed }
-            assertNull(bad.editor)
+            assertNotNull(bad.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture secret"),
+                bad.editor?.form?.edits?.get("password"),
+            )
             assertFalse(bad.showsCheck)
-            assertTrue(bad.canStart)
+            assertTrue(model.dismiss(request))
+            assertTrue(model.settled { it.editor == null }.canStart)
         }
         withModel { api, model, _ ->
             api.preflight = {
@@ -623,7 +413,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
 
 internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
     @Test
-    fun dismissCancelsPreflightPauseCancelsReadAndQueuedCheckKeepsExplicitFlag() = runTest {
+    fun dismissCancelsPreflightAndPauseCancelsRead() = runTest {
         withModel { api, model, _ ->
             val firstEntered = CompletableDeferred<Unit>()
             val releaseFirst = CountDownLatch(1)
@@ -652,42 +442,6 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 assertNull(model.settled { it.editor?.form != null }.editor?.problem)
             } finally {
                 releaseFirst.countDown()
-            }
-        }
-        withModel(initialState = ActionState.SUCCEEDED) { api, model, changes ->
-            val handler = api.composer.chats.commandResponse
-            api.composer.disconnectSend = true
-            api.composer.chats.commandResponse = { call ->
-                if (
-                    call.requestUrl?.encodedPath.orEmpty().endsWith("/status") &&
-                        api.composer.inputs.isNotEmpty()
-                )
-                    MockResponse().setResponseCode(503)
-                else handler(call)
-            }
-            model.continueRequest(request)
-            assertEquals(FollowupState.Unconfirmed, model.settled { true }.followup)
-            api.composer.inputs.clear()
-            api.composer.chats.commandResponse = handler
-
-            val readEntered = CompletableDeferred<Unit>()
-            val releaseRead = CountDownLatch(1)
-            var blocked = true
-            api.beforeRead = {
-                if (blocked) {
-                    blocked = false
-                    readEntered.complete(Unit)
-                    releaseRead.await(5, TimeUnit.SECONDS)
-                }
-            }
-            try {
-                changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
-                readEntered.await()
-                model.check(request)
-                releaseRead.countDown()
-                assertTrue(model.settled { it.canContinue }.canContinue)
-            } finally {
-                releaseRead.countDown()
             }
         }
         withModel { api, model, changes ->
@@ -737,6 +491,44 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
             val loaded = model.observe(updated).first { it != null && it.operation == null }
             assertTrue(checkNotNull(loaded).canStart)
             assertEquals(updated, loaded.request)
+        }
+    }
+
+    @Test
+    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() = runTest {
+        val history = MutableStateFlow(ConversationUiState())
+        withModel(initialState = ActionState.SUCCEEDED, history = history) { api, model, _ ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.method == "POST") {
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(503)
+                } else {
+                    handler(call)
+                }
+            }
+            try {
+                model.continueRequest(request)
+                entered.await()
+                history.value =
+                    historyWithInput(
+                        request.threadId,
+                        api.response.callbackIds.success.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
+                release.countDown()
+                val settled = model.settled { it.followup == FollowupState.Revoked }
+                assertEquals(FollowupState.Revoked, settled.followup)
+
+                history.value = ConversationUiState()
+                assertEquals(FollowupState.Revoked, model.currentEntry(request)?.followup)
+                assertEquals(FollowupState.Revoked, model.observe(request).first()?.followup)
+            } finally {
+                release.countDown()
+            }
         }
     }
 }

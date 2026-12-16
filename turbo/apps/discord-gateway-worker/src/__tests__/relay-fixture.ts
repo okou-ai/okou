@@ -11,7 +11,7 @@ import {
   WebSocketPair,
   type Request,
 } from "miniflare";
-import { afterAll, beforeAll, expect, type TestContext } from "vitest";
+import { afterAll, beforeEach, expect, type TestContext } from "vitest";
 import {
   boolean,
   number,
@@ -465,7 +465,8 @@ export function useRelay(options: { bindings?: Record<string, string> } = {}) {
   let activeSession: RelaySession | null = null;
   const strayRequests: string[] = [];
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    if (runtime) return;
     // Miniflare owns the workerd process and real SQLite Durable Object storage.
     // Its external service boundary also supports WebSocket upgrades, unlike
     // Node HTTP interception, so HTTP and Discord frames share this handler.
@@ -480,8 +481,8 @@ export function useRelay(options: { bindings?: Record<string, string> } = {}) {
           DISCORD_GATEWAY: { className: "DiscordGateway", useSQLite: true },
         },
         bindings,
-        outboundService: (request) => {
-          if (activeSession) {
+        outboundService: (request, source) => {
+          if (source === runtime && activeSession) {
             return activeSession.handleExternalRequest(request);
           }
           strayRequests.push(`${request.method} ${request.url}`);
@@ -513,11 +514,18 @@ export function useRelay(options: { bindings?: Record<string, string> } = {}) {
     if (activeSession !== null) {
       throw new Error("Another Discord relay test session is already active");
     }
-    const current = new RelaySession(context, runtime, randomUUID());
+    const instance = runtime;
+    const current = new RelaySession(context, instance, randomUUID());
     activeSession = current;
     context.onTestFinished(async () => {
       try {
         await current.teardown();
+      } catch (error) {
+        // An aborted /stop can still finish in workerd. Its old object could
+        // otherwise open a socket through the next session's outbound service.
+        runtime = undefined;
+        await instance.dispose();
+        throw error;
       } finally {
         if (activeSession === current) activeSession = null;
       }

@@ -5,11 +5,11 @@ session. The commands below run agent-desktop on the Mac via okou remote exec.
 
 Connect
 1. Run okou remote list --json and identify the intended Desktop. Set CONN_ID
-   to its exact id. For batchAccess omit --service for a batch or select one non-denied service. For unifiedAccess request the Mac once without --service.
+   to its exact id. For batchAccess request Control with --service exec. Use --service forward separately for Network. For unifiedAccess request the Mac once without --service.
    For per-service permissions check exec, respect deny and
    add --service exec when requesting access. Otherwise check accessAllowed.
    If approval is needed, run
-   okou remote request-access "$CONN_ID" --reason "<purpose>", share the exact
+   okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", share the exact
    approval URL and wait for owner approval. Recheck access before operating.
 2. Start an isolated session for this task:
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'

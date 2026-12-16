@@ -179,7 +179,6 @@ function OAuthAccountGroupsSection() {
       <PersonalModelsHeading />
       <TooltipProvider delay={100}>
         <PersonalProviderAccountsTable
-          showReconnectAction
           accountGroups={accountGroups}
           onConnect={openAccountAuth}
           isLoading={isLoading}
@@ -270,7 +269,6 @@ function ConnectPersonalAccountAction({
 }
 
 function PersonalProviderAccountsTable({
-  showReconnectAction,
   accountGroups,
   onConnect,
   isLoading,
@@ -278,7 +276,6 @@ function PersonalProviderAccountsTable({
   onDisconnect,
   onReset,
 }: {
-  readonly showReconnectAction: boolean;
   readonly accountGroups: readonly PersonalProviderAccountGroup[];
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
   readonly isLoading: boolean;
@@ -297,7 +294,6 @@ function PersonalProviderAccountsTable({
       {accountGroups.map((group) => {
         return (
           <PersonalProviderAccountTable
-            showReconnectAction={showReconnectAction}
             key={group.type}
             group={group}
             onConnect={onConnect}
@@ -313,7 +309,6 @@ function PersonalProviderAccountsTable({
 }
 
 function PersonalProviderAccountTable({
-  showReconnectAction,
   group,
   onConnect,
   isLoading,
@@ -321,7 +316,6 @@ function PersonalProviderAccountTable({
   onDisconnect,
   onReset,
 }: {
-  readonly showReconnectAction: boolean;
   readonly group: PersonalProviderAccountGroup;
   readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
   readonly isLoading: boolean;
@@ -387,7 +381,6 @@ function PersonalProviderAccountTable({
                 {group.accounts.map((account, index) => {
                   return (
                     <OAuthAccountTableRow
-                      showReconnectAction={showReconnectAction}
                       key={account.id}
                       account={account}
                       fallbackIndex={index + 1}
@@ -416,14 +409,12 @@ const PERSONAL_ACCOUNT_ROW_CLASS =
   "relative grid grid-cols-[minmax(0,1fr)_auto_36px] items-center gap-x-3 gap-y-2 rounded-lg px-3 py-3.5 transition-colors after:pointer-events-none after:absolute after:bottom-0 after:left-12 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100 lg:grid-cols-[minmax(0,1fr)_96px_236px_36px]";
 
 function OAuthAccountTableRow({
-  showReconnectAction,
   account,
   fallbackIndex,
   onReconnect,
   onDisconnect,
   onReset,
 }: {
-  readonly showReconnectAction: boolean;
   readonly account: ModelProviderResponse;
   readonly fallbackIndex: number;
   readonly onReconnect: () => void;
@@ -495,7 +486,7 @@ function OAuthAccountTableRow({
         role="cell"
         className="col-start-2 col-end-4 row-start-2 flex min-w-0 items-center gap-3 lg:col-start-3 lg:col-end-4 lg:row-start-1"
       >
-        {account.needsReconnect && showReconnectAction ? (
+        {account.needsReconnect ? (
           <Button
             variant="neutral"
             size="sm"
@@ -554,7 +545,6 @@ function OAuthAccountResetControl({
   }
   return (
     <CodexResetCreditsButton
-      className="ml-auto"
       resetCredits={account.subscriptionResetCredits}
       resetCreditsNextExpiresAt={account.subscriptionResetCreditsNextExpiresAt}
       resetPending={resetPending}

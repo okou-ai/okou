@@ -1,7 +1,8 @@
 import { AGENT_EXECUTION_TIMEOUT_SECONDS } from "@okouai/api-contracts/contracts/runners";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
-import type { ExecutionOrgPlan } from "../execution-org-context.service";
+import type { AgentRunContextSignals } from "../agent-run-context.signals";
+import { hasSpendableCredits } from "../execution-credit-balance.service";
 import { computed, type Computed } from "ccstate";
 import {
   OKOU_IDENTITY_PROMPT,
@@ -34,7 +35,7 @@ export function agentInstructions(
       buildAgentToolsPrompt(tools),
       tools.markdownHtmlPreviewEnabled &&
         (contextType === "web" || contextType === "agent_run") &&
-        "Inline visuals in web chat: see okou run context for html-preview rules.",
+        "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       personalScopePrompt(framework),
       limited &&
         `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Offer ${FREE_PRESENTATION_SLIDE_LIMIT} and return okou upgrade pro --presentation-limit URL.`,
@@ -47,7 +48,7 @@ export function agentInstructions(
 export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
+  workspace: Pick<AgentRunContextSignals, "plan$" | "credits$">,
   framework$: Computed<Promise<LaunchFramework | "pi">>,
   contextType$: Computed<Promise<PickedThreadInputEvent["contextType"]>>,
 ): Computed<Promise<RunPrompt>> {
@@ -55,13 +56,15 @@ export function createAgentPrompt(
     const [
       featureSwitchContext,
       disabledPaidTools,
+      balance,
       plan,
       contextType,
       framework,
     ] = await Promise.all([
       get(featureSwitches$),
       get(disabledPaidTools$),
-      get(plan$),
+      get(workspace.credits$),
+      get(workspace.plan$),
       get(contextType$),
       get(framework$),
     ]);
@@ -71,7 +74,8 @@ export function createAgentPrompt(
         buildAgentToolsPromptInputs({
           featureSwitchContext,
           disabledPaidTools,
-          dataRouterEnabled: contextType !== "proactive",
+          dataRouterEnabled:
+            contextType !== "proactive" && hasSpendableCredits(balance),
         }),
         framework,
         presentationLimitApplies,

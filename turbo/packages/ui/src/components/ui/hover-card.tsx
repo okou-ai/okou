@@ -29,23 +29,11 @@ HoverCardTrigger.displayName = "HoverCardTrigger";
 
 type HoverCardPositionerProps = Pick<
   PreviewCardPrimitive.Positioner.Props,
-  | "align"
-  | "alignOffset"
-  | "anchor"
-  | "collisionAvoidance"
-  | "collisionBoundary"
-  | "collisionPadding"
-  | "disableAnchorTracking"
-  | "positionMethod"
-  | "side"
-  | "sideOffset"
-  | "sticky"
+  "align" | "side" | "sideOffset"
 >;
 
 type HoverCardContentProps = PreviewCardPrimitive.Popup.Props &
-  HoverCardPositionerProps & {
-    positionerClassName?: string;
-  };
+  HoverCardPositionerProps;
 
 const HoverCardContent = React.forwardRef<
   HTMLDivElement,
@@ -54,41 +42,26 @@ const HoverCardContent = React.forwardRef<
   (
     {
       align = "start",
-      alignOffset = 0,
-      anchor,
       children,
       className,
-      collisionAvoidance,
-      collisionBoundary,
-      collisionPadding,
-      disableAnchorTracking,
-      positionerClassName,
-      positionMethod = "fixed",
       side = "top",
       sideOffset = 8,
-      sticky,
       ...props
     },
     ref,
   ) => {
     return (
       <PreviewCardPrimitive.Portal>
-        <SafeAreaCollisionPadding requested={collisionPadding}>
+        <SafeAreaCollisionPadding requested={undefined}>
           {(padding) => {
             return (
               <PreviewCardPrimitive.Positioner
                 align={align}
-                alignOffset={alignOffset}
-                anchor={anchor}
-                className={positionerClassName}
-                collisionAvoidance={collisionAvoidance}
-                collisionBoundary={collisionBoundary}
+                alignOffset={0}
                 collisionPadding={padding}
-                disableAnchorTracking={disableAnchorTracking}
-                positionMethod={positionMethod}
+                positionMethod="fixed"
                 side={side}
                 sideOffset={sideOffset}
-                sticky={sticky}
               >
                 <PreviewCardPrimitive.Popup
                   ref={ref}

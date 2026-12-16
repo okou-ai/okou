@@ -21,7 +21,6 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { redactPresignedUrls } from "../../lib/presigned-url-redaction";
 import { db$, writeDb$ } from "../external/db";
-import { checkBillableOperationCredits$ } from "./billable-operation-admission.service";
 import { storeGeneratedArtifactObject$ } from "./artifact-storage.service";
 import { upsertGeneratedImageArtifact$ } from "./artifact-catalog.service";
 import { processUsageEventKeys$ } from "./credit-usage.service";
@@ -528,8 +527,8 @@ function errorBody(message: string, code: string): ErrorBody {
   return { error: { message, code } };
 }
 
-function badRequest(message: string, code = "BAD_REQUEST") {
-  return { status: 400 as const, body: errorBody(message, code) };
+function badRequest(message: string) {
+  return { status: 400 as const, body: errorBody(message, "BAD_REQUEST") };
 }
 
 function badGateway(message: string, code: string) {
@@ -738,14 +737,13 @@ function validateImageSize(
 
 function readOptionalSafeInteger(
   body: Record<string, unknown>,
-  key: string,
 ): number | ErrorResponse | undefined {
-  const value = readOptionalInteger(body, key);
+  const value = readOptionalInteger(body, "seed");
   if (typeof value === "object") {
     return value;
   }
   if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
-    return badRequest(`${key} must be a non-negative safe integer`);
+    return badRequest("seed must be a non-negative safe integer");
   }
   return value;
 }
@@ -903,7 +901,7 @@ function parseImageSeed(
   body: Record<string, unknown>,
   modelConfig: ImageModelConfig,
 ): number | ErrorResponse | undefined {
-  const seed = readOptionalSafeInteger(body, "seed");
+  const seed = readOptionalSafeInteger(body);
   if (typeof seed === "object") {
     return seed;
   }
@@ -1260,19 +1258,6 @@ export const imagePricing$: Computed<Promise<ImagePricing>> = computed(
       );
 
     return mapPricingRows(rows);
-  },
-);
-
-export const checkImageCredits$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    return await set(checkBillableOperationCredits$, args, signal);
   },
 );
 
@@ -2080,12 +2065,10 @@ export const storeGeneratedImage$ = command(
         orgId: params.orgId,
         privateArtifacts: params.privateArtifacts,
         identity: { id: params.generationId, variant: "image" },
-        filenamePrefix: "image",
         extension: extensionForFormat(params.generation.outputFormat),
         body: params.generation.imageBytes,
         contentType: contentTypeForFormat(params.generation.outputFormat),
         runId: params.runId,
-        skipCatalogRegistration: true,
       },
       signal,
     );

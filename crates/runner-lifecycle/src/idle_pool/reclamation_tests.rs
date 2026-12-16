@@ -37,6 +37,68 @@ async fn sibling_fixture(first: &HomePromotionFixture, key: &str) -> HomePromoti
         .await
 }
 
+#[tokio::test]
+async fn drain_admits_recent_homes_first_even_when_older_jobs_run_first() {
+    use super::test_support::ParkedIdleCandidateBuilder;
+
+    let oldest = fixture_with_reclamation_capacity("thread:oldest", None, 2).await;
+    let _dir = Arc::clone(&oldest._dir);
+    let middle = sibling_fixture(&oldest, "thread:middle").await;
+    let newest = sibling_fixture(&oldest, "thread:newest").await;
+    let mut pool = IdlePool::new(IdlePoolConfig::default());
+    let budget = Arc::new(ResourceBudget::new(8, 16_384, 1.0, 0));
+    let now = Instant::now();
+    let unpark = MockLifecycleGate::new();
+    let mut overrides = Vec::new();
+    for (age, home) in [(2, oldest), (1, middle), (0, newest)] {
+        let settings = Arc::new(MockSandboxOverrides::new());
+        settings.set_unpark_lifecycle_gate(unpark.clone());
+        crate::home_promotion::test_support::add_healthy_cache_preparation_matcher(&settings);
+        let sandbox = sandbox_mock::MockSandbox::with_overrides(
+            home.sandbox_id.to_string(),
+            settings.clone(),
+        );
+        let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
+        let candidate = ParkedIdleCandidateBuilder::new(home.reuse_key, lease)
+            .with_sandbox_id(home.sandbox_id)
+            .with_sandbox(Box::new(sandbox))
+            .with_source_run_id(home.promotion.run_id())
+            .with_home_promotion(home.promotion)
+            .build();
+        assert!(matches!(
+            pool.park_at_for_test(candidate, now - Duration::from_secs(age)),
+            ParkResult::Parked
+        ));
+        overrides.push(settings);
+    }
+
+    let mut jobs = pool.drain();
+    // Force oldest, middle, newest on first poll regardless of hash iteration.
+    jobs.sort_by_key(|job| match job.reuse_key().unwrap() {
+        "thread:oldest" => 0,
+        "thread:middle" => 1,
+        _ => 2,
+    });
+    let mut pending = Vec::new();
+    for job in jobs {
+        let mut task = Box::pin(job.run_with_context("draining"));
+        assert!(futures_util::poll!(&mut task).is_pending());
+        pending.push(task);
+    }
+    let batch = tokio::spawn(futures_util::future::join_all(pending));
+    unpark.wait_entered(2, WAIT).await.unwrap();
+    assert_eq!(overrides[0].unpark_call_count(), 0);
+    assert_eq!(overrides[1].unpark_call_count(), 1);
+    assert_eq!(overrides[2].unpark_call_count(), 1);
+    assert_eq!(budget.allocated(), (6, 12_288, 3));
+    unpark.release_many(3);
+    assert_eq!(
+        tokio::time::timeout(WAIT, batch).await.unwrap().unwrap(),
+        [true; 3]
+    );
+    assert_eq!(budget.allocated(), (0, 0, 0));
+}
+
 #[tokio::test(start_paused = true)]
 async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_destroy() {
     let history = br#"{"type":"message","content":"bounded reclamation"}"#;

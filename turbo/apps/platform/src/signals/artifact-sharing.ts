@@ -55,8 +55,6 @@ export interface ArtifactShareStatus {
   readonly audience: ArtifactVisibilityValue;
   readonly organization: { readonly id: string; readonly name: string };
   readonly selectedTarget: ArtifactShareTarget | null;
-  readonly selectedVersion: number | null;
-  readonly candidateVersion: number | null;
   readonly url: string | null;
   readonly shortUrl: string | null;
 }
@@ -74,8 +72,6 @@ function visibilityToShareStatus(
     audienceRole: response.audienceRole,
     organization: response.organization,
     selectedTarget: response.visibility === "private" ? null : target,
-    selectedVersion: null,
-    candidateVersion: null,
     url: response.shareUrl,
     shortUrl: response.shortUrl,
   };
@@ -316,7 +312,7 @@ function createArtifactShareSession(source: ArtifactShareSource) {
     if (!details?.status) {
       set(open$, false);
       if (details) {
-        await copyAttachmentLinkToClipboard(details.copyUrl, undefined, signal);
+        await copyAttachmentLinkToClipboard(details.copyUrl, signal);
       }
     }
   });

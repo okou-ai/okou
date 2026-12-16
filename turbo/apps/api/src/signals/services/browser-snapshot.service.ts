@@ -190,9 +190,8 @@ export const saveBrowserSnapshot$ = command(
     const saved = await set(writeDb$)
       .update(windows)
       .set(publication.set)
-      .where(and(captureOwner, publication.canReplace))
-      .returning({ id: windows.chatThreadId });
+      .where(and(captureOwner, publication.canReplace));
     signal.throwIfAborted();
-    return saved.length === 1;
+    return (saved.rowCount ?? 0) === 1;
   },
 );

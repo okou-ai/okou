@@ -4,6 +4,8 @@ use crate::env::Framework;
 use crate::error::AgentError;
 use crate::session_history::{SessionHistoryContent, resolve_session_history_from_source};
 use guest_contracts::session_history_identity::SessionHistorySourceRef;
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -132,6 +134,9 @@ pub(crate) fn retained_session_is_usable(
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Ok(false);
     };
+    if framework == Framework::Pi {
+        return Ok(pi_history_is_usable(text, session_id));
+    }
     let mut matched = false;
     let mut has_context = false;
     for line in text.lines() {
@@ -143,12 +148,6 @@ pub(crate) fn retained_session_is_usable(
             Framework::ClaudeCode => value.session_id.as_deref(),
             Framework::Codex if value.kind.as_deref() == Some("session_meta") => {
                 value.payload.id.as_deref()
-            }
-            Framework::Pi if value.kind.as_deref() == Some("session") => {
-                if value.version != Some(3) {
-                    return Ok(false);
-                }
-                value.id.as_deref()
             }
             _ => None,
         };
@@ -166,6 +165,60 @@ pub(crate) fn retained_session_is_usable(
         }
     }
     Ok(matched && has_context)
+}
+
+/// Match Pi's session-validation.ts before launch, while Guest can still recover.
+fn pi_history_is_usable(text: &str, session_id: &str) -> bool {
+    // ECMAScript trim includes BOM and excludes NEXT LINE, unlike Rust trim.
+    let mut lines = text.lines().filter(|line| {
+        !line
+            .chars()
+            .all(|c| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    });
+    let Some(header) = lines.next().and_then(|line| record::parse(line).ok()) else {
+        return false;
+    };
+    if header.kind.as_deref() != Some("session")
+        || header.id.as_deref() != Some(session_id)
+        || header.version != Some(3)
+    {
+        return false;
+    }
+
+    let mut parents = HashMap::new();
+    let mut has_context = false;
+    for line in lines {
+        let Ok(entry) = record::parse(line) else {
+            return false;
+        };
+        has_context |= native_context_record(Framework::Pi, &entry);
+        let (Some(id), Some(parent)) = (entry.id, entry.parent_id) else {
+            return false;
+        };
+        if entry.kind.as_deref() == Some("session") || id.is_empty() {
+            return false;
+        }
+        let previous = parents.insert(id.into_boxed_str(), (parent, Cell::new(None)));
+        if previous.is_some() {
+            return false;
+        }
+    }
+
+    // Resolve after reading all entries: Pi allows forward links and missing
+    // targets. A revisit in this walk is a cycle, an earlier walk is complete.
+    for (walk, id) in parents.keys().enumerate() {
+        let mut current = id;
+        while let Some((Some(parent), visited)) = parents.get(current) {
+            if let Some(previous) = visited.replace(Some(walk)) {
+                if previous == walk {
+                    return false;
+                }
+                break;
+            }
+            current = parent;
+        }
+    }
+    has_context
 }
 
 /// A matching identity header alone is not resumed conversation context.

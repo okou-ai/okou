@@ -6,8 +6,17 @@
 
 Use the repository's [Dev Container](https://containers.dev/) for Node.js, pnpm,
 PostgreSQL, and the other development tools. Install Docker (or OrbStack on
-macOS) and VS Code's Dev Containers extension, clone the repository, and open
-`okou.code-workspace` with **Dev Containers: Open Workspace in Container**.
+macOS) and Node.js on the host. From the cloned repository root, run:
+
+```bash
+npx @devcontainers/cli up --workspace-folder .
+npx @devcontainers/cli exec --workspace-folder . zsh
+```
+
+The CLI enters the container directly. Use the [host browser](#browser-on-the-host)
+for the local App. The development image includes pgvector because the
+[baseline migration](turbo/packages/db/src/migrations/1078_baseline.sql) creates
+the extension when initializing an empty database.
 
 The supported Node and pnpm versions are declared in
 [turbo/package.json](turbo/package.json). Install Git hooks with
@@ -52,12 +61,16 @@ dependencies, applies database migrations, and seeds development data. Use it
 when setting up local development or repairing that environment; it is not a
 prerequisite for documentation work.
 
-To install dependencies and apply pending migrations separately:
+To initialize a local database manually, set the API environment first.
+The seed step uses development R2 credentials to load the connector catalog
+and `DEV_MODEL_OPENROUTER_KEY` to configure chat. Without that key the seed
+installs a placeholder. Rerun the seed after correcting the credentials.
 
 ```bash
 cd turbo
-pnpm install
+pnpm install --frozen-lockfile
 pnpm -F @okouai/db db:migrate
+pnpm -F api db:dev-seed
 ```
 
 Start the workspace development services from `turbo` with `pnpm dev`. For API
@@ -82,11 +95,76 @@ before a nonzero forced exit closes remaining handles. This deadline stays in
 effect even after HTTP connections close, and does not keep a drained process
 alive. Vercel owns its separate function lifecycle; this policy does not change it.
 
+### Browser on the host
+
+Use the host browser for both local modes.
+The container publishes only Caddy on `127.0.0.1:8443`. Make sure the two
+development names below resolve to loopback on the host. With a trusted
+[mkcert](https://github.com/FiloSottile/mkcert) CA on the host, generate the
+leaf certificate from the repository root. Keep the CA private key on the host.
+
+```bash
+mkdir -p .certs
+mkcert -cert-file .certs/dcu.pem -key-file .certs/dcu-key.pem \
+  app.vm7.ai api.vm7.ai
+```
+
+With the workspace scripts configured, `dcu vm0` recreates the development
+container. The local stack runs App and API without a Marketing checkout.
+Recreating the container replaces its local PostgreSQL data. Use `dcz vm0`
+to enter an existing container.
+
+Set both Clerk publishable keys in the Platform environment file. In the API
+environment file, set `OKOU_BROWSER_USE_EXTENSION_ID` to the published extension
+UUID as described in the [extension guide](turbo/apps/browser-extension/README.md).
+This setting identifies the managed browser provider. After the database setup
+above, start the App and API without a public tunnel or webhook listeners:
+
+```bash
+cd /workspaces/vm0/turbo
+pnpm dev:local
+```
+
+Open https://app.vm7.ai:8443 in the host browser. Use `pnpm dev:status` to
+check the routes. Stop the stack with Ctrl+C. If another workspace owns 8443,
+set `OKOU_DEV_PORT` to a free port when creating a secondary container.
+Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
+
+### End-to-end chat with a development Runner
+
+Use development credentials and a Stripe sandbox. For a new checkout, run
+`scripts/sync-env.sh` from the repository root before database setup. It
+overwrites local environment files, provisions the SSH key, and sets a shared
+Runner secret and group for the API and deployment script. For manual setup,
+set the same `RUNNER_DEFAULT_GROUP` (`vm0/local-<user>-<machine>`) and random
+`OFFICIAL_RUNNER_SECRET` (`openssl rand -hex 32`) in `scripts/.env.local` and
+`turbo/apps/api/.env.local`. Check the development host, Cloudflare and R2
+settings in [the scripts template](scripts/.env.local.tpl).
+
+1. Stop any existing local stack. From `turbo/`, run `pnpm dev:local --full`.
+   This exposes the development API through a named Cloudflare tunnel to
+   Caddy on loopback port 3043. The API dev script starts the Clerk and Stripe
+   listeners when their CLIs are installed. Check the startup logs for both.
+2. Before signing up, register the URL from `turbo/.dev-clerk-webhook-url`
+   in the Clerk development instance for `organization.created`. If you change
+   `CLERK_WEBHOOK_SIGNING_SECRET`, restart the stack. Check that
+   `curl -fsS "$(cat .dev-tunnel-url)/health"` returns `{"status":"ok"}` from
+   `turbo/`.
+3. In a second terminal in `turbo/`, run `pnpm runner`. It builds the CLI and
+   Runner, deploys to `RUNNER_LOCAL_HOST`, and checks service health. Allow
+   space for the image build plus at least 74 GiB and 8 KiB free afterwards
+   for the first sandbox. The Runner service is transient. Redeploy after
+   a host reboot or a change to the group or secret.
+4. Open the App, sign up with a Clerk test address, complete onboarding and
+   send `hi`. Verify that a reply appears and the Run completes. If the workspace
+   has no credits, check Clerk event delivery. For test top-ups, verify the
+   Stripe sandbox webhook reached `/api/webhooks/stripe` and the balance changed.
+
 ## Verification and Pull Requests
 
 1. Branch from current `main`, implement a focused change, and inspect its diff.
 2. Select checks for the changed files and consumers using
-   [project verification](CLAUDE.md#development-and-verification).
+   [project verification](docs/testing.md#project-verification).
 3. For tests, use the matching [testing guide](docs/testing.md). Prefer package
    scope, such as `pnpm -F @okouai/app exec vitest run <test-file>` from `turbo`.
    Run only one Vitest process at a time. Do not make full-repository build or
@@ -97,6 +175,11 @@ alive. Vercel owns its separate function lifecycle; this policy does not change 
    and open a PR. Report local checks separately from CI and deployment state.
    Required protected checks must pass before merge.
 
+For release impact, check the affected package paths and changelog sections in
+[release configuration](release-please-config.json). Workspace dependencies
+can propagate version changes. Confirm the outcome in the generated release
+PR and [workflow](.github/workflows/release-please.yml).
+
 For schema changes, use [database migrations](turbo/packages/db/MIGRATIONS.md)
-and [database development](.claude/skills/database-development/SKILL.md). Do not
+and [database development](docs/api/database.md). Do not
 run production migrations as part of local setup.

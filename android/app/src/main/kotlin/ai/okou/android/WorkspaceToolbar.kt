@@ -404,9 +404,9 @@ internal fun WorkspaceToolbarActions(
 
     val menuContent =
         @Composable {
-            activeMenu?.let { page ->
+            if (activeMenu != null) {
                 val items = buildList {
-                    if (page == WorkspaceMenuPage.Overflow) {
+                    if (activeMenu == WorkspaceMenuPage.Overflow) {
                         if (hasUpdate && showFilter) {
                             add(
                                 WorkspaceMenuItem(
@@ -474,7 +474,7 @@ internal fun WorkspaceToolbarActions(
                 WorkspaceMenu(
                     items,
                     close = ::closeMenu,
-                    filter = page == WorkspaceMenuPage.Filter,
+                    filter = activeMenu == WorkspaceMenuPage.Filter,
                 ) {
                     if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
                         menu = WorkspaceMenuPage.Overflow

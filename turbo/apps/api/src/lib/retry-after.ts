@@ -57,12 +57,11 @@ const DEFAULT_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 export function parseRetryAfterSeconds(
   value: string | null,
   current: number,
-  maxSeconds = DEFAULT_MAX_RETRY_AFTER_SECONDS,
 ): number | undefined {
   const deadline = parseRetryAfterDeadline(value, current);
   if (deadline === undefined) {
     return undefined;
   }
   const seconds = Math.ceil((deadline - current) / 1000);
-  return seconds <= maxSeconds ? seconds : undefined;
+  return seconds <= DEFAULT_MAX_RETRY_AFTER_SECONDS ? seconds : undefined;
 }

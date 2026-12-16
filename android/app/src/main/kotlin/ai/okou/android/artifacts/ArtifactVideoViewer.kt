@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
@@ -10,28 +9,21 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
-import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
@@ -44,22 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -67,42 +50,37 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import okhttp3.HttpUrl
 
-private val VideoControlsBarHeight = 72.dp
+internal val VideoControlsBarHeight = 72.dp
 
 @OptIn(UnstableApi::class)
 @Composable
 internal fun VideoViewerPage(
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     modifier: Modifier,
     active: Boolean,
     paging: Boolean,
     autoPlay: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: LocalFileState? = null,
-    thumbnail: Bitmap? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    saveResult: ArtifactSaveResult? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    sharing: Boolean = false,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
+    val preview = source.preview
+    val model = source.model
+    val thumbnail = source.thumbnail
+    val localFileState = source.rememberLocalFileState()
+    val unavailable =
+        (source is ViewerMediaSource.Local && localFileState is LocalFileState.Unavailable) ||
+            preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
-    val localReady = (localFile as? LocalFileState.Ready)?.file
-    val verifyLocal = preview != null || model != null
-    val readableLocal = localReady?.takeIf {
-        !unavailable && (!verifyLocal || (it.isFile && it.canRead()))
-    }
+    val readableLocal = (localFileState as? LocalFileState.Ready)?.file?.takeUnless { unavailable }
+    val checkingLocal =
+        source is ViewerMediaSource.Artifact &&
+            !unavailable &&
+            localFileState is LocalFileState.Loading
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
@@ -116,7 +94,7 @@ internal fun VideoViewerPage(
 
     val controller =
         rememberArtifactMediaPlayer(
-            content = content,
+            content = content.takeUnless { checkingLocal },
             video = true,
             active = active && !unavailable,
             paging = paging,
@@ -125,7 +103,7 @@ internal fun VideoViewerPage(
             playerOpened = playerOpened,
             playbackPosition = playbackPosition,
             failed = playbackFailed,
-            onRenewMediaAccess = onRenewMediaAccess,
+            onRenewMediaAccess = source.renewMediaAccessAction(),
             onPlaybackFailure = {
                 val failed = currentContent
                 if (failed != null) failedRead = failed else failedWithoutRemote = true
@@ -140,7 +118,6 @@ internal fun VideoViewerPage(
         if (state is AsyncImagePainter.State.Success) painter else null
     }
 
-    val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url, content?.posterUrl) {
             content?.posterUrl ?: preview?.let { model?.independentThumbnailUrl(it) }
@@ -160,8 +137,7 @@ internal fun VideoViewerPage(
                 cacheOnly = !active,
             )
         } else null
-    val posterBitmap =
-        (thumbnail.takeIf { useOpeningThumbnail } ?: readPoster).takeUnless { unavailable }
+    val posterBitmap = (thumbnail ?: readPoster).takeUnless { unavailable }
 
     val failureLabel =
         when {
@@ -169,19 +145,20 @@ internal fun VideoViewerPage(
                 preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
-            !hasPlayableSource && preview?.problem != null -> preview.problem.videoProblemLabel()
+            !hasPlayableSource && !checkingLocal && preview?.problem != null ->
+                preview.problem.videoProblemLabel()
             else -> null
         }
 
     val adjacent = !active
     val showEarlySkeleton = remember { adjacent }
     val waitingForMetadata = !adjacent && !hasPlayableSource && failureLabel == null
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForMetadata)
     val metadataLoading =
         when {
-            startupLoading != null -> waitingForMetadata && startupLoading
+            chrome.startupLoading != null -> waitingForMetadata && chrome.startupLoading
             model == null -> rememberPreparationSkeleton(preparing = waitingForMetadata)
-            else ->
-                rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForMetadata })
+            else -> rememberContentReadSkeleton(readStartedAt)
         }
     val showMetadataSkeleton =
         !hasPlayableSource &&
@@ -189,32 +166,25 @@ internal fun VideoViewerPage(
             (metadataLoading || adjacent || showEarlySkeleton)
     val preparingSpinner = rememberPreparationSkeleton(controller.preparing)
 
-    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val needsViewportFocus =
+        pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null
+    val fallbackLabel =
+        if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
+        else R.string.artifact_video
+    val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
     val pagingModifier =
-        if (needsViewportFocus) {
-            val focus = remember { FocusRequester() }
-            val fallbackLabel =
-                if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
-                else R.string.artifact_video
-            val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
-            val focusOnEntry: (() -> Boolean)? =
-                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
-                else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focusOnEntry()) focus.requestFocus()
-                }
-            }
-            if (onViewportFocusRestored != null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onViewportFocusRestored()
-                }
-            }
-            Modifier.focusRequester(focus).focusable().semantics {
-                contentDescription = label
-                if (pagingActions.isNotEmpty()) customActions = pagingActions
-            }
-        } else Modifier
+        Modifier.viewportPagingFocus(
+            enabled = needsViewportFocus,
+            contentDescription = label,
+            pagingActions = pagingFocus.actions,
+            focusOnEntry =
+                rememberEntryFocusPredicate(
+                    pagingFocus.focusForPaging,
+                    adjacent,
+                    pagingFocus.preserveEntryFocus,
+                ),
+            onFocusRestored = pagingFocus.onViewportFocusRestored,
+        )
 
     val posterDescription = description?.takeIf { it.isNotBlank() && !needsViewportFocus }
     val posterContent: @Composable () -> Unit = {
@@ -303,44 +273,22 @@ internal fun VideoViewerPage(
             }
 
             val feedback =
-                if (sharing) R.string.artifact_share_preparing
-                else
-                    when (saveResult) {
-                        ArtifactSaveResult.Saving -> R.string.artifact_saving
-                        ArtifactSaveResult.Denied -> R.string.artifact_save_denied
-                        ArtifactSaveResult.Failed -> R.string.artifact_save_failed
-                        ArtifactSaveResult.Saved,
-                        null ->
-                            if (failureLabel == null && hasPlayableSource) {
-                                preview?.problem?.videoProblemLabel()
-                                    ?: R.string.artifact_preview_only.takeIf {
-                                        preview?.access?.previewOnly == true
-                                    }
-                            } else null
-                    }
-            Column(
-                Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (feedback != null) {
-                    Surface(
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(4.dp),
-                    ) {
-                        Text(
-                            stringResource(feedback),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                if (shareSnackbar != null) ArtifactActionFeedback(shareSnackbar)
-            }
+                resolveViewerActionFeedback(
+                    sharing = chrome.sharing,
+                    saveResult = chrome.saveResult,
+                    fallbackMessage =
+                        if (failureLabel == null && hasPlayableSource) {
+                            preview?.problem?.videoProblemLabel()
+                                ?: R.string.artifact_preview_only.takeIf {
+                                    preview?.access?.previewOnly == true
+                                }
+                        } else null,
+                )
+            ViewerActionFeedbackOverlay(
+                feedback = feedback,
+                snackbar = chrome.shareSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         Box(
@@ -361,35 +309,12 @@ internal fun VideoViewerPage(
     }
 }
 
-@Composable
-internal fun ArtifactVideoStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    val animationScale = rememberSystemAnimationScale()
-    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                ViewerLoadingSkeleton(
-                    ratio = 16f / 9f,
-                    animationScale = animationScale,
-                    announce = true,
-                    loadingLabel = R.string.inline_video_loading,
-                    tag = "artifact_video_loading_skeleton",
-                )
-            }
-        }
-        Spacer(Modifier.fillMaxWidth().heightIn(min = VideoControlsBarHeight))
-    }
-}
-
 @StringRes
 private fun ArtifactProblem.videoProblemLabel(): Int =
     when (this) {
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.OriginalUnavailable,
         ArtifactProblem.Temporary,
         ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
     }

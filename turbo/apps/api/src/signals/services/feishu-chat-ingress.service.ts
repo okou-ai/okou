@@ -240,33 +240,20 @@ export const admitFeishuChatEvent$ = command(
       return { ...inserted, inserted: true };
     }
 
-    // A conflict may wait for a concurrent receipt winner. Read its committed
-    // ingress with one fresh statement snapshot, including legacy absence.
-    const [existing] = await db
-      .select({
-        id: feishuChatIngress.id,
-        status: feishuChatIngress.status,
-        retryCount: feishuChatIngress.retryCount,
-      })
-      .from(feishuChatIngress)
-      .where(
-        and(
-          eq(feishuChatIngress.installationId, args.installationId),
-          eq(feishuChatIngress.eventId, args.eventId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
-      return null;
-    }
+    // A conflict may wait for a concurrent receipt winner. Increment its retry
+    // count in one fresh statement snapshot, returning null for legacy absence.
     const [retried] = await db
       .update(feishuChatIngress)
       .set({
         retryCount: sql`${feishuChatIngress.retryCount} + 1`,
         updatedAt: args.currentTime,
       })
-      .where(eq(feishuChatIngress.id, existing.id))
+      .where(
+        and(
+          eq(feishuChatIngress.installationId, args.installationId),
+          eq(feishuChatIngress.eventId, args.eventId),
+        ),
+      )
       .returning({
         id: feishuChatIngress.id,
         status: feishuChatIngress.status,
@@ -274,9 +261,8 @@ export const admitFeishuChatEvent$ = command(
       });
     signal.throwIfAborted();
     if (!retried) {
-      throw new Error("Failed to record Feishu ingress retry");
+      return null;
     }
-    signal.throwIfAborted();
     return { ...retried, inserted: false };
   },
 );

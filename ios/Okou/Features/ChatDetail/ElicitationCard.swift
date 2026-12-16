@@ -40,7 +40,7 @@ private struct ElicitationCardPhase: View {
   }
 
   var body: some View {
-    if let state = presentation.data, state.enabled {
+    if let state = presentation.data {
       if state.submitted {
         ChatCardSummary(
           title: store.form.heading, icon: "circle-check", subtitle: store.form.source,

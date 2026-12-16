@@ -3,7 +3,7 @@ package ai.okou.android.state
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.artifacts.ArtifactDocumentReturn
+import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
+import okio.ByteString.Companion.decodeHex
 
 /**
  * Saved values are restoration metadata. Documents and pending writes belong to their data owner.
@@ -914,6 +915,7 @@ internal data class ArtifactsDestination(
     val sourceId: String? = null,
     val searchResultId: String? = null,
     val searchResultMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
+    val documentOrigin: ArtifactDocumentChatOrigin? = null,
 )
 
 internal data class ConversationLinkReturn(
@@ -922,8 +924,44 @@ internal data class ConversationLinkReturn(
     val source: ConversationLinkSource,
     val fromPreview: Boolean = false,
     val preview: ArtifactPreviewVisit? = null,
-    val documentReturn: ArtifactDocumentReturn? = null,
+    val documentOrigin: ArtifactDocumentChatOrigin? = null,
 )
+
+private const val MAX_SAVED_DOCUMENT_REVISION_HEX_CHARS = 128
+
+private fun ArtifactDocumentChatOrigin.savedFields(): HashMap<String, Any>? {
+    if (artifactId.isEmpty() || artifactId.isInMemoryOnlyArtifactLink()) return null
+    val revHex = revision?.hex()?.takeIf { it.length <= MAX_SAVED_DOCUMENT_REVISION_HEX_CHARS }
+    val focus = openingFocus?.takeIf {
+        it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
+    }
+    return savedRecord(
+        "id" to artifactId,
+        "rev" to revHex,
+        "focus" to focus,
+    )
+}
+
+private fun restoreDocumentChatOrigin(raw: Any?): ArtifactDocumentChatOrigin? {
+    val fields = raw as? Map<*, *> ?: return null
+    val id =
+        (fields["id"] as? String)?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
+            ?: return null
+    val revHex =
+        (fields["rev"] as? String)?.takeIf {
+            it.isNotEmpty() && it.length <= MAX_SAVED_DOCUMENT_REVISION_HEX_CHARS
+        }
+    val revision = revHex?.let { runCatching { it.decodeHex() }.getOrNull() }
+    val focus =
+        (fields["focus"] as? String)?.takeIf {
+            it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
+        }
+    return ArtifactDocumentChatOrigin(
+        artifactId = id,
+        revision = revision,
+        openingFocus = focus,
+    )
+}
 
 @Composable
 internal fun rememberWorkspaceNavigation(
@@ -977,6 +1015,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "forYouReturnThread" to forYouReturnThread,
         "artifactOpening" to
             artifacts?.searchResultMode?.takeUnless { it == ArtifactPreviewMode.Standard }?.name,
+        "artifactDocOrigin" to artifacts?.documentOrigin?.savedFields(),
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
     )
 }
@@ -1021,6 +1060,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                         isPdf = fields["artifactIsPdf"],
                         isPresentation = fields["artifactIsPresentation"],
                     ),
+                documentOrigin = restoreDocumentChatOrigin(fields["artifactDocOrigin"]),
             )
         } else null
     val searchMessageAnchor =
@@ -1063,6 +1103,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                             "anchorId" to entry.source.anchor?.eventId,
                             "anchorOffset" to entry.source.anchor?.offsetDp,
                             "fromPreview" to entry.fromPreview.takeIf { it },
+                            "docOrigin" to entry.documentOrigin?.savedFields(),
                         )
                     }
                 },
@@ -1082,6 +1123,7 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                                         },
                                 ),
                             fromPreview = fields["fromPreview"] == true,
+                            documentOrigin = restoreDocumentChatOrigin(fields["docOrigin"]),
                         )
                     }
                 },

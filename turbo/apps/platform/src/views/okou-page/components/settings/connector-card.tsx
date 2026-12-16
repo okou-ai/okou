@@ -8,7 +8,6 @@ import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts
 import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/connector-domain.ts";
 import { surfaceVariants, cn } from "@okouai/ui";
 import { builtinConnectorCurrentConnectionStatus } from "../../../../signals/okou-page/settings/connectors.ts";
-import { ConnectorPermissionRow } from "./connector-permission-row.tsx";
 import {
   ConnectorCardAction,
   ConnectorEntryCard,
@@ -59,25 +58,6 @@ type ActionConnectorCardProps = {
   readonly onActivate: () => void;
 };
 
-/** What a permission row shows of a connector the user has connected. */
-export interface PermissionConnectorCardItem {
-  readonly icon: PublicConnectorCatalogIcon;
-  readonly label: string;
-  readonly externalUsername: string | null;
-}
-
-type PermissionConnectorCardProps = {
-  readonly variant: "permission";
-  readonly connector: PermissionConnectorCardItem;
-  readonly enabled: boolean;
-  readonly loading: boolean;
-  readonly disabled?: boolean;
-  readonly showManage: boolean;
-  readonly isLast: boolean;
-  readonly onManage: () => void;
-  readonly onToggle: (checked: boolean) => void;
-};
-
 type DirectoryConnectorCardProps = {
   readonly variant: "directory";
   readonly connector: PlatformConnectorCatalogStatusItem;
@@ -92,8 +72,7 @@ type DirectoryConnectorCardProps = {
 type ConnectorCardProps =
   | DirectoryConnectorCardProps
   | AccountsConnectorCardProps
-  | ActionConnectorCardProps
-  | PermissionConnectorCardProps;
+  | ActionConnectorCardProps;
 
 /**
  * `okou-border` as utilities, plus the page-surface recipe inlined. The
@@ -457,22 +436,5 @@ export function ConnectorCard(props: ConnectorCardProps) {
   if (props.variant === "accounts") {
     return <AccountsConnectorCard {...props} />;
   }
-  if (props.variant === "action") {
-    return <ActionConnectorCard {...props} />;
-  }
-  const { connector, ...rest } = props;
-  return (
-    <ConnectorPermissionRow
-      {...rest}
-      icon={<ConnectorIcon icon={connector.icon} size={20} />}
-      label={connector.label}
-      labelSuffix={
-        connector.externalUsername ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground">
-            @{connector.externalUsername}
-          </span>
-        ) : undefined
-      }
-    />
-  );
+  return <ActionConnectorCard {...props} />;
 }

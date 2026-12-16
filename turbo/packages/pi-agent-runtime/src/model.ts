@@ -14,10 +14,7 @@ import { buildBaseOptions } from "@earendil-works/pi-ai/api/simple-options";
 import { isCompletionsModel, isResponsesModel } from "./model-catalog";
 import { streamWithModelRequestDiagnostics } from "./model-request-diagnostics";
 import { PiImageHistory } from "./image-history";
-import {
-  observePiResponseStatus,
-  type PiAgentStreamOptions,
-} from "./stream-options";
+import type { PiAgentStreamOptions } from "./stream-options";
 import type { PiAgentStreamConfig } from "./types";
 
 const PI_AGENT_USER_AGENT = "okou-pi-agent/1.0";
@@ -54,28 +51,15 @@ const piAgentStream = (
   return streamSimpleResponsesWithPolicy(model, context, options);
 };
 
-/** Type bridge for Pi's API-generic provider registration callback. */
-export const piAgentRegisteredStream = (
-  model: Model<Api>,
-  context: TranscriptContext,
-  options?: PiAgentStreamOptions,
-): AssistantMessageEventStream => {
-  if (isCompletionsModel(model)) {
-    return streamSimpleCompletions(model, context, options);
-  }
-  if (!isResponsesModel(model)) {
-    throw new Error(
-      `Pi runtime requires openai-responses or openai-completions, got ${model.api}`,
-    );
-  }
-  return piAgentStream(model, context, options);
-};
-
 /** Apply API-owned per-request policy to Sandbox turns. */
 export function piAgentStreamForConfig(
   config: PiAgentStreamConfig,
   imageHistory = new PiImageHistory(),
-): typeof piAgentRegisteredStream {
+): (
+  model: Model<Api>,
+  context: TranscriptContext,
+  options?: PiAgentStreamOptions,
+) => AssistantMessageEventStream {
   return (model, context, options) => {
     const boundedContext = imageHistory.boundContext(context);
     const configuredOptions = {
@@ -125,13 +109,9 @@ export function piAgentStreamForConfig(
         },
       });
     };
-    const fetch = observePiResponseStatus(
-      configuredOptions.fetch ?? globalThis.fetch,
-      configuredOptions.onObservedResponseStatus,
-    );
     return streamWithModelRequestDiagnostics(
       start,
-      fetch,
+      configuredOptions.fetch ?? globalThis.fetch,
       configuredOptions.signal,
       model.provider,
     );

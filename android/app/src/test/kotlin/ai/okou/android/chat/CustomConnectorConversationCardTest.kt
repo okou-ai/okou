@@ -502,9 +502,6 @@ class CustomConnectorConversationCardTest {
     ) {
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    InputObservation(threadId, eventId, null)
-
                 override suspend fun sendInput(request: SendRequestVariant1) = send(request)
             }
         compose.setContent {
@@ -512,13 +509,15 @@ class CustomConnectorConversationCardTest {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
             val cards = viewModel {
-                ConversationActionCards.forTesting { scope ->
+                val overlays = ConversationCardOverlaySlot()
+                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                ConversationActionCards.forTesting(overlays = overlays) { scope ->
                     ConversationActionCardStores(
-                        connectorConversation =
-                            ConnectorConversationModel(
+                        connectors =
+                            ConnectorCardStores(
                                 service,
                                 composer,
-                                ConversationConnectorAuthorization(auth),
+                                overlay,
                                 {},
                                 { throw it },
                                 scope,
@@ -526,7 +525,7 @@ class CustomConnectorConversationCardTest {
                     )
                 }
             }
-            val model = checkNotNull(cards.connectorConversation)
+            val model = checkNotNull(cards.connectors?.authorization)
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = dark) {
                     content()

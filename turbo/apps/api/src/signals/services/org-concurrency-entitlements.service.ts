@@ -1,3 +1,4 @@
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, eq, gt, inArray, sql, sum } from "drizzle-orm";
@@ -80,6 +81,14 @@ export function concurrencySubscriptionRowVersionWhere(args: {
       sql`${args.updatedAtText}::timestamp`,
     ),
     sql`${orgConcurrencySubscriptions}.xmin::text = ${args.rowVersion}`,
+  );
+}
+
+/** Admission and the queue API must agree on which active runs use a slot. */
+export function occupiesOrgSlot(orgId: string) {
+  return and(
+    eq(activeAgentRuns.orgId, orgId),
+    eq(activeAgentRuns.countsTowardConcurrency, true),
   );
 }
 
@@ -190,12 +199,12 @@ export function activePaidConcurrencySlots(
 }
 
 export const loadActivePaidConcurrencySlots$ = command(
-  async ({ get }, orgId: string, at: Date = nowDate()): Promise<number> => {
+  async ({ get }, orgId: string): Promise<number> => {
     const db = get(db$);
     const [row] = await db
       .select(PAID_CONCURRENCY_SLOT_SELECTION)
       .from(orgConcurrencySubscriptions)
-      .where(activeConcurrencySubscriptionPredicate(orgId, at));
+      .where(activeConcurrencySubscriptionPredicate(orgId, nowDate()));
     return row?.slots ?? 0;
   },
 );

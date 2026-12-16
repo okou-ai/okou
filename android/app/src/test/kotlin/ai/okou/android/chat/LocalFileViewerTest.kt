@@ -9,18 +9,24 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
+import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import android.app.Activity
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -31,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,8 +45,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -327,6 +336,9 @@ internal class LocalFileViewerTest {
             compose.waitUntilExactlyOneExists(hasText("Release Notes"), 5_000)
             compose.onNodeWithText("Body paragraph text.").assertIsDisplayed()
             compose.onNodeWithText("# Release Notes").assertDoesNotExist()
+            compose
+                .onNodeWithTag("artifact_preview_scope_title")
+                .assertTextEquals(compose.activity.getString(R.string.chat_attachments))
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose.onNodeWithText("Open with").assertDoesNotExist()
             compose.onNodeWithText("val line16 = 16", substring = true).assertExists()
@@ -752,6 +764,407 @@ internal class LocalFileViewerTest {
             )
             compose.onNodeWithContentDescription(imageActions).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun localFileViewerReportsShareDeniedAndShareFailedViaSnackbarInsteadOfSaveBanner() {
+        val docFile = File(temporary.root, "share-notes.txt").apply { writeText("Share body") }
+        val remainingAllowed = AtomicInteger(1)
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        item =
+                            LocalFilePreviewItem(
+                                accessKey = "share-doc",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "share-notes.txt",
+                                contentType = "text/plain",
+                                size = docFile.length(),
+                                file = LocalFileState.Ready(docFile),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                        canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                    )
+                }
+            }
+        }
+
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val shareFile = compose.activity.getString(R.string.artifact_share_file)
+        val shareDenied = compose.activity.getString(R.string.artifact_share_denied)
+        val shareFailed = compose.activity.getString(R.string.artifact_share_failed)
+        val saveDenied = compose.activity.getString(R.string.artifact_save_denied)
+        val saveFailed = compose.activity.getString(R.string.artifact_save_failed)
+
+        compose.waitUntilExactlyOneExists(hasText("Share body"), 5_000)
+
+        // Revoking access after the tap reports share-specific denial via snackbar.
+        compose.onNodeWithContentDescription(moreActions).performClick()
+        compose.onNodeWithText(shareFile).performClick()
+        compose.waitUntilExactlyOneExists(hasText(shareDenied), 5_000)
+        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+        compose.onNodeWithText(saveDenied).assertDoesNotExist()
+        compose.onNodeWithText(saveFailed).assertDoesNotExist()
+
+        // Removing the backing file before copy reports share-specific failure via snackbar.
+        remainingAllowed.set(10)
+        assertTrue(docFile.delete())
+        compose.onNodeWithContentDescription(moreActions).performClick()
+        compose.onNodeWithText(shareFile).performClick()
+        compose.waitUntilExactlyOneExists(hasText(shareFailed), 5_000)
+        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+        compose.onNodeWithText(saveDenied).assertDoesNotExist()
+        compose.onNodeWithText(saveFailed).assertDoesNotExist()
+    }
+
+    @Test
+    fun localFileViewerDoesNotReplayShareFailureAfterPagingAwayAndBack() {
+        val firstFile = File(temporary.root, "first-share.png").also(::writeTestPng)
+        val secondFile = File(temporary.root, "second-share.png").also(::writeTestPng)
+        val remainingAllowed = AtomicInteger(1)
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "first-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "first-share.png",
+                                    contentType = "image/png",
+                                    size = firstFile.length(),
+                                    file = LocalFileState.Ready(firstFile),
+                                ),
+                                LocalFilePreviewItem(
+                                    accessKey = "second-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "second-share.png",
+                                    contentType = "image/png",
+                                    size = secondFile.length(),
+                                    file = LocalFileState.Ready(secondFile),
+                                ),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                        canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                    )
+                }
+            }
+        }
+
+        val imageActions = compose.activity.getString(R.string.artifact_image_actions)
+        val shareImage = compose.activity.getString(R.string.artifact_share_image)
+        val shareDenied = compose.activity.getString(R.string.artifact_share_denied)
+        val nextPageLabel = compose.activity.getString(R.string.artifact_image_next_page)
+        val previousPageLabel = compose.activity.getString(R.string.artifact_image_previous_page)
+        val first =
+            hasTestTag("artifact_image_transform") and hasContentDescription("first-share.png")
+        val second =
+            hasTestTag("artifact_image_transform") and hasContentDescription("second-share.png")
+
+        compose.waitUntilExactlyOneExists(first, 5_000)
+        compose.onNodeWithContentDescription(imageActions).performClick()
+        compose.onNodeWithText(shareImage).performClick()
+        compose.waitUntilExactlyOneExists(hasText(shareDenied), 5_000)
+
+        val nextPageActions =
+            compose.onNode(first).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle {
+            assertTrue(nextPageActions.single { it.label == nextPageLabel }.action())
+        }
+        compose.waitUntilExactlyOneExists(second, 5_000)
+        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+
+        val previousPageActions =
+            compose.onNode(second).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle {
+            assertTrue(previousPageActions.single { it.label == previousPageLabel }.action())
+        }
+        compose.waitUntilExactlyOneExists(first, 5_000)
+        compose.waitForIdle()
+        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+    }
+
+    @Test
+    fun localFileViewerSaveFailsWhenVerifiedFileBecomesUnavailableDuringPicker() {
+        val docFile = File(temporary.root, "save-notes.txt").apply { writeText("Save body") }
+        val missingFile = File(temporary.root, "missing-save-notes.txt")
+        val fileState = mutableStateOf<LocalFileState>(LocalFileState.Ready(docFile))
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        item =
+                            LocalFilePreviewItem(
+                                accessKey = "save-doc",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "save-notes.txt",
+                                contentType = "text/plain",
+                                size = docFile.length(),
+                                file = fileState.value,
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val saveFile = compose.activity.getString(R.string.artifact_save)
+        val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+        val saveFailed = compose.activity.getString(R.string.artifact_save_failed)
+        val savedMessage = compose.activity.getString(R.string.artifact_saved)
+
+        compose.waitUntilExactlyOneExists(hasText("Save body"), 5_000)
+        compose.onNodeWithContentDescription(moreActions).performClick()
+        compose.onNodeWithText(saveFile).performClick()
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+
+        // Pointing Ready at an unreadable file flips rememberVerifiedLocalFile to Unavailable.
+        compose.runOnIdle { fileState.value = LocalFileState.Ready(missingFile) }
+        compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+
+        compose.activityRule.scenario.onActivity {
+            assertTrue(
+                it.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(Uri.parse("content://okou.test/save-notes.txt")),
+                ),
+            )
+        }
+        compose.waitUntilExactlyOneExists(hasText(saveFailed), 5_000)
+        compose.onNodeWithText(savedMessage).assertDoesNotExist()
+    }
+
+    @Test
+    fun octetStreamDocumentsResolveConcreteMimeForDisplayAndExport() {
+        assertEquals(
+            "text/plain",
+            resolveAttachmentContentType("application/octet-stream", "a.txt"),
+        )
+        assertEquals(
+            "text/plain",
+            resolveAttachmentContentType("application/octet-stream", "a.log"),
+        )
+        assertEquals(
+            "text/markdown",
+            resolveAttachmentContentType("application/octet-stream", "brief.md"),
+        )
+        assertEquals("text/markdown", resolveAttachmentContentType("", "guide.markdown"))
+        assertEquals("text/csv", resolveAttachmentContentType("application/octet-stream", "a.csv"))
+        assertEquals(
+            "text/tab-separated-values",
+            resolveAttachmentContentType("application/octet-stream", "a.tsv"),
+        )
+        assertEquals(
+            "application/json",
+            resolveAttachmentContentType("application/octet-stream", "payload.json"),
+        )
+        assertEquals(
+            "text/markdown",
+            normalizeExportMediaType("application/octet-stream", "brief.md"),
+        )
+        assertEquals(
+            "application/json",
+            normalizeExportMediaType("application/octet-stream", "payload.json"),
+        )
+
+        val mdFile = File(temporary.root, "brief.md").apply { writeText("# Brief\n\nBody text.") }
+        val jsonFile = File(temporary.root, "payload.json").apply { writeText("""{"ok":true}""") }
+        val showJson = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    val item =
+                        if (showJson.value) {
+                            LocalFilePreviewItem(
+                                accessKey = "json-1",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "payload.json",
+                                contentType = "application/octet-stream",
+                                size = 32L,
+                                file = LocalFileState.Ready(jsonFile),
+                            )
+                        } else {
+                            LocalFilePreviewItem(
+                                accessKey = "md-1",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "brief.md",
+                                contentType = "application/octet-stream",
+                                size = 64L,
+                                file = LocalFileState.Ready(mdFile),
+                            )
+                        }
+                    LocalFileViewer(item = item, listPaneWidth = null, onBack = {})
+                }
+            }
+        }
+
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val saveFile = compose.activity.getString(R.string.artifact_save)
+        val textSummary =
+            compose.activity.getString(
+                R.string.chat_attachment_type_size,
+                compose.activity.getString(R.string.chat_attachment_type_text),
+                Formatter.formatShortFileSize(compose.activity, 64L),
+            )
+
+        compose.waitUntilExactlyOneExists(hasText("Brief"), 5_000)
+        compose.onNodeWithText(textSummary).assertIsDisplayed()
+        compose.onNodeWithContentDescription(moreActions).performClick()
+        compose.onNodeWithText(saveFile).performClick()
+        val mdLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, mdLaunch.intent.action)
+        assertEquals("text/markdown", mdLaunch.intent.type)
+        assertEquals("brief.md", mdLaunch.intent.getStringExtra(Intent.EXTRA_TITLE))
+        compose.activityRule.scenario.onActivity {
+            assertTrue(
+                it.activityResultRegistry.dispatchResult(
+                    mdLaunch.requestCode,
+                    Activity.RESULT_CANCELED,
+                    null,
+                ),
+            )
+        }
+
+        compose.runOnIdle { showJson.value = true }
+        compose.waitUntilExactlyOneExists(hasText("""{"ok":true}"""), 5_000)
+        compose.onNodeWithContentDescription(moreActions).performClick()
+        compose.onNodeWithText(saveFile).performClick()
+        val jsonLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, jsonLaunch.intent.action)
+        assertEquals("application/json", jsonLaunch.intent.type)
+        assertEquals("payload.json", jsonLaunch.intent.getStringExtra(Intent.EXTRA_TITLE))
+    }
+
+    @Test
+    fun localMarkdownViewerOpensExternalLinksAndCopiesCodeWithFeedback() {
+        val mdFile =
+            File(temporary.root, "links.md").apply {
+                writeText(
+                    """
+                    [Docs](https://example.com/guide)
+
+                    [Email](mailto:hi@example.com)
+
+                    [Thread](/chats/10000000-1000-4000-8000-000000000001)
+
+                    ```kotlin
+                    val greeting = "hello"
+                    ```
+                    """
+                        .trimIndent(),
+                )
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        item =
+                            LocalFilePreviewItem(
+                                accessKey = "md-links",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "links.md",
+                                contentType = "text/markdown",
+                                size = mdFile.length(),
+                                file = LocalFileState.Ready(mdFile),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("Docs"), 5_000)
+
+        compose.onNodeWithText("Docs").performFirstLinkClick()
+        val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, webIntent.action)
+        assertEquals("https://example.com/guide", webIntent.dataString)
+
+        compose.onNodeWithText("Email").performFirstLinkClick()
+        val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_SENDTO, mailIntent.action)
+        assertEquals("mailto:hi@example.com", mailIntent.dataString)
+
+        compose.onNodeWithText("Thread", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(compose.activity.getString(R.string.conversation_link_unavailable)),
+            5_000,
+        )
+
+        val copyCode = compose.activity.getString(R.string.conversation_code_copy)
+        compose.onNodeWithContentDescription(copyCode).assertIsDisplayed().performClick()
+        val clipboard =
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.primaryClip != null } }
+        assertEquals(
+            "val greeting = \"hello\"\n",
+            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
+        )
+    }
+
+    @Test
+    fun localFileViewerLocksPagingWhilePdfPasswordDialogIsOpen() {
+        val pdfFile = File(temporary.root, "locked.pdf").apply { writeText("%PDF-locked") }
+        val imageFile = File(temporary.root, "next.png").also(::writeTestPng)
+        val opener = PdfDocumentOpener { _, _, _ -> throw PdfPasswordException("Locked") }
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalPdfDocumentOpener provides opener,
+                LocalPdfPasswordUnlockSupported provides true,
+            ) {
+                OkouTheme {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "locked-pdf",
+                                    kind = LocalFilePreviewKind.Pdf,
+                                    filename = "locked.pdf",
+                                    contentType = "application/pdf",
+                                    size = pdfFile.length(),
+                                    file = LocalFileState.Ready(pdfFile),
+                                ),
+                                LocalFilePreviewItem(
+                                    accessKey = "next-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "next.png",
+                                    contentType = "image/png",
+                                    size = imageFile.length(),
+                                    file = LocalFileState.Ready(imageFile),
+                                ),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(
+            hasText(compose.activity.getString(R.string.artifact_pdf_password_title)),
+            5_000,
+        )
+        compose
+            .onNodeWithTag("image_viewer_pager")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_unlock_button"), 5_000)
+        compose
+            .onNodeWithTag("image_viewer_pager")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
     private fun writeTestPng(target: File) {

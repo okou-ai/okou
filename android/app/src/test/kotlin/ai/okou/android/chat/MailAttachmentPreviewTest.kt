@@ -12,12 +12,15 @@ import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import android.content.Intent
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,7 +33,9 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +55,8 @@ import org.robolectric.annotation.GraphicsMode
 class MailAttachmentPreviewTest : MailReviewPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+    private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+    private val inAttachmentSheet = hasAnyAncestor(isDialog()) and !inPanel
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -169,7 +177,8 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             content(fixture)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNodeWithText("demo.mp4").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
+            compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
             compose
                 .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
                 .assertIsDisplayed()
@@ -278,13 +287,29 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
         }
         try {
             content(fixture)
+            val textSummary =
+                compose.activity.getString(
+                    R.string.chat_attachment_type_size,
+                    compose.activity.getString(R.string.chat_attachment_type_text),
+                    Formatter.formatShortFileSize(compose.activity, 64L),
+                )
+            val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+            val saveFile = compose.activity.getString(R.string.artifact_save)
             compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNode(hasText(textSummary) and inPanel).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("brief.md").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasText("Release Notes"), 5_000)
             compose.onNodeWithText("Summary paragraph.").assertIsDisplayed()
             compose.onNodeWithText("# Release Notes").assertDoesNotExist()
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            compose.onNode(hasText(textSummary) and !inPanel).assertIsDisplayed()
             compose.onNodeWithText("Open with").assertDoesNotExist()
+            compose.onNodeWithContentDescription(moreActions).performClick()
+            compose.onNodeWithText(saveFile).performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            assertEquals("text/markdown", launch.intent.type)
+            assertEquals("brief.md", launch.intent.getStringExtra(Intent.EXTRA_TITLE))
             compose.onNode(viewerToolbarBack).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
 
@@ -349,11 +374,138 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
 
             compose.onNodeWithText("archive.mp4").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(
-                hasText(compose.activity.getString(R.string.chat_attachment_too_large)),
+                hasText(compose.activity.getString(R.string.chat_attachment_too_large)) and
+                    inAttachmentSheet,
                 5_000,
             )
+            val videoSummary =
+                compose.activity.getString(
+                    R.string.chat_attachment_type_size,
+                    compose.activity.getString(R.string.chat_attachment_type_video),
+                    Formatter.formatShortFileSize(compose.activity, MaxChatAttachmentBytes + 1L),
+                )
+            compose.onNode(hasText(videoSummary) and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
+            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
             compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
         } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun unpreviewableMailAttachmentKeepsSingleSettingsSheetAcrossDownloadSuccessAndFailure() {
+        val draft =
+            mailDraft()
+                .copy(
+                    attachments =
+                        listOf(
+                            MailDraftAttachment("bundle.zip", "application/zip", 64L, "zip-1"),
+                            MailDraftAttachment("broken.zip", "application/zip", 64L, "zip-2"),
+                        ),
+                )
+        val readyStarted = AtomicReference<File?>()
+        val readyGate = CompletableDeferred<Unit>()
+        val failStarted = AtomicReference<File?>()
+        val failGate = CompletableDeferred<Unit>()
+        val fixture = Fixture(batchEnabled = false, draft = draft)
+        fixture.downloadPartHandler = { _, partId, file, _ ->
+            when (partId) {
+                "zip-1" -> {
+                    readyStarted.set(file)
+                    readyGate.await()
+                    file.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                }
+                "zip-2" -> {
+                    failStarted.set(file)
+                    failGate.await()
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                else -> error("Unexpected part $partId")
+            }
+        }
+        try {
+            content(fixture)
+            val fileSummary =
+                compose.activity.getString(
+                    R.string.chat_attachment_type_size,
+                    compose.activity.getString(R.string.chat_attachment_type_file),
+                    Formatter.formatShortFileSize(compose.activity, 64L),
+                )
+            val unavailableMessage =
+                compose.activity.getString(R.string.chat_attachment_preview_unavailable)
+
+            compose.onNodeWithTag("mail-review-card").performClick()
+            val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+
+            // Loading -> Ready keeps the same SettingsSheet dialog mounted.
+            compose.onNodeWithText("bundle.zip").performScrollTo().performClick()
+            compose.waitUntil(5_000) { readyStarted.get() != null }
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("mail-part-skeleton") and inAttachmentSheet,
+                5_000,
+            )
+            compose.onNode(hasText("bundle.zip") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
+            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
+            val loadingDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            assertNotSame(panelDialog, loadingDialog)
+            assertTrue(loadingDialog.isShowing)
+
+            readyGate.complete(Unit)
+            compose.waitUntilExactlyOneExists(hasText("Open with") and inAttachmentSheet, 5_000)
+            compose.onNode(hasText("Save") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
+            compose.onNodeWithTag("mail-part-skeleton").assertDoesNotExist()
+            compose.runOnIdle {
+                assertSame(loadingDialog, ShadowDialog.getLatestDialog())
+                assertTrue(loadingDialog.isShowing)
+            }
+
+            val downloadedFile = checkNotNull(readyStarted.get())
+            compose.onNode(hasText("Close") and inAttachmentSheet).performClick()
+            compose.waitUntil(5_000) { !downloadedFile.exists() }
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+
+            // Loading -> Unavailable also keeps the same SettingsSheet dialog mounted.
+            compose.onNodeWithText("broken.zip").performScrollTo().performClick()
+            compose.waitUntil(5_000) { failStarted.get() != null }
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("mail-part-skeleton") and inAttachmentSheet,
+                5_000,
+            )
+            compose.onNode(hasText("broken.zip") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
+            val failingDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            assertNotSame(panelDialog, failingDialog)
+            assertTrue(failingDialog.isShowing)
+
+            failGate.complete(Unit)
+            compose.waitUntilExactlyOneExists(
+                hasText(unavailableMessage) and inAttachmentSheet,
+                5_000,
+            )
+            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
+            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
+            compose.onNodeWithTag("mail-part-skeleton").assertDoesNotExist()
+            compose.runOnIdle {
+                assertSame(failingDialog, ShadowDialog.getLatestDialog())
+                assertTrue(failingDialog.isShowing)
+            }
+
+            compose.onNode(hasText("Close") and inAttachmentSheet).performClick()
+            compose.waitUntilDoesNotExist(hasText("Close") and inAttachmentSheet, 5_000)
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+        } finally {
+            readyGate.complete(Unit)
+            failGate.complete(Unit)
             compose.runOnIdle { fixture.close() }
         }
     }
@@ -387,6 +539,9 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertTrue(tempFile.exists())
 
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
+            compose
+                .onNodeWithTag("artifact_preview_scope_title")
+                .assertTextEquals(compose.activity.getString(R.string.chat_attachments))
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(

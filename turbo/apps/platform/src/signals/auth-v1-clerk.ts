@@ -1,4 +1,3 @@
-import type { ClerkProviderProps } from "@clerk/react";
 import type { Clerk, ClerkStatus } from "@clerk/shared/types";
 import { command, computed, state } from "ccstate";
 import { registerClerkRouter } from "../lib/clerk-runtime.ts";
@@ -6,9 +5,6 @@ import { onRef } from "./utils.ts";
 import { pageSignal$ } from "./page-signal.ts";
 import { detachedNavigateTo$ } from "./route.ts";
 import { ROUTES, type RoutePath } from "./route-paths.ts";
-
-type ClerkRouter = NonNullable<ClerkProviderProps["routerPush"]>;
-type ClerkRouterMetadata = Parameters<ClerkRouter>[1];
 
 function isAuthV1Pathname(pathname: string): boolean {
   return (
@@ -50,16 +46,6 @@ export function createAuthV1ClerkSignals(clerk: Pick<Clerk, "on" | "off">) {
       window.location.assign(destination.href);
     },
   );
-  const clerkRouterPush$ = command(
-    ({ set }, url: string, _metadata?: ClerkRouterMetadata): void => {
-      set(navigateClerkUrl$, url, false);
-    },
-  );
-  const clerkRouterReplace$ = command(
-    ({ set }, url: string, _metadata?: ClerkRouterMetadata): void => {
-      set(navigateClerkUrl$, url, true);
-    },
-  );
   const status$ = state<ClerkStatus>("loading");
   const ready$ = computed((get) => {
     const status = get(status$);
@@ -98,11 +84,11 @@ export function createAuthV1ClerkSignals(clerk: Pick<Clerk, "on" | "off">) {
         return;
       }
       const unregisterRouter = registerClerkRouter({
-        push(url, metadata) {
-          set(clerkRouterPush$, url, metadata);
+        push(url) {
+          set(navigateClerkUrl$, url, false);
         },
-        replace(url, metadata) {
-          set(clerkRouterReplace$, url, metadata);
+        replace(url) {
+          set(navigateClerkUrl$, url, true);
         },
       });
       routeSignal.addEventListener("abort", unregisterRouter, {
@@ -111,7 +97,7 @@ export function createAuthV1ClerkSignals(clerk: Pick<Clerk, "on" | "off">) {
       set(observe$, clerk, routeSignal);
     }),
   );
-  return { ready$, attach$, clerkRouterPush$, clerkRouterReplace$ };
+  return { ready$, attach$ };
 }
 
 export type AuthV1ClerkSignals = ReturnType<typeof createAuthV1ClerkSignals>;

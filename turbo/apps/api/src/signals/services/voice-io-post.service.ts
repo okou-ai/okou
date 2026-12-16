@@ -57,14 +57,13 @@ export function badRequest(message: string, code = "BAD_REQUEST") {
 }
 
 function quotaError(
-  status: 402 | 429,
   message: string,
   code: string,
   count: number,
   limit: number | null,
 ) {
   return {
-    status,
+    status: 429 as const,
     body: {
       error: { message, code },
       quota: { count, limit },
@@ -72,16 +71,16 @@ function quotaError(
   };
 }
 
-function readAscii(bytes: Uint8Array, offset: number, length: number): string {
+function readAscii(bytes: Uint8Array, offset: number): string {
   let text = "";
-  for (let i = 0; i < length; i++) {
+  for (let i = 0; i < 4; i++) {
     text += String.fromCharCode(bytes[offset + i] ?? 0);
   }
   return text;
 }
 
 function isRiffWav(bytes: Uint8Array): boolean {
-  return readAscii(bytes, 0, 4) === "RIFF" && readAscii(bytes, 8, 4) === "WAVE";
+  return readAscii(bytes, 0) === "RIFF" && readAscii(bytes, 8) === "WAVE";
 }
 
 function readSpeechWavFormat(
@@ -128,7 +127,7 @@ function parseSpeechWavDurationSeconds(bytes: Uint8Array): number | null {
   let offset = 12;
 
   while (offset + 8 <= bytes.byteLength) {
-    const chunkId = readAscii(bytes, offset, 4);
+    const chunkId = readAscii(bytes, offset);
     const chunkSize = view.getUint32(offset + 4, true);
     const chunkStart = offset + 8;
     const chunkEnd = chunkStart + chunkSize;
@@ -434,7 +433,6 @@ export const sttDailyPolicy$ = command(
     const rateCount = counts.get(rateKey) ?? 0;
     if (rateCount >= rateLimit) {
       return quotaError(
-        429,
         "Daily request rate limit exceeded",
         "DAILY_RATE_LIMIT_EXCEEDED",
         rateCount,
@@ -445,7 +443,6 @@ export const sttDailyPolicy$ = command(
     const dailyDurationSeconds = counts.get(durationKey) ?? 0;
     if (dailyDurationSeconds + durationSeconds > durationLimit) {
       return quotaError(
-        429,
         "Daily audio duration limit exceeded",
         "DAILY_DURATION_LIMIT_EXCEEDED",
         dailyDurationSeconds,

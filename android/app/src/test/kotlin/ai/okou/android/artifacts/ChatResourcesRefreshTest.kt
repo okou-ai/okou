@@ -56,7 +56,7 @@ class ChatResourcesRefreshTest {
                     val query = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
                     model.relatedWorkflowIds(CHAT_PERSONAL, setOf("referenced-workflow"))
                     model.setActive(true, query)
-                    model.awaitConfirmedResources()
+                    model.awaitConfirmedResources(query)
 
                     for (stale in listOf(false, true)) {
                         model.setActive(false)
@@ -86,7 +86,7 @@ class ChatResourcesRefreshTest {
                             advanceTimeBy(1_000L)
                             runCurrent()
 
-                            val held = model.state.value
+                            val held = model.observeCatalog(query).value
                             val expected =
                                 if (stale) ArtifactCatalogRead.SyncingStale
                                 else ArtifactCatalogRead.Refreshing
@@ -101,7 +101,7 @@ class ChatResourcesRefreshTest {
                             api.commandResponse = { null }
                             started.close()
                         }
-                        val confirmed = model.awaitConfirmedResources()
+                        val confirmed = model.awaitConfirmedResources(query)
                         assertFalse(confirmed.relatedChats.syncingStale)
                         assertFalse(confirmed.workflows.syncingStale)
                     }
@@ -133,31 +133,33 @@ class ChatResourcesRefreshTest {
                     } else null
                 }
                 try {
-                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    val query = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val catalog = model.observeCatalog(query)
+                    model.setActive(true, query)
                     started.awaitPaths(paths)
-                    val originalStart = checkNotNull(model.state.value.relatedChats.readStart)
+                    val originalStart = checkNotNull(catalog.value.relatedChats.readStart)
                     ShadowSystemClock.advanceBy(Duration.ofMillis(300))
                     repeat(3) {
                         changes.emit(ChatChanges(list = true))
                         runCurrent()
                     }
-                    assertEquals(originalStart, model.state.value.relatedChats.readStart)
+                    assertEquals(originalStart, catalog.value.relatedChats.readStart)
                     assertTrue(started.tryReceive().isFailure)
 
                     releaseFirst.countDown()
                     started.awaitPaths(paths)
-                    val followUp = model.state.value.relatedChats
+                    val followUp = catalog.value.relatedChats
                     assertNotEquals(originalStart, followUp.readStart)
                     assertEquals(emptyList<RelatedChatResource>(), followUp.confirmed?.rows())
 
                     releaseFollowUp.countDown()
-                    val completed = model.state.first { !it.relatedChats.checking }.relatedChats
+                    val completed = catalog.first { !it.relatedChats.checking }.relatedChats
                     assertEquals(
                         "Updated related chat",
                         completed.confirmed?.rows()?.single()?.title,
                     )
                     runCurrent()
-                    assertFalse(model.state.value.relatedChats.checking)
+                    assertFalse(catalog.value.relatedChats.checking)
                     assertTrue(started.tryReceive().isFailure)
                 } finally {
                     releaseFirst.countDown()
@@ -201,19 +203,16 @@ class ChatResourcesRefreshTest {
                     val next = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
                     model.query(next, debounce = false)
                     started.awaitPaths(newPaths)
-                    val confirmed =
-                        model.state.first {
-                            it.query == next &&
-                                it.relatedChats.confirmed != null &&
-                                !it.relatedChats.checking
-                        }
+                    val catalog = model.observeCatalog(next)
+                    val confirmed = catalog.first {
+                        it.relatedChats.confirmed != null && !it.relatedChats.checking
+                    }
                     releaseOriginal.countDown()
                     repeat(originalPaths.size) { originalReleased.receive() }
                     runCurrent()
 
                     assertTrue(started.tryReceive().isFailure)
-                    assertEquals(next, model.state.value.query)
-                    assertEquals(confirmed.relatedChats, model.state.value.relatedChats)
+                    assertEquals(confirmed.relatedChats, catalog.value.relatedChats)
                     assertEquals(
                         emptyList<RelatedChatResource>(),
                         confirmed.relatedChats.confirmed?.rows(),
@@ -244,27 +243,27 @@ class ChatResourcesRefreshTest {
                     } else null
                 }
                 try {
-                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    val query = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val catalog = model.observeCatalog(query)
+                    model.setActive(true, query)
                     started.awaitPaths(paths)
                     changes.emit(ChatChanges(list = true))
                     runCurrent()
 
                     releaseDenial.countDown()
-                    val denied =
-                        model.state.first {
-                            it.relatedChats.failure == RelatedChatReadFailure.AccessLost
-                        }
+                    val denied = catalog.first {
+                        it.relatedChats.failure == RelatedChatReadFailure.AccessLost
+                    }
                     assertNull(denied.relatedChats.confirmed)
                     runCurrent()
-                    assertEquals(denied.relatedChats, model.state.value.relatedChats)
+                    assertEquals(denied.relatedChats, catalog.value.relatedChats)
                     assertTrue(started.tryReceive().isFailure)
 
                     changes.emit(ChatChanges(list = true))
                     started.awaitPaths(paths)
-                    val recovered =
-                        model.state.first {
-                            !it.relatedChats.checking && it.relatedChats.confirmed != null
-                        }
+                    val recovered = catalog.first {
+                        !it.relatedChats.checking && it.relatedChats.confirmed != null
+                    }
                     assertEquals(
                         emptyList<RelatedChatResource>(),
                         recovered.relatedChats.confirmed?.rows(),
@@ -313,14 +312,15 @@ class ChatResourcesRefreshTest {
         assertEquals(expected, List(expected.size) { receive() }.toSet())
     }
 
-    private suspend fun ArtifactCatalogModel.awaitConfirmedResources() = state.first {
-        it.page != null &&
-            it.reading == null &&
-            it.relatedChats.confirmed != null &&
-            !it.relatedChats.checking &&
-            it.workflows.confirmed != null &&
-            !it.workflows.checking
-    }
+    private suspend fun ArtifactCatalogModel.awaitConfirmedResources(query: ArtifactQuery) =
+        observeCatalog(query).first {
+            it.page != null &&
+                it.reading == null &&
+                it.relatedChats.confirmed != null &&
+                !it.relatedChats.checking &&
+                it.workflows.confirmed != null &&
+                !it.workflows.checking
+        }
 }
 
 private const val EmptyRelations = """{"items":[]}"""

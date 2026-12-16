@@ -6,6 +6,7 @@ import ai.okou.android.chat.CanonicalMailDraftService
 import ai.okou.android.chat.MailDraftBatchSendOutcome
 import ai.okou.android.chat.MailDraftProvider
 import ai.okou.android.chat.MailDraftStatus
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -132,7 +133,7 @@ class MailDraftBindingsTest {
                 )
                 .use { api ->
                     val response = CanonicalMailDraftService(api).sendBatch(ids)
-                    val request = server.takeRequest()
+                    val request = server.requireRequest()
                     assertEquals("POST", request.method)
                     assertEquals("/api/mail/drafts/send", request.path)
                     val sentIds =

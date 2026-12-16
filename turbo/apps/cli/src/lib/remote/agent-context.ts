@@ -1,5 +1,6 @@
 import {
   liveRunDiagnosticsSchema,
+  liveProgressSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
@@ -10,14 +11,23 @@ import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { PiAgentControl } from "./pi-agent-control";
+import { streamPiSubagents } from "./pi-live-subagents";
+import {
+  createAntigravitySubagentStream,
+  type AntigravitySubagentOptions,
+} from "./antigravity-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { uuid } from "zod";
+import { object, uuid } from "zod";
 
 export interface ContextSource {
+  readonly control?: PiAgentControl;
+  hasPlan(): boolean;
   start(signal: AbortSignal): void;
   stream(
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
+    wantsProgress?: () => boolean,
   ): Promise<void>;
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -185,6 +195,14 @@ class DiagnosticsReader {
   }
 }
 
+type LiveProgress = ReturnType<typeof liveProgressSchema.parse>;
+type ProgressSource =
+  | Readable
+  | ((
+      signal: AbortSignal,
+      update: (value: LiveProgress) => void,
+    ) => Promise<void>);
+
 // A single producer per sandbox, independent of viewers. Only changed aggregate
 // context is sent to the Runner while nobody is reading the live panel.
 function publisher(
@@ -192,19 +210,41 @@ function publisher(
     signal: AbortSignal,
     update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
+  progressSource?: ProgressSource,
 ): ContextSource {
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
+  let progress: LiveProgress | undefined;
+  let observedAt = 0;
+  function snapshot() {
+    const seconds = Math.floor((performance.now() - observedAt) / 1000);
+    return progress?.subagents.map((agent) => {
+      return agent.status === "running"
+        ? { ...agent, elapsed: agent.elapsed + seconds }
+        : agent;
+    });
+  }
   let viewers = 0;
   return {
-    async stream(signal, write) {
+    hasPlan() {
+      return Boolean(progress?.plan?.steps.length);
+    },
+    async stream(signal, write, wantsProgress) {
       viewers++;
       try {
         let last = "";
         while (!signal.aborted) {
-          if (context || usage || liveRates || last) {
-            const next = JSON.stringify({ context, usage, liveRates });
+          const includeProgress = wantsProgress?.();
+          const subagents = includeProgress ? snapshot() : undefined;
+          if (context || usage || liveRates || subagents || last) {
+            const next = JSON.stringify({
+              context,
+              usage,
+              liveRates,
+              subagents,
+              plan: includeProgress ? progress?.plan : undefined,
+            });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
               last = next;
@@ -218,6 +258,30 @@ function publisher(
       }
     },
     start(signal: AbortSignal) {
+      if (typeof progressSource === "function") {
+        void progressSource(signal, (value) => {
+          try {
+            progress = liveProgressSchema.parse(value);
+            observedAt = performance.now();
+          } catch {
+            // Isolate a malformed optional feed from usage reporting.
+            progress = undefined;
+          }
+        }).catch(() => {
+          if (!signal.aborted) progress = undefined;
+        });
+      } else if (progressSource) {
+        const lines = createInterface({ input: progressSource, signal });
+        lines.on("line", (line) => {
+          try {
+            progress = liveProgressSchema.parse(JSON.parse(line));
+            observedAt = performance.now();
+          } catch {
+            // Isolate a malformed optional feed from usage reporting.
+            progress = undefined;
+          }
+        });
+      }
       void pump(signal, (value) => {
         context = value;
       }).catch(() => {
@@ -235,7 +299,6 @@ function publisher(
                 live: viewers > 0,
               },
               new DiagnosticsReader(),
-              true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
             liveRates = viewers ? result?.liveRates : undefined;
@@ -346,6 +409,7 @@ export function contextService(
   home: string,
   thread: string,
   claude = false,
+  progress?: Readable,
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
@@ -362,29 +426,57 @@ export function contextService(
         update,
       );
     }
-  });
+  }, progress);
 }
 
-function snapshotService(read: () => ContextSnapshot | undefined) {
+function snapshotService(
+  read: () => ContextSnapshot | undefined,
+  progress?: ProgressSource,
+) {
   return publisher(async (signal, update) => {
     while (!signal.aborted) {
       const snapshot = read();
       if (snapshot) update(snapshot);
       await delay(750, undefined, { signal });
     }
-  });
+  }, progress);
 }
+
+const acpPlanFrameSchema = object({
+  plan: liveProgressSchema.shape.plan.unwrap(),
+}).strict();
 
 export function acpContextService(
   input: Readable,
   stop: () => void,
   signal: AbortSignal,
+  subagents?: AntigravitySubagentOptions,
 ) {
   let current: ContextSnapshot | undefined;
+  let currentPlan: LiveProgress["plan"];
+  let publishProgress: ((value: LiveProgress) => void) | undefined;
+  const subagentStream = subagents
+    ? createAntigravitySubagentStream(subagents)
+    : undefined;
+  const emitProgress = () => {
+    if (!publishProgress) return;
+    const list = subagentStream ? subagentStream.snapshot() : [];
+    if (list.length === 0 && !currentPlan) return;
+    publishProgress({
+      subagents: list,
+      ...(currentPlan ? { plan: currentPlan } : {}),
+    });
+  };
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {
     try {
-      const data = contextSnapshotSchema.parse(JSON.parse(line));
+      const parsed: unknown = JSON.parse(line);
+      if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
+        currentPlan = acpPlanFrameSchema.parse(parsed).plan;
+        emitProgress();
+        return;
+      }
+      const data = contextSnapshotSchema.parse(parsed);
       if (data.runtime === "antigravity") current = data;
     } catch {
       stop();
@@ -393,9 +485,20 @@ export function acpContextService(
   lines.on("close", () => {
     return stop();
   });
+  const progress: ProgressSource = async (progressSignal, update) => {
+    publishProgress = update;
+    if (currentPlan) emitProgress();
+    if (!subagentStream) return;
+    await subagentStream.run(progressSignal, (list) => {
+      update({
+        subagents: list,
+        ...(currentPlan ? { plan: currentPlan } : {}),
+      });
+    });
+  };
   return snapshotService(() => {
     return current;
-  });
+  }, progress);
 }
 
 export function piContextService(
@@ -407,8 +510,26 @@ export function piContextService(
         messages: readonly unknown[];
       }
     | undefined,
-) {
-  return snapshotService(() => {
+  subagentsDirectory?: string,
+  steer?: (message: string) => Promise<void>,
+): ContextSource {
+  const control =
+    subagentsDirectory && steer
+      ? new PiAgentControl(subagentsDirectory, steer)
+      : undefined;
+  const progress: ProgressSource | undefined = subagentsDirectory
+    ? (signal, update) => {
+        return streamPiSubagents(
+          subagentsDirectory,
+          signal,
+          (value, results) => {
+            update(value);
+            control?.update(value.subagents, results);
+          },
+        );
+      }
+    : undefined;
+  const source = snapshotService(() => {
     const data = read();
     if (!data) return undefined;
     const bytes = emptyBytes();
@@ -428,5 +549,6 @@ export function piContextService(
       window: data.contextWindow,
       bytes,
     };
-  });
+  }, progress);
+  return { ...source, control };
 }

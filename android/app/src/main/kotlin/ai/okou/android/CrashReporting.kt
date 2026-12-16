@@ -1,16 +1,16 @@
 package ai.okou.android
 
-import android.app.Application
 import io.sentry.android.core.SentryAndroid
 
 internal object CrashReporting {
-    fun start(application: Application) {
+    fun start(application: OkouApplication) {
         if (BuildConfig.SENTRY_DSN.isEmpty()) return
 
         SentryAndroid.init(application) { options ->
             options.dsn = BuildConfig.SENTRY_DSN
-            options.release = "okou-android@${BuildConfig.VERSION_NAME}"
-            options.dist = installedVersionCode(application).toString()
+            val version = application.installedVersion
+            options.release = "okou-android@${version.name}"
+            options.dist = version.code.toString()
             options.environment = "production"
             options.dataCollection.setUserInfo(false)
             options.isEnableAutoSessionTracking = false

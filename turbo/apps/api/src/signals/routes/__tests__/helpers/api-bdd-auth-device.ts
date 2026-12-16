@@ -287,6 +287,16 @@ export function mockCodexDeviceAuthProvider(
         ?.includes("application/json")
         ? new URLSearchParams(JSON.parse(rawBody) as Record<string, string>)
         : new URLSearchParams(rawBody);
+      if (
+        body.get("grant_type") === "refresh_token" &&
+        body.get("refresh_token") !==
+          recorded.oauthTokenResponses.at(-1)?.refresh_token
+      ) {
+        return HttpResponse.json(
+          { error: "temporarily_unavailable" },
+          { status: 503 },
+        );
+      }
       recorded.oauthToken.push(body);
       const tokenResponse = makeCodexTokenResponse({
         ...options,

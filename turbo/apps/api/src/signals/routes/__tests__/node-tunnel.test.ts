@@ -1,8 +1,12 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
-import { createPublicKey, randomUUID, verify } from "node:crypto";
+import {
+  createDecipheriv,
+  createPublicKey,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import {
   nodeTunnelContract,
   type NodeTunnelService,
@@ -10,7 +14,7 @@ import {
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it } from "vitest";
-import { number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -104,7 +108,7 @@ describe("node tunnel routes", () => {
       exp: ticketExp,
       access_exp: ticketExp,
       link: `relay:delegate:${grant.pipeId}`,
-      grant: { port: 16, webRtcToken: expect.any(String), exp: ticketExp },
+      grant: { port: 16, exp: ticketExp },
     });
     expect(ticketExp).toBeLessThanOrEqual(Math.floor(now() / 1000) + 300);
     const files = await accept(delegate("svc:fs"), [200]);
@@ -249,6 +253,67 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
+  it("authenticates a generation, checks socket presence and encrypts its private wake", async () => {
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
+      ],
+    });
+    expect(rendezvous).toBeTruthy();
+    const { body: credentials } = await hosts.rendezvous(connection);
+    const prefix = `/v1/nodes/${connection.hostId}/${connection.connectionGeneration}/`;
+    expect(new URL(credentials.url).pathname).toBe(prefix + "host");
+    let acceptWake = true;
+    let online = true;
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: online ? 204 : 409 });
+      }),
+      http.post("*" + prefix + "event", async ({ request }) => {
+        const bytes = Buffer.from(await request.text(), "base64url");
+        const decrypt = createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(credentials.key, "base64url"),
+          bytes.subarray(0, 12),
+          { authTagLength: 16 },
+        );
+        decrypt.setAuthTag(bytes.subarray(-16));
+        const clear = Buffer.concat([
+          decrypt.update(bytes.subarray(12, -16)),
+          decrypt.final(),
+        ]);
+        const wake = object({
+          name: literal("pipeWake"),
+          data: object({ direct: literal(true), pipeId: string().length(43) }),
+        }).safeParse(JSON.parse(clear.toString()));
+        const received = wake.success && acceptWake;
+        return new HttpResponse(null, { status: received ? 204 : 409 });
+      }),
+    );
+    const open = () => {
+      return nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSocket: "1" },
+        body: { connectionId: connection.hostId, services: ["svc:resources"] },
+      });
+    };
+    const {
+      body: { grant },
+    } = await accept(open(), [200]);
+    expect(new URL(string().parse(grant?.rtcSocket)).pathname).toBe(
+      prefix + grant?.pipeId,
+    );
+    acceptWake = false;
+    await accept(open(), [503]);
+    online = false;
+    await accept(open(), [409]);
+  });
   it("limits trickle publication to the opposite peer of this resource wake", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
@@ -262,26 +327,16 @@ describe("node tunnel routes", () => {
       ],
     });
     const rtcSession = randomUUID();
-    const open = () => {
-      return accept(
-        nodeTunnelApi.createTicket({
-          headers,
-          query: { wake: "resources", rtcSession },
-          body: { connectionId, services: ["svc:resources"] },
-        }),
-        [200],
-      );
-    };
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: false,
-    });
-    expect((await open()).body.grant?.rtcChannels).toBeUndefined();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: true,
-    });
     const {
       body: { grant },
-    } = await open();
+    } = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSession },
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
     const wake = object({
       rtcChannels: object({ offer: string(), answer: string() }),
       webRtcToken: string(),
@@ -297,8 +352,13 @@ describe("node tunnel routes", () => {
       `rtc-client:${owner.orgId}:${owner.userId}:${rtcSession}:${grant?.pipeId}`,
     );
     const capability = (token: string) => {
-      const jwt = object({ "x-ably-capability": string() }).parse(
-        decodeSegment(token.split(".")[1]),
+      const jwt = object({
+        "x-ably-capability": string(),
+        iat: number(),
+        exp: number(),
+      }).parse(decodeSegment(token.split(".")[1]));
+      expect(jwt.exp).toBeLessThanOrEqual(
+        Math.min(number().parse(grant?.exp), jwt.iat + 30),
       );
       return JSON.parse(jwt["x-ably-capability"]);
     };
@@ -321,13 +381,15 @@ describe("node tunnel routes", () => {
     );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const connections = directory.body.devices.flatMap((device) => {
-      return device.connections;
-    });
-    expect(connections).toContainEqual(
+    expect(directory.body.devices).toContainEqual(
       expect.objectContaining({
-        id: host.hostId,
-        supportsRemoteDesktop: false,
+        desktopUpdateRequired: true,
+        connections: [
+          expect.objectContaining({
+            id: host.hostId,
+            supportsRemoteDesktop: false,
+          }),
+        ],
       }),
     );
     const desktop = await accept(
@@ -344,6 +406,7 @@ describe("node tunnel routes", () => {
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
+    await publicPlanLifecycle(context, owner).update("active");
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: [
@@ -464,7 +527,6 @@ describe("node tunnel routes", () => {
     );
     expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
-    expect(pipe.body.webRtcToken).toBeTruthy();
     const wakes = publishedChannelMessages(
       context.mocks,
       computerUsePipeWakeEvent,
@@ -488,31 +550,6 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    const hostToken = object({ webRtcToken: string() }).parse(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
-        ?.payload,
-    ).webRtcToken;
-    const offer = `okou-rtc-${grant.pipeId}-offer`;
-    const answer = `okou-rtc-${grant.pipeId}-answer`;
-    const signaling = (token: string) => {
-      const claims = object({
-        "x-ably-capability": string(),
-        iat: number(),
-        exp: number(),
-      }).parse(decodeSegment(token.split(".")[1]));
-      expect(claims.exp).toBeLessThanOrEqual(
-        Math.min(grant.exp, claims.iat + 30),
-      );
-      return JSON.parse(claims["x-ably-capability"]);
-    };
-    expect(signaling(string().parse(grant.webRtcToken))).toStrictEqual({
-      [offer]: ["publish"],
-      [answer]: ["history"],
-    });
-    expect(signaling(hostToken)).toStrictEqual({
-      [offer]: ["history"],
-      [answer]: ["publish"],
-    });
     const desktopClaims = decodeSegment(authorization.ticket.split(".")[1]);
     expect(desktopClaims).toMatchObject({
       aud: nodeHost.hostId,
@@ -595,6 +632,69 @@ describe("node tunnel routes", () => {
     const offline = await requestBoth(host.hostId, 409);
     expect(offline.ticket.body.error.code).toBe("HOST_OFFLINE");
     expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
+  });
+
+  it("changes control together without changing the port forwarding grant", async () => {
+    const owner = member();
+    const { hostId: deviceId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.screen.v2",
+        "node.resources.v1",
+      ],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId };
+    const policies = async () => {
+      const result = await accept(remoteDevicesApi.list({ headers }), [200]);
+      return result.body.devices.find((d) => {
+        return d.id === deviceId;
+      });
+    };
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "allow", expiresIn: "2h" },
+      }),
+      [204],
+    );
+    const device = await policies();
+    const expiresAt = device?.resourcePolicy?.expiresAt;
+    expect(expiresAt).toStrictEqual(expect.any(String));
+    expect(device?.services).toStrictEqual([
+      { service: "exec", action: "allow", expiresAt },
+      { service: "fs", action: "allow", expiresAt },
+      { service: "forward", action: "ask", expiresAt: null },
+      { service: "desktop", action: "allow", expiresAt },
+    ]);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "forward", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "ask" },
+      }),
+      [204],
+    );
+    await expect(policies()).resolves.toMatchObject({
+      resourcePolicy: { action: "ask" },
+      services: [
+        { action: "ask" },
+        { action: "ask" },
+        { service: "forward", action: "allow", expiresAt: null },
+        { action: "ask" },
+      ],
+    });
   });
 
   it("keeps independent Mac deadlines after a batch grant", async () => {

@@ -65,6 +65,5 @@ EOF
         serpapi \
         serpapi.com \
         '["SERPAPI_TOKEN"]'
-    echo "$output"
     assert_success
 }

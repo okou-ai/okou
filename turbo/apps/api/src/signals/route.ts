@@ -119,6 +119,7 @@ import { emailSubscriptionRoutes } from "./routes/email-subscription";
 import { notificationsRoutes } from "./routes/notifications";
 import { emailUnsubscribeRoutes } from "./routes/email-unsubscribe";
 import { featureSwitchesRoutes } from "./routes/feature-switches";
+import { appBootstrapRoutes } from "./routes/app-bootstrap";
 import { featureGuidesRoutes } from "./routes/feature-guides";
 import { feishuBrowserConnectRoutes } from "./routes/feishu-browser-connect";
 import { feishuConnectRoutes } from "./routes/feishu-connect";
@@ -247,6 +248,7 @@ import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewal
 import { webhooksAgentHealthUsageTelemetryRoutes } from "./routes/webhooks-agent-health-usage-telemetry";
 import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
+import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
 import { runnersStartupRoutes } from "./routes/runners-startup";
 import { webhooksBuiltInGenerationRoutes } from "./routes/webhooks-built-in-generations";
 import { webhooksClerkRoutes } from "./routes/webhooks-clerk";
@@ -303,6 +305,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...webhooksAgentSessionOutputRoutes,
   ...webhooksAgentFirewallAuthRoutes,
   ...webhooksAgentStorageRoutes,
+  ...webhooksSubscriptionUsageRoutes,
   ...builtinConnectorsAutomaticRoutes,
   ...walletRoutes,
   ...linkApprovalWorkflowRoutes,
@@ -390,6 +393,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...integrationsEmailUploadCompleteRoutes,
   ...integrationsEmailSessionRoutes,
   ...featureSwitchesRoutes,
+  ...appBootstrapRoutes,
   ...featureGuidesRoutes,
   ...hostRoutes,
   ...artifactAccessRoutes,

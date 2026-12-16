@@ -890,7 +890,7 @@ export const getUsagePackMigrationState$ = command(
         signal,
       );
       if (failureReason) {
-        const [retired] = await db
+        const retired = await db
           .update(usagePackSubscriptionMigrations)
           .set({
             status: "failed",
@@ -906,10 +906,11 @@ export const getUsagePackMigrationState$ = command(
                 ...OPEN_MIGRATION_STATUSES,
               ]),
             ),
-          )
-          .returning({ id: usagePackSubscriptionMigrations.id });
+          );
         signal.throwIfAborted();
-        return retired ? { status: "not_found" } : { status: "conflict" };
+        return retired.rowCount
+          ? { status: "not_found" }
+          : { status: "conflict" };
       }
       return {
         status: "ready",
@@ -2064,18 +2065,6 @@ function validatedMigrationSubscriptionRoot(
   return root ?? null;
 }
 
-// The caller checks cancellation after ownership validation, as before.
-const readMigrationSubscriptionRoot$ = command(
-  async ({ get }, migration: MigrationRow) => {
-    const [root] = await get(db$)
-      .select()
-      .from(usagePackSubscriptions)
-      .where(migrationSubscriptionRootWhere(migration))
-      .limit(1);
-    return validatedMigrationSubscriptionRoot(migration, root);
-  },
-);
-
 function migrationPlanRootConversion(
   migration: MigrationRow,
   existing: typeof usagePackSubscriptions.$inferSelect,
@@ -3092,18 +3081,6 @@ function migrationRecurringDuration(
   );
 }
 
-function targetMigrationConfigurationItems(
-  subscription: StripeSubscription,
-  stripePlanPriceId: string,
-  selections: readonly { readonly stripePriceId: string }[],
-): StripeSchedulePhaseItemParam[] {
-  return usagePackScheduleTargetItems(
-    subscription,
-    packageQuantities(selections),
-    { targetPlanPriceId: stripePlanPriceId, dropLegacyPlanPrices: true },
-  );
-}
-
 function migrationScheduleConfiguration(
   migration: MigrationRow,
   stripePlanPriceId: string,
@@ -3115,10 +3092,10 @@ function migrationScheduleConfiguration(
     subscription,
     period: migrationPeriod(legacyItem),
     nextDuration: migrationRecurringDuration(legacyItem),
-    nextItems: targetMigrationConfigurationItems(
+    nextItems: usagePackScheduleTargetItems(
       subscription,
-      stripePlanPriceId,
-      selections,
+      packageQuantities(selections),
+      { targetPlanPriceId: stripePlanPriceId, dropLegacyPlanPrices: true },
     ),
   });
 }
@@ -3283,24 +3260,12 @@ const reconcileMigration$ = command(
       };
     }
     if (!legacyMigrationShape(migration, subscription)) {
-      if (
-        await (async () => {
-          const failedMigration = migration;
-          const completedAt = nowDate();
-          const plan = changedMigrationFailureWritePlan(
-            failedMigration,
-            completedAt,
-          );
-          const [failed] = await db
-            .update(usagePackSubscriptionMigrations)
-            .set(plan.values)
-            .where(plan.condition)
-            .returning({ id: usagePackSubscriptionMigrations.id });
-          return failed !== undefined;
-        })()
-      ) {
-        return { status: "failed", orgId: migration.orgId };
-      }
+      const plan = changedMigrationFailureWritePlan(migration, nowDate());
+      await db
+        .update(usagePackSubscriptionMigrations)
+        .set(plan.values)
+        .where(plan.condition);
+      signal.throwIfAborted();
       return { status: "failed", orgId: migration.orgId };
     }
     if (migration.status === "applying" || migration.status === "revising") {
@@ -3361,7 +3326,7 @@ const claimPreviewedMigration$ = command(
     }
     if (!paidOwnersStillPresent(selections, ownerIds)) {
       const completedAt = nowDate();
-      const [failed] = await db
+      const failed = await db
         .update(usagePackSubscriptionMigrations)
         .set({
           status: "failed",
@@ -3369,15 +3334,14 @@ const claimPreviewedMigration$ = command(
           completedAt,
           updatedAt: completedAt,
         })
-        .where(previewedMigration)
-        .returning({ id: usagePackSubscriptionMigrations.id });
-      return failed
+        .where(previewedMigration);
+      return failed.rowCount
         ? { status: "owners_changed" as const }
         : { status: "conflict" as const };
     }
     if (migration.previewExpiresAt <= nowDate()) {
       const completedAt = nowDate();
-      const [expired] = await db
+      const expired = await db
         .update(usagePackSubscriptionMigrations)
         .set({
           status: "failed",
@@ -3385,9 +3349,8 @@ const claimPreviewedMigration$ = command(
           completedAt,
           updatedAt: completedAt,
         })
-        .where(previewedMigration)
-        .returning({ id: usagePackSubscriptionMigrations.id });
-      return expired
+        .where(previewedMigration);
+      return expired.rowCount
         ? { status: "expired" as const }
         : { status: "conflict" as const };
     }
@@ -3520,8 +3483,13 @@ export const handleUsagePackMigrationInvoicePaid$ = command(
       return { handled: false, orgId: null };
     }
     if (migration.status === "completed") {
-      const root = await set(readMigrationSubscriptionRoot$, migration);
+      const [rootRow] = await db
+        .select()
+        .from(usagePackSubscriptions)
+        .where(migrationSubscriptionRootWhere(migration))
+        .limit(1);
       signal.throwIfAborted();
+      const root = validatedMigrationSubscriptionRoot(migration, rootRow);
       if (!root) {
         throw new Error(
           `Completed usage pack migration ${migration.id} lost correlation`,

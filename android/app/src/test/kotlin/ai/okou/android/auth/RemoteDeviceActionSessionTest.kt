@@ -12,12 +12,9 @@ import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RemoteDeviceRequest
-import ai.okou.android.chat.TextDisposition
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -172,9 +169,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         val sends = mutableListOf<String>()
         var beforeGrantResponse: suspend () -> Unit = {}
         var accessAllowed = false
-        private var rejectsStatus = false
         private var acceptsFollowup = false
-        private var recordedEvent: String? = null
 
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectory(
@@ -207,28 +202,16 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             error("Unexpected service grant")
         }
 
-        override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
-            if (rejectsStatus) throw ApiFailure.Http(401, null, null, null)
-            return InputObservation(
-                threadId,
-                eventId,
-                TextDisposition.Queued.takeIf { eventId == recordedEvent },
-            )
-        }
-
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
             val eventId = requireNotNull(request.clientEventId)
             sends += eventId
             if (!acceptsFollowup) {
-                rejectsStatus = true
-                throw ApiFailure.Network(IOException("Follow-up transport interrupted"))
+                throw ApiFailure.Http(401, null, null, null)
             }
-            recordedEvent = eventId
             return AcceptedInput(requireNotNull(request.threadId))
         }
 
         fun recoverAuthorization() {
-            rejectsStatus = false
             acceptsFollowup = true
         }
     }

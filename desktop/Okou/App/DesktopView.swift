@@ -14,7 +14,6 @@ struct DesktopView: View {
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
   @State private var selectedDetailTab: LogDetailTab = .output
-  @State private var showPermissions = false
   @State private var hoveredService: ServicePolicy.Service?
   @State private var hoveredLogId: String?
   @State private var hoveredThreadFilter: LogsThreadFilter?
@@ -224,8 +223,7 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         if model.online {
-          let size: CGFloat = (model.accessState?.services?.count ?? 0) > 1 && (model.accessState?.batchAccess != true || showPermissions) ? min(144, max(64, height - 458)) : 240
-          Radar().scaleEffect(size / 240).frame(width: size, height: size)
+          Radar().frame(width: 240, height: 240)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
             .background(
@@ -247,13 +245,6 @@ struct DesktopView: View {
           }
           .font(.system(size: 12.5)).foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
           .padding(.top, 6)
-          if let access = model.accessState {
-            if let services = access.services {
-              serviceAccessCard(access, services: services).padding(.top, 20)
-            } else {
-              remoteAccessCard(access).padding(.top, 20)
-            }
-          }
         } else {
           Button {
             model.goOnline()
@@ -269,8 +260,9 @@ struct DesktopView: View {
   }
   private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
     Menu {
+      if target == .mac { Text("Includes network access on this older Mac") }
       ForEach(ServiceAccessOption.allCases, id: \.self) { option in
-        Button(option.title) { model.setAccess(.service(target, option)) }
+        Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(.service(target, option)) }
       }
     } label: {
       HStack {
@@ -278,78 +270,17 @@ struct DesktopView: View {
         Spacer()
         Image(systemName: "chevron.down").foregroundStyle(muted)
       }
-      .padding(.horizontal, 12).frame(width: target == .all ? 218 : 180, height: 36)
+      .padding(.horizontal, 12).frame(width: 180, height: 36)
       .contentShape(Rectangle())
       .background(hoveredService == target ? foreground.opacity(0.035) : .clear,
                   in: RoundedRectangle(cornerRadius: 8))
       .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
     }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: target == .all ? 218 : 180)
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
     .onHover { hoveredService = $0 ? target : nil }
     .accessibilityLabel(title)
     .accessibilityValue(label)
     .disabled(model.accessUpdating)
-  }
-
-  private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if access.batchAccess {
-        HStack {
-          Button {
-            showPermissions.toggle()
-          } label: {
-            HStack(spacing: 6) {
-              Image(systemName: showPermissions ? "chevron.down" : "chevron.right").font(.caption)
-              Text("Agent access").font(.system(size: 14, weight: .medium))
-            }
-          }
-          .buttonStyle(.plain)
-          .help(showPermissions ? "Hide permissions" : "Manage individual permissions")
-          Spacer()
-          accessMenu(.all, title: "Agent access", label: access.batchLabel(at: model.accessNow))
-        }.frame(height: 52)
-        if showPermissions {
-          Divider()
-          Text("Commands can still read and write files when file access is off.")
-            .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
-        }
-      } else if services.first?.service != .mac {
-        HStack {
-          Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
-          Spacer()
-          Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
-        }.frame(height: 44)
-        Divider()
-      }
-      ForEach(access.batchAccess && !showPermissions ? [] : services, id: \.service) { policy in
-        if policy.service != services.first?.service { Divider() }
-        HStack(spacing: 10) {
-          if policy.service != .mac {
-            Image(systemName: serviceIcon(policy.service)).frame(width: 18)
-          }
-          Text(policy.title).font(.system(size: 14, weight: .medium))
-          Spacer()
-          accessMenu(policy.service, title: policy.title, label: policy.label(at: model.accessNow))
-        }.frame(height: 52)
-      }
-      accessError
-    }
-    .foregroundStyle(foreground)
-    .padding(.horizontal, 22).padding(.vertical, 8)
-    .frame(maxWidth: 488)
-    .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 24))
-    .overlay { RoundedRectangle(cornerRadius: 24).stroke(foreground.opacity(0.12)) }
-  }
-
-  private func serviceIcon(_ service: ServicePolicy.Service) -> String {
-    switch service {
-    case .exec: return "terminal"
-    case .fs: return "folder"
-    case .resources: return "chart.bar"
-    case .forward: return "arrow.left.arrow.right"
-    case .desktop: return "desktopcomputer"
-    default: return "lock"
-    }
   }
 
   @ViewBuilder private var accessError: some View {
@@ -1351,6 +1282,16 @@ struct DesktopView: View {
         }
       }
       Section("Permissions") {
+        if let access = model.accessState {
+          if let target = access.accessTarget {
+            LabeledContent("Agent access") {
+              accessMenu(target, title: "Agent access", label: access.accessLabel(at: model.accessNow))
+            }
+            accessError
+          } else if access.services == nil {
+            remoteAccessCard(access)
+          }
+        }
         settingsPermissionRow(
           "Accessibility", granted: model.permissions["accessibility"].bool == true, screen: false)
         settingsPermissionRow(

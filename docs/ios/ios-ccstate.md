@@ -4,10 +4,8 @@ CCState is the primary state system for native business and domain state, as
 in the web Platform: explicit reactive inputs, derivation, shared asynchronous
 reads, and semantic graph actions. Apply [iOS development](ios-development.md) for
 package boundaries and state-owner selection, and [iOS testing](ios-testing.md)
-for verification. This guide owns Swift usage; the
-[TypeScript ccstate references](../../.claude/skills/ccstate/SKILL.md) and
-[Platform rules](../app/platform-ccstate.md) own JavaScript/browser syntax and
-tooling.
+for verification. This guide owns Swift usage. Browser-specific rules live in
+[Platform ccstate](../app/platform-ccstate.md).
 
 ## Native API Contract
 

@@ -235,7 +235,7 @@ job-local lifetime. Missing R2 configuration fails cache startup explicitly.
 
 Jobs that use the shared compiler cache call
 `.github/actions/setup-r2-sccache` once after checkout. The published
-`vm0-toolchain-rust:20261203` and `vm0-dev:20261203` images include sccache 0.18.0
+`vm0-toolchain-rust:20261215` and `vm0-dev:20261215` images include sccache 0.18.0
 for both native host architectures; macOS Desktop jobs install the same pinned
 `sccache@0.18.0` binary before calling the action. The action checks executable
 availability before credentialed startup, validates the architecture

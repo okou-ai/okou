@@ -200,6 +200,14 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
   "image-style:vm0-illustration":
     "820d2e2ce81805d935e4098d5b6f2899967c2ad5c0af4586f794010c6db66966",
   // Presentation runbook packages (self-contained per-template archives).
+  "template:html-ppt-ambient-runbook":
+    "0b6cd55883133129fdd54e2bc8877e649f1a1c5bd88d6674638d742db1f5bfae",
+  "template:html-ppt-bold-signal-runbook":
+    "3101b68feb79068ed08d451448c41833bb4033e28a30c1a006855098eb6705f9",
+  "template:html-ppt-editorial-luxury-runbook":
+    "0da5b85a90b02f93fa59af01a2ebdbfbdb8cc1a6afbc11ee256940bc96da1b91",
+  "template:html-ppt-precision-minimal-runbook":
+    "fd583fcf3f2168ca2a0419bb3ddbf0a9a873bfdbf5db1c4176682651162b6d05",
   "template:html-ppt-bloom-pitch-runbook":
     "a27d82cae6cdeb84103c70705e2a2f6193948cbdb894aaeee6d3638de949bb11",
   "template:html-ppt-blueprint-academy-runbook":
@@ -220,6 +228,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "51e83fa99ace1efecc4a9377fc568b5e0019570b0c41d07bc7e91b8dd23134fd",
   "template:html-ppt-lumina-runbook":
     "eb6caf4fef7a9c9a090619adaa9d519cfa07853ccf0187c606845f2ff45a05c2",
+  "template:html-ppt-mediterranean-runbook":
+    "fe5ce0928a16ba4a4648f6747ae799af84be0f168eb3d6d9df10005f24061dcc",
   "template:html-ppt-meridian-runbook":
     "0a2640e872d20da93b749b47fa530d910ae3767372de7a539e1da08fb9a86d0a",
   "template:html-ppt-mosaic-geometric-runbook":
@@ -301,25 +311,4 @@ export function findRegistryArchiveEntry(
     findPresentationRunbookResource(id) ??
     findWebsiteTemplateResource(id)
   );
-}
-
-/** Complete fixed archive allowlist, including presentation anchors and website variants. */
-export function listPrivateRegistryResourceArchives() {
-  return Object.entries({
-    ...PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS,
-    ...CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS,
-  }).map(([id, versionId]) => {
-    const entry = findRegistryArchiveEntry(id);
-    if (!entry?.source.archive) {
-      throw new Error(`Private registry archive has no descriptor: ${id}`);
-    }
-    return {
-      id,
-      storageName: `registry-resource@${id}`,
-      versionId,
-      sha256: entry.source.archive.sha256,
-      sourcePath: entry.source.path,
-      latest: findPresentationRunbookResource(id) !== undefined,
-    };
-  });
 }

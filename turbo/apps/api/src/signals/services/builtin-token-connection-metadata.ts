@@ -107,15 +107,14 @@ export function tokenPublicationDefaultFirstAccountClauses(args: {
   readonly errorMessage: string;
 }): SQL[] {
   const { prefix, write, admitted, requireAccountId, errorMessage } = args;
-  const sibling = connectorConnectionMetadataWriteResult(write, undefined);
+  const sibling = connectorConnectionMetadataWriteResult(write);
   if (
     !write.conflict ||
-    sibling.kind !== "write" ||
-    sibling.write.kind !== "insert" ||
-    sibling.write.phase !== "sibling" ||
+    sibling?.kind !== "insert" ||
+    sibling.phase !== "sibling" ||
     (requireAccountId !== undefined &&
       (write.values.id !== requireAccountId ||
-        sibling.write.values.id !== requireAccountId))
+        sibling.values.id !== requireAccountId))
   ) {
     throw new Error(errorMessage);
   }
@@ -128,7 +127,7 @@ export function tokenPublicationDefaultFirstAccountClauses(args: {
     sql`${defaultCte} AS (${tokenPublicationConditionalInsert(connectors, write.values, admitted, conflict, returning)})`,
     sql`${siblingCte} AS (${tokenPublicationConditionalInsert(
       connectors,
-      sibling.write.values,
+      sibling.values,
       sql`${admitted} AND NOT EXISTS (SELECT 1 FROM ${defaultCte})`,
       sql.empty(),
       returning,
@@ -275,11 +274,11 @@ export function tokenConnectionMetadataClauses(
     if (write.phase === "sibling") {
       break;
     }
-    const next = connectorConnectionMetadataWriteResult(write, undefined);
-    if (next.kind === "resolved") {
+    const next = connectorConnectionMetadataWriteResult(write);
+    if (!next) {
       break;
     }
-    write = next.write;
+    write = next;
   }
   clauses.push(
     sql`token_connection AS (${sql.join(

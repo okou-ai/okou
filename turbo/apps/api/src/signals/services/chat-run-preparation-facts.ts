@@ -50,7 +50,7 @@ export interface EnqueuedChatInputFacts {
   readonly id: string;
   readonly userMessage: UserMessageDocument;
   readonly modelSelection: ChatInputModelSelection;
-  readonly requiredOfficialWorkflowIds: readonly string[] | undefined;
+  readonly sourceNodeAccess?: boolean;
   readonly sourceAutonomyBudget?: number;
   readonly captureNetworkBodies: boolean;
   readonly projectReferences?: readonly ProjectReferenceRow[];

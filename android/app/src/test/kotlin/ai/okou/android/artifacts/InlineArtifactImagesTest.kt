@@ -858,10 +858,10 @@ class InlineArtifactImagesTest {
                     testScheduler.runCurrent()
 
                     val preview =
-                        model.state.first {
-                            it.preview?.content is ArtifactContent.OriginalImage
+                        model.observePreview(previewId).first {
+                            it?.content is ArtifactContent.OriginalImage
                         }
-                    val original = preview.preview?.content as ArtifactContent.OriginalImage
+                    val original = preview?.content as ArtifactContent.OriginalImage
                     assertArrayEquals(png, original.source.file.readBytes())
                     assertEquals(1, resolveCalls.get())
                     assertEquals(0, imageDownloads.get())
@@ -935,10 +935,10 @@ class InlineArtifactImagesTest {
                     testScheduler.runCurrent()
 
                     val preview =
-                        model.state.first {
-                            it.preview?.content is ArtifactContent.OriginalImage
+                        model.observePreview(previewId).first {
+                            it?.content is ArtifactContent.OriginalImage
                         }
-                    val original = preview.preview?.content as ArtifactContent.OriginalImage
+                    val original = preview?.content as ArtifactContent.OriginalImage
                     assertArrayEquals(revisedPng, original.source.file.readBytes())
                     assertEquals(1, imageDownloads.get())
                 }

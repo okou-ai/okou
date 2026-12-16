@@ -39,6 +39,7 @@ export const orgPlanEntitlements = pgTable(
         "chk_org_plan_entitlements_base_concurrency",
         sql`${table.baseConcurrencyLimit} >= 0`,
       ),
+      check("chk_org_computer_limit", sql`${table.computerLimit} >= 0`),
       check("chk_org_free_member_limit", sql`${table.freeMemberLimit} > 0`),
       index("idx_org_pending_member_limit")
         .on(table.clerkMemberLimitAttemptedAt.asc().nullsFirst(), table.orgId)

@@ -1,3 +1,4 @@
+import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -61,9 +62,26 @@ interface OptimisticProjectDelete {
   readonly projectId: string;
 }
 const EMPTY_PROJECTS: readonly Project[] = Object.freeze([]);
+
+function sameProjectIds(
+  previous: ReadonlySet<string>,
+  next: ReadonlySet<string>,
+): boolean {
+  if (previous.size !== next.size) {
+    return false;
+  }
+  for (const id of next) {
+    if (!previous.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const projectState$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
+  let deletedIds: ReadonlySet<string> = new Set();
   const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
     null,
   );
@@ -76,6 +94,12 @@ const projectState$ = computed((get) => {
   });
   return {
     events$,
+    reuseDeletedIds(next: ReadonlySet<string>) {
+      if (!sameProjectIds(deletedIds, next)) {
+        deletedIds = next;
+      }
+      return deletedIds;
+    },
     initialSync$: state<Promise<void> | null>(null),
     initialSyncSettled$: state(false),
     creates: createOptimisticEdits<{
@@ -178,6 +202,12 @@ export const projects$ = computed((get) => {
   return pendingOrders.size ? projects.sort(compareProjectSortOrder) : projects;
 });
 
+export const unarchivedProjects$ = computed((get) => {
+  return get(projects$).filter((project) => {
+    return !project.archived;
+  });
+});
+
 /**
  * Projects created on this page that the server has not persisted yet. A chat
  * cannot start inside one until its creation lands.
@@ -210,7 +240,7 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
   for (const event of get(owner.deletes.edits$)) {
     ids.add(event.projectId);
   }
-  return ids;
+  return owner.reuseDeletedIds(ids);
 });
 export const syncProjects$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -226,7 +256,9 @@ export const syncProjects$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(owner.events$, result);
+    if (!sameMetadataEvents(get(owner.events$), result)) {
+      set(owner.events$, result);
+    }
     set(owner.initialSyncSettled$, true);
     if (result.events.length === 0) {
       return;
@@ -440,42 +472,6 @@ export const createProject$ = command(
     return result.body;
   },
 );
-const persistProjectMove$ = command(
-  async (
-    { get, set },
-    {
-      projectId,
-      targetId,
-      side,
-      eventId,
-      previous,
-    }: {
-      readonly projectId: string;
-      readonly targetId: string;
-      readonly side: "before" | "after";
-      readonly eventId: string;
-      readonly previous: Promise<void> | undefined;
-    },
-    signal: AbortSignal,
-  ) => {
-    // The preceding command reports its own failure. Wait for settlement so a
-    // later user move stays serialized without inheriting that rejection.
-    await Promise.allSettled(previous ? [previous] : []);
-    signal.throwIfAborted();
-    await set(waitForProjectCreation$, projectId, signal);
-    await set(waitForProjectCreation$, targetId, signal);
-    await accept(
-      get(apiClient$)(projectsContract).reorder({
-        params: { id: projectId },
-        body: { targetId, side, eventId },
-        fetchOptions: { signal },
-      }),
-      [204],
-      signal,
-    );
-  },
-);
-
 export const reorderProject$ = command(
   async (
     { get, set },
@@ -497,11 +493,23 @@ export const reorderProject$ = command(
     const owner = get(projectState$);
     const eventId = operation();
     const previous = get(owner.moves.edits$).at(-1)?.confirmation;
-    const confirmation = set(
-      persistProjectMove$,
-      { projectId, targetId, side, eventId, previous },
-      signal,
-    );
+    const confirmation = (async () => {
+      // The preceding command reports its own failure. Wait for settlement so a
+      // later user move stays serialized without inheriting that rejection.
+      await Promise.allSettled(previous ? [previous] : []);
+      signal.throwIfAborted();
+      await set(waitForProjectCreation$, projectId, signal);
+      await set(waitForProjectCreation$, targetId, signal);
+      await accept(
+        get(apiClient$)(projectsContract).reorder({
+          params: { id: projectId },
+          body: { targetId, side, eventId },
+          fetchOptions: { signal },
+        }),
+        [204],
+        signal,
+      );
+    })();
     set(owner.moves.edits$, (moves) => {
       return [...moves, { id: eventId, updates, confirmation }];
     });

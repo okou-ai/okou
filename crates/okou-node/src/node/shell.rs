@@ -31,6 +31,13 @@ impl ShellEnv {
     pub async fn resolve() -> Self {
         let program = user_shell();
         let vars = resolve_vars(&program).await;
+        #[cfg(target_os = "macos")]
+        let vars = with_node_tools(
+            vars,
+            crate::doctor::mac::helpers()
+                .ok()
+                .or_else(|| std::env::var_os("OKOU_NODE_WORKER_HELPERS").map(PathBuf::from)),
+        );
         if vars.is_none() {
             tracing::warn!(
                 shell = %program.display(),
@@ -41,13 +48,64 @@ impl ShellEnv {
     }
 }
 
-/// `$SHELL`, else the platform default, like the legacy remote exec.
-pub(super) fn user_shell() -> PathBuf {
-    match std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
-        Some(shell) => shell.into(),
-        None if cfg!(target_os = "macos") => "/bin/zsh".into(),
-        None => "/bin/sh".into(),
+#[cfg(any(target_os = "macos", test))]
+fn with_node_tools(
+    vars: Option<HashMap<String, String>>,
+    helpers: Option<PathBuf>,
+) -> Option<HashMap<String, String>> {
+    let Some(helpers) = helpers else {
+        return vars;
+    };
+    let dir = helpers.into_os_string();
+    let Ok(dir) = dir.into_string() else {
+        return vars;
+    };
+    if !Path::new(&dir).is_absolute()
+        || !Path::new(&dir).ends_with("Okou Node.app/Contents/Helpers")
+        || dir.contains(':')
+    {
+        return vars;
     }
+    let mut vars = vars.unwrap_or_else(|| std::env::vars().collect());
+    vars.remove("OKOU_NODE_WORKER_HELPERS");
+    let path = vars.entry("PATH".into()).or_default();
+    if path.is_empty() {
+        *path = dir;
+    } else {
+        *path = format!("{dir}:{path}");
+    }
+    Some(vars)
+}
+
+fn configured_shell() -> Option<PathBuf> {
+    std::env::var_os("SHELL")
+        .filter(|shell| !shell.is_empty())
+        .map(PathBuf::from)
+}
+
+fn platform_shell() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        "/bin/zsh".into()
+    } else {
+        "/bin/sh".into()
+    }
+}
+
+fn user_shell() -> PathBuf {
+    configured_shell().unwrap_or_else(platform_shell)
+}
+
+// A node started by a service or container may not inherit SHELL.
+pub(super) fn terminal_shell() -> PathBuf {
+    configured_shell()
+        .or_else(|| {
+            nix::unistd::User::from_uid(nix::unistd::Uid::current())
+                .ok()
+                .flatten()
+                .map(|user| user.shell)
+                .filter(|path| path.is_absolute())
+        })
+        .unwrap_or_else(platform_shell)
 }
 
 async fn resolve_vars(shell: &Path) -> Option<HashMap<String, String>> {
@@ -117,6 +175,24 @@ mod tests {
     use std::time::Duration;
 
     use super::{parse_env, resolve_vars, resolve_vars_with_timeout};
+
+    #[test]
+    fn standalone_worker_keeps_bundled_tools_and_login_path_separate_from_desktop() {
+        let path = "/Applications/Okou Node.app/Contents/Helpers";
+        let vars = std::collections::HashMap::from([("PATH".into(), "/usr/bin".into())]);
+        let standalone = super::with_node_tools(Some(vars.clone()), Some(path.into())).unwrap();
+        assert_eq!(standalone["PATH"], format!("{path}:/usr/bin"));
+        for helpers in [
+            None,
+            Some("/Applications/Okou.app/Contents/Helpers".into()),
+            Some("/a:b/Okou Node.app/Contents/Helpers".into()),
+        ] {
+            assert_eq!(
+                super::with_node_tools(Some(vars.clone()), helpers).as_ref(),
+                Some(&vars)
+            );
+        }
+    }
 
     #[tokio::test]
     async fn reads_the_environment_a_login_shell_sets_up() {

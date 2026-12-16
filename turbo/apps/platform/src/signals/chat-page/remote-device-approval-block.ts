@@ -2,6 +2,7 @@ import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
   remoteDeviceApprovalSchema,
+  remoteApprovalScope,
   type RemoteService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
@@ -18,6 +19,7 @@ import {
 import { onRef } from "../utils.ts";
 import {
   currentServiceAction,
+  updateRemoteDeviceAccess$,
   remoteHostStatus$,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
@@ -92,14 +94,13 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const computer = device?.connections.find((connection) => {
       return connection.kind === "desktop";
     });
+    let offline = false;
     if (computer) {
       const hosts = await get(remoteHostStatus$);
-      if (hosts?.get(computer.id)?.status === "offline") {
-        return { device: undefined, allowed: false, scope: undefined } as const;
-      }
+      offline = hosts?.get(computer.id)?.status === "offline";
     }
     if (!device || !device.services) {
-      return !device || action.service
+      return offline || !device || action.service
         ? ({ device: undefined, allowed: false, scope: undefined } as const)
         : ({
             device,
@@ -107,29 +108,24 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
             scope: undefined,
           } as const);
     }
-    const batch =
-      !action.service && Boolean(device.batchAccess || device.unifiedAccess);
-    const requested = device.services.filter((item) => {
-      return action.service
-        ? !device.unifiedAccess && item.service === action.service
-        : batch;
-    });
+    const scope = remoteApprovalScope(device, action.service);
     const time = now();
     if (
-      !requested.length ||
-      requested.some((item) => {
+      !scope ||
+      scope.services.some((item) => {
         return currentServiceAction(item, time) === "deny";
       })
     ) {
       return { device: undefined, allowed: false, scope: undefined } as const;
     }
-    return {
-      device,
-      scope: batch ? "batch" : device.batchAccess ? action.service : undefined,
-      allowed: requested.every((item) => {
-        return currentServiceAction(item, time) === "allow";
-      }),
-    } as const;
+    const allowed = scope.services.every((item) => {
+      return currentServiceAction(item, time) === "allow";
+    });
+    // An offline host can still have a persistent forwarding grant to revoke.
+    if (offline && !(allowed && scope.target === "forward")) {
+      return { device: undefined, allowed: false, scope: undefined } as const;
+    }
+    return { device, scope, allowed } as const;
   });
 }
 
@@ -144,6 +140,25 @@ function createRemoteDeviceApprovalSignals(
       set(cancelled$, true);
     }
   });
+  const revokeForward$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const current = await get(status$);
+    signal.throwIfAborted();
+    if (
+      get(cancelled$) ||
+      !current.allowed ||
+      current.scope?.target !== "forward"
+    ) {
+      return;
+    }
+    await set(
+      updateRemoteDeviceAccess$,
+      action.deviceId,
+      { service: "forward", action: "ask" },
+      signal,
+    );
+    signal.throwIfAborted();
+    set(needsContinuation$, false);
+  });
   const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(cancelled$)) {
       return;
@@ -155,13 +170,7 @@ function createRemoteDeviceApprovalSignals(
     }
     if (!current.allowed) {
       await set(reverify$, signal);
-      const service =
-        action.service ??
-        (current.device.batchAccess
-          ? "all"
-          : current.device.unifiedAccess
-            ? "mac"
-            : undefined);
+      const service = current.scope?.target;
       if (service) {
         await accept(
           get(apiClient$)(remoteDevicesContract).setServiceAccess({
@@ -210,9 +219,6 @@ function createRemoteDeviceApprovalSignals(
       set(needsContinuation$, false);
     }
   });
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(subscribeRemoteDevicesChanged$, signal);
-  });
   return {
     action,
     status$,
@@ -223,8 +229,8 @@ function createRemoteDeviceApprovalSignals(
       return get(needsContinuation$);
     }),
     cancel$,
+    revokeForward$,
     confirm$,
-    subscribe$,
   };
 }
 
@@ -238,9 +244,7 @@ export function createRemoteDeviceApprovalRegistry() {
       return action.originalUrl;
     },
     createRemoteDeviceApprovalSignals,
-    (signals) => {
-      return signals.subscribe$;
-    },
+    subscribeRemoteDevicesChanged$,
   );
 }
 
@@ -271,7 +275,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
       return;
     }
     const signals = createRemoteDeviceApprovalSignals(action);
-    set(signals.subscribe$, signal);
+    set(subscribeRemoteDevicesChanged$, signal);
     set(linkSignals$, signals);
     signal.addEventListener(
       "abort",

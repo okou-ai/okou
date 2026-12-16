@@ -9,6 +9,8 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.BankingActionCard
 import ai.okou.android.chat.BankingActionModel
@@ -66,7 +68,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -265,7 +266,7 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun returningPageHandlesNewPressWhilePredictiveExitIsStillDrawing() {
+    fun returningPageKeepsExitingLayerNonInteractiveAndHandlesPressOnceSettled() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -289,14 +290,14 @@ internal class OkouLiveTransitionEffectsTest {
             compose.onNodeWithTag("detail").assertDoesNotExist()
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
             val home = compose.onNodeWithTag("home-action")
+            // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
-            compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
+            compose.runOnIdle { assertEquals(listOf("detail"), actions) }
 
-            home.performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(320)
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
-            home.performTouchInput { up() }
-            compose.runOnIdle { assertEquals(listOf("detail", "home", "home"), actions) }
+            home.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -309,11 +310,10 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    target = page,
-                    viewport = IntSize(360, 640),
+                OkouNavDisplay(
+                    backStack = listOf(parent, page),
                     modifier = Modifier.size(360.dp, 640.dp),
-                    predictiveBack = LivePredictiveBackSpec(parent) { page = parent },
+                    onBack = { page = parent },
                     transition = { from, to ->
                         WorkspacePageTransition(
                             if (to > from) WorkspacePageDirection.Push
@@ -357,10 +357,7 @@ internal class OkouLiveTransitionEffectsTest {
                     composerKey = chat,
                     predictiveBack =
                         if (showList) null
-                        else
-                            LivePredictiveBackSpec(WorkspacePane.Start) {
-                                showList = true
-                            },
+                        else WorkspacePaneBack(WorkspacePane.Start) { showList = true },
                     list = { Box(it.testTag("chat-list")) },
                     detail = { Box(it.testTag(chat)) },
                 )
@@ -383,7 +380,7 @@ internal class OkouLiveTransitionEffectsTest {
             compose.runOnIdle { chat = "next-chat" }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(320)
             compose.waitForIdle()
             assertEquals(
                 settledBounds,
@@ -408,13 +405,12 @@ internal class OkouLiveTransitionEffectsTest {
                 workspaceMounted = true
                 onDispose { workspaceMounted = false }
             }
-            LivePageHost(
-                showingConversation,
-                IntSize(360, 640),
-                Modifier.fillMaxSize(),
-                predictiveBack =
+            OkouNavDisplay(
+                backStack = if (showingConversation) listOf(false, true) else listOf(false),
+                modifier = Modifier.fillMaxSize(),
+                onBack =
                     if (showingConversation) {
-                        LivePredictiveBackSpec(false) { showingConversation = false }
+                        { showingConversation = false }
                     } else null,
                 transition = { _, to ->
                     WorkspacePageTransition(
@@ -906,7 +902,7 @@ internal class OkouLiveTransitionEffectsTest {
                 BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             var interactive by mutableStateOf(false)
             try {
-                compose.runOnUiThread { model.activate(cardKey, bankingRequest) }
+                compose.runOnUiThread { model.activate(cardKey) }
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
                     model.state.value.status != null
@@ -1074,25 +1070,29 @@ internal class OkouLiveTransitionEffectsTest {
                                 Text("Sibling")
                             }
                             VideoViewerPage(
-                                preview = preview,
-                                model = null,
+                                source = ViewerMediaSource.Artifact(preview, model = null),
                                 description = "Clip",
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 active = true,
                                 paging = false,
                                 autoPlay = false,
                                 animationScale = 0f,
-                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                preserveEntryFocus = {
-                                    // Simulate focus reservation changing between mount and effect.
-                                    if (!mountRead) {
-                                        mountRead = true
-                                        false
-                                    } else {
-                                        preserve
-                                    }
-                                },
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions =
+                                            listOf(CustomAccessibilityAction("Next") { true }),
+                                        focusForPaging = true,
+                                        preserveEntryFocus = {
+                                            // Simulate focus reservation changing between mount and
+                                            // effect.
+                                            if (!mountRead) {
+                                                mountRead = true
+                                                false
+                                            } else {
+                                                preserve
+                                            }
+                                        },
+                                    ),
                             )
                         }
                     }
@@ -1125,13 +1125,12 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(

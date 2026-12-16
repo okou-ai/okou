@@ -16,8 +16,10 @@ family independently. Its `format` choice defaults to `html`:
 | `pptx`    | `../presentation-template-release-pptx.json` | `Template-Presentation-Native` | `*-native` roots and `template:pptx-*-runbook` IDs         |
 | `website` | `../website-template-release.json`           | `Template-Website`             | `<slug>` roots and digest-pinned `template:<slug>` IDs     |
 
-Each configuration contains 23 packages. HTML configuration, hash namespaces and
-historical digest-pinned downloads are unchanged. Native hash namespaces are
+The HTML configuration publishes 28 packages, including one shared by all eight
+Ambient scenes. The native configuration publishes 27. Plain remains deferred
+in both formats. Existing hash namespaces and historical digest-pinned
+downloads are unchanged. Native hash namespaces are
 independent; their `storageId` values do not create or resolve Storage rows.
 The native build checks the generator, type declarations, locked npm manifests
 and default JSON palette, not HTML layout/CSS files. Bloom retains its original
@@ -33,8 +35,9 @@ the selected resources. Both configurations are bundled with the same dispatched
 tooling. Build, verify and publish commands accept `--format html|pptx`; omitting
 it retains HTML, and a bundle from the other format is rejected.
 
-For the **first native publication**, also select `initialize_missing_heads=true`.
-This explicit option is restricted to PPTX and defaults to false. The production
+For the **first publication of a new presentation template** (HTML or native PPTX),
+also select `initialize_missing_heads=true`. This explicit option is supported for
+`html` and `pptx` (rejected for `website`) and defaults to false. The production
 database must already include `1561_presentation_pptx_resource_heads.sql`, and the
 serving API/CLI must recognize the native resource IDs. For PPTX the CI cutover
 gate additionally checks both serving API commits against the native config's

@@ -47,7 +47,6 @@ import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-healt
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
@@ -64,15 +63,11 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
-import {
-  generatedStripeSubscriptionId,
-  postSubscriptionInvoicePaid,
-} from "./helpers/stripe-billing-webhook";
-import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
+const integrations = createBddIntegrationApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const LOAD_CODE_ASSIST_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
@@ -185,7 +180,10 @@ async function connectGoogleAccount(
 }
 
 function prepareAntigravityMember(
-  options: { readonly afterRuns?: () => Promise<void> } = {},
+  options: {
+    readonly restoreEnvironment?: () => void;
+    readonly afterRuns?: () => Promise<void>;
+  } = {},
 ) {
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
@@ -200,6 +198,7 @@ function prepareAntigravityMember(
   });
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor, {
+    restoreEnvironment: options.restoreEnvironment,
     afterRuns: async () => {
       await options.afterRuns?.();
       await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
@@ -207,29 +206,16 @@ function prepareAntigravityMember(
   });
   let connectedAccountId = "";
   const provision = async () => {
-    const periodEnd = nowDate();
-    periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
-    // The paid invoice uses the Stripe customer provisioned by organization.created.
-    await deliverOrganizationCreated(context, actor);
     const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
-      postSubscriptionInvoicePaid(context.signal, {
-        orgId,
-        userId: actor.userId,
-        tier: "pro",
-        customerId: apiTestStripeCustomerId(orgId),
-        subscriptionId: generatedStripeSubscriptionId(),
-        currentPeriodEnd: periodEnd,
-      }),
-      (async () => {
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.GeminiAntigravity]: true },
-        );
-        connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
-      })(),
+      fixture.api.grantProEntitlement(actor, { stripeTransport: "http" }),
     ]);
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      { [FeatureSwitchKey.GeminiAntigravity]: true },
+    );
+    connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
     return runnerGroup;
   };
   return {
@@ -321,6 +307,7 @@ describe("Antigravity execution", () => {
         ).toStrictEqual({
           allow: ["antigravity:cloud-code", "antigravity:userinfo"],
           deny: [
+            "antigravity:quota-summary",
             "antigravity:cloud-code-extended",
             "antigravity:aicode-shadow",
           ],
@@ -629,6 +616,7 @@ describe("Antigravity execution", () => {
       const slack = createPublicSlackOrgApi(context);
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision } = prepareAntigravityMember({
+        restoreEnvironment: integrations.configureSlackAppMocks,
         afterRuns: async () => {
           for (const workspaceId of installedWorkspaceIds) {
             await slack.uninstallWorkspace(workspaceId);
@@ -673,10 +661,7 @@ describe("Antigravity execution", () => {
             body,
             extraHeaders: {
               "content-type": "application/json",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                body,
-                timestamp,
-              ),
+              ...integrations.signedSlackIngressHeaders(body, timestamp),
             },
           }),
           [200],
@@ -1616,6 +1601,7 @@ describe("Antigravity execution", () => {
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision, accountId } =
         prepareAntigravityMember({
+          restoreEnvironment: integrations.configureSlackAppMocks,
           afterRuns: async () => {
             for (const workspaceId of installedWorkspaceIds) {
               await slack.uninstallWorkspace(workspaceId);
@@ -1707,10 +1693,7 @@ describe("Antigravity execution", () => {
               body,
               extraHeaders: {
                 "content-type": "application/json",
-                ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                  body,
-                  timestamp,
-                ),
+                ...integrations.signedSlackIngressHeaders(body, timestamp),
               },
             }),
             [200],
@@ -1811,7 +1794,7 @@ describe("Antigravity execution", () => {
             body: interactiveBody,
             extraHeaders: {
               "content-type": "application/x-www-form-urlencoded",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+              ...integrations.signedSlackIngressHeaders(
                 interactiveBody,
                 timestamp,
               ),
@@ -2035,6 +2018,86 @@ describe("Antigravity execution", () => {
             );
           }),
         ).toHaveLength(2);
+      });
+    },
+  );
+
+  it(
+    "admits antigravity:quota-summary and _sandboxSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision } = prepareAntigravityMember();
+      // Leave quota cache empty at sign-in so the account starts due.
+      server.use(
+        http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
+          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+        }),
+      );
+      await owner.run(async () => {
+        await provision();
+
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.ChatRunActivity]: false },
+        );
+
+        // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
+        const runOff = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Flag disabled run",
+        });
+        const off = await fixture.runExecution(runOff.runId);
+        owner.rememberExecution(runOff.runId, off.execution.sandboxToken);
+        expect(
+          off.execution.networkPolicies?.["model-provider:antigravity"],
+        ).toStrictEqual({
+          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
+          deny: [
+            "antigravity:quota-summary",
+            "antigravity:cloud-code-extended",
+            "antigravity:aicode-shadow",
+          ],
+          ask: [],
+          unknownPolicy: "deny",
+        });
+        expect(off.execution.featureFlags).toBeUndefined();
+        await fixture.webhooks.requestAgentComplete(
+          { runId: runOff.runId, exitCode: 0 },
+          off.sandboxHeaders,
+          [200],
+        );
+
+        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
+        );
+        const runDue = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Flag enabled due run",
+        });
+        const due = await fixture.runExecution(runDue.runId);
+        owner.rememberExecution(runDue.runId, due.execution.sandboxToken);
+        expect(
+          due.execution.networkPolicies?.["model-provider:antigravity"],
+        ).toStrictEqual({
+          allow: [
+            "antigravity:cloud-code",
+            "antigravity:quota-summary",
+            "antigravity:userinfo",
+          ],
+          deny: [
+            "antigravity:cloud-code-extended",
+            "antigravity:aicode-shadow",
+          ],
+          ask: [],
+          unknownPolicy: "deny",
+        });
+        expect(due.execution.featureFlags).toStrictEqual({
+          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        });
       });
     },
   );

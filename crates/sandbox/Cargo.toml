@@ -1,6 +1,6 @@
 [package]
 name = "sandbox"
-version = "0.30.18"
+version = "0.30.22"
 edition.workspace = true
 
 [dependencies]

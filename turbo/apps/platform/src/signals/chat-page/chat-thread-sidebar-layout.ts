@@ -37,7 +37,6 @@ export const CHAT_THREAD_SIDEBAR_DEFAULT_SHARE = 0.55;
 // gains empty space past its rows, and a mail body reads at a letter's width.
 const CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
   artifacts: 480,
-  audit: 480,
   automations: 480,
   "email-draft": 600,
   "email-batch": 600,
@@ -171,35 +170,6 @@ function sidebarDragLayout(
   return result(desired, geometry.listWidth - (desired - maxWithList), false);
 }
 
-const resizeSidebar$ = command(
-  (
-    { get, set },
-    key: string,
-    next: SidebarDragResult,
-    initialListWidth: number,
-    signal: AbortSignal,
-  ) => {
-    if (initialListWidth > 0) {
-      set(setStoredChatListHidden$, next.listHidden, signal);
-      set(
-        setLiveChatListWidth$,
-        next.listWidth === initialListWidth ? null : next.listWidth,
-        signal,
-      );
-    }
-    const width = Math.round(next.width);
-    const live = get(internalLiveSidebarWidth$);
-    if (!live || live.key !== key || live.width !== width) {
-      set(internalLiveSidebarWidth$, { key, width });
-      detach(
-        set(refreshWorkspaceLayout$, signal),
-        Reason.DomCallback,
-        "live utility sidebar width layout",
-      );
-    }
-  },
-);
-
 /** Width the panel renders at before any resize, as the shell's CSS does. */
 function defaultSidebarWidth(containerWidth: number, key: string): number {
   return Math.max(
@@ -241,7 +211,7 @@ const changeSidebarWidth$ = command(
 );
 
 const chatThreadSidebarDragMaskEl$ = computed(() => {
-  return createResizeMask("data-chat-thread-sidebar-resize-mask", "col-resize");
+  return createResizeMask("data-chat-thread-sidebar-resize-mask");
 });
 
 const startChatThreadSidebarResize$ = command(
@@ -300,7 +270,24 @@ const startChatThreadSidebarResize$ = command(
             : next.atMin
               ? "w-resize"
               : "col-resize";
-          set(resizeSidebar$, widthKey, next, geometry.listWidth, dragSignal);
+          if (geometry.listWidth > 0) {
+            set(setStoredChatListHidden$, next.listHidden, dragSignal);
+            set(
+              setLiveChatListWidth$,
+              next.listWidth === geometry.listWidth ? null : next.listWidth,
+              dragSignal,
+            );
+          }
+          const width = Math.round(next.width);
+          const live = get(internalLiveSidebarWidth$);
+          if (!live || live.key !== widthKey || live.width !== width) {
+            set(internalLiveSidebarWidth$, { key: widthKey, width });
+            detach(
+              set(refreshWorkspaceLayout$, dragSignal),
+              Reason.DomCallback,
+              "live utility sidebar width layout",
+            );
+          }
         },
         finish: () => {
           return set(finishChatThreadSidebarResize$, dragSignal, ownerSignal);

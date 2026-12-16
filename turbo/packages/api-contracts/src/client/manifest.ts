@@ -23,6 +23,10 @@ export const clientDescriptorManifest = [
     contracts: ["antigravityDeviceAuthContract"],
   },
   {
+    module: "app-bootstrap",
+    contracts: ["appBootstrapContract"],
+  },
+  {
     module: "artifact-access",
     contracts: ["artifactAccessContract"],
   },
@@ -861,6 +865,7 @@ export const clientDescriptorManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

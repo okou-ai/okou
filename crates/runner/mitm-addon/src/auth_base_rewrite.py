@@ -7,6 +7,7 @@ forwarding credential-bearing requests; those rules remain local to this module.
 """
 
 import urllib.parse
+from collections.abc import Iterator, Set
 
 from authority_utils import (
     authority_has_empty_port,
@@ -46,54 +47,47 @@ class AuthBaseQueryTooManyPairsError(ValueError):
 _QueryPair = tuple[str, str]
 
 
-def _split_query_pairs(query: str) -> list[_QueryPair]:
+def _split_query_pairs(query: str) -> Iterator[_QueryPair]:
     if not query:
-        return []
-    pairs: list[_QueryPair] = []
+        return
     separator = ""
     start = 0
     for index, char in enumerate(query):
         if char in ("&", ";"):
-            pairs.append((separator, query[start:index]))
+            yield separator, query[start:index]
             separator = char
             start = index + 1
-    pairs.append((separator, query[start:]))
-    return pairs
+    yield separator, query[start:]
 
 
-def _query_pair_key(pair: _QueryPair) -> str:
-    _, raw_pair = pair
-    raw_key, _, _ = raw_pair.partition("=")
-    return urllib.parse.unquote_plus(raw_key)
-
-
-def _query_pair_keys(pairs: list[_QueryPair]) -> set[str]:
-    return {_query_pair_key(pair) for pair in pairs if pair[1]}
-
-
-def _filter_query_pairs(
-    pairs: list[_QueryPair],
-    blocked_keys: set[str],
-) -> list[_QueryPair]:
-    if not blocked_keys:
-        return pairs
+def _filter_query(
+    query: str,
+    blocked_keys: Set[str],
+    *,
+    kept_keys: set[str] | None = None,
+) -> str:
+    if not blocked_keys and kept_keys is None:
+        return query
     filtered: list[_QueryPair] = []
     removed_since_last_kept = False
-    for separator, raw_pair in pairs:
+    for separator, raw_pair in _split_query_pairs(query):
         if not raw_pair:
             if not removed_since_last_kept:
                 filtered.append((separator, raw_pair))
             continue
-        if _query_pair_key((separator, raw_pair)) in blocked_keys:
+        key = urllib.parse.unquote_plus(raw_pair.partition("=")[0])
+        if key in blocked_keys:
             while filtered and not filtered[-1][1]:
                 filtered.pop()
             removed_since_last_kept = True
             continue
+        if kept_keys is not None:
+            kept_keys.add(key)
         if removed_since_last_kept and filtered:
             separator = "&"
         filtered.append((separator, raw_pair))
         removed_since_last_kept = False
-    return filtered
+    return _join_query_pairs(filtered)
 
 
 def _join_query_pairs(pairs: list[_QueryPair]) -> str:
@@ -104,26 +98,6 @@ def _join_query_pairs(pairs: list[_QueryPair]) -> str:
             continue
         query_parts.append(f"{separator or '&'}{raw_pair}")
     return "".join(query_parts)
-
-
-def _drop_leading_separator(pairs: list[_QueryPair]) -> list[_QueryPair]:
-    if not pairs:
-        return []
-    _, raw_pair = pairs[0]
-    return [("", raw_pair), *pairs[1:]]
-
-
-def _join_query_sources(*sources: list[_QueryPair]) -> str:
-    source_queries = [
-        _join_query_pairs(_drop_leading_separator(source)) for source in sources if source
-    ]
-    return "&".join(query for query in source_queries if query)
-
-
-def _encode_query_pairs(query: dict[str, str] | None) -> list[_QueryPair]:
-    if not query:
-        return []
-    return _split_query_pairs(urllib.parse.urlencode(query))
 
 
 def _consume_query_pair_budget(query: str, remaining_pairs: int) -> int:
@@ -163,16 +137,13 @@ def _merge_rewrite_query(
         return orig_query
 
     _validate_rewrite_query_pair_count(base_query, orig_query, resolved_query)
-    base_pairs = _split_query_pairs(base_query)
-    orig_pairs = _split_query_pairs(orig_query)
-    auth_keys = set(resolved_query or {})
-
-    filtered_base_pairs = _filter_query_pairs(base_pairs, auth_keys)
-    blocked_orig_keys = auth_keys | _query_pair_keys(filtered_base_pairs)
-    filtered_orig_pairs = _filter_query_pairs(orig_pairs, blocked_orig_keys)
-    auth_pairs = _encode_query_pairs(resolved_query)
-
-    return _join_query_sources(filtered_base_pairs, filtered_orig_pairs, auth_pairs)
+    auth_keys = (resolved_query or {}).keys()
+    # Kept base keys block client pairs, never later pairs in the same base.
+    blocked_orig_keys = set(auth_keys)
+    base = _filter_query(base_query, auth_keys, kept_keys=blocked_orig_keys)
+    original = _filter_query(orig_query, blocked_orig_keys)
+    auth = urllib.parse.urlencode(resolved_query) if resolved_query else ""
+    return "&".join(source for source in (base, original, auth) if source)
 
 
 def _percent_decode_host(host: str) -> str:

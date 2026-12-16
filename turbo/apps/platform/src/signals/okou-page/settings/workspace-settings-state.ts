@@ -449,15 +449,11 @@ interface SaveOrgProfileInput {
 }
 
 const uploadOrgLogo$ = command(
-  async (
-    { get },
-    file: File,
-    signal: AbortSignal,
-  ): Promise<{ readonly logoUrl: string | null }> => {
+  async ({ get }, file: File, signal: AbortSignal): Promise<void> => {
     const formData = new FormData();
     formData.append("file", file);
     const client = get(apiClient$)(orgLogoContract);
-    const result = await accept(
+    await accept(
       client.post({
         body: formData,
         fetchOptions: { signal },
@@ -465,7 +461,6 @@ const uploadOrgLogo$ = command(
       [200],
     );
     signal.throwIfAborted();
-    return result.body;
   },
 );
 

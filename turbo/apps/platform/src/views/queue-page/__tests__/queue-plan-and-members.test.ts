@@ -319,16 +319,13 @@ test("The queue drawer receives the active organization's capacity update on its
 test("An admin can review a full workspace limit from Computers without a queued task", async () => {
   installQueuePageFixture(context, {
     billing: billingStatus({}),
-    queue: {
-      ...queueResponse({
-        tier: "team",
-        active: 10,
-        limit: 10,
-        available: 0,
-        memberUsage: [],
-      }),
-      myComputers: [],
-    },
+    queue: queueResponse({
+      tier: "team",
+      active: 10,
+      limit: 10,
+      available: 0,
+      memberUsage: [],
+    }),
   });
   await setupPage({
     context,
@@ -346,16 +343,13 @@ test("A workspace member can see the limit on Computers without billing controls
   installQueuePageFixture(context, {
     role: "member",
     billing: billingStatus({}),
-    queue: {
-      ...queueResponse({
-        tier: "team",
-        active: 0,
-        limit: 10,
-        available: 10,
-        memberUsage: [],
-      }),
-      myComputers: [],
-    },
+    queue: queueResponse({
+      tier: "team",
+      active: 0,
+      limit: 10,
+      available: 10,
+      memberUsage: [],
+    }),
   });
   await setupPage({
     context,

@@ -1,4 +1,8 @@
 import {
+  activityCursorSchema,
+  type ActivityCursor,
+} from "@okouai/api-contracts/validators/run-diagnostics";
+import {
   nodeTunnelContract,
   type NodeTunnelPipeGrant,
   type NodeTunnelService,
@@ -55,4 +59,36 @@ export async function createNodeTunnelPipe(body: {
   const result = await client.createPipe({ body });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device tunnel relay");
+}
+
+export async function claimSandboxTarget(
+  runId: string,
+  target: number | "svc:agent",
+) {
+  const client = await getNodeTunnelClient();
+  const result =
+    target === "svc:agent"
+      ? await client.openAgentContext({ body: { runId } })
+      : await client.openSandboxPort({ body: { runId, port: target } });
+  if (result.status === 200) return result.body;
+  handleError(result, "Could not open the published Sandbox service");
+}
+
+export async function refreshSandboxActivity(
+  previous: ActivityCursor | undefined,
+  nativePlan: boolean,
+  signal: AbortSignal,
+) {
+  const client = await getNodeTunnelClient();
+  signal.throwIfAborted();
+  const result = await client.sandboxActivity({
+    body: { previous, nativePlan },
+    fetchOptions: { signal },
+  });
+  if (result.status === 200) {
+    return (
+      result.body.current && activityCursorSchema.parse(result.body.current)
+    );
+  }
+  handleError(result, "Could not refresh live activity");
 }

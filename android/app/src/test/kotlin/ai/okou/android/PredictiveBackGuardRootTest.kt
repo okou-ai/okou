@@ -45,17 +45,17 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         val editor = compose.onNodeWithTag("workflow_editor_fields")
         val back = PredictiveBackGesture(compose)
         val original = editor.getUnclippedBoundsInRoot()
-        back.assertShrinks(editor)
+        back.assertSlides(editor)
         val revealed = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
         revealed.assertExists()
         compose.onNodeWithTag("workflow_detail_title").assertDoesNotExist()
         back.cancel()
         revealed.assertDoesNotExist()
         assertEquals(original, editor.getUnclippedBoundsInRoot())
-        back.assertShrinks(editor)
+        back.assertSlides(editor)
         back.commit()
         val detail = compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
-        back.assertShrinks(detail)
+        back.assertSlides(detail)
         back.commit()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
     }
@@ -145,7 +145,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithText("View connections").performScrollTo().performClick()
         waitForTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        back.assertSlides(compose.onNodeWithTag("connector-detail"))
         back.commit()
         compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
         compose.onNodeWithText("View connections").assertIsDisplayed()
@@ -181,16 +181,16 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithText("View connections").performScrollTo().performClick()
         waitForTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        back.assertSlides(compose.onNodeWithTag("connector-detail"))
         back.commit()
         val workflow = compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
 
         compose.onNodeWithTag("workflow_use").performClick()
         waitForTag("message_input")
-        back.assertShrinks(compose.onNodeWithTag("message_input"))
+        back.assertSlides(compose.onNodeWithTag("message_input"))
         back.commit()
         workflow.assertIsDisplayed()
-        back.assertShrinks(workflow)
+        back.assertSlides(workflow)
         back.commit()
         source.assertIsDisplayed()
     }
@@ -226,7 +226,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         val revealedHeading = compose.onNodeWithText("Trigger rules", useUnmergedTree = true)
         val revealedTabs = compose.onNodeWithTag("workflow_tab_automations", useUnmergedTree = true)
 
-        back.assertShrinks(editor)
+        back.assertSlides(editor)
         assertTrue(
             "Expected underlay scroll to wait until Back commits",
             revealedHeading.getUnclippedBoundsInRoot().top <
@@ -235,7 +235,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         back.cancel()
         editor.assertIsDisplayed()
 
-        back.assertShrinks(editor)
+        back.assertSlides(editor)
         assertTrue(
             "Expected cancelled drag to leave underlay scroll unchanged",
             revealedHeading.getUnclippedBoundsInRoot().top <

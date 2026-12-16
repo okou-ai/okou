@@ -427,7 +427,7 @@ runner_e2e_network_logs() {
     dataset="$(_runner_axiom_dataset_name "sandbox-telemetry-network")"
     start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
     apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time asc | limit 500"
-    _runner_axiom_query "$apl"
+    _runner_axiom_query "$apl" "${2:-}"
 }
 
 runner_e2e_wait_for_chat_text() {
@@ -510,52 +510,68 @@ runner_e2e_wait_for_firewall_log() {
     local expected_secrets="$4"
     local expected_url_rewrite="${5:-ignore}"
     local timeout_seconds="${6:-90}"
+    local method="${7:-}" url="${8:-}"
     local started_at=$SECONDS
-    local last_logs='[]'
-    local failed_logs='[]'
+    local deadline=$((started_at + timeout_seconds))
+    local remaining logs outcome
+    local attempts=0 read_errors=0 timeouts=0 last_read_exit=0 empty=0 nonmatching=0
+    local reason="no matching event"
 
-    while ((SECONDS - started_at < timeout_seconds)); do
-        if last_logs=$(runner_e2e_network_logs "$run_id" 2>&1); then
-            if jq -e \
+    while true; do
+        remaining=$((deadline - SECONDS))
+        ((remaining > 0)) || break
+        ((attempts += 1))
+        if logs=$(runner_e2e_network_logs "$run_id" "$remaining" 2>/dev/null); then
+            outcome=$(jq -er \
                 --arg firewallName "$firewall_name" \
                 --arg host "$host" \
+                --arg method "$method" --arg url "$url" \
                 --arg expectedUrlRewrite "$expected_url_rewrite" \
-                --argjson expectedSecrets "$expected_secrets" \
-                'any(.[];
-                    .firewall_name == $firewallName and
-                    .host == $host and
-                    .action == "ALLOW" and
-                    (.firewall_error // null) == null and
-                    (((.auth_resolved_secrets // []) | sort) == ($expectedSecrets | sort)) and
-                    ($expectedUrlRewrite == "ignore" or
-                        .auth_url_rewrite == ($expectedUrlRewrite == "true")))' \
-                <<<"$last_logs" >/dev/null; then
-                printf '%s\n' "$last_logs"
-                return 0
-            fi
-
-            if failed_logs=$(jq -ce \
-                --arg firewallName "$firewall_name" \
-                --arg host "$host" '
-                    [ .[]
-                    | select(
+                --argjson expectedSecrets "$expected_secrets" '
+                    def requested:
                         .firewall_name == $firewallName and
                         .host == $host and
-                        (.firewall_error // null) != null
-                    ) ]
-                    | select(length > 0)' \
-                <<<"$last_logs"); then
-                echo "Firewall ${firewall_name@Q} on ${host@Q} reported an error for run ${run_id}" >&2
-                echo "Matching network telemetry: ${failed_logs}" >&2
-                echo "Last network telemetry: ${last_logs}" >&2
-                return 1
+                        ($method == "" or .method == $method) and
+                        ($url == "" or .url == $url);
+                    def authorized:
+                        .action == "ALLOW" and .firewall_error == null and
+                        (.auth_resolved_secrets | type == "array" and
+                            sort == ($expectedSecrets | sort)) and
+                        ($expectedUrlRewrite == "ignore" or
+                            .auth_url_rewrite == ($expectedUrlRewrite == "true"));
+                    if length == 0 then "empty"
+                    elif any(.[]; requested and authorized) then "match"
+                    elif any(.[]; requested and .firewall_error != null) then "firewall_error"
+                    else "nonmatching"
+                    end' <<<"$logs") || return 1
+            case "$outcome" in
+                match)
+                    # Other assertions inspect the full batch for credential leaks and wrong hosts.
+                    printf '%s\n' "$logs"
+                    return 0
+                    ;;
+                firewall_error) reason="firewall error"; break ;;
+                empty) ((empty += 1)) ;;
+                nonmatching) ((nonmatching += 1)) ;;
+            esac
+        else
+            last_read_exit=$?
+            ((read_errors += 1))
+            if ((last_read_exit == 28)); then
+                ((timeouts += 1))
             fi
         fi
-        sleep 2
+        remaining=$((deadline - SECONDS))
+        ((remaining > 0)) || break
+        sleep "$((remaining < 2 ? remaining : 2))"
     done
 
-    echo "Timed out waiting for firewall ${firewall_name@Q} on ${host@Q} for run ${run_id}" >&2
-    echo "Last network telemetry: ${last_logs}" >&2
+    if ((read_errors > 0 && read_errors == attempts)); then
+        reason="Axiom read failed"
+    fi
+    echo "Firewall ${firewall_name@Q} on ${host@Q} for run ${run_id}: ${reason}" \
+        "elapsed=$((SECONDS - started_at))s attempts=$attempts read_errors=$read_errors" \
+        "timeouts=$timeouts last_read_exit=$last_read_exit empty=$empty nonmatching=$nonmatching" >&2
     return 1
 }
 

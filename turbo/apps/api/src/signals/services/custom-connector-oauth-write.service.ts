@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { variables } from "@okouai/db/schema/variable";
@@ -61,6 +62,7 @@ export function customConnectorOAuthStartSql(args: CustomOAuthStart) {
       and(
         eq(orgCustomConnectors.id, args.connectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
         eq(orgCustomConnectors.authMode, args.authMode),
         eq(orgCustomConnectors.storageVersion, args.storageVersion),
         customConnectorNetworkPublicationCondition(args),
@@ -266,6 +268,7 @@ export function automaticNoAuthPublicationSql(
       and(
         eq(orgCustomConnectors.id, args.target.customConnectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
         customConnectorNetworkPublicationCondition(network),
       ),
     )

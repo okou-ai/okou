@@ -280,20 +280,18 @@ export const storeGeneratedArtifactObject$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly privateArtifacts: boolean;
-      readonly identity?: { readonly id: string; readonly variant: string };
-      readonly filenamePrefix: string;
+      readonly identity: { readonly id: string; readonly variant: string };
       readonly extension: string;
       readonly body: Buffer;
       readonly contentType: string;
       readonly runId?: string;
-      readonly skipCatalogRegistration?: boolean;
     },
     signal: AbortSignal,
   ): Promise<StoredGeneratedArtifactObject> => {
-    const proposedId = args.identity?.id ?? randomUUID();
+    const proposedId = args.identity.id;
     const extension = args.extension.replace(/^\./u, "");
     const filenameFor = (id: string) => {
-      return `${args.filenamePrefix}-${id.slice(0, 8)}.${extension}`;
+      return `image-${id.slice(0, 8)}.${extension}`;
     };
     if (args.privateArtifacts) {
       const artifact = await set(
@@ -304,7 +302,6 @@ export const storeGeneratedArtifactObject$ = command(
           orgId: args.orgId,
           filename: filenameFor(proposedId),
           contentType: args.contentType,
-          size: args.body.byteLength,
           // A generation is an artifact output even when no run produced it, so
           // its ownership record carries that purpose and stays in the catalog.
           purpose: "artifact",
@@ -330,7 +327,7 @@ export const storeGeneratedArtifactObject$ = command(
           contentType: args.contentType,
           size: args.body.byteLength,
           runId: args.runId,
-          registerArtifact: !args.skipCatalogRegistration,
+          registerArtifact: false,
         },
         signal,
       );
@@ -345,7 +342,7 @@ export const storeGeneratedArtifactObject$ = command(
       {
         userId: args.userId,
         id: proposedId,
-        ...(args.identity ? { variant: args.identity.variant } : {}),
+        variant: args.identity.variant,
         filename: filenameFor(proposedId),
       },
       signal,
@@ -526,7 +523,6 @@ export const resolveArtifactMultipartUpload$ = command(
   async (
     { get },
     args: {
-      readonly userId: string;
       readonly id: string;
       readonly filename: string;
       readonly uploadId: string;

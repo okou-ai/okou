@@ -190,11 +190,7 @@ const coverage$ = command(
     });
     signal.throwIfAborted();
     for (const { openId, result } of checked) {
-      if (
-        !result.ok ||
-        result.value.kind === "unknown" ||
-        result.value.kind === "invited"
-      ) {
+      if (!result.ok || result.value.kind === "unknown") {
         unresolved.push(openId);
         continue;
       }
@@ -300,13 +296,12 @@ export const promptFeishuArtifactSharing$ = command(
     ) {
       return;
     }
-    const [receipt] = await set(writeDb$)
+    const receipt = await set(writeDb$)
       .insert(feishuOrgEvents)
       .values({ installationId: state.installationId, eventId: receiptId })
-      .onConflictDoNothing()
-      .returning({ eventId: feishuOrgEvents.eventId });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       return;
     }
     await sendFeishuArtifactPrompt(

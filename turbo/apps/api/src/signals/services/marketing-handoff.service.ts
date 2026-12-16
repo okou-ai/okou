@@ -49,7 +49,6 @@ export const canReadMarketingContent$ = command(
   async (
     { get },
     args: {
-      resourceType: "manifest" | "file";
       resourceHash: string;
       subjects: readonly string[];
     },
@@ -61,7 +60,7 @@ export const canReadMarketingContent$ = command(
       .from(table)
       .where(
         and(
-          eq(table.resourceType, args.resourceType),
+          eq(table.resourceType, "manifest"),
           eq(table.resourceHash, args.resourceHash),
           inArray(table.subject, [...args.subjects, "public"]),
           or(isNull(table.expiresAt), gt(table.expiresAt, nowDate())),
@@ -236,7 +235,6 @@ export const importMarketingFiles$ = command(
           orgId: args.orgId,
           filename: file.filename,
           contentType: file.contentType,
-          size: file.size,
           purpose: "marketing-handoff",
         },
         signal,

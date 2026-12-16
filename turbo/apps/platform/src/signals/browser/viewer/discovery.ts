@@ -552,37 +552,6 @@ function createDiscoveryStart(
   });
 }
 
-function createCompleteInventoryRead(
-  nodes: DiscoveryState,
-  model: DiscoveryModel,
-  start$: Command<Promise<void>, [AbortSignal]>,
-  waitForDrain$: Command<Promise<void>, [AbortSignal]>,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    await set(start$, signal);
-    // A concurrent invalidation can start another drain before an observer resumes.
-    while (get(nodes.running$)) {
-      await set(waitForDrain$, signal);
-    }
-    signal.throwIfAborted();
-    if (get(model.intent$).paused) {
-      throw new DOMException(
-        "The browser operation was cancelled.",
-        "AbortError",
-      );
-    }
-    const snapshot = get(model.snapshot$);
-    const inventory = snapshot.inventory;
-    if (!get(nodes.admitted$) || inventory.status !== "complete") {
-      throw new CdpFault(
-        "protocol",
-        "Browser target inventory is not complete.",
-      );
-    }
-    return { ...snapshot, inventory };
-  });
-}
-
 function createDiscoveryTargets(
   nodes: DiscoveryState,
   model: DiscoveryModel,
@@ -615,6 +584,19 @@ function createDiscoveryTargets(
       };
     },
   );
+  const creationMembership$ = command(
+    ({ get }, observation: TargetObservation) => {
+      const inventory = get(model.inventoryState$);
+      const entry = inventory.entries.get(observation.id);
+      if (
+        inventory.epoch !== observation.epoch ||
+        entry?.generation !== observation.generation
+      ) {
+        return "retired";
+      }
+      return entry.membership?.member ?? null;
+    },
+  );
   const created$ = command(
     (
       { get, set },
@@ -623,8 +605,11 @@ function createDiscoveryTargets(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
-      if (!get(active$)) {
-        return false;
+      if (
+        !get(active$) ||
+        set(creationMembership$, observation) === "retired"
+      ) {
+        return;
       }
       const dirty = new Set(get(dirty$));
       dirty.delete(target.id);
@@ -634,13 +619,9 @@ function createDiscoveryTargets(
       if (get(validating$) || scanning) {
         set(fullWanted$, true);
       }
-      return (
-        get(model.inventoryState$).entries.get(target.id)?.membership
-          ?.member === true
-      );
     },
   );
-  return { removed$, beginCreation$, created$ };
+  return { removed$, beginCreation$, created$, creationMembership$ };
 }
 
 function createDiscoveryEvents(
@@ -651,7 +632,13 @@ function createDiscoveryEvents(
   drain$: Command<Promise<void>, [AbortSignal]>,
 ) {
   const { active$, dirty$ } = nodes;
-  return command(
+  const refreshTarget$ = command(
+    async ({ get, set }, id: string, signal: AbortSignal) => {
+      set(dirty$, new Set(get(dirty$)).add(id));
+      await set(drain$, signal);
+    },
+  );
+  const event$ = command(
     async (
       { get, set },
       event: CdpEvent,
@@ -683,12 +670,12 @@ function createDiscoveryEvents(
       } else {
         set(lifecycle.commit$, { type: "metadata", target }, signal);
         if (!present) {
-          set(dirty$, new Set(get(dirty$)).add(id));
-          await set(drain$, signal);
+          await set(refreshTarget$, id, signal);
         }
       }
     },
   );
+  return { event$, refreshTarget$ };
 }
 
 /** One cold snapshot, owning target events, and bounded native invalidations. */
@@ -729,14 +716,31 @@ export function createTargetDiscovery(
     refresh$,
     waitForDrain$,
   );
-  const readComplete$ = createCompleteInventoryRead(
-    nodes,
-    model,
-    start$,
-    waitForDrain$,
-  );
+  const readComplete$ = command(async ({ get, set }, signal: AbortSignal) => {
+    await set(start$, signal);
+    // A concurrent invalidation can start another drain before an observer resumes.
+    while (get(nodes.running$)) {
+      await set(waitForDrain$, signal);
+    }
+    signal.throwIfAborted();
+    if (get(model.intent$).paused) {
+      throw new DOMException(
+        "The browser operation was cancelled.",
+        "AbortError",
+      );
+    }
+    const snapshot = get(model.snapshot$);
+    const inventory = snapshot.inventory;
+    if (!get(nodes.admitted$) || inventory.status !== "complete") {
+      throw new CdpFault(
+        "protocol",
+        "Browser target inventory is not complete.",
+      );
+    }
+    return { ...snapshot, inventory };
+  });
   const targets = createDiscoveryTargets(nodes, model, lifecycle);
-  const event$ = createDiscoveryEvents(
+  const events = createDiscoveryEvents(
     nodes,
     model,
     lifecycle,
@@ -753,7 +757,7 @@ export function createTargetDiscovery(
     refreshMembers$,
     resume$: drain$,
     ...targets,
-    event$,
+    ...events,
     close$: lifecycle.close$,
   };
 }

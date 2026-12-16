@@ -177,15 +177,41 @@ global.fetch = async (url) => {
 """)
     curl = fake_bin / "curl"
     curl.write_text("""#!/bin/bash
-[[ "${!#}" == "https://okou-pipe-preview-$JOB_REF.test.workers.dev/healthz" ]] || exit 1
-echo ok
+set -euo pipefail
+[[ "${!#}" == "https://okou-pipe-preview-$JOB_REF.test.workers.dev/healthz" ]]
+while [[ "$1" != --output ]]; do shift; done
+if (( $(<"$ELAPSED") < READY_AFTER )); then
+  printf 'Not found' > "$2"
+  printf 404
+else
+  printf %s "$BODY" > "$2"
+  printf %s "$STATUS"
+  exit "$CURL_EXIT"
+fi
 """)
     curl.chmod(0o755)
+    sleep = fake_bin / "sleep"
+    sleep.write_text("""#!/bin/bash
+set -euo pipefail
+echo "$(( $(<"$ELAPSED") + $1 ))" > "$ELAPSED"
+""")
+    sleep.chmod(0o755)
+    elapsed = root / "elapsed"
+    temp = root / "temp"
+    temp.mkdir()
     api_file = root / "preview.env"
-    for ref in ("pr-42", "staging"):
+
+    def preview_deploy(ref, *, ready_after=0, status=200, body="ok", curl_exit=0, success=True):
+        elapsed.write_text("0")
         api_file.write_text("ENV=preview\n")
         env = {
             **base_env,
+            "TMPDIR": str(temp),
+            "ELAPSED": str(elapsed),
+            "CURL_EXIT": str(curl_exit),
+            "READY_AFTER": str(ready_after),
+            "STATUS": str(status),
+            "BODY": body,
             "API_ENV_FILE": str(api_file),
             "CLOUDFLARE_ACCOUNT_ID": "a"*32,
             "CF_WORKERS_SUBDOMAIN": "test",
@@ -196,11 +222,28 @@ echo ok
             "EXPECTED_PR_HEAD_SHA": "head",
             "NODE_OPTIONS": f"--require={setup}",
         }
-        subprocess.run(["bash", script_path, "preview"], env=env, check=True)
+        deploy = subprocess.run(
+            ["bash", script_path, "preview"], env=env, timeout=15, capture_output=True
+        )
         result = json.loads(capture_file.read_text())
         assert result["args"][6:9] == ["test", "--name", f"okou-pipe-preview-{ref}"]
         assert result["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
-        assert api_file.read_text() == f"ENV=preview\nOKOU_PIPE_RELAY_URL=wss://okou-pipe-preview-{ref}.test.workers.dev\n"
+        assert not list(temp.iterdir())
+        assert (deploy.returncode == 0) == success, deploy.stderr
+        expected = "ENV=preview\n"
+        if success:
+            expected += f"OKOU_PIPE_RELAY_URL=wss://okou-pipe-preview-{ref}.test.workers.dev\n"
+        assert api_file.read_text() == expected
+        return int(elapsed.read_text())
+
+    assert preview_deploy("staging") == 0
+    # The incident saw six quick 404s and a healthy response by about 97s.
+    assert 97 <= preview_deploy("pr-42", ready_after=97) <= 120
+    assert 97 <= preview_deploy("pr-42", status=404, success=False) <= 120
+    assert preview_deploy("pr-42", body="error\nok\n", success=False) == 0
+    assert preview_deploy("pr-42", status=302, success=False) == 0
+    # A partial transfer may have already delivered both HTTP 200 and "ok".
+    preview_deploy("pr-42", curl_exit=18, success=False)
 
     bad_dest = subprocess.run(
         ["bash", script_path, "production"],

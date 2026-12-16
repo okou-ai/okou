@@ -1,7 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactChatSourceRequest
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewMode
@@ -11,8 +13,9 @@ import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.chatAttachment
+import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.AssistantRecoveryModel
@@ -26,6 +29,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatModelPickerState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
@@ -34,14 +38,12 @@ import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeReading
-import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationForkHost
-import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
@@ -56,6 +58,7 @@ import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationToolbarActions
+import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
@@ -66,7 +69,6 @@ import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
-import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchMessageAnchor
@@ -83,14 +85,12 @@ import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
-import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberConversationReadVisit
-import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
@@ -188,7 +188,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -219,14 +218,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
 import kotlin.time.Clock
 import kotlinx.coroutines.coroutineScope
@@ -234,73 +229,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
-
-private data class WorkflowDraftError(val workflowId: String?, val message: Int)
-
-private data class ListNavigationError(val inSearch: Boolean, val receipt: FeedbackReceipt<String>)
-
-private sealed interface WorkspaceScreen {
-    val depth: Int
-
-    val key: String
-        get() =
-            when (this) {
-                is Workspace -> "workspace"
-                is DirectConnector -> "direct-connector:$slug:$accountId:$openPermissions"
-                is DirectWorkflow -> "direct-workflow:${route.id}"
-                is Settings -> "settings-${page.overviewKey().name}"
-            }
-
-    data class Workspace(override val depth: Int) : WorkspaceScreen
-
-    data class DirectConnector(
-        val slug: String,
-        val accountId: String?,
-        override val depth: Int,
-        val openPermissions: Boolean,
-    ) : WorkspaceScreen
-
-    data class DirectWorkflow(val route: WorkflowsRoute, override val depth: Int) : WorkspaceScreen
-
-    data class Settings(val page: SettingsDestination, val baseDepth: Int) : WorkspaceScreen {
-        override val depth: Int
-            get() =
-                baseDepth +
-                    when (page) {
-                        SettingsDestination.Overview,
-                        SettingsDestination.Instructions -> 1
-                        SettingsDestination.FeatureSwitches,
-                        SettingsDestination.OpenSourceLicenseDetail -> 3
-                        else -> 2
-                    }
-    }
-}
-
-private fun SettingsDestination.overviewKey() =
-    if (this == SettingsDestination.Instructions) SettingsDestination.Overview else this
-
-private fun workspaceScreenDirection(
-    from: WorkspaceScreen,
-    to: WorkspaceScreen,
-): WorkspacePageDirection? {
-    return when {
-        from.key == to.key -> null
-        to.depth > from.depth -> WorkspacePageDirection.Push
-        to.depth < from.depth -> WorkspacePageDirection.Pop
-        else -> null
-    }
-}
-
-private fun resourcesPageKey(id: String) = "chat-resources:$id"
-
-private data class NotificationRouteOrigin(
-    val navigation: WorkspaceNavigation,
-    val workflowMode: WorkflowsMode,
-    val chatConnectorVisit: ChatConnectorVisit?,
-    val workflowConnectorVisit: WorkflowConnectorVisit?,
-    val findVisit: ConversationFindVisit?,
-    val codeVisit: ConversationCodeVisit?,
-)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -474,6 +402,8 @@ internal fun OkouApp(
     val inlineArtifactPageState = rememberWorkspacePageState()
     val resourcesFocus = remember { FocusRequester() }
     var restoreConversationActionsFocus by remember { mutableStateOf(false) }
+    val hubChatReturn = remember(chats, artifacts) { ArtifactChatReturnState() }
+    val chatDocumentReturn = remember(chats, chatArtifacts) { ArtifactChatReturnState() }
     val artifactSource = navigation.artifacts?.sourceId
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
@@ -687,12 +617,10 @@ internal fun OkouApp(
             if (changed) {
                 artifactReturnFocus.cancel()
                 artifactPosition.requestScrollToItem(0)
-                if (artifacts != null && artifactVisibleQuery != artifacts.state.value.query) {
-                    artifacts.query(
-                        artifactVisibleQuery,
-                        debounce = artifactVisibleQuery.keyword.isNotEmpty(),
-                    )
-                }
+                artifacts?.query(
+                    artifactVisibleQuery,
+                    debounce = artifactVisibleQuery.keyword.isNotEmpty(),
+                )
             }
         }
     }
@@ -787,14 +715,14 @@ internal fun OkouApp(
     val findVisible = workspaceActive && showingFind
     val inlineArtifactLink =
         when (val link = navigation.chatArtifactLink) {
-            RetainedExternalImagePreview -> chatArtifacts?.retainedExternalImageId()
+            RetainedExternalImagePreview -> chatArtifacts?.previewStore?.retainedExternalImageId()
             MermaidChatImageSource ->
                 chatArtifacts?.previewVisit?.initialLink?.takeIf { it == link }
             else -> link
         }.takeIf {
             val composerPreview =
                 it != null &&
-                    chatAttachment(it) != null &&
+                    parsePreviewTarget(it) is PreviewTarget.ChatAttachment &&
                     (target is WorkspaceTarget.NewChat ||
                         target == WorkspaceTarget.ForYou ||
                         listWidth != null && target == WorkspaceTarget.List)
@@ -808,7 +736,8 @@ internal fun OkouApp(
     val lostInMemoryArtifactPreview =
         chatArtifacts != null &&
             when (navigation.chatArtifactLink) {
-                RetainedExternalImagePreview -> chatArtifacts.retainedExternalImageId() == null
+                RetainedExternalImagePreview ->
+                    chatArtifacts.previewStore.retainedExternalImageId() == null
                 MermaidChatImageSource ->
                     chatArtifacts.previewVisit?.initialLink != MermaidChatImageSource
                 else -> false
@@ -828,7 +757,7 @@ internal fun OkouApp(
     val showChatArtifactPane =
         workspaceActive && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
-        LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
+        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveSuccess() }
     }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }
@@ -970,6 +899,7 @@ internal fun OkouApp(
     fun clearConversationLinks() {
         recoveryNewChatOrigin = null
         conversationNavigationErrors.clear()
+        chatDocumentReturn.clearPending()
         if (linkReturns.isNotEmpty()) {
             val retired = linkReturns
             linkReturns = emptyList()
@@ -989,6 +919,7 @@ internal fun OkouApp(
         cancelNotificationRouting()
         focus.clearFocus()
         keyboard?.hide()
+        chatDocumentReturn.clearPending()
         chatArtifacts?.showArtifactVisit(visit)
         navigation = navigation.copy(chatArtifactLink = link, chatArtifactFocusKey = focusKey)
     }
@@ -1080,6 +1011,7 @@ internal fun OkouApp(
         artifactPage.openingRow = null
         artifactPage.catalogOpening = null
         artifactPage.restoreSourceArtifactId = null
+        hubChatReturn.clearPending()
         artifacts?.showArtifactVisit(null)
         artifacts?.select(null)
         if (navigation.artifacts != null) {
@@ -1174,6 +1106,7 @@ internal fun OkouApp(
                     chatArtifactFocusKey = if (inlineLinkFocus != null) null else savedFocus,
                 )
             if (!preservePage) {
+                chatDocumentReturn.clearPending()
                 chatArtifacts?.showArtifactVisit(null)
                 chatArtifacts?.select(null)
                 if (
@@ -1191,6 +1124,7 @@ internal fun OkouApp(
         if (!returnToActions) restoreConversationActionsFocus = false
         navigation = navigation.copy(chatResourcesId = null)
         if (!preservePage) {
+            chatDocumentReturn.clearPending()
             chatArtifacts?.showArtifactVisit(null)
             chatArtifacts?.select(null)
             if (linkReturns.none { it.navigation.chatResourcesId == resourcesThread }) {
@@ -1223,6 +1157,7 @@ internal fun OkouApp(
         artifactRefreshAnnouncements.retain(emptyList())
         if (!preserveArtifactPage) {
             artifactVisit.reset(artifactId)
+            hubChatReturn.clearPending()
         }
         artifacts?.showArtifactVisit(null)
         artifacts?.select(null)
@@ -1248,7 +1183,7 @@ internal fun OkouApp(
             chatConnectorVisit = null
             hubArtifacts.takeConnectorSource()?.let { source ->
                 navigation = source
-                artifacts?.finishSourceDetour(restore = true)
+                artifacts?.previewStore?.finishSourceDetour(restore = true)
             }
         } else {
             restoreSearchFocus = true
@@ -1330,7 +1265,7 @@ internal fun OkouApp(
     fun finishWorkflowArtifactSource(restore: Boolean) {
         val selectedId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
         if (hubArtifacts.finishWorkflowDraft(selectedId, restore)) {
-            artifacts?.finishSourceDetour(restore)
+            artifacts?.previewStore?.finishSourceDetour(restore)
         }
     }
 
@@ -1398,6 +1333,7 @@ internal fun OkouApp(
         clearHubDetails(keepArtifact = true)
         releaseSearchFocus()
         artifactPage.restoreSourceArtifactId = null
+        hubChatReturn.clearPending()
         artifacts?.showArtifactVisit(visit)
         val searchEntry = visit?.entries?.getOrNull(visit.selectedIndex)
         navigation =
@@ -1562,7 +1498,7 @@ internal fun OkouApp(
                 keepCurrentVisit = keepCurrentArtifact,
             )
         ) {
-            artifacts?.finishSourceDetour(restore = false)
+            artifacts?.previewStore?.finishSourceDetour(restore = false)
         }
     }
 
@@ -1660,8 +1596,9 @@ internal fun OkouApp(
         activeChats.history.open(chat, refreshIfSame = refreshIfSame)
     }
 
-    fun returnFromLink() {
-        val source = linkReturns.last()
+    fun returnFromLink(chatUnavailable: Boolean = false): Boolean {
+        val sourceIndex = linkReturns.lastIndex
+        val source = linkReturns[sourceIndex]
         linkReturns = linkReturns.dropLast(1)
         linkDepth = if (linkReturns.isEmpty()) 0 else (linkDepth - 1).coerceAtLeast(0)
         closeFind()
@@ -1669,10 +1606,19 @@ internal fun OkouApp(
         linkPosition =
             ConversationLinkPosition(source = source.source).takeUnless { source.fromPreview }
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
-        if (source.fromPreview) {
-            if (source.preview != null) chatArtifacts?.showArtifactVisit(source.preview)
-            source.documentReturn?.let { chatArtifacts?.restoreDocumentReturn(it) }
-        }
+        val returnedToDocument =
+            if (source.fromPreview) {
+                val preview = source.preview
+                if (preview != null) chatArtifacts?.showArtifactVisit(preview)
+                val fallbackArtifactId =
+                    preview?.let { it.entries.getOrNull(it.selectedIndex)?.source }
+                        ?: source.navigation.chatArtifactLink
+                chatDocumentReturn.completeReturn(
+                    origin = source.documentOrigin,
+                    chatUnavailable = chatUnavailable,
+                    fallbackArtifactId = fallbackArtifactId,
+                )
+            } else false
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
@@ -1683,6 +1629,7 @@ internal fun OkouApp(
                 search = search,
             )
         threads.visibleChat(source.threadId)?.let { chats?.history?.open(it) }
+        return returnedToDocument
     }
 
     LaunchedEffect(forYou, forYouChat, forYouVisible) {
@@ -1726,8 +1673,8 @@ internal fun OkouApp(
                     threadId,
                     MessageLinkAnchor(destination.id, destination.isRun),
                 )
-        returnFromLink()
-        if (source.fromPreview && chatArtifacts?.reportDocumentChatUnavailable() == true) {
+        val returnedToDocument = returnFromLink(chatUnavailable = source.fromPreview)
+        if (source.fromPreview && returnedToDocument) {
             return
         }
         showConversationNavigationError(source.threadId, linkUnavailable)
@@ -1737,6 +1684,7 @@ internal fun OkouApp(
         link: ConversationLink,
         source: ConversationLinkSource,
         fromArtifact: Boolean = false,
+        documentOrigin: ArtifactDocumentChatOrigin? = null,
     ) {
         when (link) {
             is ConversationLink.Mail -> {
@@ -1783,20 +1731,22 @@ internal fun OkouApp(
                 }
                 if (destination.id == current.id && link.anchor == null && !fromArtifact) return
                 val preview = chatArtifacts?.previewVisit.takeIf { fromArtifact }
-                val documentReturn = chatArtifacts?.documentReturn.takeIf { fromArtifact }
-                val next =
-                    linkReturns +
-                        ConversationLinkReturn(
-                            navigation,
-                            current.id,
-                            source,
-                            fromArtifact,
-                            preview,
-                            documentReturn,
-                        )
-                linkReturns = next.takeLast(16)
+                val entry =
+                    ConversationLinkReturn(
+                        navigation,
+                        current.id,
+                        source,
+                        fromArtifact,
+                        preview,
+                        documentOrigin = documentOrigin.takeIf { fromArtifact },
+                    )
+                val next = linkReturns + entry
+                val retired = next.dropLast(16)
+                val kept = next.takeLast(16)
+                linkReturns = kept
                 linkDepth++
-                retireLinkPages(next.dropLast(16))
+                if (fromArtifact) chatDocumentReturn.clearPending()
+                retireLinkPages(retired)
                 linkPosition =
                     ConversationLinkPosition(
                         destination =
@@ -1810,12 +1760,13 @@ internal fun OkouApp(
         }
     }
 
-    fun showArtifactSource(chat: ConversationLink.Chat) {
+    fun showArtifactSource(request: ArtifactChatSourceRequest) {
         cancelNotificationRouting()
         openMessageLink(
-            chat,
+            request.chat,
             ConversationLinkSource("", null),
             fromArtifact = true,
+            documentOrigin = request.origin,
         )
     }
 
@@ -2056,7 +2007,7 @@ internal fun OkouApp(
             ?.takeIf { it.sourceId != null }
             ?.let { source ->
                 (source.searchResultId ?: artifactPage.selectedId)?.let { id ->
-                    artifacts?.retainSourcePreview()
+                    artifacts?.previewStore?.retainSourcePreview()
                     hubArtifacts.suspendForWorkflowDraft(id)
                     artifacts?.showArtifactVisit(null)
                 }
@@ -2094,24 +2045,28 @@ internal fun OkouApp(
                 }
             }
         }
-    fun returnFromArtifactSource() {
+    fun returnFromArtifactSource(chatUnavailable: Boolean = false) {
         linkPosition = null
         closeResources()
         closeFind()
         codeReading.close()
+        hubChatReturn.completeReturn(
+            origin = navigation.artifacts?.documentOrigin,
+            chatUnavailable = chatUnavailable,
+            fallbackArtifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
+        )
         navigation =
             navigation.copy(
                 artifacts =
                     navigation.artifacts
                         ?.takeIf { it.searchResultId != null }
-                        ?.copy(sourceId = null),
+                        ?.copy(sourceId = null, documentOrigin = null),
             )
     }
 
     fun returnFromUnavailableDocumentLink(sourceId: String) {
         if (artifactSource != sourceId) return
-        artifacts?.reportDocumentChatUnavailable()
-        returnFromArtifactSource()
+        returnFromArtifactSource(chatUnavailable = true)
     }
 
     LaunchedEffect(
@@ -2132,8 +2087,7 @@ internal fun OkouApp(
             if (artifactSource != null) {
                 if (thread != null) listOwner?.history?.open(thread)
                 else if (selection.missingFromReadyList) {
-                    artifacts?.reportDocumentChatUnavailable()
-                    returnFromArtifactSource()
+                    returnFromArtifactSource(chatUnavailable = true)
                 }
             } else if (pending != null && navigation.target == target) {
                 conversations.open(pending.key)
@@ -2199,7 +2153,9 @@ internal fun OkouApp(
         if (wideWelcome) navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         dismissedComposerOptions = dismissedComposerOptions - origin.key
         if (account == null) {
-            if (artifactSource != null) artifacts?.retainSourcePreview()
+            if (artifactSource != null) {
+                artifacts?.previewStore?.retainSourcePreview()
+            }
             resetHubTransientState(preserveArtifactPage = artifactSource != null)
             if (artifactSource != null) {
                 hubArtifacts.suspendForConnectors(navigation)
@@ -2826,7 +2782,6 @@ internal fun OkouApp(
                     connectionReturn = workflowConnectionReturn,
                     onConnectionFocusRestored = { workflowConnectionReturn = null },
                     handleRootBack = false,
-                    viewport = window,
                 )
             }
         }
@@ -3354,8 +3309,65 @@ internal fun OkouApp(
                     else -> null
                 },
         )
-    val detailViewport =
-        IntSize(window.width - (listWidth.takeIf { showList || expandedCode } ?: 0), window.height)
+    val unavailableHistoryThreads =
+        if (linkReturns.isNotEmpty() && listOwner != null) {
+            listOwner.history.unavailableThreads.collectAsStateWithLifecycle().value
+        } else {
+            emptySet()
+        }
+    fun resolveLinkReturnPage(entry: ConversationLinkReturn): WorkspaceDetailPage? {
+        if (
+            threads.visibleChat(entry.threadId) == null ||
+                entry.threadId in unavailableHistoryThreads
+        ) {
+            return null
+        }
+        val sourceNav = entry.navigation
+        if (sourceNav.chatResourcesId != null) {
+            if (
+                chatArtifacts == null ||
+                    chats == null ||
+                    sourceNav.chatResourcesId != entry.threadId
+            ) {
+                return null
+            }
+            return WorkspaceDetailPage.Resources(
+                threadId = entry.threadId,
+                retainedPreviewVisit = entry.preview.takeIf { entry.fromPreview },
+            )
+        }
+        val rawLink = sourceNav.chatArtifactLink
+        if (rawLink != null) {
+            val artifactModel = chatArtifacts ?: return null
+            val resolvedLink =
+                when (rawLink) {
+                    RetainedExternalImagePreview ->
+                        entry.preview?.initialLink
+                            ?: artifactModel.previewStore.retainedExternalImageId()
+                    MermaidChatImageSource ->
+                        entry.preview?.initialLink?.takeIf { it == rawLink }
+                            ?: artifactModel.previewVisit?.initialLink?.takeIf { it == rawLink }
+                    else -> rawLink
+                } ?: return null
+            val resolvedVisit = entry.preview?.takeIf { it.initialLink == resolvedLink }
+            if (rawLink == MermaidChatImageSource && resolvedVisit == null) return null
+            val stateKey = sourceNav.inlineArtifactPageKey() ?: return null
+            val ownerPage = mainPage(WorkspaceTarget.Chat(entry.threadId))
+            val opensImage =
+                resolvedVisit?.opensImage
+                    ?: (artifactModel.knownArtifactKind(resolvedLink, entry.threadId) ==
+                        ArtifactKind.Image)
+            return WorkspaceDetailPage.InlineArtifact(
+                stateKey = stateKey,
+                ownerKey = ownerPage.key,
+                link = resolvedLink,
+                threadId = entry.threadId,
+                visit = resolvedVisit,
+                opensImage = opensImage,
+            )
+        }
+        return mainPage(WorkspaceTarget.Chat(entry.threadId))
+    }
     fun contextualBackPage(): WorkspaceDetailPage? {
         if (linkedFrom != null) return null
         val recoveryOrigin = recoveryNewChatOrigin
@@ -3368,47 +3380,68 @@ internal fun OkouApp(
         }
     }
     val mainRoute = detailRoute.copy(page = mainDetailPage)
-    val detailPredictiveBack =
-        if (
-            settings != null ||
-                directTool ||
-                activeShare != null ||
-                expandedCode ||
-                managingChatConnectors
+    val linkAncestorRoutes: List<WorkspaceDetailRoute> =
+        buildLinkAncestorRoutes(
+            linkReturns = linkReturns,
+            linkDepth = linkDepth,
+            linkGeneration = linkGeneration,
+            currentMainKey = mainRoute.key,
+            resolvePage = ::resolveLinkReturnPage,
+            mainPage = { mainPage(it) },
         )
+    val baseDetailAncestors: List<WorkspaceDetailRoute> =
+        if (linkReturns.isNotEmpty()) {
+            linkAncestorRoutes
+        } else {
+            listOfNotNull(
+                contextualBackPage()
+                    ?.takeUnless { it.key == mainRoute.key }
+                    ?.let { WorkspaceDetailRoute(it, linkDepth, linkGeneration) },
+            )
+        }
+    val detailBackStack: List<WorkspaceDetailRoute> =
+        when (detailPage) {
+            is WorkspaceDetailPage.Hub -> listOf(detailRoute)
+            is WorkspaceDetailPage.Main ->
+                deduplicateBackStack(baseDetailAncestors + detailRoute, WorkspaceDetailRoute::key)
+            is WorkspaceDetailPage.FullCode,
+            is WorkspaceDetailPage.InlineArtifact,
+            is WorkspaceDetailPage.Resources,
+            is WorkspaceDetailPage.Find ->
+                deduplicateBackStack(
+                    baseDetailAncestors + mainRoute + detailRoute,
+                    WorkspaceDetailRoute::key,
+                )
+        }
+    val detailBackSuppressed =
+        settings != null ||
+            directTool ||
+            activeShare != null ||
+            expandedCode ||
+            managingChatConnectors
+    val detailBackAction: (() -> Unit)? =
+        if (detailBackSuppressed || detailBackStack.size <= 1) {
             null
-        else
+        } else {
             when (detailPage) {
-                is WorkspaceDetailPage.FullCode ->
-                    LivePredictiveBackSpec(mainRoute, ::closeCodeReader)
-                is WorkspaceDetailPage.InlineArtifact ->
-                    LivePredictiveBackSpec(mainRoute) { closeResources(returnToCard = true) }
-                is WorkspaceDetailPage.Resources ->
-                    LivePredictiveBackSpec(mainRoute) { closeResources(returnToActions = true) }
-                is WorkspaceDetailPage.Find ->
-                    if (!searchOwnsFallbackBack) LivePredictiveBackSpec(mainRoute, ::back) else null
+                is WorkspaceDetailPage.FullCode -> ::closeCodeReader
+                is WorkspaceDetailPage.InlineArtifact -> ({ closeResources(returnToCard = true) })
+                is WorkspaceDetailPage.Resources -> ({ closeResources(returnToActions = true) })
+                is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) ::back else null
                 is WorkspaceDetailPage.Main ->
                     // Pages above a Find match can still preview the conversation.
-                    if (!searchOwnsFallbackBack && findVisit?.target == null) {
-                        contextualBackPage()
-                            ?.takeUnless { it.key == detailRoute.key }
-                            ?.let {
-                                LivePredictiveBackSpec(
-                                    WorkspaceDetailRoute(it, linkDepth, linkGeneration),
-                                    ::back,
-                                )
-                            }
-                    } else null
+                    if (!searchOwnsFallbackBack && findVisit?.target == null) ::back else null
                 is WorkspaceDetailPage.Hub -> null
             }
+        }
     val panePredictiveBack =
         when {
             !workspaceActive -> null
-            expandedCode -> LivePredictiveBackSpec(WorkspacePane.Start, ::closeCodeReader)
+            expandedCode -> WorkspacePaneBack(WorkspacePane.Start, ::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
-                LivePredictiveBackSpec(WorkspacePane.Start, ::closeHubArtifactDetail)
+                WorkspacePaneBack(WorkspacePane.Start, ::closeHubArtifactDetail)
             phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
-                LivePredictiveBackSpec(
+                WorkspacePaneBack(
                     if (managingChatConnectors) WorkspacePane.ContextualHub
                     else WorkspacePane.Start,
                     ::closeHubConnectorDetail,
@@ -3416,92 +3449,139 @@ internal fun OkouApp(
             phoneHubBack == HubDetailKind.Workflow &&
                 !managingChatConnectors &&
                 !workflowGuardActive ->
-                LivePredictiveBackSpec(WorkspacePane.Start, ::closeHubWorkflowDetail)
+                WorkspacePaneBack(WorkspacePane.Start, ::closeHubWorkflowDetail)
             phonePage &&
                 searchActive &&
                 managingChatConnectors &&
                 selectedHubDetail == null &&
-                !workflowGuardActive -> LivePredictiveBackSpec(WorkspacePane.Detail, ::closeSearch)
-            phoneDetailReturnsToStart -> LivePredictiveBackSpec(WorkspacePane.Start, ::back)
+                !workflowGuardActive -> WorkspacePaneBack(WorkspacePane.Detail, ::closeSearch)
+            phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, ::back)
             else -> null
         }
-    val outerPredictiveBack: LivePredictiveBackSpec<WorkspaceScreen>? =
+    val directConnectorPermissionsOwnBack =
+        when (screen) {
+            is WorkspaceScreen.DirectConnector ->
+                if (screen.openPermissions) {
+                    val ownsBack by
+                        remember(connectorNavigation, directPermissionTime) {
+                            derivedStateOf(structuralEqualityPolicy()) {
+                                val state = connectorNavigation?.value
+                                directPermissionTime != null &&
+                                    state != null &&
+                                    (state.permissionSave == ConnectorPermissionSave.Saving ||
+                                        state.permissionSavePlan(directPermissionTime) != null)
+                            }
+                        }
+                    ownsBack
+                } else {
+                    connectorPermissionsOpen
+                }
+            else -> false
+        }
+    val outerBackStack: List<WorkspaceScreen> =
         when (screen) {
             is WorkspaceScreen.DirectConnector -> {
-                val permissionsOwnBack =
-                    if (screen.openPermissions) {
-                        val ownsBack by
-                            remember(connectorNavigation, directPermissionTime) {
-                                derivedStateOf(structuralEqualityPolicy()) {
-                                    val state = connectorNavigation?.value
-                                    directPermissionTime != null &&
-                                        state != null &&
-                                        (state.permissionSave == ConnectorPermissionSave.Saving ||
-                                            state.permissionSavePlan(directPermissionTime) != null)
-                                }
-                            }
-                        ownsBack
-                    } else connectorPermissionsOpen
-                val parent =
-                    if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute))
-                        WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
-                    else WorkspaceScreen.Workspace(workspaceDepth)
-                if (permissionsOwnBack) null
-                else
-                    LivePredictiveBackSpec(
-                        parent,
-                        onBack = {
-                            focus.clearFocus()
-                            keyboard?.hide()
-                            connectors?.select(null)
-                            leaveDirectConnector()
-                        },
-                    )
+                val ancestors =
+                    if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute)) {
+                        listOf(
+                            WorkspaceScreen.Workspace(workspaceDepth),
+                            WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth),
+                        )
+                    } else {
+                        listOf(WorkspaceScreen.Workspace(workspaceDepth))
+                    }
+                deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)
             }
             is WorkspaceScreen.DirectWorkflow ->
-                if (!workflowGuardActive) {
-                    LivePredictiveBackSpec(
-                        WorkspaceScreen.Workspace(workspaceDepth),
-                        onBack = { closeWorkflows() },
-                    )
-                } else null
-            is WorkspaceScreen.Settings ->
-                if (settingsPredictiveBackEnabled) {
-                    val parent =
-                        settingsParent?.let { WorkspaceScreen.Settings(it, workspaceDepth) }
-                            ?: WorkspaceScreen.Workspace(workspaceDepth)
-                    LivePredictiveBackSpec(parent, ::back)
-                } else null
-            is WorkspaceScreen.Workspace ->
+                listOf(WorkspaceScreen.Workspace(workspaceDepth), screen)
+            is WorkspaceScreen.Settings -> {
+                val base = WorkspaceScreen.Workspace(workspaceDepth)
+                val overview =
+                    WorkspaceScreen.Settings(SettingsDestination.Overview, workspaceDepth)
+                        .takeUnless { navigation.settingsReturnDirectly }
+                val ancestors =
+                    when (screen.page) {
+                        SettingsDestination.Overview,
+                        SettingsDestination.Instructions -> listOf(base)
+                        SettingsDestination.OpenSourceLicenseDetail ->
+                            listOfNotNull(
+                                base,
+                                overview,
+                                WorkspaceScreen.Settings(
+                                    SettingsDestination.OpenSourceLicenses,
+                                    workspaceDepth,
+                                ),
+                            )
+                        SettingsDestination.FeatureSwitches ->
+                            listOfNotNull(
+                                base,
+                                overview,
+                                WorkspaceScreen.Settings(
+                                    SettingsDestination.DeveloperOptions,
+                                    workspaceDepth,
+                                ),
+                            )
+                        else -> listOfNotNull(base, overview)
+                    }
+                deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)
+            }
+            is WorkspaceScreen.Workspace -> {
+                val returnRoute = workflowReturnRoute().takeIf { chatFromWorkflows }
                 if (
-                    chatFromWorkflows &&
-                        !searchActive &&
-                        activeShare == null &&
-                        findVisit == null &&
-                        detailPage == mainDetailPage &&
-                        linkedFrom == null &&
-                        recoveryNewChatOrigin == null &&
-                        !returnsToForYou &&
-                        artifactSource == null
-                ) {
-                    val returnRoute = workflowReturnRoute()
-                    if (
+                    returnRoute != null &&
                         opensWorkflowDirectly(
                             returnRoute,
                             searchOpen = workflowOrigin.search.isOpen,
                         )
+                ) {
+                    listOf(WorkspaceScreen.DirectWorkflow(returnRoute, workflowDepth), screen)
+                } else {
+                    listOf(screen)
+                }
+            }
+        }
+    val outerBackAction: (() -> Unit)? =
+        if (outerBackStack.size <= 1) {
+            null
+        } else {
+            when (screen) {
+                is WorkspaceScreen.DirectConnector ->
+                    if (directConnectorPermissionsOwnBack) {
+                        null
+                    } else {
+                        {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            connectors?.select(null)
+                            leaveDirectConnector()
+                        }
+                    }
+                is WorkspaceScreen.DirectWorkflow ->
+                    if (!workflowGuardActive) ({ closeWorkflows() }) else null
+                is WorkspaceScreen.Settings -> if (settingsPredictiveBackEnabled) ::back else null
+                is WorkspaceScreen.Workspace ->
+                    if (
+                        !searchActive &&
+                            activeShare == null &&
+                            findVisit == null &&
+                            detailPage == mainDetailPage &&
+                            linkedFrom == null &&
+                            recoveryNewChatOrigin == null &&
+                            !returnsToForYou &&
+                            artifactSource == null
                     ) {
-                        val parent = WorkspaceScreen.DirectWorkflow(returnRoute, workflowDepth)
-                        LivePredictiveBackSpec(parent, ::back)
-                    } else null
-                } else null
+                        ::back
+                    } else {
+                        null
+                    }
+            }
         }
     val fallbackBackEnabled =
         !directTool &&
             activeShare == null &&
-            outerPredictiveBack == null &&
+            outerBackAction == null &&
             panePredictiveBack == null &&
-            detailPredictiveBack == null &&
+            detailBackAction == null &&
             !searchPredictiveBackEnabled &&
             !connectorPermissionsOpen &&
             !hubWorkflowHandlesBack &&
@@ -3529,8 +3609,14 @@ internal fun OkouApp(
     val expandedCodeVisit = codeVisit?.takeIf { expandedCode }
     val lastExpandedCodeVisit = retainLivePageContent(expandedCodeVisit != null, expandedCodeVisit)
     val retainedCodeVisit = expandedCodeVisit ?: lastExpandedCodeVisit
+    val latestExpandedCode = rememberUpdatedState(expandedCode)
+    val latestPaneCodeVisit = rememberUpdatedState(paneCodeVisit)
     val fullCodeReader =
-        rememberConversationFullCode(::closeCodeReader, codeReading::toggleExpanded)
+        rememberConversationFullCode(
+            codeReading.visit,
+            ::closeCodeReader,
+            codeReading::toggleExpanded,
+        )
     fun workspaceContent(): @Composable () -> Unit = {
         val showingWorkspaceChatList = showList && !workspaceSearchOpen
         Column(Modifier.fillMaxSize()) {
@@ -3564,7 +3650,11 @@ internal fun OkouApp(
                 animateNavigation = animateNavigation,
                 predictiveBack = panePredictiveBack,
                 expandedCodeContent = { modifier ->
-                    if (retainedCodeVisit != null && paneCodeVisit == null && listOwner != null) {
+                    if (
+                        retainedCodeVisit != null &&
+                            latestPaneCodeVisit.value == null &&
+                            listOwner != null
+                    ) {
                         Box(modifier) {
                             fullCodeReader(
                                 listOwner.history,
@@ -3726,6 +3816,9 @@ internal fun OkouApp(
                                                 )
                                                 val searchArtifact = navigation.artifacts
                                                 if (searchArtifact?.searchResultId != null) {
+                                                    if (searchArtifact.sourceId != null) {
+                                                        hubChatReturn.clearPending()
+                                                    }
                                                     artifactPage.selectedId =
                                                         searchArtifact.searchResultId
                                                     artifactPage.catalogOpening =
@@ -3882,6 +3975,7 @@ internal fun OkouApp(
                                             focus.clearFocus()
                                         }
                                         keyboard?.hide()
+                                        hubChatReturn.clearPending()
                                         artifacts?.showArtifactVisit(visit)
                                         artifactPage.selectedId = item.id
                                         artifactPage.restoreSourceArtifactId = null
@@ -4069,14 +4163,13 @@ internal fun OkouApp(
                 },
                 detail =
                     workspaceDetailContent(
-                        detailRoute,
-                        detailViewport,
+                        backStack = detailBackStack,
                         animate =
                             animateNavigation &&
                                 !expandedCode &&
                                 !conversationMissing &&
                                 !lostInMemoryArtifactPreview,
-                        predictiveBack = detailPredictiveBack,
+                        onBack = detailBackAction,
                     ) detailPane@{ page ->
                         val interactive = LocalDestinationInteractive.current
                         if (page is WorkspaceDetailPage.Hub) {
@@ -4176,7 +4269,6 @@ internal fun OkouApp(
                                             handleSystemBack = hubWorkflowHandlesBack,
                                             handleRootBack =
                                                 listWidth != null || managingChatConnectors,
-                                            viewport = detailViewport,
                                         )
                                     }
                                     if (workflowId != null) {
@@ -4213,7 +4305,6 @@ internal fun OkouApp(
                                         onBack = ::closeHubConnectorDetail,
                                         pendingPermissionExit = pendingPermissionExit,
                                         dismissPermissionExit = { pendingPermissionExit = null },
-                                        viewport = detailViewport,
                                     )
                                 }
                                 HubDetailKind.Artifact -> {
@@ -4242,7 +4333,8 @@ internal fun OkouApp(
                                             saveLauncher = artifactSaveLauncher,
                                             threads = threads,
                                             onBack = ::closeHubArtifactDetail,
-                                            onSource = { source ->
+                                            onSource = { request ->
+                                                val source = request.chat
                                                 leaveWorkflowChat()
                                                 clearConversationLinks()
                                                 closeResources()
@@ -4252,6 +4344,7 @@ internal fun OkouApp(
                                                     promoteManageConnectorsToOpenSearch(
                                                         keepCurrentArtifact = true,
                                                     )
+                                                hubChatReturn.clearPending()
                                                 linkPosition =
                                                     source.anchor?.let {
                                                         ConversationLinkPosition(
@@ -4274,6 +4367,7 @@ internal fun OkouApp(
                                                                     ?: ArtifactsDestination())
                                                                 .copy(
                                                                     sourceId = source.threadId,
+                                                                    documentOrigin = request.origin,
                                                                 ),
                                                     )
                                             },
@@ -4281,6 +4375,7 @@ internal fun OkouApp(
                                                 startupRecovery.takeIf {
                                                     chats == null
                                                 },
+                                            chatReturn = hubChatReturn,
                                         )
                                     }
                                     if (retainedArtifactId != null) {
@@ -4303,12 +4398,14 @@ internal fun OkouApp(
                             return@detailPane
                         }
                         if (page is WorkspaceDetailPage.FullCode) {
-                            fullCodeReader(
-                                checkNotNull(listOwner).history,
-                                runPresentation()?.presentation,
-                                page.visit,
-                                listWidth != null,
-                            )
+                            if (!latestExpandedCode.value) {
+                                fullCodeReader(
+                                    checkNotNull(listOwner).history,
+                                    runPresentation()?.presentation,
+                                    page.visit,
+                                    listWidth != null,
+                                )
+                            }
                             return@detailPane
                         }
                         if (page is WorkspaceDetailPage.InlineArtifact) {
@@ -4341,7 +4438,8 @@ internal fun OkouApp(
                                         close,
                                         threads = threads,
                                         onSource = inlineSource,
-                                        handleSystemBack = detailPredictiveBack == null,
+                                        handleSystemBack = detailBackAction == null,
+                                        chatReturn = chatDocumentReturn,
                                     )
                                 } else {
                                     ChatArtifactLinkPreview(
@@ -4352,7 +4450,8 @@ internal fun OkouApp(
                                         threadId = page.threadId,
                                         threads = threads,
                                         onSource = inlineSource,
-                                        handleSystemBack = detailPredictiveBack == null,
+                                        handleSystemBack = detailBackAction == null,
+                                        chatReturn = chatDocumentReturn,
                                     )
                                 }
                             }
@@ -4400,7 +4499,7 @@ internal fun OkouApp(
                                             it.thread?.id == resourcesId ||
                                                 it.phase == HistoryPhase.Missing
                                         } ?: ConversationUiState(),
-                                    resourceFocusKey = linkFocusKey,
+                                    resourceFocusKey = linkFocusKey.takeIf { interactive },
                                     availableRelatedChats = availableChats,
                                     threads = threads,
                                     onSource = ::showArtifactSource,
@@ -4426,8 +4525,9 @@ internal fun OkouApp(
                                                 )
                                             }
                                         } else null,
-                                    viewport = detailViewport,
-                                    handleRootBack = detailPredictiveBack == null,
+                                    handleRootBack = detailBackAction == null,
+                                    chatReturn = chatDocumentReturn,
+                                    retainedPreviewVisit = page.retainedPreviewVisit,
                                 )
                             }
                             return@detailPane
@@ -4472,6 +4572,28 @@ internal fun OkouApp(
                                 (recoveryOrigin.artifacts?.sourceId != null ||
                                     (recoveryChatId != null &&
                                         recoveryOrigin.forYouReturnThread == recoveryChatId))
+                        val underlayLinkIndex =
+                            if (!currentMain && chatTarget != null && linkedFrom != null) {
+                                linkReturns.indexOfLast {
+                                    it.threadId == chatTarget.id &&
+                                        it.navigation.chatResourcesId == null &&
+                                        it.navigation.chatArtifactLink == null
+                                }
+                            } else -1
+                        val underlayReturn = linkReturns.getOrNull(underlayLinkIndex)
+                        val underlayReturnBack =
+                            underlayReturn != null &&
+                                (underlayLinkIndex > 0 ||
+                                    underlayReturn.navigation.artifacts?.sourceId != null ||
+                                    chatFromWorkflows ||
+                                    underlayReturn.navigation.forYouReturnThread ==
+                                        underlayReturn.threadId)
+                        val underlayReturnPreviewBack =
+                            underlayReturn != null &&
+                                ((underlayLinkIndex > 0 &&
+                                    linkReturns[underlayLinkIndex - 1].fromPreview) ||
+                                    (underlayLinkIndex == 0 &&
+                                        underlayReturn.navigation.artifacts?.sourceId != null))
                         val pageShowsBack =
                             retainLivePageContent(
                                 currentMain,
@@ -4479,7 +4601,8 @@ internal fun OkouApp(
                                 else
                                     listWidth == null ||
                                         page.target == WorkspaceTarget.ForYou ||
-                                        recoveryBack,
+                                        recoveryBack ||
+                                        underlayReturnBack,
                             )
                         val pageBackLabel =
                             retainLivePageContent(
@@ -4492,10 +4615,92 @@ internal fun OkouApp(
                                     )
                                         R.string.artifact_return_preview
                                     else R.string.back
-                                } else if (recoveryOrigin?.artifacts?.sourceId != null)
+                                } else if (
+                                    recoveryOrigin?.artifacts?.sourceId != null ||
+                                        underlayReturnPreviewBack
+                                )
                                     R.string.artifact_return_preview
                                 else R.string.back,
                             )
+                        val liveBarActive = currentMain && shareVisit == null
+                        val liveChrome =
+                            if (currentMain) {
+                                WorkspaceDetailChromeSnapshot(
+                                    title = detailTitle(target, thread),
+                                    barModel = barModel.takeIf { liveBarActive },
+                                    projectSubtitle = projectSubtitle.takeIf { liveBarActive },
+                                    queueCount =
+                                        if (liveBarActive) queueCountState?.value ?: 0 else 0,
+                                    hasToolbarActions = liveBarActive && actionableThread != null,
+                                    forkSource = forkSource,
+                                )
+                            } else null
+                        val retainedLiveChrome = retainLivePageContent(currentMain, liveChrome)
+                        val pageChrome =
+                            liveChrome
+                                ?: retainedLiveChrome
+                                ?: run {
+                                    val underlayProjectId =
+                                        (page.target as? WorkspaceTarget.NewChat)?.projectId
+                                            ?: pageThread?.projectId
+                                    val underlayProjectSubtitle = underlayProjectId?.let { id ->
+                                        projects.firstOrNull { it.id == id }?.name
+                                            ?: awaitingProjectChildren[id]?.name
+                                    }
+                                    val underlayConversationModel =
+                                        if (chats != null && pageThread != null) {
+                                            val edits by
+                                                remember(listState, pageThread.id) {
+                                                    derivedStateOf(structuralEqualityPolicy()) {
+                                                        listState.value.conversationModelEdits[
+                                                                pageThread.id,
+                                                            ]
+                                                    }
+                                                }
+                                            ConversationModelControls(chats, pageThread, edits)
+                                        } else null
+                                    val underlayBarModel =
+                                        rememberChatModelPicker(
+                                                defaultModel,
+                                                underlayConversationModel,
+                                                pageDraft,
+                                                composerInput,
+                                            )
+                                            ?.takeIf {
+                                                page.target != WorkspaceTarget.ForYou &&
+                                                    workspaceReady &&
+                                                    it.visible &&
+                                                    it.selectionKnown &&
+                                                    (pageDraft != null || pendingNewChat == null)
+                                            }
+                                    val underlayQueueCount =
+                                        if (
+                                            runControlModel != null &&
+                                                runHistory != null &&
+                                                pageThread != null
+                                        ) {
+                                            rememberConversationQueueCount(
+                                                    runControlModel,
+                                                    runHistory,
+                                                    pageThread.id,
+                                                )
+                                                .value
+                                        } else 0
+                                    WorkspaceDetailChromeSnapshot(
+                                        title = detailTitle(page.target, pageThread),
+                                        barModel = underlayBarModel,
+                                        projectSubtitle = underlayProjectSubtitle,
+                                        queueCount = underlayQueueCount,
+                                        hasToolbarActions = pageThread != null,
+                                        forkSource =
+                                            pageThread?.takeIf {
+                                                workspaceReady &&
+                                                    draftsLoaded &&
+                                                    pageShareVisit == null &&
+                                                    pageReplyShare == null
+                                            },
+                                    )
+                                }
                         if (
                             (page.target != WorkspaceTarget.List || wideWelcome) &&
                                 !(page.target == WorkspaceTarget.ForYou && compactForYouEditor)
@@ -4503,7 +4708,17 @@ internal fun OkouApp(
                             if (currentMain) workspaceDetailBar(page.key)
                             else
                                 WorkspaceDetailTopBar(
-                                    title = detailTitle(page.target, pageThread),
+                                    title = pageChrome.title,
+                                    titleActionModifier =
+                                        pageChrome.barModel?.let {
+                                            Modifier.chatModelSelector(it) {}
+                                        },
+                                    subtitle = {
+                                        ChatModelSubtitle(
+                                            pageChrome.barModel,
+                                            pageChrome.projectSubtitle,
+                                        )
+                                    },
                                     titleStyle =
                                         if (pageConversationTitle) conversationTitleStyle
                                         else MaterialTheme.typography.titleLarge,
@@ -4513,6 +4728,23 @@ internal fun OkouApp(
                                         if (pageConversationTitle && window.width < 360) 8.dp
                                         else 12.dp,
                                     noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                                    actions =
+                                        if (
+                                            pageChrome.queueCount > 0 ||
+                                                pageChrome.hasToolbarActions
+                                        ) {
+                                            {
+                                                if (pageChrome.queueCount > 0) {
+                                                    ConversationQueueButton(
+                                                        pageChrome.queueCount,
+                                                        onClick = {},
+                                                    )
+                                                }
+                                                if (pageChrome.hasToolbarActions) {
+                                                    ConversationToolbarActionsButton(onClick = {})
+                                                }
+                                            }
+                                        } else null,
                                 )
                         }
                         val contentWidth =
@@ -4522,7 +4754,26 @@ internal fun OkouApp(
                         Column(
                             Modifier.fillMaxWidth().weight(1f).imePadding(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
+                        ) detail@{
+                            if (page.target == WorkspaceTarget.ForYou) {
+                                if (forYou != null && forYouState != null && composer != null)
+                                    ForYouScreen(
+                                        forYou,
+                                        forYouState,
+                                        composer,
+                                        attachmentPicker,
+                                        forYouPositions,
+                                        editorState = forYouEditorState,
+                                        wide = listWidth != null,
+                                        compactEditor = compactForYouEditor,
+                                        workflowOverlay = workflowOverlay,
+                                        appBarHeight =
+                                            if (compactForYouEditor) 0.dp else appBarHeight,
+                                        openUploadedAttachment = openComposerAttachment,
+                                        attachmentImages = chatArtifacts?.inlineImages,
+                                    )
+                                return@detail
+                            }
                             val confirmedTarget = pageThread?.let {
                                 ComposerTarget(
                                     threadId = it.id,
@@ -4549,28 +4800,26 @@ internal fun OkouApp(
                                 remember(chatTarget, confirmedTarget) {
                                     mutableStateOf<String?>(null)
                                 }
-                            when (val target = page.target) {
-                                WorkspaceTarget.ForYou ->
-                                    if (forYou != null && forYouState != null && composer != null)
-                                        ForYouScreen(
-                                            forYou,
-                                            forYouState,
-                                            composer,
-                                            attachmentPicker,
-                                            forYouPositions,
-                                            editorState = forYouEditorState,
-                                            wide = listWidth != null,
-                                            compactEditor = compactForYouEditor,
-                                            workflowOverlay = workflowOverlay,
-                                            appBarHeight =
-                                                if (compactForYouEditor) 0.dp else appBarHeight,
-                                            openUploadedAttachment = openComposerAttachment,
-                                            attachmentImages = chatArtifacts?.inlineImages,
-                                        )
-                                is WorkspaceTarget.Chat ->
-                                    conversations.Content(target.id) {
+                            Box(Modifier.fillMaxWidth().weight(1f)) {
+                                // Keep the transcript mounted when the list confirms a first send.
+                                val threadId =
+                                    chatTarget?.id ?: provisionalId.takeIf { currentMain }
+                                val destinationClearance =
+                                    composerDestinationHeadroom(
+                                        interactive = true,
+                                    ) - ChatComposerTopInset
+                                val newChatFeedback = conversationSnackbar.takeIf {
+                                    currentMain &&
+                                        firstSendFeedbackTarget != null &&
+                                        !conversationFeedbackInOptions
+                                }
+                                if (threadId != null) {
+                                    conversations.Content(threadId) {
                                         val workflowAccess =
-                                            workflows?.state?.collectAsStateWithLifecycle()
+                                            workflows
+                                                .takeIf { chatTarget != null }
+                                                ?.state
+                                                ?.collectAsStateWithLifecycle()
                                         val canOpenWorkflow by
                                             remember(workflowAccess) {
                                                 derivedStateOf(structuralEqualityPolicy()) {
@@ -4578,29 +4827,33 @@ internal fun OkouApp(
                                                 }
                                             }
                                         val notificationPosition = linkPosition?.takeIf {
-                                            linkedFrom == null &&
+                                            currentMain &&
+                                                chatTarget != null &&
+                                                linkedFrom == null &&
                                                 artifactSource == null &&
                                                 it.destination?.isRun == true
                                         }
                                         ConversationRoute(
                                             checkNotNull(listOwner).history,
-                                            target.id,
+                                            threadId,
                                             listState,
-                                            Modifier.weight(1f),
+                                            Modifier.fillMaxSize(),
                                             visible = LocalDestinationInteractive.current,
                                             composer = composer,
                                             historyAvailable =
-                                                if (currentMain) !awaitingCreatedChat
+                                                if (chatTarget == null) provisionalChat != null
+                                                else if (currentMain) !awaitingCreatedChat
                                                 else pageThread != null,
                                             controls = if (currentMain) runPresentation() else null,
                                             workflowOverlay = workflowOverlay,
                                             feedback =
                                                 conversationSnackbar.takeIf {
-                                                    visibleConversationId == target.id &&
+                                                    visibleConversationId == threadId &&
                                                         !conversationFeedbackInOptions
                                                 },
                                             feedbackBottomPadding =
-                                                if (hasComposer) 8.dp - ChatComposerTopInset
+                                                if (hasComposer && chatTarget != null)
+                                                    8.dp - ChatComposerTopInset
                                                 else 8.dp,
                                             restorePaneFocus = {
                                                 resourcesFocus.requestFocus()
@@ -4612,7 +4865,7 @@ internal fun OkouApp(
                                                 queueOpenState?.value = false
                                             },
                                             overlayDismissEpoch = deepLinkEpoch,
-                                            codeReading = codeReading,
+                                            codeReading = codeReading.takeIf { chatTarget != null },
                                             readVisit =
                                                 conversationReadVisit.takeIf { currentMain },
                                             modelOptions =
@@ -4626,13 +4879,14 @@ internal fun OkouApp(
                                             shareVisit = pageShareVisit,
                                             onShareReply =
                                                 if (
-                                                    workspaceReady &&
+                                                    chatTarget != null &&
+                                                        workspaceReady &&
                                                         listOwner.conversationSharingAvailable
                                                 ) {
                                                     { replyId ->
                                                         listOwner
                                                             .shareConversation(
-                                                                target.id,
+                                                                threadId,
                                                                 replyId,
                                                             )
                                                             .also { opened ->
@@ -4644,17 +4898,20 @@ internal fun OkouApp(
                                             shareReplyId = pageReplyShare?.replyId,
                                             forkReplyId =
                                                 composer?.replyFork?.fork?.eventId.takeIf {
-                                                    currentMain
+                                                    currentMain && chatTarget != null
                                                 },
                                             onForkReply =
                                                 if (
                                                     hasComposer &&
-                                                        forkSource != null &&
-                                                        forkSource.id == target.id
+                                                        pageChrome.forkSource != null &&
+                                                        pageChrome.forkSource.id == threadId
                                                 ) {
                                                     { output ->
                                                         composer
-                                                            .startFork(forkSource, output)
+                                                            .startFork(
+                                                                pageChrome.forkSource,
+                                                                output,
+                                                            )
                                                             .also {
                                                                 if (it) cancelNotificationRouting()
                                                             }
@@ -4670,72 +4927,88 @@ internal fun OkouApp(
                                                     }
                                                 } else null,
                                             artifactActions =
-                                                pageThread?.let {
-                                                    conversationArtifactActions(
-                                                        it.id,
-                                                    )
-                                                },
+                                                if (chatTarget == null || pageThread != null)
+                                                    conversationArtifactActions(threadId)
+                                                else null,
                                             findTarget = findVisit?.target.takeIf { currentMain },
-                                            linkPosition = linkPosition.takeIf { currentMain },
-                                            onLink = ::openMessageLink,
+                                            linkPosition =
+                                                linkPosition.takeIf {
+                                                    currentMain && chatTarget != null
+                                                },
+                                            onLink =
+                                                if (chatTarget != null)
+                                                    { link, source ->
+                                                        openMessageLink(link, source)
+                                                    }
+                                                else null,
                                             onBrowserUnavailable = ::reportBrowserUnavailable,
                                             onCopyFeedback = {
-                                                copyFeedback.report(target.id, it)
+                                                copyFeedback.report(threadId, it)
                                             },
                                             canOpenTriggerLink = { link ->
                                                 link !in unavailableTriggerLinks &&
                                                     when (link) {
                                                         is ConversationLink.Chat ->
-                                                            threads.visibleChat(link.threadId) !=
-                                                                null
+                                                            threads.visibleChat(
+                                                                link.threadId,
+                                                            ) != null
                                                         is ConversationLink.Workflow ->
                                                             canOpenWorkflow
                                                         is ConversationLink.Mail,
                                                         is ConversationLink.Web -> true
                                                     }
                                             },
-                                            linkFocusKey = linkFocusKey,
+                                            linkFocusKey =
+                                                linkFocusKey.takeIf {
+                                                    currentMain && chatTarget != null
+                                                },
                                             onLinkFocusRestored = {
                                                 linkFocusKey = null
                                             },
                                             onLinkUnavailable =
-                                                linkedFrom?.let { source ->
-                                                    { confirmed ->
-                                                        returnFromUnavailableLink(
-                                                            source,
-                                                            confirmed,
-                                                        )
-                                                    }
-                                                }
-                                                    ?: artifactSource
+                                                if (chatTarget == null) null
+                                                else
+                                                    linkedFrom
                                                         ?.takeIf { currentMain }
-                                                        ?.let { sourceId ->
-                                                            { _ ->
-                                                                returnFromUnavailableDocumentLink(
-                                                                    sourceId,
+                                                        ?.let { source ->
+                                                            { confirmed ->
+                                                                returnFromUnavailableLink(
+                                                                    source,
+                                                                    confirmed,
                                                                 )
                                                             }
-                                                        },
+                                                        }
+                                                        ?: artifactSource
+                                                            ?.takeIf { currentMain }
+                                                            ?.let { sourceId ->
+                                                                { _ ->
+                                                                    returnFromUnavailableDocumentLink(
+                                                                        sourceId,
+                                                                    )
+                                                                }
+                                                            },
                                             onNotificationRunUnavailable =
                                                 notificationPosition?.let { position ->
                                                     {
                                                         if (
-                                                            navigation.target == target &&
+                                                            navigation.target == chatTarget &&
                                                                 linkPosition === position
                                                         ) {
                                                             linkPosition = null
                                                             showConversationNavigationError(
-                                                                target.id,
+                                                                threadId,
                                                                 missingMessage,
                                                             )
                                                         }
                                                     }
                                                 },
                                             searchMessageAnchor =
-                                                searchMessageAnchor.takeIf { currentMain },
+                                                searchMessageAnchor.takeIf {
+                                                    currentMain && chatTarget != null
+                                                },
                                             onSearchMessageResolved = { anchor, found ->
                                                 if (
-                                                    navigation.target == target &&
+                                                    navigation.target == chatTarget &&
                                                         navigation.searchMessageAnchor == anchor
                                                 ) {
                                                     navigation =
@@ -4744,7 +5017,7 @@ internal fun OkouApp(
                                                         )
                                                     if (!found) {
                                                         showConversationNavigationError(
-                                                            target.id,
+                                                            threadId,
                                                             missingMessage,
                                                         )
                                                     }
@@ -4807,7 +5080,9 @@ internal fun OkouApp(
                                                         startNewChat(pageThread.projectId)
                                                         recoveryNewChatOrigin = origin
                                                     },
-                                                    onChangeModel = { openModelDirectly = true },
+                                                    onChangeModel = {
+                                                        openModelDirectly = true
+                                                    },
                                                     listState = listState,
                                                 )
                                             else
@@ -4816,110 +5091,41 @@ internal fun OkouApp(
                                                 )
                                         }
                                     }
-                                is WorkspaceTarget.NewChat,
-                                WorkspaceTarget.List -> {
-                                    val destinationClearance =
-                                        composerDestinationHeadroom(
-                                            interactive = true,
-                                        ) - ChatComposerTopInset
-                                    val newChatFeedback = conversationSnackbar.takeIf {
-                                        currentMain &&
-                                            firstSendFeedbackTarget != null &&
-                                            !conversationFeedbackInOptions
-                                    }
-                                    Box(
-                                        Modifier.fillMaxWidth().weight(1f),
-                                    ) {
-                                        if (currentMain && provisionalId != null) {
-                                            conversations.Content(
-                                                provisionalId,
-                                            ) {
-                                                ConversationRoute(
-                                                    checkNotNull(chats).history,
-                                                    provisionalId,
-                                                    listState,
-                                                    Modifier.fillMaxSize(),
-                                                    visible = LocalDestinationInteractive.current,
-                                                    composer = composer,
-                                                    historyAvailable = provisionalChat != null,
-                                                    controls = runPresentation(),
-                                                    modelOptions =
-                                                        defaultModel
-                                                            ?.state
-                                                            ?.collectAsStateWithLifecycle()
-                                                            ?.value
-                                                            ?.options,
-                                                    actionOrgId = actionOrgId,
-                                                    actionUserId = actionUserId,
-                                                    usageAuthorized = workspaceReady,
-                                                    debugRunLinksEnabled = debugRunLinksEnabled,
-                                                    htmlPreviewEnabled = htmlPreviewEnabled,
-                                                    onBrowserUnavailable =
-                                                        ::reportBrowserUnavailable,
-                                                    onCopyFeedback = {
-                                                        copyFeedback.report(provisionalId, it)
-                                                    },
-                                                    workflowOverlay = workflowOverlay,
-                                                    feedback =
-                                                        conversationSnackbar.takeIf {
-                                                            visibleConversationId ==
-                                                                provisionalId &&
-                                                                !conversationFeedbackInOptions
-                                                        },
-                                                    restorePaneFocus = {
-                                                        resourcesFocus.requestFocus()
-                                                    },
-                                                    artifactActions =
-                                                        conversationArtifactActions(
-                                                            provisionalId,
-                                                        ),
-                                                    queueOpen = queueOpen,
-                                                    queueOpenedFromKeyboard =
-                                                        queueOpenedFromKeyboard,
-                                                    queuePosition = queuePosition,
-                                                    dismissQueue = {
-                                                        queueOpenState?.value = false
-                                                    },
-                                                    overlayDismissEpoch = deepLinkEpoch,
-                                                )
-                                            }
-                                        } else if (pageDraft != null) {
-                                            val welcome =
-                                                contentWidth
-                                                    .align(
-                                                        Alignment.TopCenter,
-                                                    )
-                                                    .then(
-                                                        if (wideWelcome)
-                                                            Modifier.testTag(
-                                                                "workspace_new_chat",
-                                                            )
-                                                        else Modifier,
-                                                    )
-                                            NewConversationWelcome(
-                                                welcome.padding(
-                                                    bottom = destinationClearance,
-                                                ),
+                                } else if (pageDraft != null) {
+                                    val welcome =
+                                        contentWidth
+                                            .align(
+                                                Alignment.TopCenter,
                                             )
-                                        }
-                                        if (newChatFeedback != null) {
-                                            Box(
-                                                Modifier.align(
-                                                    Alignment.BottomCenter,
-                                                ),
-                                            ) {
-                                                WorkspaceFeedbackHost(
-                                                    newChatFeedback,
-                                                    Modifier.padding(
-                                                            bottom = destinationClearance + 8.dp,
-                                                        )
-                                                        .testTag(
-                                                            "conversation_feedback",
-                                                        ),
-                                                    manageTimeout = false,
+                                            .then(
+                                                if (wideWelcome)
+                                                    Modifier.testTag(
+                                                        "workspace_new_chat",
+                                                    )
+                                                else Modifier,
+                                            )
+                                    NewConversationWelcome(
+                                        welcome.padding(
+                                            bottom = destinationClearance,
+                                        ),
+                                    )
+                                }
+                                if (newChatFeedback != null) {
+                                    Box(
+                                        Modifier.align(
+                                            Alignment.BottomCenter,
+                                        ),
+                                    ) {
+                                        WorkspaceFeedbackHost(
+                                            newChatFeedback,
+                                            Modifier.padding(
+                                                    bottom = destinationClearance + 8.dp,
                                                 )
-                                            }
-                                        }
+                                                .testTag(
+                                                    "conversation_feedback",
+                                                ),
+                                            manageTimeout = false,
+                                        )
                                     }
                                 }
                             }
@@ -4987,8 +5193,9 @@ internal fun OkouApp(
                                             },
                                             restoreConnectorPermissionFocus =
                                                 if (
-                                                    connectorPermissionsReturnKey ==
-                                                        composerTarget.key
+                                                    currentMain &&
+                                                        connectorPermissionsReturnKey ==
+                                                            composerTarget.key
                                                 )
                                                     ({ connectorPermissionsReturnKey = null })
                                                 else null,
@@ -5023,7 +5230,8 @@ internal fun OkouApp(
                                                 if (pageDraft != null) projects else null,
                                             dismissOverlaysToken = composerOverlayDismiss,
                                             dismissChatOptions =
-                                                composerTarget.key in dismissedComposerOptions,
+                                                currentMain &&
+                                                    composerTarget.key in dismissedComposerOptions,
                                             onChatOptionsDismissed = {
                                                 dismissedComposerOptions -= composerTarget.key
                                             },
@@ -5135,16 +5343,11 @@ internal fun OkouApp(
                     }
                 },
             ) { insets ->
-                LivePageHost(
-                    screen,
-                    window,
-                    Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
-                    transition = { from, to ->
-                        workspaceScreenDirection(from, to)?.let { WorkspacePageTransition(it) }
-                    },
-                    contentKey = WorkspaceScreen::key,
-                    enabled = animateNavigation,
-                    predictiveBack = outerPredictiveBack,
+                WorkspaceOuterHost(
+                    backStack = outerBackStack,
+                    modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                    animate = animateNavigation,
+                    onBack = outerBackAction,
                     content = pageContent,
                 )
             }
@@ -5152,124 +5355,11 @@ internal fun OkouApp(
     }
 }
 
-private val WorkflowState?.allowsTriggerLinks: Boolean
-    get() = this != null && catalogFailure != WorkflowReadFailure.Unavailable
-
-private data class WorkspaceWorkflowGuards(
-    val editing: Boolean,
-    val writing: Boolean,
-    val dirty: Boolean,
+private data class WorkspaceDetailChromeSnapshot(
+    val title: String,
+    val barModel: ChatModelPickerState?,
+    val projectSubtitle: String?,
+    val queueCount: Int,
+    val hasToolbarActions: Boolean,
+    val forkSource: ConfirmedChat?,
 )
-
-private fun WorkflowState.workspaceGuards() =
-    WorkspaceWorkflowGuards(editing != null, writing, editing?.draft?.changed == true)
-
-@Composable
-private fun WorkspaceSearchLifecycleEffect(
-    search: WorkspaceSearchModel?,
-    keyword: String,
-    type: WorkspaceSearchType,
-    artifactsAvailable: Boolean,
-    visible: Boolean,
-) {
-    if (search == null) return
-    val active =
-        visible &&
-            LocalLifecycleOwner.current.lifecycle
-                .currentStateAsState()
-                .value
-                .isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(search, keyword, type, artifactsAvailable, active) {
-        search.update(keyword, type, artifactsAvailable = artifactsAvailable, visible = active)
-    }
-    DisposableEffect(search) { onDispose { search.pauseReads() } }
-}
-
-@Composable
-private fun FindSnapshotHydrator(
-    visit: ConversationFindVisit,
-    history: ConversationHistoryModel,
-    read: State<ConversationUiState>,
-    artifacts: ArtifactCatalogModel?,
-    actionOrgId: String?,
-    actionUserId: String?,
-) {
-    val transcript = read.value.takeIf { it.thread?.id == visit.threadId }?.transcript
-    LaunchedEffect(visit, transcript, history, artifacts, actionOrgId, actionUserId) {
-        if (visit.needsSnapshot && transcript != null) {
-            visit.hydrateSnapshot(
-                transcript,
-                history.checkpoint(visit.threadId)?.rows.orEmpty(),
-                artifacts != null,
-                artifacts?.inlineImages?.names(visit.threadId),
-                actionOrgId = actionOrgId,
-                actionUserId = actionUserId,
-            )
-        }
-    }
-}
-
-private fun List<ConfirmedChat>.visibleChat(id: String) = firstOrNull {
-    it.id == id && it.hidden != true
-}
-
-internal data class WorkspaceChatNavigation(
-    val thread: ConfirmedChat?,
-    val awaitingCreatedChat: Boolean,
-    val missingFromReadyList: Boolean,
-)
-
-@Composable
-internal fun rememberWorkspaceChatNavigation(
-    listState: State<ChatListUiState>,
-    threadId: String?,
-): State<WorkspaceChatNavigation> {
-    val listedChat by rememberListedChat(listState, threadId)
-    return remember(listState, threadId) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val thread = listedChat?.takeUnless { it.hidden == true }
-            val absent = threadId != null && thread == null
-            WorkspaceChatNavigation(
-                thread,
-                awaitingCreatedChat =
-                    absent && listState.value.acceptedNewChats.any { it.threadId == threadId },
-                missingFromReadyList = absent && listState.value.listPhase == ChatReadPhase.Ready,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceChatMovePicker(
-    threadId: String,
-    listState: State<ChatListUiState>,
-    dismiss: () -> Unit,
-    move: (String?) -> Unit,
-    nameProject: () -> Unit,
-) {
-    val list = listState.value
-    val chat = list.threads.firstOrNull { it.id == threadId && it.hidden != true }
-    if (
-        chat != null &&
-            ChatRowAction.MoveProject in list.rowActions(chat) &&
-            threadId !in list.pendingRowActions
-    ) {
-        ProjectMovePicker(
-            list.projectMoveDestinations(chat),
-            canMoveOutside = chat.projectId != null,
-            dismiss = dismiss,
-            move = move,
-            nameProject = nameProject,
-        )
-    } else {
-        LaunchedEffect(threadId) { dismiss() }
-    }
-}
-
-/** Returns the persistent list width in dp when the window has room for both panes. */
-internal fun workspaceListPaneWidth(widthDp: Int, heightDp: Int): Int? =
-    when {
-        !supportsWorkspacePanes(widthDp, heightDp) -> null
-        widthDp >= 1100 -> 344
-        else -> 320
-    }

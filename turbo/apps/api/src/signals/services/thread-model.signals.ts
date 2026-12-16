@@ -8,7 +8,10 @@ import {
   getFrameworkForType,
   isBuiltInModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
-import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import {
+  resolveRouteReasoningEffort,
+  type ReasoningEffort,
+} from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   AUTO_RUN_KEY_VENDOR,
   PROACTIVE_RUN_KEY_VENDOR,
@@ -25,6 +28,7 @@ import {
 } from "../../lib/error";
 import { now } from "../../lib/time";
 import { safeSync, settle } from "../utils";
+import { hasSpendableCredits } from "./execution-credit-balance.service";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
@@ -36,7 +40,10 @@ import {
   builtInRoutePricingFromSnapshot,
   type PricedBuiltInRoute,
 } from "./built-in-route-pricing";
-import { resolveReasoningEffortForDispatch } from "./chat-reasoning-effort.service";
+import {
+  catalogRouteDefaultEffort,
+  catalogRouteEfforts,
+} from "./model-route-capabilities.service";
 import { isMemberSubscriptionRoute } from "./effective-model-route.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import {
@@ -86,6 +93,7 @@ type QueuedModelContext =
   | ThreadModelError
   | {
       readonly pin: ModelFirstPin;
+      readonly creditSteerThreshold: number | undefined;
       readonly admissionError: ThreadModelError | undefined;
       readonly runCodexServiceTier: "fast" | "ultrafast" | undefined;
       readonly reasoningEffort: ReasoningEffort | undefined;
@@ -94,6 +102,7 @@ type QueuedModelContext =
 
 /** The selected model facts shared by prompt preparation and Run persistence. */
 export interface ThreadModelSelection {
+  readonly creditSteerThreshold: number | undefined;
   readonly owner: { readonly userId: string; readonly orgId: string };
   readonly pin: ModelFirstPin;
   readonly pricedBuiltInRoute: PricedBuiltInRoute | undefined;
@@ -250,6 +259,7 @@ function createQueuedModel(
         : undefined;
     return {
       pin,
+      creditSteerThreshold: admission.creditSteerThreshold,
       admissionError:
         admission.error ??
         unpriced ??
@@ -344,14 +354,19 @@ function createProviderAdmission(
       return {
         error,
         hasSpendableCredits: true,
+        creditSteerThreshold: undefined,
       };
     }
     const balance = await get(bootstrap.credits$);
+    // Capture the admission balance once. Later charges must not move the threshold.
+    const available = balance
+      ? balance.usagePackCredits + Math.max(0, balance.spendableCredits)
+      : 0;
     return {
       error: balance ? undefined : insufficientCredits(),
-      hasSpendableCredits:
-        balance !== null &&
-        (balance.usagePackCredits > 0 || balance.spendableCredits > 0),
+      hasSpendableCredits: hasSpendableCredits(balance),
+      creditSteerThreshold:
+        available > 1 ? Math.min(500, Math.floor(available / 2)) : undefined,
     };
   });
   return providerAdmission$;
@@ -399,16 +414,25 @@ function createModelSelection(
       return {
         owner: { userId: bootstrap.userId, orgId: bootstrap.orgId },
         pin: model.pin,
+        creditSteerThreshold: model.creditSteerThreshold,
         pricedBuiltInRoute,
         codexServiceTier: model.runCodexServiceTier,
-        reasoningEffort: resolveReasoningEffortForDispatch({
-          catalog,
-          selectedModel: model.pin.selectedModel,
-          modelProviderType,
+        reasoningEffort: resolveRouteReasoningEffort({
+          model: model.pin.selectedModel,
           effort: model.reasoningEffort,
+          efforts: catalogRouteEfforts(
+            catalog,
+            model.pin.selectedModel,
+            modelProviderType,
+          ),
+          defaultEffort: catalogRouteDefaultEffort(
+            catalog,
+            model.pin.selectedModel,
+            modelProviderType,
+          ),
+          piExecution,
           runtimeProviderType:
             pricedBuiltInRoute?.runtimeRoute.providerType ?? modelProviderType,
-          piExecution,
         }),
         piExecution,
         cliAgentType: piExecution

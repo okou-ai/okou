@@ -21,9 +21,14 @@ import { workflows } from "@okouai/db/schema/workflow";
 import { randomUUID } from "node:crypto";
 import { win32 } from "node:path";
 import { command, computed } from "ccstate";
-import { and, asc, count, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
+import {
+  nullableDriverValueDecoder,
+  pgIntegerDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { badRequestMessage } from "../../lib/error";
 import type { SkillImportAuth } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -391,48 +396,48 @@ const uploadSkillInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const [selectedCount] = await get(db$)
-    .select({ imported: count() })
+  const sessionPred = and(
+    eq(workflows.createdBy, session.userId),
+    eq(workflows.importSessionId, session.sessionId),
+  );
+  const existingPred = and(
+    eq(workflows.orgId, session.orgId),
+    eq(workflows.ownerUserId, session.userId),
+    eq(workflows.name, name),
+    eq(workflows.visibility, "private"),
+  );
+  const [precheck] = await get(db$)
+    .select({
+      imported: sql`count(*) filter (where ${sessionPred})::int`.mapWith(
+        pgIntegerDecoder,
+      ),
+      existingId:
+        sql`min(${workflows.id}::text) filter (where ${existingPred})`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
+    })
     .from(workflows)
     .where(
       and(
-        eq(workflows.createdBy, session.userId),
-        eq(workflows.importSessionId, session.sessionId),
         isNull(workflows.officialDefinitionName),
+        or(sessionPred, existingPred),
       ),
     );
   signal.throwIfAborted();
-  const imported = selectedCount?.imported ?? 0;
-  if (imported >= SKILL_IMPORT_LIMITS.maxSkillsPerSession) {
+  if ((precheck?.imported ?? 0) >= SKILL_IMPORT_LIMITS.maxSkillsPerSession) {
     return sessionLimitReached(
       `This session already imported ${String(
         SKILL_IMPORT_LIMITS.maxSkillsPerSession,
       )} skills; open a new import session to continue`,
     );
   }
-
-  const [selectedWorkflow] = await get(db$)
-    .select({ id: workflows.id })
-    .from(workflows)
-    .where(
-      and(
-        eq(workflows.orgId, session.orgId),
-        eq(workflows.ownerUserId, session.userId),
-        eq(workflows.name, name),
-        eq(workflows.visibility, "private"),
-        isNull(workflows.officialDefinitionName),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  const existingId = selectedWorkflow?.id ?? null;
-  if (existingId) {
+  if (precheck?.existingId) {
     return {
       status: 200 as const,
       body: {
         outcome: "skipped" as const,
         reason: "name_exists" as const,
-        workflowId: existingId,
+        workflowId: precheck.existingId,
         name,
       },
     };

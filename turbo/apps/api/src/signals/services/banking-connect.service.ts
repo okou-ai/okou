@@ -115,12 +115,6 @@ function isUuid(value: string): boolean {
   );
 }
 
-function providerResponseError(
-  response: BankingErrorResponse,
-): UserErrorResponse {
-  return response;
-}
-
 function finicityCustomerId(body: unknown): string | null {
   return isRecord(body) ? nullableString(body.id) : null;
 }
@@ -157,7 +151,7 @@ async function createTestingCustomer(
     },
   );
   if (isBankingErrorResponse(result)) {
-    return providerResponseError(result);
+    return result;
   }
   const customerId = finicityCustomerId(result);
   return (
@@ -193,7 +187,7 @@ const ensureConnection$ = command(
       return customerId;
     }
 
-    await set(writeDb$)
+    const [inserted] = await set(writeDb$)
       .insert(bankingConnections)
       .values({
         orgId: owner.orgId,
@@ -208,8 +202,12 @@ const ensureConnection$ = command(
           bankingConnections.userId,
           bankingConnections.provider,
         ],
-      });
+      })
+      .returning();
     signal.throwIfAborted();
+    if (inserted) {
+      return inserted;
+    }
 
     const [connection] = await db
       .select()
@@ -312,6 +310,26 @@ const replacePendingConnectSession$ = command(
   },
 );
 
+const failConnectSession$ = command(
+  async (
+    { set },
+    sessionId: string,
+    userId: string,
+    error: UserErrorResponse,
+    signal: AbortSignal,
+  ): Promise<UserErrorResponse> => {
+    const failedAt = nowDate();
+    await set(writeDb$)
+      .update(bankingConnectSessions)
+      .set({ status: "failed", completedAt: failedAt, updatedAt: failedAt })
+      .where(eq(bankingConnectSessions.id, sessionId));
+    signal.throwIfAborted();
+    await publishUserSignal([userId], "bankingAccessChanged");
+    signal.throwIfAborted();
+    return error;
+  },
+);
+
 export const startBankingConnectSession$ = command(
   async (
     { set },
@@ -383,14 +401,13 @@ export const startBankingConnectSession$ = command(
       webhookOrigin: args.webhookOrigin,
     });
     if (isUserErrorResponse(providerBody)) {
-      await db
-        .update(bankingConnectSessions)
-        .set({ status: "failed", completedAt: nowDate(), updatedAt: nowDate() })
-        .where(eq(bankingConnectSessions.id, session.id));
-      signal.throwIfAborted();
-      await publishUserSignal([args.owner.userId], "bankingAccessChanged");
-      signal.throwIfAborted();
-      return providerBody;
+      return await set(
+        failConnectSession$,
+        session.id,
+        args.owner.userId,
+        providerBody,
+        signal,
+      );
     }
     const providerResult = await fetchFinicityJson(
       session.mode === "fix"
@@ -401,28 +418,26 @@ export const startBankingConnectSession$ = command(
     );
     signal.throwIfAborted();
     if (isBankingErrorResponse(providerResult)) {
-      await db
-        .update(bankingConnectSessions)
-        .set({ status: "failed", completedAt: nowDate(), updatedAt: nowDate() })
-        .where(eq(bankingConnectSessions.id, session.id));
-      signal.throwIfAborted();
-      await publishUserSignal([args.owner.userId], "bankingAccessChanged");
-      signal.throwIfAborted();
-      return providerResponseError(providerResult);
+      return await set(
+        failConnectSession$,
+        session.id,
+        args.owner.userId,
+        providerResult,
+        signal,
+      );
     }
     const url = finicityConnectUrl(providerResult);
     if (!url) {
-      await db
-        .update(bankingConnectSessions)
-        .set({ status: "failed", completedAt: nowDate(), updatedAt: nowDate() })
-        .where(eq(bankingConnectSessions.id, session.id));
-      signal.throwIfAborted();
-      await publishUserSignal([args.owner.userId], "bankingAccessChanged");
-      signal.throwIfAborted();
-      return userError(
-        502,
-        "FINICITY_INVALID_RESPONSE",
-        "Mastercard Data Connect returned an invalid response",
+      return await set(
+        failConnectSession$,
+        session.id,
+        args.owner.userId,
+        userError(
+          502,
+          "FINICITY_INVALID_RESPONSE",
+          "Mastercard Data Connect returned an invalid response",
+        ),
+        signal,
       );
     }
 
@@ -480,23 +495,25 @@ export const saveBankingGrant$ = command(
       );
     }
 
-    const expiresAt = new Date(
-      nowDate().getTime() + DURATION_MS[args.body.duration],
-    );
+    const grantFields = {
+      accountProviderIds: accountRows.map((account) => {
+        return account.providerAccountId;
+      }),
+      operationScopes: [...BANKING_OPERATION_SCOPES],
+      allowAutomationRuns: false,
+      purpose: args.body.purpose,
+      expiresAt: new Date(
+        nowDate().getTime() + DURATION_MS[args.body.duration],
+      ),
+      revokedAt: null,
+    };
     await db
       .insert(bankingAgentEnablements)
       .values({
         orgId: args.owner.orgId,
         userId: args.owner.userId,
         connectionId: connection.id,
-        accountProviderIds: accountRows.map((account) => {
-          return account.providerAccountId;
-        }),
-        operationScopes: [...BANKING_OPERATION_SCOPES],
-        allowAutomationRuns: false,
-        purpose: args.body.purpose,
-        expiresAt,
-        revokedAt: null,
+        ...grantFields,
       })
       .onConflictDoUpdate({
         target: [
@@ -504,17 +521,7 @@ export const saveBankingGrant$ = command(
           bankingAgentEnablements.userId,
           bankingAgentEnablements.connectionId,
         ],
-        set: {
-          accountProviderIds: accountRows.map((account) => {
-            return account.providerAccountId;
-          }),
-          operationScopes: [...BANKING_OPERATION_SCOPES],
-          allowAutomationRuns: false,
-          purpose: args.body.purpose,
-          expiresAt,
-          revokedAt: null,
-          updatedAt: nowDate(),
-        },
+        set: { ...grantFields, updatedAt: nowDate() },
       });
 
     await publishUserSignal([args.owner.userId], "bankingAccessChanged");
@@ -540,9 +547,8 @@ export const revokeBankingGrant$ = command(
             eq(bankingAgentEnablements.connectionId, connection.id),
             isNull(bankingAgentEnablements.revokedAt),
           ),
-        )
-        .returning({ id: bankingAgentEnablements.id });
-      if (revoked.length > 0) {
+        );
+      if ((revoked.rowCount ?? 0) > 0) {
         await publishUserSignal([args.owner.userId], "bankingAccessChanged");
       }
     }

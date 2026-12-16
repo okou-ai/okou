@@ -263,7 +263,9 @@ class PersonalInstructionsSettingsTest {
         input.performScrollTo().performTextReplacement("Keep **my** 中文 👋 draft")
         compose.waitUntil(10_000) {
             val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             layouts.singleOrNull()?.layoutInput?.text?.spanStyles?.any {
                 it.item.fontWeight == FontWeight.Bold
             } == true

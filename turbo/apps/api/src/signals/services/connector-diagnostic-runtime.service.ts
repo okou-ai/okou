@@ -36,7 +36,6 @@ export interface ConnectorDiagnosticCatalogView {
 }
 
 export interface ConnectorDiagnosticBaseCandidate {
-  readonly sourceBase: string;
   readonly decisionBase: string;
   readonly displayBase: string;
   readonly usesAwsSigv4: boolean;
@@ -295,7 +294,6 @@ function executionTemplateForBase(
 
 interface ConnectorDiagnosticBaseResolution {
   readonly candidate: {
-    readonly sourceBase: string;
     readonly decisionBase: string;
     readonly displayBase: string;
   } | null;
@@ -312,7 +310,6 @@ export function resolveConnectorDiagnosticBase(
   if (names.length === 0) {
     return {
       candidate: {
-        sourceBase: base,
         decisionBase: base,
         displayBase: stripTrailingSlash(base),
       },
@@ -341,7 +338,6 @@ export function resolveConnectorDiagnosticBase(
     }
     return {
       candidate: {
-        sourceBase: base,
         decisionBase: resolution.ok,
         displayBase: stripTrailingSlash(resolution.ok),
       },
@@ -358,7 +354,6 @@ export function resolveConnectorDiagnosticBase(
   }
   return {
     candidate: {
-      sourceBase: base,
       decisionBase: pattern,
       displayBase: stripTrailingSlash(base),
     },

@@ -45,6 +45,7 @@ internal data class ProjectCreation(
     val fromThreadId: String?,
 )
 
+@ConsistentCopyVisibility
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
 @ConsistentCopyVisibility

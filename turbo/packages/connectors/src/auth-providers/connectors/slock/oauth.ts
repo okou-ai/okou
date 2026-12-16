@@ -164,12 +164,11 @@ function pollErrorFromPayload(payload: unknown): {
   };
 }
 
-function requireAccessToken(
+function requireRefreshAccessToken(
   data: zInfer<typeof tokenResponseSchema>,
-  operation: string,
 ): string {
   if (!data.accessToken) {
-    throw new Error(`No access token in Slock ${operation} response`);
+    throw new Error("No access token in Slock refresh response");
   }
   return data.accessToken;
 }
@@ -425,7 +424,7 @@ export async function refreshSlockToken(
   }
 
   const data = tokenResponseSchema.parse(await response.json());
-  const accessToken = requireAccessToken(data, "refresh");
+  const accessToken = requireRefreshAccessToken(data);
   return {
     accessToken,
     refreshToken: data.refreshToken ?? null,

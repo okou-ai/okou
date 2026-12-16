@@ -223,7 +223,10 @@ describe("okou mail", () => {
       {
         provider: "gmail",
         action: "reconnect",
-        url: `http://localhost:3000/connectors/gmail/reconnect/${RUN_GMAIL_CONNECTION_ID}?threadId=${THREAD_ID}`,
+        url: null,
+        command: expect.stringContaining(
+          "okou connector search gmail --limit 1 --callback-prompt",
+        ),
         context: "run",
         connectionId: RUN_GMAIL_CONNECTION_ID,
       },

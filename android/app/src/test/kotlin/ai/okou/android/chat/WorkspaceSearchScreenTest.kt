@@ -228,7 +228,9 @@ class WorkspaceSearchScreenTest {
                 useUnmergedTree = true,
             )
         val layouts = mutableListOf<TextLayoutResult>()
-        excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single()
         val text = layout.layoutInput.text
         val match = text.text.indexOf(keyword)
@@ -1280,7 +1282,7 @@ class WorkspaceSearchScreenTest {
         compose.onNodeWithTag("chat_search_query").assertTextContains("Launch")
         val results = compose.onNodeWithTag("chat_search_results")
         val label = compose.onNodeWithText("No matching messages")
-        results.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 160f) }
+        results.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 160f)) }
         val recover = compose.onNodeWithText("Search all types")
         recover.assertIsDisplayed()
         assertTrue(
@@ -1325,7 +1327,7 @@ class WorkspaceSearchScreenTest {
         assertEquals(fullLabelHeight, shortLabel.bottom - shortLabel.top)
         val viewportBottom = results.getUnclippedBoundsInRoot().bottom
         assertTrue(shortLabel.bottom > viewportBottom)
-        results.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 160f) }
+        results.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 160f)) }
         assertTrue(label.getUnclippedBoundsInRoot().bottom < viewportBottom)
     }
 

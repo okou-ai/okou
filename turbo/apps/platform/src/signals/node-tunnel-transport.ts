@@ -1,4 +1,4 @@
-import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { answerNode, prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
@@ -83,23 +83,13 @@ const tunnelCache$ = computed((get) => {
   return state<ReadonlyMap<string, ActiveTunnel>>(new Map());
 });
 
-export const invalidateNodeTunnels$ = command(
-  ({ get, set }, hostId?: string) => {
-    const cache$ = get(tunnelCache$);
-    const current = get(cache$);
-    if (!hostId) {
-      for (const entry of current.values()) {
-        entry.session.close("Remote Devices changed");
-      }
-      set(cache$, new Map());
-      return;
-    }
-    current.get(hostId)?.session.close("Remote Device changed");
-    const next = new Map(current);
-    next.delete(hostId);
-    set(cache$, next);
-  },
-);
+export const invalidateNodeTunnels$ = command(({ get, set }) => {
+  const cache$ = get(tunnelCache$);
+  for (const entry of get(cache$).values()) {
+    entry.session.close("Remote Devices changed");
+  }
+  set(cache$, new Map());
+});
 
 /** Closes every cached session when the app lifetime that owns them ends. */
 export const closeNodeTunnelsOnExit$ = command(
@@ -195,6 +185,7 @@ export const openTunnel$ = command(
     let session = options.rtc?.session;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
+        answerNode,
         onStage: options.onStage,
         rtc: options.rtc,
         requestPipe: async () => {
@@ -207,7 +198,10 @@ export const openTunnel$ = command(
           }
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              query: { rtcSession },
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                rtcSession,
+              },
               body: { connectionId, services: options.services },
               fetchOptions: { signal },
             }),

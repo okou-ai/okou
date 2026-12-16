@@ -4,23 +4,30 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorService
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Each opening has its own identity, even for two links to the same request. */
 internal sealed interface ConversationCardOverlay {
-    sealed class Review : ConversationCardOverlay {
-        var returnFocus = false
-            internal set
-    }
+    sealed class Review : ConversationCardOverlay
 
     class Browser(val request: BrowserUserActionRequest) : Review()
 
@@ -34,21 +41,143 @@ internal sealed interface ConversationCardOverlay {
         val request: ConversationWorkspaceRequest.Reset,
         val account: RecoverySubscriptionsSubscriptionsItem,
     ) : Review()
+
+    class RecoveryReset(val key: Any) : Review()
+
+    class MailReview(val review: MailReviewLink) : ConversationCardOverlay
 }
+
+internal data class ConversationOverlayState(
+    val active: ConversationCardOverlay? = null,
+    val focusReturnTarget: ConversationCardOverlay? = null,
+    val suspendedMailReview: ConversationCardOverlay.MailReview? = null,
+)
 
 /** Shared with authorization because its preparation can finish after another card opens. */
 internal class ConversationCardOverlaySlot {
-    private val mutable = MutableStateFlow<ConversationCardOverlay?>(null)
-    val active = mutable.asStateFlow()
+    private val mutable = MutableStateFlow(ConversationOverlayState())
+    val state: StateFlow<ConversationOverlayState> = mutable.asStateFlow()
+    val active: ConversationCardOverlay?
+        get() = mutable.value.active
 
-    fun show(target: ConversationCardOverlay) = mutable.compareAndSet(null, target)
+    fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean {
+        val current = mutable.value
+        return current.active === target || current.suspendedMailReview === target
+    }
 
-    fun close(target: ConversationCardOverlay) = mutable.compareAndSet(target, null)
+    fun show(target: ConversationCardOverlay): Boolean {
+        while (true) {
+            val current = mutable.value
+            val next =
+                when {
+                    current.active == null -> ConversationOverlayState(active = target)
+                    current.active is ConversationCardOverlay.MailReview &&
+                        target === ConversationAuthorizationOwner.MailDraft ->
+                        ConversationOverlayState(
+                            active = target,
+                            suspendedMailReview = current.active,
+                        )
+                    else -> return false
+                }
+            if (mutable.compareAndSet(current, next)) return true
+        }
+    }
+
+    fun close(target: ConversationCardOverlay, returnFocus: Boolean = false): Boolean {
+        while (true) {
+            val current = mutable.value
+            val next =
+                when {
+                    current.active === target -> {
+                        val restored =
+                            if (target === ConversationAuthorizationOwner.MailDraft) {
+                                current.suspendedMailReview
+                            } else {
+                                null
+                            }
+                        ConversationOverlayState(
+                            active = restored,
+                            focusReturnTarget = if (returnFocus) target else null,
+                        )
+                    }
+                    current.suspendedMailReview === target ->
+                        current.copy(suspendedMailReview = null)
+                    else -> return false
+                }
+            if (mutable.compareAndSet(current, next)) return true
+        }
+    }
+
+    fun clear() {
+        mutable.update { ConversationOverlayState() }
+    }
+}
+
+internal class ConnectorCardClaims {
+    private val claimed = mutableMapOf<String, ConnectorConversationRequest>()
+
+    @Synchronized
+    fun claim(id: String, request: ConnectorConversationRequest): Boolean {
+        val existing = claimed[id]
+        if (existing != null) return existing == request
+        claimed[id] = request
+        return true
+    }
+
+    @Synchronized
+    fun release(id: String, request: ConnectorConversationRequest) {
+        if (claimed[id] == request) claimed.remove(id)
+    }
+}
+
+internal class ConnectorCardStores(
+    service: ConnectorService,
+    composer: ChatComposerService,
+    overlayAuthorization: ConversationConnectorAuthorization,
+    onAccepted: (String) -> Unit,
+    onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
+    onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    history: StateFlow<ConversationUiState>? = null,
+    clock: Clock = Clock.System,
+    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    onPermissionsChanged: (String) -> Unit = {},
+    monotonicClock: TimeSource = TimeSource.Monotonic,
+) {
+    private val claims = ConnectorCardClaims()
+    val policy =
+        ConnectorPolicyApprovalStore(
+            service,
+            composer,
+            onAccepted,
+            onSessionFailure,
+            scope,
+            overlayAuthorization.overlays,
+            onConnectorChanged,
+            history,
+            clock,
+            permissionInvalidations,
+            onPermissionsChanged,
+            claims,
+        )
+    val authorization =
+        ConnectorAuthorizationCardStore(
+            service,
+            composer,
+            overlayAuthorization,
+            onAccepted,
+            onSessionFailure,
+            scope,
+            policy::refreshCustomMembers,
+            history,
+            monotonicClock,
+            claims,
+        )
 }
 
 internal data class ConversationActionCardStores(
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
-    val connectorConversation: ConnectorConversationModel? = null,
+    val connectors: ConnectorCardStores? = null,
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
@@ -67,6 +196,7 @@ internal data class ConversationActionCardStores(
 class ConversationActionCards
 private constructor(
     changes: Flow<ChatChanges>,
+    private val overlays: ConversationCardOverlaySlot,
     build: (CoroutineScope) -> ConversationActionCardStores,
 ) : ViewModel() {
     private val stores = build(viewModelScope)
@@ -74,8 +204,8 @@ private constructor(
     val remoteDeviceActions: RemoteDeviceActionModel?
         get() = stores.remoteDeviceActions
 
-    val connectorConversation: ConnectorConversationModel?
-        get() = stores.connectorConversation
+    internal val connectors: ConnectorCardStores?
+        get() = stores.connectors
 
     val browserAuthorizations: BrowserAuthorizationModel?
         get() = stores.browserAuthorizations
@@ -101,13 +231,74 @@ private constructor(
     val elicitationActions: ElicitationActionModel?
         get() = stores.elicitationActions
 
+    private val validatedOverlay = MutableStateFlow<ConversationCardOverlay.Review?>(null)
+
     init {
         viewModelScope.launch { changes.collect(::onChatChanges) }
+        viewModelScope.launch {
+            combine(
+                    overlays.state.map { it.active as? ConversationCardOverlay.Review },
+                    validatedOverlay,
+                ) { active, validated ->
+                    active?.takeIf { it === validated }
+                }
+                .distinctUntilChanged { old, new -> old === new }
+                .collectLatest { target ->
+                    if (target != null) observeOverlayValidity(target)
+                }
+        }
+    }
+
+    private suspend fun observeOverlayValidity(target: ConversationCardOverlay.Review) {
+        when (target) {
+            is ConversationCardOverlay.Browser -> {
+                val model = browserUserActions ?: return
+                model.observe(target.request).first { it?.editor == null }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Form -> {
+                val model = elicitationActions ?: return
+                model.observe(target.request).first { it.editor == null }
+                model.closeEditor(target.request)
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Banking -> {
+                val model = bankingActions ?: return
+                model.observe(target.key, target.request).first {
+                    it.workspace.disabled || it.workspace.editor == null
+                }
+                model.closeEditor(target.key)
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Permissions -> {
+                val model = connectors?.policy ?: return
+                if (target.request.action !is ConnectorConversationAction.Permissions) {
+                    closeOverlay(target)
+                    return
+                }
+                var seenEntry = model.currentEntry(target.id) != null
+                model.observeEntry(target.id).first { entry ->
+                    if (entry != null) seenEntry = true
+                    (entry == null && seenEntry) ||
+                        (entry != null && !entry.isValidPermissionOverlay(target.request))
+                }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Reset -> {
+                val model = codexResets ?: return
+                model.observe(target.request).first {
+                    it.phase == CodexResetModel.Phase.Unavailable
+                }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.RecoveryReset -> Unit
+        }
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
         remoteDeviceActions?.onChatChanges(changes)
-        connectorConversation?.onChatChanges(changes)
+        connectors?.authorization?.onChatChanges(changes)
+        connectors?.policy?.onChatChanges(changes)
         browserAuthorizations?.onChatChanges(changes)
         codexResets?.onChatChanges(changes)
         conversationHandoffs?.onChatChanges(changes)
@@ -118,11 +309,10 @@ private constructor(
         elicitationActions?.onChatChanges(changes)
     }
 
-    private val overlays =
-        connectorConversation?.overlayAuthorization?.overlays
-            ?: mailDrafts?.overlayAuthorization?.overlays
-            ?: ConversationCardOverlaySlot()
-    internal val overlay = overlays.active
+    internal val overlayState: StateFlow<ConversationOverlayState> = overlays.state
+    internal val activeOverlay: ConversationCardOverlay?
+        get() = overlays.active
+
     private var conversationId: String? = null
 
     internal fun showOverlay(target: ConversationCardOverlay.Review): Boolean {
@@ -132,19 +322,35 @@ private constructor(
                 is ConversationCardOverlay.Browser ->
                     browserUserActions?.open(target.request) == true
                 is ConversationCardOverlay.Form -> elicitationActions?.open(target.request) == true
-                is ConversationCardOverlay.Banking -> bankingActions != null
-                is ConversationCardOverlay.Permissions -> connectorConversation != null
+                is ConversationCardOverlay.Banking ->
+                    bankingActions?.openEditor(target.key, target.request) == true
+                is ConversationCardOverlay.Permissions -> connectors != null
                 is ConversationCardOverlay.Reset -> codexResets != null
+                is ConversationCardOverlay.RecoveryReset -> true
             }
-        if (!opened) overlays.close(target)
-        return opened
+        if (!opened) {
+            overlays.close(target)
+            return false
+        }
+        validatedOverlay.update { target }
+        return true
     }
 
     internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
-        if (overlay.value !== target) return false
-        target.returnFocus = true
-        return overlays.close(target)
+        validatedOverlay.update { if (it === target) null else it }
+        return overlays.close(target, returnFocus = true)
     }
+
+    internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
+        overlays.show(target)
+
+    internal fun closeMailReview(
+        target: ConversationCardOverlay.MailReview,
+        returnFocus: Boolean = false,
+    ): Boolean = overlays.close(target, returnFocus = returnFocus)
+
+    internal fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
+        overlays.isMailReviewActive(target)
 
     internal fun onConversationChanged(id: String?) {
         if (conversationId != null && conversationId != id) dismissOverlays()
@@ -152,19 +358,22 @@ private constructor(
     }
 
     internal fun dismissOverlays() {
-        connectorConversation?.hideAuthorizationForNavigation()
+        connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
-        val target = overlay.value ?: return
-        when (target) {
+        when (val target = overlays.active) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
+            is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
             else -> Unit
         }
-        overlays.close(target)
+        validatedOverlay.update { null }
+        overlays.clear()
     }
 
     override fun onCleared() {
-        overlay.value?.let(overlays::close)
+        validatedOverlay.update { null }
+        overlays.clear()
+        bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
     }
@@ -174,13 +383,17 @@ private constructor(
             owner: WorkspaceSession,
             chats: ChatListModel,
             featureSwitches: WorkspaceFeatureSwitches,
-            overlayAuthorization: ConversationConnectorAuthorization?,
+            connectorAuthorization: ConnectorModel?,
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (String, String?) -> Unit,
             clock: Clock = Clock.System,
-        ): ConversationActionCards =
-            ConversationActionCards(chats.chatChanges) { scope ->
+        ): ConversationActionCards {
+            val overlays = ConversationCardOverlaySlot()
+            val overlayAuthorization = connectorAuthorization?.let {
+                ConversationConnectorAuthorization(it, overlays)
+            }
+            return ConversationActionCards(chats.chatChanges, overlays) { scope ->
                 val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(
@@ -196,9 +409,9 @@ private constructor(
                                 history = history,
                             )
                         },
-                    connectorConversation =
+                    connectors =
                         owner.connectors?.let { service ->
-                            ConnectorConversationModel(
+                            ConnectorCardStores(
                                 service,
                                 owner,
                                 checkNotNull(overlayAuthorization),
@@ -290,7 +503,6 @@ private constructor(
                     elicitationActions =
                         ElicitationActionModel(
                             owner,
-                            featureSwitches,
                             history,
                             chats::refreshAfterSend,
                             onSessionFailure,
@@ -298,18 +510,30 @@ private constructor(
                         ),
                 )
             }
+        }
 
         fun forTesting(
             changes: Flow<ChatChanges> = emptyFlow(),
+            overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
             build: (CoroutineScope) -> ConversationActionCardStores,
-        ): ConversationActionCards = ConversationActionCards(changes, build)
+        ): ConversationActionCards = ConversationActionCards(changes, overlays, build)
 
         fun forTesting(
             stores: ConversationActionCardStores,
             changes: Flow<ChatChanges> = emptyFlow(),
-        ): ConversationActionCards = ConversationActionCards(changes) { stores }
+            overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
+        ): ConversationActionCards = ConversationActionCards(changes, overlays) { stores }
     }
 }
 
 internal val LocalConversationActionCards =
     staticCompositionLocalOf<ConversationActionCards?> { null }
+
+internal fun ConnectorPolicyApprovalStore.Entry.isValidPermissionOverlay(
+    targetRequest: ConnectorConversationRequest,
+): Boolean =
+    request == targetRequest &&
+        followup == FollowupState.Idle &&
+        phase != ConnectorCardPhase.Applied &&
+        phase != ConnectorCardPhase.ReadFailed &&
+        phase != ConnectorCardPhase.Unavailable

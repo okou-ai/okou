@@ -25,7 +25,6 @@ import type {
 } from "./workflow-automation-context.service";
 import {
   appendCanonicalChatEventsSql,
-  type ChatEventRelationSource,
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
 
@@ -179,6 +178,7 @@ type InputPromptEvent = ChatEventIdentity &
   ChatEventInputPayload & {
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly sourceNodeAccess?: boolean;
     readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
@@ -498,6 +498,8 @@ function canonicalChatEventValues(
     chatThreadId: values.chatThreadId,
     userId: values.userId,
     orgId: values.orgId,
+    sourceNodeAccess:
+      "sourceNodeAccess" in values ? values.sourceNodeAccess : undefined,
     autonomyBudget:
       "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:
@@ -556,83 +558,8 @@ export function prepareChatEvent(values: AppendChatEvent): PreparedChatEvent {
 export function chatEventInsertSql(
   values: AppendChatEvent,
   conflict: InsertChatEventConflict = "none",
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  return appendCanonicalChatEventsSql(
-    [prepareChatEvent(values).row],
-    conflict,
-    undefined,
-    relationSource,
-  );
-}
-
-export function assistantErrorEventType(
-  lifecycleEvent: "failed" | "cancelled",
-): "run.failed" | "run.cancelled" {
-  return lifecycleEvent === "failed" ? "run.failed" : "run.cancelled";
-}
-
-export function assistantErrorEventInsertSql(
-  input: {
-    readonly threadId: string;
-    readonly lifecycleEvent: "failed" | "cancelled";
-    readonly runId: string;
-    readonly failureReason: RunFailureReasonToken | null;
-  },
-  displayErrorMessage: string,
-): SQL {
-  return chatEventInsertSql(
-    {
-      chatThreadId: input.threadId,
-      eventType: assistantErrorEventType(input.lifecycleEvent),
-      content: displayErrorMessage,
-      runId: input.runId,
-      ...(input.lifecycleEvent === "failed"
-        ? { failureReason: normalizeRunFailureReason(input.failureReason) }
-        : {}),
-    },
-    "run-lifecycle",
-  );
-}
-
-export function runCompletionMarkerInsertSql(
-  input: {
-    readonly threadId: string;
-    readonly runId: string;
-  },
-  markerCreatedAt: Date,
-): SQL {
-  return chatEventInsertSql(
-    {
-      chatThreadId: input.threadId,
-      eventType: "run.completed",
-      content: null,
-      runId: input.runId,
-      createdAt: markerCreatedAt,
-    },
-    "run-lifecycle",
-  );
-}
-
-export function integrationCompletionFallbackInsertSql(
-  eventId: string,
-  input: {
-    readonly runId: string;
-    readonly threadId: string;
-    readonly createdAt: Date;
-  },
-): SQL {
-  return chatEventInsertSql(
-    {
-      id: eventId,
-      chatThreadId: input.threadId,
-      eventType: "output.message",
-      content: "Task completed successfully.",
-      runId: input.runId,
-      createdAt: input.createdAt,
-    },
-    "id",
-  );
+  return appendCanonicalChatEventsSql([prepareChatEvent(values).row], conflict);
 }
 
 /** Empty batches reserve nothing and return no rows. */
@@ -714,13 +641,7 @@ export function prepareChatEventReplacement(
 export function chatEventReplacementInsertSql(
   target: LoadedChatEventReplacementTarget,
   replacement: NewChatEvent,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
   const prepared = prepareChatEventReplacement(target, replacement);
-  return appendCanonicalChatEventsSql(
-    [prepared.row],
-    "any",
-    undefined,
-    relationSource,
-  );
+  return appendCanonicalChatEventsSql([prepared.row], "any");
 }

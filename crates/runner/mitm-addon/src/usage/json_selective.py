@@ -46,7 +46,7 @@ PathSegment = str | _PathMarker
 Path = tuple[PathSegment, ...]
 WildcardPath = tuple[str, ...]
 _ScalarPath = TypeVar("_ScalarPath", bound=Path)
-ScalarKind = Literal["string", "int", "bool"]
+ScalarKind = Literal["string", "nonempty_string", "int", "bool"]
 ScalarOverflowPolicy = Literal["error", "discard"]
 JsonValueKind = Literal["object", "array", "string", "number", "literal"]
 
@@ -165,9 +165,10 @@ def json_nesting_within_limit(body: bytes, *, max_depth: int = _DEFAULT_MAX_DEPT
 class ScalarField:
     """Selected scalar field configuration.
 
-    ``kind`` must be ``"string"``, ``"int"``, or ``"bool"``. ``max_bytes``
-    limits selected string and integer tokens; ``max_int_value`` optionally
-    limits selected integer values; booleans use fixed JSON literals.
+    ``nonempty_string`` returns a boolean for JSON strings without retaining
+    their contents. ``max_bytes`` limits captured string and integer tokens.
+    ``max_int_value`` optionally limits selected integer values. Booleans use
+    fixed JSON literals.
     ``overflow_policy`` defaults to ``"error"``, which fails extraction with
     ``"string limit exceeded"`` or ``"number limit exceeded"``. Selected
     strings may use ``"discard"`` to stop retaining an oversized optional
@@ -180,8 +181,10 @@ class ScalarField:
     max_int_value: int | None = None
 
     def __post_init__(self) -> None:
-        if self.kind not in ("string", "int", "bool"):
-            raise ValueError("scalar field kind must be 'string', 'int', or 'bool'")
+        if self.kind not in ("string", "nonempty_string", "int", "bool"):
+            raise ValueError(
+                "scalar field kind must be 'string', 'nonempty_string', 'int', or 'bool'"
+            )
         validate_positive_int("scalar field max_bytes", self.max_bytes)
         if self.overflow_policy not in ("error", "discard"):
             raise ValueError("scalar field overflow_policy must be 'error' or 'discard'")
@@ -244,6 +247,7 @@ class _StringState:
     path: Path | None
     max_bytes: int
     raw: bytearray | None
+    nonempty: bool | None = None
     overflow_policy: ScalarOverflowPolicy = "error"
     escape: bool = False
     has_escape: bool = False
@@ -691,6 +695,7 @@ class JsonSelectiveExtractor:
                     path=path,
                     max_bytes=0,
                     raw=None,
+                    nonempty=False if field and field.kind == "nonempty_string" else None,
                 )
             return i + 1
         if b == ord("-") or ord("0") <= b <= ord("9"):
@@ -862,6 +867,9 @@ class JsonSelectiveExtractor:
         if state is None:
             self._error = "missing string parser state"
             return i
+        # The first byte after the opening quote may arrive in a later chunk.
+        if state.nonempty is False and chunk[i] != ord('"'):
+            state.nonempty = True
         work_limited = self.max_work_units is not None
         if _can_bulk_skip_discarded_string_byte(state, chunk[i]):
             end = (
@@ -1048,6 +1056,8 @@ class JsonSelectiveExtractor:
             self._error = "missing selected string path"
             return
         if state.raw is None:
+            if state.nonempty is not None:
+                self._record_selected_scalar(state.path, state.nonempty)
             self._value_complete()
             return
         if state.role == "policy" and self._document_policy is not None:

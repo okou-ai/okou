@@ -36,6 +36,10 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.state,
   },
   {
+    swiftName: "computerUseHostRendezvous",
+    route: computerUseSessionHostsContract.rendezvous,
+  },
+  {
     swiftName: "computerUseHostRealtimeToken",
     route: computerUseSessionHostsContract.realtimeToken,
   },

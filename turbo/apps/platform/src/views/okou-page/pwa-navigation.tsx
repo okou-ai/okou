@@ -25,17 +25,14 @@ type PwaParentPathname = typeof ROUTES.me | typeof ROUTES.workflows;
 
 function PwaBackLink({
   pathname,
-  options,
   label,
 }: {
   readonly pathname: Parameters<typeof Link>[0]["pathname"];
-  readonly options?: Parameters<typeof Link>[0]["options"];
   readonly label: string;
 }) {
   return (
     <Link
       pathname={pathname}
-      options={options}
       aria-label={label}
       className="flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-state-hover"
     >
@@ -60,7 +57,7 @@ export function PwaBackToChats() {
 // Workflows and Works are opened from Me, so each page steps back one
 // level toward it. Tab roots have no parent.
 function pwaParentPathname(route: RouteKey | null): PwaParentPathname | null {
-  if (route === "workflows" || route === "works" || route === "audit") {
+  if (route === "workflows" || route === "works") {
     return ROUTES.me;
   }
   if (isWorkflowDetailRouteKey(route)) {

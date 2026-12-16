@@ -332,12 +332,6 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
         !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 
-    // Non-UUID session ID
-    assert!(
-        !retained_session_is_usable(Framework::Antigravity, "not-a-uuid", "", "", home_str)
-            .unwrap()
-    );
-
     // Truncated header (< 100 bytes)
     let db_path = conversations.join(format!("{session_id}.db"));
     std::fs::write(&db_path, b"SQLite format 3\0").unwrap();
@@ -366,6 +360,13 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
         retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 
+    // The same database is unusable under a non-UUID session ID.
+    let non_uuid = "not-a-uuid";
+    std::fs::write(conversations.join(format!("{non_uuid}.db")), &valid_db).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, non_uuid, "", "", home_str).unwrap()
+    );
+
     // Symlink must not be accepted
     let target = home.path().join("elsewhere.db");
     std::fs::write(&target, &valid_db).unwrap();
@@ -378,7 +379,9 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
 
 #[test]
 fn retained_antigravity_history_validates_sqlite_wal_and_sidecars() {
-    use crate::session_history::{test_sqlite_db_bytes, test_sqlite_wal_bytes};
+    use crate::session_history::{
+        test_sqlite_db_bytes, test_sqlite_wal_bytes, test_sqlite_wal_with_header,
+    };
     use std::os::unix::fs::symlink;
 
     let home = tempfile::tempdir().unwrap();
@@ -432,18 +435,22 @@ fn retained_antigravity_history_validates_sqlite_wal_and_sidecars() {
     );
     std::fs::write(&db_path, &valid_db).unwrap();
 
-    // Truncated (< 32 bytes), bad magic, wrong page size, and bad checksum -wal are rejected.
+    // Reject a truncated WAL header (< 32 bytes).
     std::fs::write(&wal_path, &valid_wal_le[..16]).unwrap();
     assert!(
         !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 
-    let mut bad_magic = valid_wal_le.clone();
-    bad_magic[0] ^= 0xff;
-    std::fs::write(&wal_path, &bad_magic).unwrap();
-    assert!(
-        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
-    );
+    // Vary only the magic or format version and keep the header checksum valid.
+    for (magic, version) in [(0x377f_0680, 3_007_000), (0x377f_0682, 3_007_001)] {
+        let wal = test_sqlite_wal_with_header(32_768, magic, version, b"frame-payload");
+        std::fs::write(&wal_path, wal).unwrap();
+        assert!(
+            !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str)
+                .unwrap(),
+            "accepted WAL with magic {magic:#x} and format version {version}"
+        );
+    }
 
     let wrong_page_wal = test_sqlite_wal_bytes(4096, true, b"frame-payload");
     std::fs::write(&wal_path, &wrong_page_wal).unwrap();

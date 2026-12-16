@@ -136,17 +136,18 @@ internal class AttachmentUploadCoordinator(
                         throw cancelled
                     } catch (error: Exception) {
                         if (active()) {
-                            updateAttachment(null, key) {
-                                it.copy(
-                                    failure =
-                                        when (error) {
-                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
-                                            is AttachmentSourceUnavailable ->
-                                                AttachmentFailure.SourceUnavailable
-                                            else -> AttachmentFailure.UploadFailed
-                                        },
-                                )
-                            }
+                            val _ =
+                                updateAttachment(null, key) {
+                                    it.copy(
+                                        failure =
+                                            when (error) {
+                                                is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                                is AttachmentSourceUnavailable ->
+                                                    AttachmentFailure.SourceUnavailable
+                                                else -> AttachmentFailure.UploadFailed
+                                            },
+                                    )
+                                }
                             uploadConnection()?.let { report(it, error) }
                         }
                     } finally {
@@ -228,10 +229,12 @@ internal class AttachmentUploadCoordinator(
                                             else ((bytes.coerceIn(0, size) * 100) / size).toInt()
                                     }
                                 }
-                                if (current())
-                                    updateAttachment(connection, key) {
-                                        it.copy(reference = reference)
-                                    }
+                                if (current()) {
+                                    val _ =
+                                        updateAttachment(connection, key) {
+                                            it.copy(reference = reference)
+                                        }
+                                }
                                 break
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -249,17 +252,18 @@ internal class AttachmentUploadCoordinator(
                     throw cancelled
                 } catch (error: Exception) {
                     if (current()) {
-                        updateAttachment(connection, key) {
-                            it.copy(
-                                failure =
-                                    when (error) {
-                                        is AttachmentTooLarge -> AttachmentFailure.TooLarge
-                                        is AttachmentSourceUnavailable ->
-                                            AttachmentFailure.SourceUnavailable
-                                        else -> AttachmentFailure.UploadFailed
-                                    },
-                            )
-                        }
+                        val _ =
+                            updateAttachment(connection, key) {
+                                it.copy(
+                                    failure =
+                                        when (error) {
+                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                            is AttachmentSourceUnavailable ->
+                                                AttachmentFailure.SourceUnavailable
+                                            else -> AttachmentFailure.UploadFailed
+                                        },
+                                )
+                            }
                         report(connection, error)
                     }
                 } finally {

@@ -8,41 +8,12 @@ import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 export const ILLUSTRATION_BASE =
   "https://static.okou.io/web/assets/onboarding/";
 
-/** Each illustration's published file; the guided start has no white plate. */
-const ILLUSTRATION_FILES = {
-  experienced: "v3-choice-experienced",
-  new: "v4-choice-new",
-} as const;
-
-/**
- * Illustrations keep their own aspect ratio, so a mark is sized by height and
- * capped in width. A card leads with the poster size; a row carries the same
- * art at header size.
- */
-const MARK_SIZES = {
-  poster: "h-[132px] max-w-[240px]",
-  // The size an answer card carries: small enough that three sit in a row
-  // without the art outweighing the words under it.
-  choice: "h-[96px] max-w-[176px] max-sm:h-7 max-sm:max-w-7",
-  header: "h-9 max-w-9",
-} as const;
-
-type MarkSize = keyof typeof MARK_SIZES;
-
-export function OnboardingIllustration({
-  name,
-  alt,
-  size = "header",
-}: {
-  readonly name: "experienced" | "new";
-  readonly alt: string;
-  readonly size?: MarkSize;
-}) {
+export function OnboardingIllustration() {
   return (
     <img
-      src={`${ILLUSTRATION_BASE}${ILLUSTRATION_FILES[name]}-fit_480.png`}
-      alt={alt}
-      className={cn("shrink-0 object-contain", MARK_SIZES[size])}
+      src={`${ILLUSTRATION_BASE}v4-choice-new-fit_480.png`}
+      alt=""
+      className="h-[96px] max-w-[176px] shrink-0 object-contain max-sm:h-7 max-sm:max-w-7"
     />
   );
 }
@@ -52,7 +23,6 @@ export function OnboardingIllustration({
  * inside a line of text, next to the words it belongs to.
  */
 const PRODUCT_MARK_SIZES = {
-  poster: "h-20 w-20",
   choice: "h-14 w-14 max-sm:h-6 max-sm:w-6",
   header: "h-7 w-7",
   mark: "h-4 w-4",
@@ -60,19 +30,17 @@ const PRODUCT_MARK_SIZES = {
 
 export function ProductMark({
   name,
-  alt,
   size = "header",
   invertInDarkMode = false,
 }: {
   readonly name: Parameters<typeof settingsIconAssetUrl>[0];
-  readonly alt: string;
   readonly size?: keyof typeof PRODUCT_MARK_SIZES;
   readonly invertInDarkMode?: boolean;
 }) {
   return (
     <img
       src={settingsIconAssetUrl(name)}
-      alt={alt}
+      alt=""
       className={cn(
         "shrink-0 object-contain",
         PRODUCT_MARK_SIZES[size],

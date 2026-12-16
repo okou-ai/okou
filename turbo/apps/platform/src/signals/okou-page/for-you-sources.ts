@@ -3,8 +3,6 @@ import type { SuggestionImpression } from "../../lib/posthog.ts";
 import { command, computed, state } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { accept } from "../../lib/accept.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -40,19 +38,6 @@ export const forYouSummary$ = computed(async (get) => {
     ...result.body,
     firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
   };
-});
-
-export const forYouEntryVisible$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  if (!switches[FeatureSwitchKey.HideEmptyForYou]) {
-    return true;
-  }
-  const [result] = await Promise.allSettled([get(forYouSummary$)]);
-  if (result.status === "rejected") {
-    // An unavailable feed has no row to show or stop on during navigation.
-    return false;
-  }
-  return Boolean(result.value.firstItem);
 });
 
 export const reloadForYouSources$ = command(({ get, set }) => {

@@ -21,6 +21,7 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import body_decoding
+import codex_subscription_usage
 import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
@@ -162,11 +163,9 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None
     """Classify model usage from the observed request and CLI fallback."""
     target = model_usage_request.normalized_target(flow)
     firewall_name = flow_metadata.firewall_name(flow.metadata)
+    if model_usage_request.is_non_inference_request(flow, namespace=firewall_name, target=target):
+        return None
     if firewall_name == model_usage_request.ANTIGRAVITY_FIREWALL_NAME:
-        if model_usage_request.is_non_inference_antigravity_request(
-            flow, namespace=firewall_name, target=target
-        ):
-            return None
         return model_usage_request.explicit_protocol(target)
     protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:
@@ -628,6 +627,7 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
 
 def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
     """Replace the response with an empty 502 and discard the upstream body."""
+    codex_subscription_usage.release_flow(flow)
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
@@ -668,6 +668,7 @@ def configure_response_stream(
         return
 
     response_parser = setup.parser
+    subscription_usage_observer = codex_subscription_usage.response_stream_observer(flow)
     needs_buffered_fallback = setup.needs_buffered_fallback
     retain_body = flow_metadata.should_capture_body(flow.metadata) or needs_buffered_fallback
     capture = stream_capture.StreamCapture() if retain_body else None
@@ -679,6 +680,8 @@ def configure_response_stream(
         if response_parser is not None:
             response_parser(chunk)
             run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
+        if subscription_usage_observer is not None:
+            subscription_usage_observer(chunk)
         return chunk
 
     flow.response.stream = stream_and_observe

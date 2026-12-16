@@ -86,7 +86,6 @@ export async function runPiOfficialRpcMode(args: {
   readonly resourceSnapshot?: PiPreheatedResourceSnapshot;
   /** Sandbox-side session preparation phases. */
   readonly onPreparationTiming?: PiPreparationObserver;
-  readonly onFirstTool?: () => void;
   /** The parent CLI samples the current SDK projection only while a viewer is connected. */
   readonly onContextReady?: (
     read: () =>
@@ -97,6 +96,7 @@ export async function runPiOfficialRpcMode(args: {
           messages: readonly unknown[];
         }
       | undefined,
+    steer: (message: string) => Promise<void>,
   ) => () => void;
   readonly sessionFile: string;
 }): Promise<never> {
@@ -139,28 +139,27 @@ export async function runPiOfficialRpcMode(args: {
       );
     }
   });
-  const stopContext = args.onContextReady?.(() => {
-    const session = runtime.session;
-    const usage = session.getContextUsage();
-    if (!usage) return undefined;
-    return {
-      tokens: usage.tokens,
-      contextWindow: usage.contextWindow,
-      systemPrompt: session.systemPrompt,
-      messages: session.messages,
-    };
-  });
-  let firstTool = true;
-  const unsubscribe = runtime.session.subscribe((event) => {
-    if (firstTool && event.type === "tool_execution_start") {
-      firstTool = false;
-      args.onFirstTool?.();
-    }
-  });
+  const stopContext = args.onContextReady?.(
+    () => {
+      const session = runtime.session;
+      const usage = session.getContextUsage();
+      if (!usage) return undefined;
+      return {
+        tokens: usage.tokens,
+        contextWindow: usage.contextWindow,
+        systemPrompt: session.systemPrompt,
+        messages: session.messages,
+      };
+    },
+    async (message) => {
+      const session = runtime.session;
+      if (!session.isStreaming) throw new Error("No active Pi turn.");
+      await session.steer(message);
+    },
+  );
   try {
     return await runRpcMode(runtime);
   } finally {
     stopContext?.();
-    unsubscribe();
   }
 }

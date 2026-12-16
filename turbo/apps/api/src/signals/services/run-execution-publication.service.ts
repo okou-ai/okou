@@ -3,6 +3,7 @@ import type {
   ExecutionContext,
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
@@ -21,6 +22,7 @@ export interface ExecutionPublicationRun extends ExecutionContextRun {
   readonly voice?: ExecutionContext["voice"];
   readonly appendSystemPrompt: string | null;
   readonly isFirstRun: boolean;
+  readonly threadHidden: boolean;
 }
 
 export interface PreparedExecutionNetworkPolicy {
@@ -89,6 +91,7 @@ export function buildExecutionContext(args: {
   readonly subscriptionAccount?: {
     readonly providerType: string;
     readonly accountId: string;
+    readonly usageDue?: boolean;
   };
 }) {
   const refreshes = args.networkPolicyInputs
@@ -96,11 +99,28 @@ export function buildExecutionContext(args: {
     : [];
   const {
     memory,
-    featureFlags: _featureFlags,
+    featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
+  const sandboxSubscriptionUsage =
+    Boolean(preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage]) &&
+    (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
+      args.subscriptionAccount?.providerType === "antigravity" ||
+      args.subscriptionAccount?.providerType === "claude-code-oauth-token") &&
+    args.subscriptionAccount.usageDue === true;
+  const runnerFeatureFlags = {
+    ...(sandboxSubscriptionUsage
+      ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
+      : {}),
+    ...(preparedFeatureFlags[FeatureSwitchKey.AgentLiveProgress]
+      ? { [FeatureSwitchKey.AgentLiveProgress]: true }
+      : {}),
+  };
   return {
     ...runnerContext,
+    ...(Object.keys(runnerFeatureFlags).length
+      ? { featureFlags: runnerFeatureFlags }
+      : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,
@@ -128,6 +148,7 @@ export function buildExecutionContext(args: {
       args.run.orgId,
       {
         threadId: args.run.chatThreadId,
+        threadHidden: args.run.threadHidden,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },

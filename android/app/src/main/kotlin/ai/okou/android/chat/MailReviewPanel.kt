@@ -740,7 +740,6 @@ internal fun MailReviewPanel(
         page = reviewPage,
         pageKey = { it.draftId ?: review },
         pageDepth = { if (batchLink == null) null else if (it.draftId == null) 0 else 1 },
-        backParent = MailReviewPage(null).takeIf { batchLink != null && id != null },
         title = title,
         onDismiss = { if (id == null || model.closeReconnect(id)) dismiss() },
         modifier = Modifier.testTag("mail-review-panel"),

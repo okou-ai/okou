@@ -100,7 +100,7 @@ impl TokenManager {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPermissions {
     pub accessibility: bool,
@@ -149,6 +149,8 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
+    #[serde(default)]
+    pub rendezvous: bool,
     pub host_id: String,
     pub connection_generation: i64,
     pub command_notifications: CommandNotificationsInfo,
@@ -434,6 +436,31 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
+        // Older APIs discard this request field but persist the capabilities
+        // array verbatim. Advertise the active transport only after acceptance.
+        #[derive(Serialize)]
+        struct Registration<'a> {
+            #[serde(flatten)]
+            host: &'a HostRegisterBody,
+            rendezvous: bool,
+        }
+        self.authed_post_json(
+            &url,
+            &Registration {
+                host: body,
+                rendezvous: true,
+            },
+            Duration::from_secs(10),
+        )
+        .await
+    }
+
+    pub(crate) async fn publish_state(
+        &self,
+        host_id: &str,
+        body: &HostRuntimeBody,
+    ) -> Result<HostHeartbeatResponse, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
@@ -451,6 +478,19 @@ impl ApiClient {
             .await
     }
 
+    pub(crate) async fn rendezvous(
+        &self,
+        id: &str,
+        generation: i64,
+    ) -> Result<crate::node::rendezvous::Credentials, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{id}/rendezvous", self.base_url);
+        self.authed_post_json(
+            &url,
+            &serde_json::json!({"connectionGeneration":generation}),
+            Duration::from_secs(10),
+        )
+        .await
+    }
     pub async fn fetch_realtime_token(
         &self,
         host_id: &str,
@@ -549,9 +589,6 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
     if status == StatusCode::UNAUTHORIZED {
         return ApiError::Unauthorized;
     }
-    if status == StatusCode::FORBIDDEN {
-        return ApiError::Forbidden;
-    }
     if status == StatusCode::UPGRADE_REQUIRED {
         let version = serde_json::from_slice::<UpgradeRequiredBody>(body)
             .ok()
@@ -566,6 +603,9 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
         .as_ref()
         .and_then(|env| env.error.as_ref())
         .and_then(|err| err.code.as_deref());
+    if status == StatusCode::FORBIDDEN && code != Some("COMPUTER_LIMIT_REACHED") {
+        return ApiError::Forbidden;
+    }
     let message = envelope
         .as_ref()
         .and_then(|env| env.error.as_ref())

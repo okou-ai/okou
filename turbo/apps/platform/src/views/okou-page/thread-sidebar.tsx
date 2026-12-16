@@ -1,10 +1,7 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
-import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { ConnectionsPanel } from "./connections-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { RemoteTerminal } from "./remote-terminal.tsx";
-import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
@@ -552,39 +549,19 @@ function ThreadRemotePanel({
   >;
 }) {
   const close = useSet(thread.sidebar.close$);
-  const enabled = useLastResolved(computerSidebarEnabled$);
+  const enabled = useLastResolved(computersEnabled$);
   if (enabled === undefined) {
     return null;
   }
-  if (enabled || target.type === "dashboard") {
-    return (
-      <RemoteNodeSidebar
-        connectionId={target.connectionId}
-        name={target.name}
-        initial={target.type}
-        panel={thread.sidebar.node}
-        onClose={close}
-      />
-    );
-  }
-  if (target.type === "terminal") {
-    return (
-      <RemoteTerminal
-        connectionId={target.connectionId}
-        name={target.name}
-        signals={thread.sidebar.node.terminal}
-        onClose={close}
-        popout
-      />
-    );
-  }
   return (
-    <RemoteDesktop
+    <RemoteNodeSidebar
+      cwd={target.cwd}
       connectionId={target.connectionId}
       name={target.name}
-      signals={thread.sidebar.node.desktop}
+      initial={target.type}
+      slot={thread.sidebar.node}
+      standalone={!enabled && target.type !== "dashboard"}
       onClose={close}
-      popout
     />
   );
 }
@@ -618,13 +595,8 @@ function ThreadConnections({
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
-  const computers = useLastResolved(computersEnabled$);
   const title = t(($) => {
-    return remote && computers
-      ? $.computers.title
-      : remote
-        ? $.connectors.catalog.remoteAccess
-        : $.chat.connectors.title;
+    return remote ? $.computers.title : $.chat.connectors.title;
   });
   return (
     <aside

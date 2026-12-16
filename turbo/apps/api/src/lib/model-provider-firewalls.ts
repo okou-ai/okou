@@ -37,6 +37,7 @@ interface SingleSecretFirewallProviderConfig {
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
+export const ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION = "antigravity:quota-summary";
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -45,6 +46,10 @@ const antigravityAuth = {
 const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
+} as const;
+const antigravityQuotaSummaryPermission = {
+  name: ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
+  description: "Read the Antigravity account's subscription quota summary.",
 } as const;
 const antigravityCloudCodeExtendedPermission = {
   name: "antigravity:cloud-code-extended",
@@ -89,15 +94,12 @@ function getFirewallBaseUrl(type: SingleSecretFirewallProvider): string {
 
 function mpFirewall(
   type: SingleSecretFirewallProvider,
-  authHeader: { name: string; valuePrefix?: string },
   placeholderValue: string,
 ): ExpandedFirewallConfig {
   const secretName = MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type].secretName;
-  const secretRef = `\${{ secrets.${secretName} }}`;
-  const headerValue = authHeader.valuePrefix
-    ? `${authHeader.valuePrefix} ${secretRef}`
-    : secretRef;
-  const auth = { headers: { [authHeader.name]: headerValue } };
+  const auth = {
+    headers: { Authorization: `Bearer \${{ secrets.${secretName} }}` },
+  };
   const config: SingleSecretFirewallProviderConfig =
     MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
   const piInferenceUrls = (config.piApis ?? []).flatMap((api) => {
@@ -126,7 +128,6 @@ function mpFirewall(
 export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   "claude-code-oauth-token": mpFirewall(
     "claude-code-oauth-token",
-    { name: "Authorization", valuePrefix: "Bearer" },
     MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
   ),
   // The platform Auto route's concrete provider. The sandbox env name is
@@ -134,7 +135,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   // (/chat/completions, /responses) under https://openrouter.ai/api/v1.
   "openrouter-codex": mpFirewall(
     "openrouter-codex",
-    { name: "Authorization", valuePrefix: "Bearer" },
     MODEL_PROVIDER_ENV_PLACEHOLDERS.OPENAI_API_KEY,
   ),
   antigravity: {
@@ -157,11 +157,14 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
             ],
           },
           {
+            ...antigravityQuotaSummaryPermission,
+            rules: ["POST /v1internal:retrieveUserQuotaSummary"],
+          },
+          {
             ...antigravityCloudCodeExtendedPermission,
             rules: [
               "POST /v1internal:fetchAdminControls",
               "POST /v1internal:listExperiments",
-              "POST /v1internal:retrieveUserQuotaSummary",
               "POST /v1internal:writeTrajectoryAcls",
             ],
           },
@@ -207,6 +210,7 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     defaultPolicies: {
       unknownPolicy: "deny",
       deny: [
+        antigravityQuotaSummaryPermission.name,
         antigravityCloudCodeExtendedPermission.name,
         antigravityAiCodeShadowPermission.name,
       ],
@@ -268,6 +272,46 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     },
   },
 } as const satisfies Record<FirewallSupportedProvider, ExpandedFirewallConfig>;
+
+export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME =
+  "model-provider:claude-code-oauth-usage";
+export const CLAUDE_CODE_OAUTH_USAGE_PERMISSION = "claude-code:oauth-usage";
+export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG = {
+  name: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
+  apis: [
+    {
+      base: `${ANTHROPIC_API_BASE}/api/oauth/usage`,
+      auth: {
+        headers: {
+          Authorization: `Bearer \${{ secrets.${MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS["claude-code-oauth-token"].secretName} }}`,
+        },
+      },
+      permissions: [
+        {
+          name: CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
+          description:
+            "Read the Claude Code account's subscription usage snapshot.",
+          rules: ["GET /"],
+        },
+      ],
+    },
+  ],
+  defaultPolicies: {
+    unknownPolicy: "deny",
+    deny: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
+  },
+  placeholders: {
+    CLAUDE_CODE_OAUTH_TOKEN:
+      MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
+  },
+} as const satisfies ExpandedFirewallConfig;
+
+export function getRunnerModelProviderFirewalls(): readonly ExpandedFirewallConfig[] {
+  return [
+    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS),
+    CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
+  ];
+}
 
 function isFirewallSupported(
   type: ModelProviderType,

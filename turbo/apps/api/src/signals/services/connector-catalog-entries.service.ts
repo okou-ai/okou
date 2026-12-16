@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
   and,
@@ -37,7 +38,7 @@ import {
 } from "./connector-catalog-compatibility.service";
 import {
   connectorRuntimeCatalogDetail,
-  materializeConnectorRuntimeConnector,
+  runtimeConnector,
   materializeConnectorRuntimeLookup,
   uniqueSortedConnectorSlugs,
   type ConnectorRuntimeCatalogDetail,
@@ -107,26 +108,28 @@ const supportedCatalogSchema = eq(
   connectorCatalog.schemaVersion,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 );
+export const bootstrapCatalogIdentitySchema = object({
+  schemaVersion: number().int(),
+  hash: string(),
+});
 const catalogIdentityDecoder = zodDriverValueDecoder(
-  object({
-    schemaVersion: number().int(),
-    hash: string(),
-  }),
+  bootstrapCatalogIdentitySchema,
 );
 
+export const bootstrapCatalogEntriesSchema = array(
+  object({
+    entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
+      object({
+        skillSourceVersionId: string().nullable(),
+      }),
+    ),
+    skillPublication: contextProjectionSchema(
+      connectorCatalogSkillPublicationColumns,
+    ),
+  }),
+);
 const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
-  array(
-    object({
-      entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
-        object({
-          skillSourceVersionId: string().nullable(),
-        }),
-      ),
-      skillPublication: contextProjectionSchema(
-        connectorCatalogSkillPublicationColumns,
-      ),
-    }),
-  ),
+  bootstrapCatalogEntriesSchema,
 );
 
 /** One-row CTE capturing the active catalog generation pointer for bootstrap reads. */
@@ -187,6 +190,7 @@ export function bootstrapMemberCatalogSlugsCte(member: ConnectorMember) {
     .where(
       and(
         eq(orgCustomConnectors.orgId, orgId),
+        customConnectorVisibleTo(userId),
         eq(orgCustomConnectors.enabled, true),
         isNotNull(orgCustomConnectors.permissionBundleRef),
         ne(
@@ -591,11 +595,11 @@ function populateGenerationCacheFromRows(args: {
   for (const { execution, skillPublication } of materializedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
-      runtimeConnector: materializeConnectorRuntimeConnector({
-        connector: execution,
+      runtimeConnector: runtimeConnector(
+        execution,
         filteredMethodKeys,
-        catalogDetail: connectorRuntimeCatalogDetail(execution),
-      }),
+        connectorRuntimeCatalogDetail(execution),
+      ),
       skillPublication,
     };
     resolvedBySlug.set(execution.slug, cachedEntry);

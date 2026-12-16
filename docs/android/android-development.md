@@ -140,6 +140,10 @@ memory metrics distinct from Java heap measurements.
 
 ## Native Presentation
 
+Before adding or changing product UI, update the relevant section of the
+[Android design specification](../../android/design/README.md#maintaining-the-specification).
+Verify behavior and presentation against its acceptance scenarios.
+
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
 Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
 for browser launches. External OAuth stays in the browser's session and uses

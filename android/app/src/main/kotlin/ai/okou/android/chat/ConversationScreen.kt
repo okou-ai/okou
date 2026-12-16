@@ -83,11 +83,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -203,10 +203,14 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val state by
-                remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
-            val mailModel =
-                LocalConversationActionCards.current?.mailDrafts.takeIf { historyAvailable }
+            // Activity and rows must advance together when history claims a waiting input.
+            val state =
+                controls?.history
+                    ?: key(model, threadId) {
+                        remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
+                    }
+            val actionCards = LocalConversationActionCards.current
+            val mailModel = actionCards?.mailDrafts.takeIf { historyAvailable }
             var mailReview by
                 remember(threadId, mailModel, overlayDismissEpoch) {
                     mutableStateOf<ConversationMailVisit?>(null)
@@ -231,12 +235,12 @@ internal fun ConversationRoute(
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
             val transcript = state.transcript.takeIf { thread != null && !missing }
             val presentation =
-                controls?.presentation
-                    ?: remember(transcript, output, threadId, localMessages) {
-                        conversationContent(transcript, output, threadId, localMessages, emptySet())
-                    }
-            val content = presentation.messages.takeUnless { missing }.orEmpty()
-            val queue = presentation.queue.takeUnless { missing }.orEmpty()
+                if (missing) null
+                else
+                    controls?.presentation
+                        ?: rememberConversationContent(transcript, output, threadId, localMessages)
+            val content = presentation?.messages.orEmpty()
+            val queue = presentation?.queue.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
@@ -256,7 +260,7 @@ internal fun ConversationRoute(
                 when {
                     transcript?.execution == HistoryExecution.Running && activeRun != null ->
                         HistoryExecution.Running
-                    presentation.waitingToStart -> HistoryExecution.Queued
+                    presentation?.waitingToStart == true -> HistoryExecution.Queued
                     else -> null
                 }
             val activeMessage =
@@ -274,7 +278,6 @@ internal fun ConversationRoute(
             val replying = activeMessage?.message?.isOutputReply() == true
             val animateCurrentTurn =
                 interactive &&
-                    !missing &&
                     (execution == HistoryExecution.Queued ||
                         execution == HistoryExecution.Running && controls?.canStop != false)
             val animatedReplyId =
@@ -295,9 +298,7 @@ internal fun ConversationRoute(
                     HistoryExecution.Queued -> R.string.conversation_run_queued
                     else -> null
                 }
-            val summarizeRun = activeRun.takeIf {
-                execution == HistoryExecution.Running && !missing
-            }
+            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
             LaunchedWhenInteractive(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
             val activityText =
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -315,7 +316,7 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
-            val completion = presentation.completion.takeIf { !missing && activity == null }
+            val completion = presentation?.completion?.takeIf { activity == null }
             // Request a follow-up only where it can be inserted, and show it only for the current
             // key.
             val followupKey =
@@ -743,8 +744,7 @@ internal fun ConversationRoute(
                 if (onNotificationRunUnavailable != null && linkTarget != null) {
                     // Share selection and deferred layout can omit rows from the conversation
                     // history.
-                    val timelineHistory = if (controls == null) state else controls.confirmed
-                    val latestTimelineHistory = rememberUpdatedState(timelineHistory)
+                    val latestTimelineHistory = rememberUpdatedState(state)
                     val latestMissing = rememberUpdatedState(missing)
                     val latestReadingTarget = rememberUpdatedState(readingTarget)
                     val latestTargetMessageId = rememberUpdatedState(targetMessageId)
@@ -759,7 +759,7 @@ internal fun ConversationRoute(
                             when {
                                 latestMissing.value -> true
                                 latestReadingTarget.value !== linkTarget -> null
-                                history?.generation == confirmed.generation &&
+                                history.generation == confirmed.generation &&
                                     (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
                                     history.phase == HistoryPhase.Ready &&
                                     history.source == ChatListSource.Network ->
@@ -965,16 +965,22 @@ internal fun ConversationRoute(
                                 val source = ConversationLinkSource(key, anchor)
                                 val review = nativeMail(link)
                                 if (review != null) {
-                                    mailReview =
-                                        ConversationMailVisit(
-                                            review,
-                                            link,
-                                            source,
-                                            awaitBatchSwitch =
-                                                review is MailReviewLink.Batch &&
-                                                    mailModel?.switches?.value?.batchEnabled ==
-                                                        null,
-                                        )
+                                    val overlay = ConversationCardOverlay.MailReview(review)
+                                    if (
+                                        actionCards == null || actionCards.showMailReview(overlay)
+                                    ) {
+                                        mailReview =
+                                            ConversationMailVisit(
+                                                review,
+                                                link,
+                                                source,
+                                                awaitBatchSwitch =
+                                                    review is MailReviewLink.Batch &&
+                                                        mailModel?.switches?.value?.batchEnabled ==
+                                                            null,
+                                                overlay = overlay,
+                                            )
+                                    }
                                 } else onLink?.invoke(link, source)
                             },
                             restoringLink.takeIf { destinationResumed && readingReady },
@@ -1076,16 +1082,12 @@ internal fun ConversationRoute(
                 val reducedMotion = rememberReducedMotion()
                 val motion =
                     if (settledForMotion) {
-                        // Use the read that produced the displayed rows, even when the route and
-                        // its
-                        // parent collect the history flow in different frames.
-                        val presentedHistory = if (controls == null) state else controls.confirmed
                         key(visit) {
                             rememberConversationMotion(
                                 ConversationMotionFrame(
                                     visibleTimeline,
-                                    presentedHistory?.transcript,
-                                    presentedHistory?.liveHistoryAfter,
+                                    transcript,
+                                    state.liveHistoryAfter,
                                     output,
                                     previewId,
                                     followupKey,
@@ -1106,8 +1108,24 @@ internal fun ConversationRoute(
                     }
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-                val avatarViewport = remember { LayoutBoundsHolder() }
+                val avatarPlayback =
+                    if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
+                    else null
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
+                val htmlViewport =
+                    if (htmlPreviewEnabled) {
+                        val context = LocalContext.current
+                        remember(
+                            position,
+                            context,
+                            actionOrgId,
+                            actionUserId,
+                            density,
+                            MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            ConversationHtmlViewport(position) { startChatWebView(context) }
+                        }
+                    } else null
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
                         Modifier.weight(1f).fillMaxWidth(),
@@ -1118,16 +1136,21 @@ internal fun ConversationRoute(
                         CompositionLocalProvider(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
+                            LocalHtmlViewport provides htmlViewport,
                         ) {
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .then(
+                                        if (htmlViewport == null) Modifier
+                                        else Modifier.layoutBounds(htmlViewport.bounds),
+                                    )
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(
-                                        if (animateCurrentTurn)
-                                            Modifier.layoutBounds(avatarViewport)
+                                        if (avatarPlayback != null)
+                                            Modifier.layoutBounds(avatarPlayback.viewport)
                                         else Modifier,
                                     )
                                     .then(
@@ -1271,10 +1294,9 @@ internal fun ConversationRoute(
                                             ) {
                                                 if (entry.showHeader) {
                                                     ConversationReplyHeader(
-                                                        animateAvatarIn =
-                                                            avatarViewport.takeIf {
-                                                                animateCurrentTurn &&
-                                                                    entry.runId == activeRun
+                                                        avatarPlayback =
+                                                            avatarPlayback.takeIf {
+                                                                entry.runId == activeRun
                                                             },
                                                     )
                                                 }
@@ -1461,8 +1483,8 @@ internal fun ConversationRoute(
                                                             links = links,
                                                             code = code,
                                                             actionContext = rowActionContext,
-                                                            animateAvatarIn =
-                                                                avatarViewport.takeIf {
+                                                            avatarPlayback =
+                                                                avatarPlayback.takeIf {
                                                                     entry.message.id ==
                                                                         animatedReplyId
                                                                 },
@@ -1628,10 +1650,25 @@ internal fun ConversationRoute(
                 if (selectedUsage != null) {
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
                 }
+                val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
                 val visit = mailReview
-                if (mailModel != null && visit != null && !missing) {
+                val mailOverlayActive =
+                    visit != null &&
+                        (actionCards == null ||
+                            (overlayState != null && actionCards.isMailReviewActive(visit.overlay)))
+                if (actionCards != null && visit != null && mailOverlayActive && !missing) {
+                    DisposableEffect(actionCards, visit.overlay) {
+                        onDispose {
+                            if (actionCards.isMailReviewActive(visit.overlay)) {
+                                actionCards.closeMailReview(visit.overlay)
+                            }
+                        }
+                    }
+                }
+                if (mailModel != null && visit != null && mailOverlayActive && !missing) {
                     val (review, link, source) = visit
                     val dismiss = {
+                        actionCards?.closeMailReview(visit.overlay)
                         mailReview = null
                         mailLinkRestore = source.key
                     }
@@ -1656,6 +1693,7 @@ internal fun ConversationRoute(
                             onUnavailable = {
                                 if (onLink == null) dismiss()
                                 else {
+                                    actionCards?.closeMailReview(visit.overlay)
                                     mailReview = null
                                     onLink(link, source)
                                 }
@@ -1674,6 +1712,7 @@ private data class ConversationMailVisit(
     val link: ConversationLink,
     val source: ConversationLinkSource,
     val awaitBatchSwitch: Boolean,
+    val overlay: ConversationCardOverlay.MailReview = ConversationCardOverlay.MailReview(review),
 )
 
 private val TimelineFixedKeys =

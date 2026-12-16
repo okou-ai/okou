@@ -257,8 +257,8 @@ export function builtinConnectorCurrentConnectionStatus(
 
 export function builtinConnectorExpiryCountdownText(
   connector: PlatformConnectorCatalogConnectItem,
-  nowMs = now(),
 ): string | null {
+  const nowMs = now();
   if (
     builtinConnectorCurrentConnectionStatus(connector, nowMs) !== "connected" ||
     connector.authMethodSupportsRefresh !== false

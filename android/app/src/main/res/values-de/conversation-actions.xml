@@ -5,7 +5,7 @@
     <string name="conversation_browser_allow">Cloud-Browser erlauben</string>
     <string name="conversation_browser_read_failed">Diese Cloud-Browser-Anfrage konnte nicht geprüft werden.</string>
     <string name="conversation_browser_approving">Cloud-Browser-Zugriff wird geprüft…</string>
-    <string name="conversation_browser_unconfirmed">Der Cloud-Browser-Zugriff ist noch unbestätigt.</string>
+    <string name="conversation_browser_allow_failed">Der Cloud-Browser-Zugriff konnte nicht erlaubt werden.</string>
     <string name="conversation_browser_allowed">Cloud-Browser-Zugriff erlaubt</string>
     <string name="conversation_reset_title">Codex-Nutzung zurücksetzen</string>
     <string name="conversation_reset_reconnect">Verbinde dieses Codex-Konto erneut, um die Nutzung zurückzusetzen.</string>

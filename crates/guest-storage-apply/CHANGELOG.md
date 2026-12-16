@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.33.55](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.54...guest-storage-apply-v0.33.55) (2026-12-16)
+
+## [0.33.54](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.53...guest-storage-apply-v0.33.54) (2026-12-15)
+
+## [0.33.53](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.52...guest-storage-apply-v0.33.53) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+* **rust:** return typed failures from guest instruction application ([#56723](https://github.com/okou-ai/okou/issues/56723)) ([3ef858d](https://github.com/okou-ai/okou/commit/3ef858d14d422aca48637d0e46b4e880ab142bb4))
+
+## [0.33.52](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.51...guest-storage-apply-v0.33.52) (2026-12-15)
+
 ## [0.33.51](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.50...guest-storage-apply-v0.33.51) (2026-12-15)
 
 ## [0.33.50](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.49...guest-storage-apply-v0.33.50) (2026-12-15)

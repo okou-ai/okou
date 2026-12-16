@@ -5,6 +5,7 @@ import { monotonicNow, nowDate } from "../../lib/time";
 import { recordSandboxOperations } from "../external/sandbox-op-log";
 import { joinAll } from "../utils";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
+import type { DirectRunTarget } from "./direct-run-ownership.service";
 import {
   type selectExecutionContentBundles,
   signExecutionContentBundles$,
@@ -24,7 +25,7 @@ import {
 
 /** Inputs captured by the picker before durable Run admission. */
 export interface DirectRunInput {
-  readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
+  readonly run: Omit<ExecutionPublicationRun, "isFirstRun" | "threadHidden">;
   readonly facts: AdmittedExecutionFacts;
   readonly chatThreadId: string;
   readonly runnerGroup: string;
@@ -33,10 +34,15 @@ export interface DirectRunInput {
   readonly predecessorRunId: string | null;
 }
 
-/** Receipt from durable Thread Run admission. */
-export interface AdmittedRunLaunch extends DirectRunInput {
+/** Inputs with known first-run classification ready to build an ExecutionContext. */
+export interface DirectRunCompletionInput extends DirectRunInput {
   readonly run: ExecutionPublicationRun;
+}
+
+/** Receipt from durable Thread Run admission. */
+export interface AdmittedRunLaunch extends DirectRunCompletionInput {
   readonly createdAt: Date;
+  readonly initialOwner: DirectRunTarget | null;
 }
 
 interface PreparedExecutionBundleUrls {
@@ -116,7 +122,7 @@ export const prepareDirectRunContext$ = command(
 );
 
 export function completeDirectRunPreparation(
-  input: AdmittedRunLaunch,
+  input: DirectRunCompletionInput,
   {
     prepared,
     publication,
@@ -145,6 +151,7 @@ export function completeDirectRunPreparation(
         ? {
             providerType: facts.modelProvider.type,
             accountId: facts.modelProvider.subscriptionAccountId,
+            usageDue: facts.modelProvider.subscriptionUsageDue,
           }
         : undefined,
   });
@@ -194,6 +201,10 @@ export function completeDirectRunPreparation(
       : null,
   };
 }
+
+export type CompletedDirectRunPreparation = ReturnType<
+  typeof completeDirectRunPreparation
+>;
 
 /** The pick entry owns this optional publication independently of delivery. */
 export const publishDirectRunCache$ = command(
@@ -262,6 +273,5 @@ export const publishDirectRunCache$ = command(
         },
       },
     ]);
-    return publication;
   },
 );

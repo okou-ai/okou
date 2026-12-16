@@ -1481,20 +1481,6 @@ const FINANCIAL_ALLOCATION_CHANGE_STATUSES = [
 const FINANCIAL_PLAN_CHANGE_STATUSES = ["applying", "pending_payment"] as const;
 const OPEN_MIGRATION_STATUSES = ["applying", "revising", "scheduled"] as const;
 
-export type UsagePackConfigurationSyncResult =
-  | { readonly status: "unchanged" | "updated" }
-  | {
-      readonly status: "deferred";
-      readonly reason:
-        | "missing_subscription"
-        | "financial_change_in_flight"
-        | "migration_in_flight"
-        | "stripe_pending_update"
-        | "empty_projection"
-        | "scheduled_plan_change"
-        | "missing_renewal_schedule";
-    };
-
 interface UsagePackConfigurationSource {
   readonly context: UsagePackChangeContext;
   readonly financialChangeInFlight: boolean;
@@ -1773,7 +1759,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     { set },
     usagePackSubscriptionId: string,
     signal?: AbortSignal,
-  ): Promise<UsagePackConfigurationSyncResult> => {
+  ): Promise<boolean> => {
     const source = await set(
       loadUsagePackConfigurationSource$,
       usagePackSubscriptionId,
@@ -1781,18 +1767,17 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     );
     const stripeSubscriptionId =
       source?.context.subscription.stripeSubscriptionId;
-    if (!source || !stripeSubscriptionId) {
-      return { status: "deferred", reason: "missing_subscription" };
-    }
-    if (source.financialChangeInFlight) {
-      return { status: "deferred", reason: "financial_change_in_flight" };
-    }
-    if (source.migrationInFlight) {
-      return { status: "deferred", reason: "migration_in_flight" };
+    if (
+      !source ||
+      !stripeSubscriptionId ||
+      source.financialChangeInFlight ||
+      source.migrationInFlight
+    ) {
+      return false;
     }
     const desired = desiredUsagePackConfiguration(source.context);
     if (desired.current.size === 0 || desired.renewal.size === 0) {
-      return { status: "deferred", reason: "empty_projection" };
+      return false;
     }
     const stripe = getStripeClient();
     const subscription = (await stripe.subscriptions.retrieve(
@@ -1801,7 +1786,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     signal?.throwIfAborted();
     validateStripeSubscriptionIdentity(source.context, subscription);
     if (subscription.pending_update) {
-      return { status: "deferred", reason: "stripe_pending_update" };
+      return false;
     }
     const currentMatches = quantitiesMatch(
       desired.current,
@@ -1820,10 +1805,9 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
           signal,
         );
       }
-      if (!quantitiesMatch(desired.current, desired.renewal)) {
-        return { status: "deferred", reason: "missing_renewal_schedule" };
-      }
-      return { status: currentMatches ? "unchanged" : "updated" };
+      return (
+        quantitiesMatch(desired.current, desired.renewal) && !currentMatches
+      );
     }
     const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId);
     signal?.throwIfAborted();
@@ -1835,7 +1819,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
         subscriptionOtherQuantities(subscription),
       )
     ) {
-      return { status: "deferred", reason: "scheduled_plan_change" };
+      return false;
     }
     if (
       currentMatches &&
@@ -1848,7 +1832,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
         desired.renewal,
       )
     ) {
-      return { status: "unchanged" };
+      return false;
     }
     await syncUsagePackProjection(
       subscription,
@@ -1860,7 +1844,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
       },
       signal,
     );
-    return { status: "updated" };
+    return true;
   },
 );
 
@@ -1912,7 +1896,7 @@ export const syncUsagePackSubscriptionConfigurations$ = command(
           });
           continue;
         }
-        if (result.value.status === "updated") {
+        if (result.value) {
           updated += 1;
         }
       }
@@ -2106,41 +2090,6 @@ export const cancelUsagePackMemberRemovalReservation$ = command(
   },
 );
 
-const prepareUsagePackMemberRemoval$ = command(
-  async function prepareUsagePackMemberRemoval(
-    { set },
-    args: { readonly orgId: string; readonly userId: string },
-  ): Promise<{
-    readonly context: UsagePackChangeContext;
-    readonly change: UsagePackAllocationChangeRow;
-  } | null> {
-    const db = set(writeDb$);
-
-    const at = nowDate();
-    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: refundable credit snapshots, member grant clearing and the matching subscription-removal reservation must commit together; single-statement alternative: refund-source conflict validation and refreshed reservation reads need ordered financial snapshots that one simple statement cannot preserve.
-    return await db.transaction(async (tx) => {
-      const plan = prepareUsagePackMemberRemovalPlan(args, at);
-      let step = plan.next();
-      while (!step.done) {
-        const statement = step.value;
-        let rows: readonly unknown[] = [];
-        if (statement.kind === "timestamp") {
-          rows = [nowDate()];
-        } else if (statement.kind === "read") {
-          rows = parseRawRows(
-            retainedMutationRowSchema,
-            await tx.execute(statement.sql),
-          );
-        } else {
-          await tx.execute(statement.sql);
-        }
-        step = plan.next(rows);
-      }
-      return step.value;
-    });
-  },
-);
-
 interface ScheduledUsagePackChange {
   readonly effectiveAt: Date;
   readonly stripeScheduleId: string | null;
@@ -2328,7 +2277,29 @@ export const removeUsagePackMemberAllocation$ = command(
     },
     signal: AbortSignal,
   ): Promise<EmptyUsagePackCancellation | null> {
-    const prepared = await set(prepareUsagePackMemberRemoval$, args);
+    const db = set(writeDb$);
+    const at = nowDate();
+    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: refundable credit snapshots, member grant clearing and the matching subscription-removal reservation must commit together; single-statement alternative: refund-source conflict validation and refreshed reservation reads need ordered financial snapshots that one simple statement cannot preserve.
+    const prepared = await db.transaction(async (tx) => {
+      const plan = prepareUsagePackMemberRemovalPlan(args, at);
+      let step = plan.next();
+      while (!step.done) {
+        const statement = step.value;
+        let rows: readonly unknown[] = [];
+        if (statement.kind === "timestamp") {
+          rows = [nowDate()];
+        } else if (statement.kind === "read") {
+          rows = parseRawRows(
+            retainedMutationRowSchema,
+            await tx.execute(statement.sql),
+          );
+        } else {
+          await tx.execute(statement.sql);
+        }
+        step = plan.next(rows);
+      }
+      return step.value;
+    });
     signal.throwIfAborted();
     if (!prepared) {
       return null;
@@ -2489,20 +2460,19 @@ const usagePackBatchFailure = object({ code: literal("22012") });
 async function executeAtomicUsagePackBatch(
   query: Promise<readonly { readonly count: number }[]>,
   emptyMessage: string,
-): Promise<number> {
+): Promise<void> {
   const result = await settle(query);
   if (result.ok) {
-    const row = result.value[0];
-    if (!row) {
+    if (!result.value[0]) {
       throw new Error(emptyMessage);
     }
-    return row.count;
+    return;
   }
   if (
     result.error instanceof DrizzleQueryError &&
     usagePackBatchFailure.safeParse(result.error.cause).success
   ) {
-    return 0;
+    return;
   }
   throw result.error;
 }
@@ -2513,9 +2483,9 @@ const commitReflectedUsagePackChanges$ = command(
     context: UsagePackChangeContext,
     changes: readonly UsagePackAllocationChangeRow[],
     period: UsagePackPeriod,
-  ): Promise<number> {
+  ): Promise<void> {
     if (changes.length === 0) {
-      return 0;
+      return;
     }
     const db = set(writeDb$);
     const updatedAt = nowDate();
@@ -2531,7 +2501,7 @@ const commitReflectedUsagePackChanges$ = command(
       );
     const prepared = reflectedUsagePackChanges(context, changes, current);
     if (!prepared?.length) {
-      return 0;
+      return;
     }
     const input = reflectedUsagePackChangeInput(prepared);
     const sourceCount = sql`(${db.select({ value: count() }).from(input).where(ne(input.kind, "addition"))})`;
@@ -2609,7 +2579,7 @@ const commitReflectedUsagePackChanges$ = command(
     const publishedCount = sql`(${db.select({ value: count() }).from(published)})`;
     const inputCount = sql`(${db.select({ value: count() }).from(input)})`;
     // A lost source, replacement or final identity aborts every write in the batch.
-    return await executeAtomicUsagePackBatch(
+    await executeAtomicUsagePackBatch(
       db
         .with(input, retired, replacement, superseded, published)
         .select({
@@ -2683,37 +2653,6 @@ function allocationChangeBatchInput(
 }
 
 type AllocationChangeBatchInput = ReturnType<typeof allocationChangeBatchInput>;
-
-/** Actual captured change rows, carried in one parameter without a bind-count limit. */
-function canceledUsagePackChangeInput(
-  subscription: Pick<
-    typeof usagePackSubscriptions.$inferSelect,
-    "id" | "orgId"
-  >,
-  finalizable: readonly UsagePackAllocationChangeRow[],
-) {
-  return allocationChangeBatchInput(
-    "canceled_change_input",
-    finalizable,
-    (change) => {
-      if (
-        change.orgId !== subscription.orgId ||
-        change.usagePackSubscriptionId !== subscription.id
-      ) {
-        throw new Error(
-          "Canceled usage pack change belongs to another billing owner",
-        );
-      }
-      if (
-        change.kind === "removal" &&
-        (change.status === "scheduled" || change.status === "applying") &&
-        (!change.sourceAllocationId || !change.sourceStripePriceId)
-      ) {
-        throw new Error(`Usage pack removal ${change.id} has no source`);
-      }
-    },
-  );
-}
 
 /** Repeated references to the same real source need only one identical UPDATE. */
 function canceledUsagePackRemovalSources(input: AllocationChangeBatchInput) {
@@ -2794,18 +2733,35 @@ const finalizeCanceledUsagePackChanges$ = command(
   async function finalizeCanceledUsagePackChanges(
     { set },
     context: UsagePackChangeContext,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = set(writeDb$);
     const finalizable = context.changes.filter((change) => {
       return change.status !== "applied";
     });
     if (finalizable.length === 0) {
-      return 0;
+      return;
     }
     const at = nowDate();
-    const input = canceledUsagePackChangeInput(
-      context.subscription,
+    const input = allocationChangeBatchInput(
+      "canceled_change_input",
       finalizable,
+      (change) => {
+        if (
+          change.orgId !== context.subscription.orgId ||
+          change.usagePackSubscriptionId !== context.subscription.id
+        ) {
+          throw new Error(
+            "Canceled usage pack change belongs to another billing owner",
+          );
+        }
+        if (
+          change.kind === "removal" &&
+          (change.status === "scheduled" || change.status === "applying") &&
+          (!change.sourceAllocationId || !change.sourceStripePriceId)
+        ) {
+          throw new Error(`Usage pack removal ${change.id} has no source`);
+        }
+      },
     );
     const sources = canceledUsagePackRemovalSources(input);
     // Keep source allocations before their referencing changes. Every old
@@ -2840,7 +2796,7 @@ const finalizeCanceledUsagePackChanges$ = command(
     // The denominator depends on actual RETURNING counts, so PostgreSQL checks
     // it at execution rather than folding a constant error during planning.
     // 22012 is emitted only by this batch guard; it aborts every preceding CTE.
-    return await executeAtomicUsagePackBatch(
+    await executeAtomicUsagePackBatch(
       db
         .with(input, sources, retired, finalized)
         .select({
@@ -2883,17 +2839,14 @@ const loadReconcilableSubscriptionContext$ = command(
       readonly metadata?: Readonly<Record<string, string>> | null;
     },
     mismatchMessage: string,
-  ): Promise<
-    | { readonly kind: "unowned"; readonly orgId: string | null }
-    | { readonly kind: "ready"; readonly context: UsagePackChangeContext }
-  > => {
+  ): Promise<UsagePackChangeContext | null> => {
     const usagePackSubscriptionId = await set(
       resolveUsagePackSubscriptionIdOwned$,
       subscription.id,
       [subscription.metadata],
     );
     if (!usagePackSubscriptionId) {
-      return { kind: "unowned", orgId: null };
+      return null;
     }
     const context = await set(
       loadUsagePackChangeContextForPhase$,
@@ -2905,12 +2858,12 @@ const loadReconcilableSubscriptionContext$ = command(
       );
     }
     if (!context.subscription.stripeSubscriptionId) {
-      return { kind: "unowned", orgId: context.subscription.orgId };
+      return null;
     }
     if (subscription.id !== context.subscription.stripeSubscriptionId) {
       throw new Error(mismatchMessage);
     }
-    return { kind: "ready", context };
+    return context;
   },
 );
 
@@ -2918,22 +2871,21 @@ export const reconcileUsagePackAllocationChangeSubscription$ = command(
   async function reconcileUsagePackAllocationChangeSubscription(
     { set },
     subscription: UsagePackChangeSubscriptionInput,
-  ): Promise<{ readonly reconciled: number; readonly orgId: string | null }> {
-    const loaded = await set(
+  ): Promise<void> {
+    const context = await set(
       loadReconcilableSubscriptionContext$,
       subscription,
       "Stripe subscription does not match the usage pack record",
     );
-    if (loaded.kind === "unowned") {
-      return { reconciled: 0, orgId: loaded.orgId };
+    if (!context) {
+      return;
     }
-    const { context } = loaded;
     if (
       subscription.status === "canceled" ||
       subscription.status === "incomplete_expired"
     ) {
-      const reconciled = await set(finalizeCanceledUsagePackChanges$, context);
-      return { reconciled, orgId: context.subscription.orgId };
+      await set(finalizeCanceledUsagePackChanges$, context);
+      return;
     }
 
     const reflected = changesReflectedBySubscription(context, subscription);
@@ -2948,13 +2900,7 @@ export const reconcileUsagePackAllocationChangeSubscription$ = command(
         appliedUpgrade,
       );
     }
-    const reconciled = await set(
-      commitReflectedUsagePackChanges$,
-      context,
-      reflected,
-      period,
-    );
-    return { reconciled, orgId: context.subscription.orgId };
+    await set(commitReflectedUsagePackChanges$, context, reflected, period);
   },
 );
 
@@ -2966,13 +2912,13 @@ export const reconcileUsagePackAllocationChangeSubscriptionDeleted$ = command(
       readonly metadata?: Readonly<Record<string, string>> | null;
     },
   ): Promise<void> {
-    const loaded = await set(
+    const context = await set(
       loadReconcilableSubscriptionContext$,
       subscription,
       "Deleted Stripe subscription does not match usage pack",
     );
-    if (loaded.kind === "ready") {
-      await set(finalizeCanceledUsagePackChanges$, loaded.context);
+    if (context) {
+      await set(finalizeCanceledUsagePackChanges$, context);
     }
   },
 );
@@ -4064,8 +4010,9 @@ export const handleUsagePackAllocationChangeInvoicePaid$ = command(
     invoice: UsagePackChangeInvoiceInput,
   ): Promise<UsagePackChangeInvoiceOutcome> {
     const usagePackSubscriptionId = await set(
-      invoiceUsagePackSubscriptionIdOwned$,
-      invoice,
+      resolveUsagePackSubscriptionIdOwned$,
+      invoiceSubscriptionId(invoice),
+      [invoice.metadata, invoice.parent?.subscription_details?.metadata],
     );
     if (!usagePackSubscriptionId) {
       return await set(refundCanceledChangeOfTerminalSubscription$, invoice);
@@ -4187,15 +4134,15 @@ const failExpiredUsagePackUpgrade$ = command(
     context: UsagePackChangeContext,
     subscription: UsagePackChangeSubscriptionInput,
     at: Date,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = set(writeDb$);
 
     if (subscription.pending_update) {
-      return 0;
+      return;
     }
     validateCurrentStripeProjection(context, subscription);
     const staleBefore = new Date(at.getTime() - CHANGE_RECONCILIATION_DELAY_MS);
-    const [failed] = await db
+    await db
       .update(usagePackAllocationChanges)
       .set({
         status: "failed",
@@ -4222,9 +4169,7 @@ const failExpiredUsagePackUpgrade$ = command(
             ),
           ),
         ),
-      )
-      .returning({ id: usagePackAllocationChanges.id });
-    return failed ? 1 : 0;
+      );
   },
 );
 
@@ -4248,15 +4193,106 @@ async function paidUpgradeInvoiceForSubscription(
     : null;
 }
 
-const usagePackChangeCandidateSubscriptionIds$ = command(
-  async function usagePackChangeCandidateSubscriptionIds(
-    { get },
+const reconcileUsagePackAllocationChangeCandidate$ = command(
+  async function reconcileUsagePackAllocationChangeCandidate(
+    { set },
+    usagePackSubscriptionId: string,
     at: Date,
-    staleBefore: Date,
-  ): Promise<readonly string[]> {
-    const db = get(db$);
+    signal: AbortSignal,
+  ): Promise<EmptyUsagePackCancellation | null> {
+    const context = await set(
+      loadUsagePackChangeContextForPhase$,
+      usagePackSubscriptionId,
+    );
+    signal.throwIfAborted();
+    if (!context?.subscription.stripeSubscriptionId) {
+      return null;
+    }
+    const subscription = await getStripeClient().subscriptions.retrieve(
+      context.subscription.stripeSubscriptionId,
+      { expand: ["latest_invoice"] },
+    );
+    signal.throwIfAborted();
+    await set(reconcileUsagePackAllocationChangeSubscription$, subscription);
+    signal.throwIfAborted();
+    const deferred = await set(
+      prepareCandidateDeferredAtCheckpoint$,
+      usagePackSubscriptionId,
+      subscription,
+      signal,
+    );
+    if (deferred.kind === "missing") {
+      return null;
+    }
+    if (deferred.kind === "schedule") {
+      const scheduleId = await updateProjectedUsagePackSchedule(
+        subscription,
+        {
+          existingScheduleId: deferred.existingScheduleId,
+          createdSchedule: deferred.createdSchedule,
+          renewalQuantities: deferred.targetQuantities,
+          operationId: deferred.change.id,
+        },
+        signal,
+      );
+      await set(
+        markAllocationChangeScheduled$,
+        {
+          changeId: deferred.change.id,
+          stripeScheduleId: scheduleId,
+          effectiveAt: new Date(deferred.period.end * 1000),
+        },
+        signal,
+      );
+    }
+    const emptyCancellation =
+      deferred.kind === "cancellation" ? deferred.cancellation : null;
+    const hasOpenUpgrade = deferred.context.changes.some((change) => {
+      return change.subscriptionChangeId === null && change.kind === "upgrade";
+    });
+    let invoice: UsagePackChangeInvoiceInput | null = null;
+    if (hasOpenUpgrade) {
+      invoice = await paidUpgradeInvoiceForSubscription(subscription);
+      signal.throwIfAborted();
+    }
+    await set(finishCandidateUsagePackInvoice$, {
+      usagePackSubscriptionId,
+      subscription,
+      at,
+      invoice,
+    });
+    signal.throwIfAborted();
+    return emptyCancellation;
+  },
+);
 
-    const rows = await db
+export const reconcileUsagePackAllocationChanges$ = command(
+  async function reconcileUsagePackAllocationChanges(
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<readonly EmptyUsagePackCancellation[]> {
+    const db = set(writeDb$);
+
+    signal.throwIfAborted();
+    const at = nowDate();
+    const staleBefore = new Date(at.getTime() - CHANGE_RECONCILIATION_DELAY_MS);
+    await db
+      .update(usagePackAllocationChanges)
+      .set({
+        status: "failed",
+        failureReason: "preview_expired",
+        completedAt: at,
+        updatedAt: at,
+      })
+      .where(
+        and(
+          eq(usagePackAllocationChanges.status, "previewed"),
+          lte(usagePackAllocationChanges.previewExpiresAt, at),
+        ),
+      );
+    signal.throwIfAborted();
+
+    const candidateRows = await get(db$)
       .select({
         usagePackSubscriptionId:
           usagePackAllocationChanges.usagePackSubscriptionId,
@@ -4281,135 +4317,15 @@ const usagePackChangeCandidateSubscriptionIds$ = command(
         ),
       )
       .limit(100);
-    return [
+    signal.throwIfAborted();
+    const subscriptionIds = [
       ...new Set(
-        rows.map((row) => {
+        candidateRows.map((row) => {
           return row.usagePackSubscriptionId;
         }),
       ),
     ];
-  },
-);
-
-const reconcileUsagePackAllocationChangeCandidate$ = command(
-  async function reconcileUsagePackAllocationChangeCandidate(
-    { set },
-    usagePackSubscriptionId: string,
-    at: Date,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly reconciled: number;
-    readonly orgIds: readonly string[];
-    readonly emptyCancellations: readonly EmptyUsagePackCancellation[];
-  }> {
-    let reconciled = 0;
-    const orgIds = new Set<string>();
     const emptyCancellations: EmptyUsagePackCancellation[] = [];
-    const context = await set(
-      loadUsagePackChangeContextForPhase$,
-      usagePackSubscriptionId,
-    );
-    signal.throwIfAborted();
-    if (!context?.subscription.stripeSubscriptionId) {
-      return { reconciled, orgIds: [...orgIds], emptyCancellations };
-    }
-    const subscription = await getStripeClient().subscriptions.retrieve(
-      context.subscription.stripeSubscriptionId,
-      { expand: ["latest_invoice"] },
-    );
-    signal.throwIfAborted();
-    const reflected = await set(
-      reconcileCandidateUsagePackSubscription$,
-      subscription,
-    );
-    signal.throwIfAborted();
-    reconciled = reflected.reconciled;
-    for (const id of reflected.orgIds) {
-      orgIds.add(id);
-    }
-    const deferred = await set(
-      prepareCandidateDeferredAtCheckpoint$,
-      usagePackSubscriptionId,
-      subscription,
-      signal,
-    );
-    if (deferred.kind === "missing") {
-      return { reconciled, orgIds: [...orgIds], emptyCancellations };
-    }
-    if (deferred.kind === "schedule") {
-      await set(
-        finishCandidateDeferredSchedule$,
-        deferred,
-        subscription,
-        signal,
-      );
-      reconciled += 1;
-    }
-    if (deferred.kind === "cancellation") {
-      emptyCancellations.push(deferred.cancellation);
-    }
-    const hasOpenUpgrade = deferred.context.changes.some((change) => {
-      return change.subscriptionChangeId === null && change.kind === "upgrade";
-    });
-    let invoice: UsagePackChangeInvoiceInput | null = null;
-    if (hasOpenUpgrade) {
-      invoice = await paidUpgradeInvoiceForSubscription(subscription);
-      signal.throwIfAborted();
-    }
-    const finished = await set(finishCandidateUsagePackInvoice$, {
-      usagePackSubscriptionId,
-      subscription,
-      at,
-      invoice,
-      reconciled,
-      orgIds: [...orgIds],
-      emptyCancellations,
-    });
-    signal.throwIfAborted();
-    return finished;
-  },
-);
-
-export const reconcileUsagePackAllocationChanges$ = command(
-  async function reconcileUsagePackAllocationChanges(
-    { set },
-    signal: AbortSignal,
-  ): Promise<{
-    readonly reconciled: number;
-    readonly orgIds: readonly string[];
-    readonly emptyCancellations: readonly EmptyUsagePackCancellation[];
-  }> {
-    const db = set(writeDb$);
-
-    signal.throwIfAborted();
-    const at = nowDate();
-    const staleBefore = new Date(at.getTime() - CHANGE_RECONCILIATION_DELAY_MS);
-    const expiredPreviews = await db
-      .update(usagePackAllocationChanges)
-      .set({
-        status: "failed",
-        failureReason: "preview_expired",
-        completedAt: at,
-        updatedAt: at,
-      })
-      .where(
-        and(
-          eq(usagePackAllocationChanges.status, "previewed"),
-          lte(usagePackAllocationChanges.previewExpiresAt, at),
-        ),
-      )
-      .returning({ id: usagePackAllocationChanges.id });
-    signal.throwIfAborted();
-
-    const subscriptionIds = await set(
-      usagePackChangeCandidateSubscriptionIds$,
-      at,
-      staleBefore,
-    );
-    signal.throwIfAborted();
-    const orgIds = new Set<string>();
-    const emptyCancellations: EmptyUsagePackCancellation[] = [];
-    let reconciled = expiredPreviews.length;
     for (const usagePackSubscriptionId of subscriptionIds) {
       const result = await settle(
         set(
@@ -4427,13 +4343,11 @@ export const reconcileUsagePackAllocationChanges$ = command(
         });
         continue;
       }
-      reconciled += result.value.reconciled;
-      emptyCancellations.push(...result.value.emptyCancellations);
-      for (const orgId of result.value.orgIds) {
-        orgIds.add(orgId);
+      if (result.value) {
+        emptyCancellations.push(result.value);
       }
     }
-    return { reconciled, orgIds: [...orgIds], emptyCancellations };
+    return emptyCancellations;
   },
 );
 
@@ -4615,7 +4529,7 @@ export const prepareUsagePackChangeConfirmation$ = command(
         usagePackAllocationChangeIdentityWhere(change),
       );
       if (!change.previewExpiresAt || change.previewExpiresAt <= at) {
-        const [expired] = await db
+        const expired = await db
           .update(usagePackAllocationChanges)
           .set({
             status: "failed",
@@ -4623,9 +4537,8 @@ export const prepareUsagePackChangeConfirmation$ = command(
             completedAt: at,
             updatedAt: at,
           })
-          .where(previewedChange)
-          .returning({ id: usagePackAllocationChanges.id });
-        return expired
+          .where(previewedChange);
+        return expired.rowCount
           ? { status: "expired" as const }
           : { status: "conflict" as const };
       }
@@ -4673,42 +4586,6 @@ export const prepareUsagePackChangeConfirmation$ = command(
     })();
     signal.throwIfAborted();
     return result;
-  },
-);
-
-const confirmUsagePackDowngrade$ = command(
-  async function confirmUsagePackDowngrade(
-    { set },
-    context: UsagePackChangeContext,
-    change: UsagePackAllocationChangeRow,
-    subscription: StripeSubscription,
-    signal: AbortSignal,
-  ): Promise<UsagePackChangeConfirmResult> {
-    if (
-      !change.sourceStripePriceId ||
-      !change.targetStripePriceId ||
-      change.targetUsagePackUsd === null
-    ) {
-      throw new Error("Usage pack downgrade has no target package");
-    }
-    const scheduled = await set(
-      scheduleDeferredUsagePackChange$,
-      context,
-      change,
-      subscription,
-      signal,
-    );
-    if ("emptyCancellation" in scheduled) {
-      throw new Error("A usage pack downgrade must retain a package");
-    }
-    return {
-      status: "confirmed",
-      response: {
-        status: "scheduled",
-        effectiveAt: scheduled.effectiveAt.toISOString(),
-        hostedInvoiceUrl: null,
-      },
-    };
   },
 );
 
@@ -4849,8 +4726,6 @@ export const confirmUsagePackAllocationChange$ = command(
   async function confirmUsagePackAllocationChange(
     { set },
     args: {
-      readonly orgId: string;
-      readonly changeId: string;
       readonly paymentMethod?: BillingPurchasePaymentMethod;
       readonly prepared: PreparedUsagePackChangeConfirmation;
     },
@@ -4887,13 +4762,31 @@ export const confirmUsagePackAllocationChange$ = command(
       return await set(finishEndingUsagePackChange$, change.id);
     }
     if (change.kind === "downgrade") {
-      return await set(
-        confirmUsagePackDowngrade$,
+      if (
+        !change.sourceStripePriceId ||
+        !change.targetStripePriceId ||
+        change.targetUsagePackUsd === null
+      ) {
+        throw new Error("Usage pack downgrade has no target package");
+      }
+      const scheduled = await set(
+        scheduleDeferredUsagePackChange$,
         context,
         change,
         subscription,
         signal,
       );
+      if ("emptyCancellation" in scheduled) {
+        throw new Error("A usage pack downgrade must retain a package");
+      }
+      return {
+        status: "confirmed",
+        response: {
+          status: "scheduled",
+          effectiveAt: scheduled.effectiveAt.toISOString(),
+          hostedInvoiceUrl: null,
+        },
+      };
     }
     if (change.kind !== "upgrade") {
       throw new Error("Usage pack removal cannot be confirmed manually");
@@ -5142,38 +5035,6 @@ const prepareCandidateDeferredSchedule$ = command(
   },
 );
 
-const finishCandidateDeferredSchedule$ = command(
-  async (
-    { set },
-    prepared: Extract<
-      UsagePackCandidateDeferredPreparation,
-      { kind: "schedule" }
-    >,
-    subscription: StripeSubscription,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const scheduleId = await updateProjectedUsagePackSchedule(
-      subscription,
-      {
-        existingScheduleId: prepared.existingScheduleId,
-        createdSchedule: prepared.createdSchedule,
-        renewalQuantities: prepared.targetQuantities,
-        operationId: prepared.change.id,
-      },
-      signal,
-    );
-    await set(
-      markAllocationChangeScheduled$,
-      {
-        changeId: prepared.change.id,
-        stripeScheduleId: scheduleId,
-        effectiveAt: new Date(prepared.period.end * 1000),
-      },
-      signal,
-    );
-  },
-);
-
 /** A failed ending-plan change plus its response is one terminal phase. */
 const finishEndingUsagePackChange$ = command(
   async ({ set }, changeId: string): Promise<UsagePackChangeConfirmResult> => {
@@ -5251,19 +5112,6 @@ const resolveUsagePackSubscriptionIdOwned$ = command(
   },
 );
 
-const invoiceUsagePackSubscriptionIdOwned$ = command(
-  async function invoiceUsagePackSubscriptionIdOwned(
-    { set },
-    invoice: UsagePackChangeInvoiceInput,
-  ): Promise<string | null> {
-    return await set(
-      resolveUsagePackSubscriptionIdOwned$,
-      invoiceSubscriptionId(invoice),
-      [invoice.metadata, invoice.parent?.subscription_details?.metadata],
-    );
-  },
-);
-
 export const usagePackInvoiceFulfillmentExistsOwned$ = command(
   async function usagePackInvoiceFulfillmentExistsOwned(
     { get },
@@ -5278,20 +5126,7 @@ export const usagePackInvoiceFulfillmentExistsOwned$ = command(
   },
 );
 
-/** Reconciliation and its ordinary count publication finish before the old checkpoint. */
-const reconcileCandidateUsagePackSubscription$ = command(
-  async ({ set }, subscription: StripeSubscription) => {
-    const result = await set(
-      reconcileUsagePackAllocationChangeSubscription$,
-      subscription,
-    );
-    return {
-      reconciled: result.reconciled,
-      orgIds: result.orgId ? [result.orgId] : [],
-    };
-  },
-);
-/** Invoice handling, refreshed context, expiry and final result are one original uninterruptible phase. */
+/** Invoice handling, refreshed context and expiry are one original uninterruptible phase. */
 const finishCandidateUsagePackInvoice$ = command(
   async (
     { set },
@@ -5300,40 +5135,23 @@ const finishCandidateUsagePackInvoice$ = command(
       readonly subscription: StripeSubscription;
       readonly at: Date;
       readonly invoice: UsagePackChangeInvoiceInput | null;
-      readonly reconciled: number;
-      readonly orgIds: readonly string[];
-      readonly emptyCancellations: readonly EmptyUsagePackCancellation[];
     },
-  ) => {
-    let reconciled = args.reconciled;
-    const orgIds = new Set(args.orgIds);
+  ): Promise<void> => {
     if (args.invoice) {
-      const outcome = await set(
-        handleUsagePackAllocationChangeInvoicePaid$,
-        args.invoice,
-      );
-      reconciled += outcome.handled ? 1 : 0;
-      if (outcome.orgId) {
-        orgIds.add(outcome.orgId);
-      }
+      await set(handleUsagePackAllocationChangeInvoicePaid$, args.invoice);
     }
     const afterInvoice = await set(
       loadUsagePackChangeContextForPhase$,
       args.usagePackSubscriptionId,
     );
     if (afterInvoice) {
-      reconciled += await set(
+      await set(
         failExpiredUsagePackUpgrade$,
         afterInvoice,
         args.subscription,
         args.at,
       );
     }
-    return {
-      reconciled,
-      orgIds: [...orgIds],
-      emptyCancellations: args.emptyCancellations,
-    };
   },
 );
 /** The organization diagnosis and conditional provider release share the original no-check interval. */

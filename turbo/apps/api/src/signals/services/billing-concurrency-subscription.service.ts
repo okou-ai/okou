@@ -84,7 +84,6 @@ interface ConfirmedConcurrencySubscriptionChangeArgs extends ConcurrencySubscrip
 
 interface StripeConcurrencySubscriptionChangeArgs extends ConcurrencySubscriptionArgs {
   readonly quantity: number;
-  readonly mode: "absolute" | "increase" | "reduce";
   readonly hasScheduledConcurrencyChange: boolean;
   readonly paymentMethod?: BillingPurchasePaymentMethod;
 }
@@ -123,8 +122,7 @@ type CancelConcurrencySubscriptionResult =
     }
   | {
       readonly ok: false;
-      readonly reason:
-        "not_found" | "pending_update" | "plan_ending" | "billing_changed";
+      readonly reason: "not_found" | "pending_update" | "plan_ending";
     };
 
 type PreviewConcurrencySubscriptionChangeResult =
@@ -151,7 +149,6 @@ type ChangeConcurrencySubscriptionResult =
   | {
       readonly ok: false;
       readonly reason:
-        | "billing_changed"
         | "not_found"
         | "canceling"
         | "invalid_quantity"
@@ -447,7 +444,6 @@ function concurrencySchedulePhaseItems(
 }
 
 function concurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -518,7 +514,6 @@ function splitConcurrencyScheduleMergeParams(args: {
 }
 
 function planEndingConcurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -544,7 +539,6 @@ function planEndingConcurrencyScheduleMergeParams(args: {
 }
 
 function deferredConcurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -805,14 +799,12 @@ async function applyConcurrencyToAttachedSchedule(
     args.scheduleId,
     args.planEndsAt === undefined
       ? concurrencyScheduleMergeParams({
-          subscription: args.subscription,
           schedule: args.schedule,
           priceId: args.priceId,
           targetQuantity: args.targetQuantity,
           prorationBehavior: args.prorationBehavior,
         })
       : planEndingConcurrencyScheduleMergeParams({
-          subscription: args.subscription,
           schedule: args.schedule,
           priceId: args.priceId,
           targetQuantity: args.targetQuantity,
@@ -860,7 +852,6 @@ async function scheduleConcurrencyOnSharedSchedule(
   await stripe.subscriptionSchedules.update(
     args.scheduleId,
     deferredConcurrencyScheduleMergeParams({
-      subscription: args.subscription,
       schedule: args.schedule,
       priceId: args.priceId,
       targetQuantity: args.targetQuantity,
@@ -1191,17 +1182,7 @@ interface StripeConcurrencySubscriptionPreviewArgs extends ConcurrencySubscripti
   readonly quote?: ConcurrencyQuote;
   readonly priceId?: string;
   readonly quantity: number;
-  readonly mode: "absolute" | "increase";
   readonly hasScheduledConcurrencyChange: boolean;
-}
-
-function previewTargetQuantity(
-  currentQuantity: number,
-  args: StripeConcurrencySubscriptionPreviewArgs,
-): number {
-  return args.mode === "increase"
-    ? currentQuantity + args.quantity
-    : args.quantity;
 }
 
 function concurrencyPreviewPriceId(
@@ -1323,7 +1304,6 @@ function concurrencyRecurringPreviewParams(
         schedule: scheduledPreview.id,
         preview_mode: "next",
         schedule_details: concurrencyScheduleMergeParams({
-          subscription,
           schedule: scheduledPreview.schedule,
           priceId: scheduledPreview.priceId,
           targetQuantity,
@@ -1338,7 +1318,6 @@ function concurrencyRecurringPreviewParams(
       schedule: scheduledPreview.id,
       preview_mode: "next",
       schedule_details: deferredConcurrencyScheduleMergeParams({
-        subscription,
         schedule: scheduledPreview.schedule,
         priceId: scheduledPreview.priceId,
         targetQuantity,
@@ -1354,7 +1333,6 @@ function concurrencyRecurringPreviewParams(
       schedule: scheduledPreview.id,
       preview_mode: "next",
       schedule_details: planEndingConcurrencyScheduleMergeParams({
-        subscription,
         schedule: scheduledPreview.schedule,
         priceId: scheduledPreview.priceId,
         targetQuantity,
@@ -1675,7 +1653,7 @@ export const previewStripeConcurrencySubscriptionChange$ = command(
     if (!matchesConcurrencyQuote(subscription, item, args.quote)) {
       return { ok: false, reason: "pending_update" };
     }
-    const targetQuantity = previewTargetQuantity(currentQuantity, args);
+    const targetQuantity = args.quantity;
     if (
       !Number.isSafeInteger(targetQuantity) ||
       targetQuantity < 1 ||
@@ -1776,21 +1754,15 @@ export const previewStripeConcurrencySubscriptionChange$ = command(
   },
 );
 
-function concurrencyChangeTargetQuantity(
-  args: Pick<StripeConcurrencySubscriptionChangeArgs, "mode" | "quantity">,
-  currentQuantity: number,
-): number | null {
-  const targetQuantity =
-    args.mode === "increase" ? currentQuantity + args.quantity : args.quantity;
+function concurrencyChangeTargetQuantity(quantity: number): number | null {
   if (
-    !Number.isSafeInteger(targetQuantity) ||
-    targetQuantity < 1 ||
-    targetQuantity > CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX ||
-    (args.mode === "reduce" && targetQuantity > currentQuantity)
+    !Number.isSafeInteger(quantity) ||
+    quantity < 1 ||
+    quantity > CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX
   ) {
     return null;
   }
-  return targetQuantity;
+  return quantity;
 }
 
 async function applyImmediateConcurrencySubscriptionChange(
@@ -1906,7 +1878,7 @@ const applyStripeConcurrencySubscriptionChange$ = command(
     const { item, stripeItem } = requiredConcurrencyItems(
       subscription.items.data,
     );
-    const targetQuantity = concurrencyChangeTargetQuantity(args, item.quantity);
+    const targetQuantity = concurrencyChangeTargetQuantity(args.quantity);
     if (targetQuantity === null) {
       return { ok: false, reason: "invalid_quantity" };
     }
@@ -2055,7 +2027,6 @@ export const previewConcurrencySubscriptionChange$ = command(
       previewStripeConcurrencySubscriptionChange$,
       {
         ...args,
-        mode: "absolute",
         hasScheduledConcurrencyChange:
           loaded.subscription.scheduledQuantity !== null,
       },
@@ -2085,7 +2056,6 @@ export const changeConcurrencySubscription$ = command(
         orgId: args.orgId,
         subscriptionId: args.subscriptionId,
         quantity: args.quantity,
-        mode: "absolute",
         hasScheduledConcurrencyChange: subscription.scheduledQuantity !== null,
         paymentMethod: args.paymentMethod,
       },

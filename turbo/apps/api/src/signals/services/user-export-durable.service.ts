@@ -1163,7 +1163,6 @@ const notifyStep$ = command(
         userId: job.userId,
         downloadUrl,
         expiresAt: published.expiresAt,
-        artifactCount: 0,
       },
       signal,
     );
@@ -1331,20 +1330,19 @@ const finishUserExportAttempt$ = command(
 export const executeDurableUserExportWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string; readonly maxSteps?: number },
     signal: AbortSignal,
   ): Promise<{ readonly processed: number }> => {
     const db = set(writeDb$);
     const started = performance.now();
     let processed = 0;
     while (
-      processed < (args.maxSteps ?? 200) &&
+      processed < 200 &&
       performance.now() - started < INVOCATION_BUDGET_MS
     ) {
       signal.throwIfAborted();
       const job = await set(
         claimBackgroundJob$,
-        { jobId: args.jobId, kind: "user-export", handlerVersion: 1 },
+        { kind: "user-export", handlerVersion: 1 },
         signal,
       );
       signal.throwIfAborted();

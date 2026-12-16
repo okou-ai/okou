@@ -12,7 +12,7 @@ import {
   addArtifactShare$,
   addArtifactEmailInvitation$,
   changeArtifactEmailInvitation$,
-  changeArtifactShareRole$,
+  mutateArtifactShare$,
   getArtifactVisibility$,
   listArtifactShares$,
   removeArtifactShare$,
@@ -329,7 +329,7 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
         }
         return okOrNotFound(
           await set(
-            changeArtifactShareRole$,
+            mutateArtifactShare$,
             { artifactId, userId, orgId, targetUserId, role: parsed.data.role },
             signal,
           ),

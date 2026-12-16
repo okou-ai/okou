@@ -57,6 +57,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import okio.Path.Companion.toOkioPath
 
+internal const val TEST_APP_VERSION = "1.2.3"
+
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
@@ -188,7 +190,7 @@ open class TestOkouApplication : OkouApplication() {
                         ?: AndroidUpdates(
                             null,
                             AndroidUpdatesRelease(
-                                BuildConfig.VERSION_NAME,
+                                installedVersion.name,
                                 24,
                                 1,
                                 "0".repeat(64),
@@ -216,7 +218,7 @@ open class TestOkouApplication : OkouApplication() {
 
                 override suspend fun save(record: UpdateRecord) = Unit
             },
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             android.os.Build.VERSION.SDK_INT,
         )
     }
@@ -268,7 +270,9 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService as? WorkspaceSession
-        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens, { this }) }
+        val canonical = lazy {
+            CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
+        }
         return object :
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,

@@ -1,5 +1,3 @@
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/client/integrations-whatsapp";
@@ -117,9 +115,6 @@ const refreshWhatsappFromChange$ = command(
 export const watchWhatsappConnection$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     set(internalConnectDialogOpen$, false);
-    if (!(await get(featureSwitches$))[FeatureSwitchKey.WhatsappIntegration]) {
-      return;
-    }
     const current = await get(whatsappLinkStatus$);
     signal.throwIfAborted();
     set(internalWhatsappStatus$, current);

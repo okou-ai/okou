@@ -893,6 +893,10 @@ function buildUpdateBody(
   connector: CustomConnectorResponse,
 ): UpdateCustomConnectorBody {
   const body = buildConnectorBody(form, connector);
+  if (connector.access) {
+    // The server versions shared credentials against the persisted routing configuration.
+    return body;
+  }
   return {
     ...body,
     storageVersion: updateChangesCredentialContract(connector, body)

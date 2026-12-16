@@ -624,7 +624,7 @@ async function sendTypingActionSafely(
   botToken: string,
   chatId: string,
 ): Promise<void> {
-  await tapError(sendChatAction(botToken, chatId, "typing"), (error) => {
+  await tapError(sendChatAction(botToken, chatId), (error) => {
     log.debug("Failed to send Telegram typing action", {
       chatId,
       error,
@@ -892,16 +892,15 @@ interface TelegramAgentMessageArgs {
   readonly botUsername: string | null;
   readonly orgId: string;
   readonly userLink: OfficialTelegramUserLink;
-  readonly userLinkKind: "official";
   readonly message: TelegramMessage;
   readonly isDM: boolean;
   readonly apiStartTime: number;
 }
 
 function telegramOwnerLink(
-  args: Pick<TelegramAgentMessageArgs, "userLink" | "userLinkKind">,
+  args: Pick<TelegramAgentMessageArgs, "userLink">,
 ): TelegramOwnerLink {
-  return { kind: args.userLinkKind, id: args.userLink.id };
+  return { kind: "official", id: args.userLink.id };
 }
 
 function telegramLaunchContext(args: {
@@ -929,7 +928,7 @@ function telegramLaunchContext(args: {
     rootMessageId: args.rootMessageId ?? null,
     thinkingMessageId: null,
     userLinkId: args.source.userLink.id,
-    userLinkKind: args.source.userLinkKind,
+    userLinkKind: "official" as const,
     chatType: args.source.message.chat.type,
     senderUserId: args.userInfoExtras.telegramUserId ?? null,
     senderDisplayName: args.userInfoExtras.telegramDisplayName ?? null,
@@ -944,7 +943,7 @@ function telegramChatMessageId(args: {
 }): string {
   return uuidv5(
     [
-      args.source.userLinkKind,
+      "official",
       args.source.userLink.id,
       args.chatId,
       args.source.message.message_id,
@@ -1485,7 +1484,6 @@ const processOfficialWebhookMessage$ = command(
         botUsername: config.botUsername,
         orgId: userLink.orgId,
         userLink,
-        userLinkKind: "official",
         message: args.message,
         isDM: args.message.chat.type === "private",
         apiStartTime: args.apiStartTime,

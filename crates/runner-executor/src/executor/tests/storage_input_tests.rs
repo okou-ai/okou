@@ -34,6 +34,8 @@ use super::support::{
 use runner_provider::RunCancellationHandle;
 use runner_types::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
 
+mod home_retirement;
+
 fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
     let mut tar = tar::Builder::new(encoder);
@@ -188,10 +190,13 @@ fn apply_guest_storage(
 fn apply_guest_instructions(overrides: &MockSandboxOverrides, root: &Path, first_exec: usize) {
     for call in overrides.agent_instructions_calls().iter().skip(first_exec) {
         if call.operation == InstructionOperation::Apply {
-            assert!(guest_storage_apply::apply_agent_instructions(
-                &guest_path(root, "/home/user"),
-                &call.metadata,
-            ));
+            assert_eq!(
+                guest_storage_apply::apply_agent_instructions(
+                    &guest_path(root, "/home/user"),
+                    &call.metadata,
+                ),
+                Ok(())
+            );
         }
     }
 }

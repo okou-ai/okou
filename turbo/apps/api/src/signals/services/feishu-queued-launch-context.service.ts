@@ -15,7 +15,6 @@ import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import {
   feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
   isFeishuInstallationFeatureEnabled,
 } from "./feishu-config";
 
@@ -30,7 +29,10 @@ import {
 } from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { contextJsonProjection, contextJsonRows } from "./context-rowset";
-import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
+import {
+  featureSwitchContextFromRows,
+  ORG_SENTINEL_USER_ID,
+} from "./feature-switch-scope";
 
 const REQUIRED_FEISHU_LAUNCH_FIELDS = [
   "conversationHistory",
@@ -254,9 +256,13 @@ export function createFeishuLaunchContext(
       );
       return enabled ? requiredFeishuLaunchContext(row) : null;
     }
-    return feishuInstallationEnabledFromRows(
-      availability.scope,
-      row.installerOverrides,
+    return isFeishuInstallationFeatureEnabled(
+      availability.scope.installationType,
+      featureSwitchContextFromRows(
+        availability.scope.orgId,
+        availability.scope.userId,
+        row.installerOverrides,
+      ),
     )
       ? requiredFeishuLaunchContext(row)
       : null;

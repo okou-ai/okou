@@ -447,7 +447,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
       set(open$, false);
       const url = await get(copyUrl$);
       signal.throwIfAborted();
-      await copyAttachmentLinkToClipboard(url, undefined, signal);
+      await copyAttachmentLinkToClipboard(url, signal);
     }
   });
   const copy$ = command(

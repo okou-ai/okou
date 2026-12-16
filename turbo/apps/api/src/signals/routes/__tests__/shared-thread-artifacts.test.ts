@@ -1,3 +1,6 @@
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
@@ -82,6 +85,7 @@ const app = setupApp({
   context,
   routes: [
     ...sharedThreadRoutes,
+    ...artifactFavoritesRoutes,
     ...artifactAccessRoutes,
     ...artifactCatalogRoutes,
     ...artifactReferenceRoutes,
@@ -1087,6 +1091,39 @@ describe("shared-thread-artifacts", () => {
       );
       expect(firstLink).not.toBe(secondLink);
 
+      const favorites = app(artifactFavoritesContract);
+      const relations: string[] = [];
+      for (const share of [firstShare, secondShare]) {
+        const added = await accept(
+          favorites.create({
+            headers: signIn(member),
+            body: { url: `https://app.okou.ai/share/threads/${share.body.id}` },
+          }),
+          [200],
+        );
+        relations.push(added.body.artifactId);
+      }
+      const listed = await accept(
+        favorites.list({ headers: signIn(member), query: {} }),
+        [200],
+      );
+      expect(listed.body.favorites).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            artifactId: relations[0],
+            artifact: expect.objectContaining({
+              sharedThreadId: firstShare.body.id,
+            }),
+          }),
+          expect.objectContaining({
+            artifactId: relations[1],
+            artifact: expect.objectContaining({
+              sharedThreadId: secondShare.body.id,
+            }),
+          }),
+        ]),
+      );
+
       await accept(
         shares.delete({
           headers: signIn(member),
@@ -1094,6 +1131,21 @@ describe("shared-thread-artifacts", () => {
         }),
         [204],
       );
+
+      const remaining = await accept(
+        favorites.list({ headers: signIn(member), query: {} }),
+        [200],
+      );
+      expect(
+        remaining.body.favorites.find((row) => {
+          return row.artifactId === relations[0];
+        })?.artifact,
+      ).toBeNull();
+      expect(
+        remaining.body.favorites.find((row) => {
+          return row.artifactId === relations[1];
+        })?.artifact,
+      ).toMatchObject({ sharedThreadId: secondShare.body.id });
 
       await accept(
         shares.get({
@@ -1650,6 +1702,7 @@ describe("shared-thread-artifacts", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
+      installArtifactStorageHttp(context);
       const host = createHostBddApi(context);
       const bodies = new Map([
         ["/index.html", "<h1>Snapshot home</h1>"],
@@ -1721,6 +1774,9 @@ describe("shared-thread-artifacts", () => {
           file.path,
         );
         expect(file.size).toBe(Buffer.byteLength(bodies.get(file.path)!));
+        expect(file.sha256).toBe(
+          hostedTextFile(file.path, bodies.get(file.path)!).sha256,
+        );
       }
       await accept(
         app(artifactAccessContract).updateVisibility({

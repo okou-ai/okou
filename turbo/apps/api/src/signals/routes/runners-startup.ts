@@ -34,7 +34,7 @@ const setStartup$ = command(async ({ get, set }, signal: AbortSignal) => {
     eq(activeAgentRuns.orgId, auth.orgId),
   );
   // The active row alone decides the outcome.
-  const [updated] = await set(writeDb$)
+  const updated = await set(writeDb$)
     .update(activeAgentRuns)
     .set({ sandboxStartupPath })
     .where(
@@ -45,10 +45,9 @@ const setStartup$ = command(async ({ get, set }, signal: AbortSignal) => {
           eq(activeAgentRuns.sandboxStartupPath, sandboxStartupPath),
         ),
       ),
-    )
-    .returning({ id: activeAgentRuns.runId });
+    );
   signal.throwIfAborted();
-  if (updated) {
+  if (updated.rowCount) {
     return { status: 204 as const, body: undefined };
   }
 

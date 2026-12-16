@@ -33,6 +33,9 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { piControlFixture } from "../../../test/fixtures/pi-control";
+import { piContextService } from "../../../lib/remote/agent-context";
+import { publishSandbox } from "../../../lib/remote/sandbox-node";
 import { createSubagentCommand } from "../index";
 import {
   buildProcessEntry,
@@ -47,6 +50,8 @@ vi.mock("node:child_process", async (importOriginal) => {
   return {
     ...original,
     spawn(file: string, args: string[], options: SpawnOptions) {
+      if (file === "/usr/local/bin/runner-rpc-client")
+        return original.spawn(join(helper.root, "missing-rpc"), args, options);
       expect(file).toBe("/usr/local/bin/guest-task-exec");
       if (helper.mode === "missing-helper")
         return original.spawn(
@@ -75,6 +80,9 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 const fixture = fileURLToPath(
   new URL("../../../test/fixtures/pi-subagent-child.ts", import.meta.url),
+);
+const responsive = fileURLToPath(
+  new URL("../../../test/fixtures/pi-subagent-responsive.ts", import.meta.url),
 );
 const requestSchema = object({
   model: string(),
@@ -195,6 +203,9 @@ async function waitForRemoval(directory: string): Promise<void> {
     const watcher = watch(dirname(directory), () => {
       void check().catch(reject);
     });
+    onTestFinished(() => {
+      watcher.close();
+    });
     watcher.on("error", reject);
     const check = async () => {
       try {
@@ -225,6 +236,7 @@ describe("okou subagent", () => {
   let server: Server;
   let requests: ProviderRequest[];
   let pending: Array<(request: ProviderRequest) => void>;
+  let operations: Promise<unknown>[];
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
   let compiled: Awaited<ReturnType<typeof buildProcessEntry>>;
@@ -239,13 +251,15 @@ describe("okou subagent", () => {
 
   async function run(...args: string[]): Promise<string[]> {
     log.mockClear();
-    await createSubagentCommand({
+    const command = createSubagentCommand({
       entry,
       execArgv:
         entry === compiled.entry
           ? []
           : ["--import", import.meta.resolve("tsx")],
     }).parseAsync(["node", "okou", ...args]);
+    operations.push(command);
+    await command;
     return log.mock.calls.map((call) => {
       return String(call[0]);
     });
@@ -265,6 +279,7 @@ describe("okou subagent", () => {
     root = await mkdtemp(join(tmpdir(), "okou-subagent-"));
     helper.root = join(root, "guest-tasks");
     helper.mode = "normal";
+    operations = [];
     requests = [];
     pending = [];
     server = createServer((request, response) => {
@@ -328,6 +343,8 @@ describe("okou subagent", () => {
   });
 
   afterEach(async () => {
+    // A timeout can start teardown before a launch publishes its Guest handle.
+    await Promise.allSettled(operations);
     helper.mode = "normal";
     vi.stubEnv("OKOU_PI_SESSION_ROLE", "parent");
     vi.stubEnv("OKOU_RUN_ID", "run-one");
@@ -424,6 +441,127 @@ describe("okou subagent", () => {
     expect((await run("list")).join("\n")).not.toContain(`${first.pid}`);
   });
 
+  it("routes svc:agent edits by live index and returns final text only to control viewers", async ({
+    signal: testSignal,
+  }) => {
+    const node = await piControlFixture();
+    vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([testSignal, controller.signal]);
+    const publishing = publishSandbox(
+      {
+        ports: [],
+        context: piContextService(
+          () => {
+            return undefined;
+          },
+          join(root, "run-one"),
+          async () => {
+            throw new Error("No active main turn");
+          },
+        ),
+        log: console.error,
+        ready: () => {
+          return undefined;
+        },
+      },
+      signal,
+    );
+    operations.push(publishing);
+    // Either side can fail while the other is waiting for a socket or a child.
+    const stop = () => {
+      controller.abort();
+    };
+    await Promise.all([publishing.finally(stop), checkRouting().finally(stop)]);
+
+    async function checkRouting() {
+      await node.register();
+      signal.throwIfAborted();
+      // Only the edited child needs a model turn. Keep a real process at index 0.
+      entry = responsive;
+      await run("start", "check the weather");
+      signal.throwIfAborted();
+      entry = compiled.entry;
+      await run("start", "check the sales");
+      const second = await nextRequest();
+      signal.throwIfAborted();
+      expect(JSON.stringify(second.body.messages)).toContain("check the sales");
+      const viewer = node.connect();
+      const progress = node.connect("S");
+      const schema = object({
+        subagents: array(
+          object({
+            id: number(),
+            status: string(),
+            result: string().optional(),
+          }),
+        ),
+      });
+      const snapshot = async (status: string) => {
+        for (;;) {
+          const frame = schema.parse(await viewer.next("subagents"));
+          if (frame.subagents[1]?.status === status) return frame.subagents;
+        }
+      };
+      await snapshot("running");
+      const edit = (requestId: string, target: number) => {
+        return (
+          JSON.stringify({
+            type: "delegate",
+            requestId,
+            target,
+            message: "use Tuesday sales",
+          }) + "\n"
+        );
+      };
+      viewer.socket.write(edit("sales", 1) + edit("unknown", 999));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "sales",
+        status: "accepted",
+      });
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "unknown",
+        status: "rejected",
+      });
+      await waitForFile(join(root, "run-one", "2", "stdout"), (text) => {
+        return text.includes("use Tuesday sales");
+      });
+      completion(second.response, "intermediate");
+      const edited = await nextRequest();
+      expect(JSON.stringify(edited.body.messages)).toContain(
+        "use Tuesday sales",
+      );
+      completion(edited.response, "Tuesday: 55 cups");
+      expect(await snapshot("completed")).toEqual([
+        { id: 0, status: "running" },
+        { id: 1, status: "completed", result: "Tuesday: 55 cups" },
+      ]);
+      viewer.socket.write(edit("late", 1));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "late",
+        status: "rejected",
+      });
+      for (;;) {
+        const frame = schema.parse(await progress.next(undefined));
+        if (frame.subagents[1]?.status === "completed") {
+          expect(frame.subagents[1]).toEqual({ id: 1, status: "completed" });
+          break;
+        }
+      }
+      signal.throwIfAborted();
+      await run("kill", "1");
+      await waitForRemoval(join(root, "run-one", "2"));
+      signal.throwIfAborted();
+      expect((await node.connect().next("subagents")).subagents).toContainEqual(
+        expect.objectContaining({
+          id: 1,
+          status: "completed",
+          result: "Tuesday: 55 cups",
+        }),
+      );
+    }
+  });
+
   it("uses autonomous model/tool turns, queues repeated steering, and removes temporary logs on completion", async () => {
     const task = join(root, "task.md");
     await writeFile(task, "create an artifact");
@@ -494,12 +632,7 @@ describe("okou subagent", () => {
   }); // Kernel escalation and reaping are exercised by the native Guest lane.
 
   it("keeps IDs unique within a Run after completed directories are removed", async () => {
-    entry = fileURLToPath(
-      new URL(
-        "../../../test/fixtures/pi-subagent-responsive.ts",
-        import.meta.url,
-      ),
-    );
+    entry = responsive;
     const first = inspectionSchema.parse(
       JSON.parse((await run("start", "first task"))[0] ?? ""),
     );
@@ -678,6 +811,37 @@ describe("okou subagent", () => {
     });
     completion(followup.response, "inspection complete");
     await waitForRemoval(dirname(item.stdout));
+  });
+
+  it("stores normalized --name and --task metadata in the task record without adding extra directory entries", async () => {
+    const longTask = "a".repeat(120);
+    const output = await run(
+      "start",
+      "-n",
+      "  Scout\n\t1\u0007 ",
+      "-t",
+      `  ${longTask}  `,
+      "collect diagnostics",
+    );
+    const started = inspectionSchema
+      .extend({ name: string().optional(), task: string().optional() })
+      .parse(JSON.parse(output[0] ?? ""));
+    expect(started.name).toBe("Scout 1");
+    expect(started.task).toBe("a".repeat(96));
+
+    await nextRequest();
+    expect((await readdir(dirname(started.stdout))).sort()).toEqual([
+      "stderr",
+      "stdin",
+      "stdout",
+      "task",
+    ]);
+    const inspected = inspectionSchema
+      .extend({ name: string().optional(), task: string().optional() })
+      .parse(JSON.parse((await run("inspect", started.id))[0] ?? ""));
+    expect(inspected.name).toBe("Scout 1");
+    expect(inspected.task).toBe("a".repeat(96));
+    await run("kill", started.id);
   });
 
   it("validates prompt exclusivity and path-safe IDs through Commander", async () => {

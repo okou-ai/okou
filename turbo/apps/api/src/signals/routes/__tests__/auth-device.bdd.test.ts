@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
@@ -14,6 +12,7 @@ import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -194,11 +193,6 @@ describe("AUTH-02: platform realtime token", () => {
     const issuedAtSec = 1_800_000_000;
     mockNow(issuedAtSec * 1000 + 450);
     const orgUser = { ...newUser(), orgId: `org_${randomUUID()}` };
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: orgUser.userId, orgId: orgUser.orgId },
-      { [FeatureSwitchKey.NodeTrickleIce]: true },
-    );
     const [expectedKeyName, expectedSecret] = env("ABLY_API_KEY").split(":");
     const secretBytes = new TextEncoder().encode(expectedSecret);
 
@@ -412,13 +406,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
 
   it("auth-device.bdd-015 refreshes and resets the requested inactive Codex account", async () => {
     mockEnv("CRON_SECRET", "auth-device-cron-secret");
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronRefreshCodexTokensRoutes,
-        isolatePg: true,
-      })
-    )(cronRefreshCodexTokensContract);
+    const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+      cronRefreshCodexTokensContract,
+    );
     const user = newUser({ orgRole: "org:member" });
     await connectCodex(user, {
       accountId: `acct_active_${randomUUID()}`,
@@ -489,13 +479,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
 
   it("auth-device.bdd-016 keeps a revoked Codex account from affecting another account", async () => {
     mockEnv("CRON_SECRET", "auth-device-cron-secret");
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronRefreshCodexTokensRoutes,
-        isolatePg: true,
-      })
-    )(cronRefreshCodexTokensContract);
+    const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+      cronRefreshCodexTokensContract,
+    );
     const user = newUser({ orgRole: "org:member" });
     const accountA = `acct_a_${randomUUID()}`;
     const accountB = `acct_b_${randomUUID()}`;
@@ -509,21 +495,28 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       workspaceName: "Account B",
       accessTokenExpiresAt: Math.floor(now() / 1000) + 7 * 24 * 3600,
     });
+    const expectedRefreshTokenA = `rt_${accountA}_synthetic_high_entropy`;
     const refreshAttempts: string[] = [];
     const usageReads: string[] = [];
     server.use(
-      http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
-        refreshAttempts.push(await request.text());
-        return HttpResponse.json(
-          {
-            error: {
-              code: "refresh_token_invalidated",
-              message: "Your refresh token has been invalidated.",
+      codexRefreshHandler(
+        [expectedRefreshTokenA, `rt_${accountB}_synthetic_high_entropy`],
+        (token) => {
+          refreshAttempts.push(token);
+          if (token !== expectedRefreshTokenA) {
+            return HttpResponse.json({}, { status: 503 });
+          }
+          return HttpResponse.json(
+            {
+              error: {
+                code: "refresh_token_invalidated",
+                message: "Your refresh token has been invalidated.",
+              },
             },
-          },
-          { status: 401 },
-        );
-      }),
+            { status: 401 },
+          );
+        },
+      ),
       http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
         usageReads.push(request.headers.get("chatgpt-account-id") ?? "");
         return HttpResponse.json({
@@ -562,11 +555,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       expect(listedB?.needsReconnect).toBeFalsy();
       expect(listedB?.subscriptionUsage?.fiveHour?.usedPercent).toBe(20);
     }
-    const expectedRefreshTokenA = `rt_${accountA}_synthetic_high_entropy`;
-    const matchingRefreshAttempts = refreshAttempts.filter((body) => {
-      return body.includes(expectedRefreshTokenA);
-    });
-    expect(matchingRefreshAttempts).toHaveLength(1);
+    expect(refreshAttempts).toStrictEqual([expectedRefreshTokenA]);
     expect(usageReads).toStrictEqual([accountB, accountB]);
     await support.deletePersonalModelProvider(user, "codex-oauth-token", [204]);
   });

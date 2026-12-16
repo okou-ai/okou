@@ -5,6 +5,20 @@ use std::collections::HashMap;
 use std::path::Path;
 use tokio::time::Instant;
 
+pub(super) fn is_subagent_event(event: &serde_json::Value) -> bool {
+    event
+        .get("parent_tool_use_id")
+        .is_some_and(|value| !value.is_null())
+}
+
+pub(super) fn has_background_agents(event: &serde_json::Value) -> bool {
+    event["tasks"].as_array().is_some_and(|tasks| {
+        tasks
+            .iter()
+            .any(|task| task["task_type"] == "local_agent" && task["ambient"] != true)
+    })
+}
+
 /// Expose shared skills without replacing user files or persisting links in a cached Home.
 pub(super) fn attach_skills(
     cmd: &mut Vec<String>,

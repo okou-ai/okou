@@ -51,6 +51,10 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8))
   }
 
+  func output(_ line: String) {
+    onOutputLine(Data(line.utf8))
+  }
+
   func updateReady() {
     onOutputLine(Data(#"{"type":"updateReady"}"#.utf8))
   }
@@ -262,6 +266,27 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { changes.value >= 3 }
     XCTAssertGreaterThanOrEqual(changes.value, 3)
 
+    await manager.stop()
+  }
+
+  func testRendezvousCredentialsStayOnStdinAndExitEndsTheSubscription() async throws {
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = makeManager(recorder)
+    let starting = Task { await manager.start() }
+    await waitUntil { !recorder.processes.isEmpty }
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#)
+    _ = await starting.value
+    let credentials = JSONValue.object(["key": .string("private"), "url": .string("wss://test")])
+    let stream = await manager.rendezvous(credentials)
+    var events = try XCTUnwrap(stream).makeAsyncIterator()
+    XCTAssertEqual(node.messages.last, .object(["type": .string("rendezvous"), "credentials": credentials]))
+    node.output(#"{"type":"rendezvous","event":"ready"}"#)
+    let ready = await events.next()
+    XCTAssertEqual(ready, "ready")
+    node.crash()
+    let end = await events.next()
+    XCTAssertNil(end)
     await manager.stop()
   }
 

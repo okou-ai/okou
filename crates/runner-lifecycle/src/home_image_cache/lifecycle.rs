@@ -73,6 +73,7 @@ pub struct HomeImageLease {
     image_size_bytes: u64,
     home_drive_enabled: bool,
     result: HomeCacheCheckoutResult,
+    source_mismatch: bool,
     previous_storage: Option<StorageFingerprints>,
     history_proof: Option<HomeCacheHistoryProofBinding>,
     pub(super) source_pin: Option<super::fs::PinnedImage>,
@@ -421,6 +422,7 @@ impl HomeImageLease {
             image_size_bytes: base.image_size_bytes,
             home_drive_enabled: state.home_drive_enabled,
             result: state.result,
+            source_mismatch: false,
             previous_storage: state.previous_storage,
             history_proof: state.history_proof,
             source_pin: None,
@@ -984,6 +986,7 @@ impl HomeImageCache {
         let commit_pin = std::fs::symlink_metadata(&metadata_path)
             .ok()
             .and_then(|metadata| super::fs::PinnedImage::open(&metadata_path, metadata.len()).ok());
+        let mut source_mismatch = false;
         let hit = match self
             .read_valid_metadata(
                 &metadata_path,
@@ -1013,7 +1016,11 @@ impl HomeImageCache {
                     Err(_) => None,
                 }
             }
-            Ok(Some(_)) | Ok(None) => None,
+            Ok(Some(_)) => {
+                source_mismatch = true;
+                None
+            }
+            Ok(None) => None,
             Err(e) => {
                 warn!(
                     run_id = %common.run_id,
@@ -1141,7 +1148,10 @@ impl HomeImageCache {
                     }
                     _ => HomeCacheCheckoutResult::DiskPressure,
                 };
-                home_drive(result, None, None, Some(lock), Some(cache_key), true, None)
+                let mut lease =
+                    home_drive(result, None, None, Some(lock), Some(cache_key), true, None);
+                lease.source_mismatch = source_mismatch;
+                lease
             }
         }
     }
@@ -1494,6 +1504,9 @@ impl HomeImageLease {
     pub fn checkout_observation(&self) -> Option<HomeObservation> {
         let (outcome, reason) = match self.result {
             HomeCacheCheckoutResult::Hit => return None,
+            HomeCacheCheckoutResult::Miss if self.source_mismatch => {
+                (HomeObservationOutcome::Fallback, Some("source_mismatch"))
+            }
             HomeCacheCheckoutResult::Miss => (HomeObservationOutcome::Fallback, Some("cache_miss")),
             HomeCacheCheckoutResult::NoReuseKey => {
                 (HomeObservationOutcome::Skipped, Some("no_reuse_key"))
@@ -1734,7 +1747,18 @@ impl HomeImagePromotionContext {
     pub async fn acquire_idle_home_reclamation_permit(
         &self,
     ) -> LifecycleResult<tokio::sync::OwnedSemaphorePermit> {
+        self.acquire_idle_home_reclamation_permit_after(None).await
+    }
+
+    pub(crate) async fn acquire_idle_home_reclamation_permit_after(
+        &self,
+        previous: Option<tokio::sync::oneshot::Receiver<()>>,
+    ) -> LifecycleResult<tokio::sync::OwnedSemaphorePermit> {
         let timing = self.start_timing(HomePhase::IdleReclamationAdmission);
+        if let Some(previous) = previous {
+            // A lost predecessor must not strand the rest of a drain.
+            let _ = previous.await;
+        }
         let result = self.cache.acquire_idle_home_reclamation_permit().await;
         timing.finish(if result.is_ok() {
             HomeObservationOutcome::Completed

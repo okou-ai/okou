@@ -1,3 +1,4 @@
+import { privateArtifactRecords$ } from "./private-artifact-storage.service";
 import {
   formatWorkflowRecap,
   readWorkflowRecap,
@@ -49,9 +50,8 @@ import {
   SharedThreadArtifactUnavailable,
 } from "./shared-thread-artifact-snapshot.service";
 import {
+  changeSharedThreadArtifactPhase$,
   initializeSharedThreadArtifacts$,
-  prepareSharedThreadArtifactCopies$,
-  publishSharedThreadArtifacts$,
   removeSharedThreadArtifactCopies$,
   sharedThreadArtifactsReadable$,
 } from "./shared-thread-artifacts.service";
@@ -175,15 +175,20 @@ const prepareSharedThreadMessages$ = command(
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
     const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
     const messages: SharedMessage[] = [];
+    const fileIds = rows.flatMap((row) => {
+      return (
+        row.userMessage?.parts.flatMap((part) => {
+          return part.type === "file"
+            ? [part.annotatedFileId ?? part.fileId]
+            : [];
+        }) ?? []
+      );
+    });
+    if (!args.canReadAttachments && fileIds.length) {
+      return { kind: "attachments-forbidden" };
+    }
+    const records = await set(privateArtifactRecords$, fileIds, signal);
     for (const row of rows) {
-      if (
-        !args.canReadAttachments &&
-        row.userMessage?.parts.some((part) => {
-          return part.type === "file";
-        })
-      ) {
-        return { kind: "attachments-forbidden" };
-      }
       const document =
         row.eventType === "output.message" ? null : row.userMessage;
       const projection = document
@@ -198,6 +203,7 @@ const prepareSharedThreadMessages$ = command(
           shareId,
           document,
           copies: attachmentCopies,
+          records,
         },
         signal,
       );
@@ -354,7 +360,7 @@ const persistSharedThread$ = command(
         signal,
       );
       if (plan) {
-        await set(prepareSharedThreadArtifactCopies$, plan, signal);
+        await set(changeSharedThreadArtifactPhase$, plan, "copy", signal);
         const finalTitle = await title;
         signal.throwIfAborted();
         const updated = await set(writeDb$)
@@ -365,13 +371,12 @@ const persistSharedThread$ = command(
               eq(sharedThreads.id, id),
               eq(sharedThreads.userId, args.userId),
             ),
-          )
-          .returning({ id: sharedThreads.id });
+          );
         signal.throwIfAborted();
-        if (updated.length === 0) {
+        if ((updated.rowCount ?? 0) === 0) {
           throw new SharedThreadArtifactUnavailable();
         }
-        await set(publishSharedThreadArtifacts$, plan, signal);
+        await set(changeSharedThreadArtifactPhase$, plan, "publish", signal);
       }
     }
     return await onRejection(persistAndPublish(), async () => {

@@ -1,5 +1,9 @@
+import {
+  startClipboard,
+  type ClipboardEvents,
+} from "../lib/desktop/clipboard.ts";
 import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
-import { desktopInput } from "../lib/desktop/input.ts";
+import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
 import {
   openBrowserService,
@@ -24,7 +28,13 @@ export type DesktopPhase =
   | "nativeUnavailable"
   | "disconnected";
 
+// Wire order of bits 3–4 in OKS2. Zero retains the transport's default.
+export const captureHeights = [0, 1080, 1440, 2160] as const;
+export type CaptureHeight = (typeof captureHeights)[number];
+
 export interface DesktopClient {
+  readonly resolution: CaptureHeight;
+  clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
@@ -37,11 +47,16 @@ function sender(
 ) {
   let pending = Promise.resolve();
   let queued = 0;
+  let tail:
+    { data: Uint8Array<ArrayBuffer>; merge: "motion" | "scroll" } | undefined;
   async function writeAfter(
     previous: Promise<void>,
     data: Uint8Array<ArrayBuffer>,
   ) {
     await previous;
+    if (tail?.data === data) {
+      tail = undefined;
+    }
     if (!signal.aborted) {
       const [outcome] = await Promise.allSettled([secure.write(data)]);
       if (outcome.status === "rejected") {
@@ -50,7 +65,12 @@ function sender(
     }
     queued -= data.length;
   }
-  return (data: Uint8Array<ArrayBuffer>) => {
+  return (data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") => {
+    if (merge && tail?.merge === merge && mergeInput(tail.data, data)) {
+      return;
+    }
+    // Leave the leading packet alone even for a synchronous burst.
+    tail = merge && queued > 0 ? { data, merge } : undefined;
     queued += data.length;
     if (queued > 64 * 1024) {
       stop();
@@ -62,11 +82,17 @@ function sender(
 
 type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
 
-async function negotiate(secure: Channel, direct: boolean) {
+async function negotiate(
+  secure: Channel,
+  direct: boolean,
+  resolution: CaptureHeight,
+) {
   if (new TextDecoder().decode(await secure.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
-  const flags = await desktopCapabilities(direct);
+  const flags =
+    (await desktopCapabilities(direct)) |
+    (captureHeights.indexOf(resolution) << 3);
   await secure.write(Uint8Array.of(flags));
   const header = new DataView((await secure.read(6)).buffer);
   const width = header.getUint16(0);
@@ -77,7 +103,8 @@ async function negotiate(secure: Channel, direct: boolean) {
     width > 3840 ||
     !height ||
     height > 2160 ||
-    ![1, 2, 3].includes(codec)
+    (codec !== 1 && codec !== 2) ||
+    !(flags & codec)
   ) {
     throw new Error("Invalid desktop display");
   }
@@ -135,13 +162,63 @@ function createDisplay(width: number, height: number, lifetime: AbortSignal) {
   return { canvas, worker };
 }
 
+function desktopTraffic(
+  secure: Channel,
+  video: Awaited<ReturnType<typeof desktopVideo>>,
+  direct: boolean,
+  { width, height, codec }: { width: number; height: number; codec: number },
+) {
+  return {
+    width,
+    height,
+    codec: codec === 1 ? "H.264" : "HEVC",
+    transport: video ? "RTP" : direct ? "DataChannel" : "relay",
+    get bufferMs() {
+      return video?.bufferMs;
+    },
+    get decodeMs() {
+      return video?.decodeMs;
+    },
+    get received() {
+      return secure.received + (video?.received ?? 0);
+    },
+    get sent() {
+      return secure.sent;
+    },
+  };
+}
+
+function listenWorker(
+  worker: Worker,
+  element: HTMLElement,
+  send: ReturnType<typeof sender>,
+  stop: () => void,
+  direct: boolean,
+) {
+  worker.addEventListener("error", stop);
+  worker.addEventListener("messageerror", stop);
+  worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (data === "paint") {
+      element.dispatchEvent(new Event("desktop-frame"));
+    } else if (data === "ack" && !direct) {
+      send(Uint8Array.of(0));
+    } else {
+      stop();
+    }
+  });
+}
+
+interface DesktopOptions {
+  readonly authorization: NodeTunnelTicket;
+  readonly rtc?: PreparedRtc;
+  readonly grant: NodeTunnelPipeGrant;
+  readonly pairingKey: string;
+  readonly resolution: CaptureHeight;
+  readonly watching: boolean;
+}
+
 export async function runDesktopClient(
-  options: {
-    readonly authorization: NodeTunnelTicket;
-    readonly rtc?: PreparedRtc;
-    readonly grant: NodeTunnelPipeGrant;
-    readonly pairingKey: string;
-  },
+  options: DesktopOptions,
   version: string,
   element: HTMLElement,
   { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
@@ -172,30 +249,47 @@ export async function runDesktopClient(
       options.pairingKey,
       "okou-screen-v2",
     );
+    const { resolution } = options;
     const { flags, codec, width, height, localCursor } = await negotiate(
       secure,
       direct,
+      resolution,
     );
     lifetime.throwIfAborted();
-    const video = await desktopVideo(secure, flags, codec, lifetime, stop);
+    const send = sender(secure, stop, lifetime);
+    const video = await desktopVideo(secure, flags, codec, lifetime, {
+      stop,
+      feedback: send,
+    });
     lifetime.throwIfAborted();
     const { canvas, worker } = createDisplay(width, height, lifetime);
-    const send = sender(secure, stop, lifetime);
     const input = desktopInput(
       canvas,
       localCursor && !window.matchMedia("(pointer: coarse)").matches,
       send,
       lifetime,
+      // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
+      session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
     );
-    const traffic = {
-      get received() {
-        return secure.received + (video?.received ?? 0);
-      },
-      get sent() {
-        return secure.sent;
-      },
-    };
+    const traffic = desktopTraffic(secure, video, direct, {
+      width,
+      height,
+      codec,
+    });
     const client: DesktopClient = {
+      resolution,
+      clipboard(owner, events) {
+        startClipboard(
+          {
+            session,
+            pairingKey: options.pairingKey,
+            canvas,
+            input,
+            ...events,
+          },
+          AbortSignal.any([lifetime, owner]),
+        );
+      },
       monitor(owner, publish) {
         monitorDesktop(
           element,
@@ -215,17 +309,7 @@ export async function runDesktopClient(
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    worker.addEventListener("error", stop);
-    worker.addEventListener("messageerror", stop);
-    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-      if (data === "paint") {
-        element.dispatchEvent(new Event("desktop-frame"));
-      } else if (data === "ack" && !video) {
-        send(Uint8Array.of(0));
-      } else {
-        stop();
-      }
-    });
+    listenWorker(worker, element, send, stop, Boolean(video));
     element.append(canvas);
     const surface = canvas.transferControlToOffscreen();
     worker.postMessage(
@@ -234,10 +318,9 @@ export async function runDesktopClient(
     );
     // Connecting must not redirect typing from the chat. Only click or an
     // explicit switch to control focuses the remote desktop.
-    const embedded = element.dataset.embedded === "true";
-    input.control(!embedded);
+    input.control(!options.watching);
     failure = "disconnected";
-    update(embedded ? "watching" : "controlling", client);
+    update(options.watching ? "watching" : "controlling", client);
     await receiveFrames(secure, worker, input, send, {
       direct: Boolean(video),
       lifetime,

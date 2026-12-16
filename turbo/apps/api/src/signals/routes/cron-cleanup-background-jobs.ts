@@ -5,32 +5,26 @@ import type { RouteEntry } from "../route-entry";
 import { cleanupUnconnectedEmailMessages$ } from "../services/email-channel-maintenance.service";
 import { cleanupOnboardingRecommendationJobs$ } from "../services/onboarding-recommendation.service";
 import { cleanupWorkflowAttachments$ } from "../services/workflow-attachment-cleanup.service";
-import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
+import { cronBoundedRoute } from "./cron-auth";
 
-const cleanup$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(hasValidCronSecret$)) {
-    return cronUnauthorized();
-  }
-  const workSignal = AbortSignal.any([signal, AbortSignal.timeout(50_000)]);
-  const cleanedRecommendations = await set(
-    cleanupOnboardingRecommendationJobs$,
-    {},
-    workSignal,
-  );
-  signal.throwIfAborted();
-  const cleanedAttachments = await set(cleanupWorkflowAttachments$, workSignal);
-  signal.throwIfAborted();
-  await set(cleanupUnconnectedEmailMessages$, workSignal);
-  signal.throwIfAborted();
-  await set(cleanDiagnostics$, workSignal);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      cleaned: cleanedRecommendations.processed + cleanedAttachments,
-    },
-  };
-});
+const cleanup$ = cronBoundedRoute(
+  command(async ({ set }, workSignal: AbortSignal) => {
+    const cleanedRecommendations = await set(
+      cleanupOnboardingRecommendationJobs$,
+      workSignal,
+    );
+    workSignal.throwIfAborted();
+    const cleanedAttachments = await set(
+      cleanupWorkflowAttachments$,
+      workSignal,
+    );
+    workSignal.throwIfAborted();
+    await set(cleanupUnconnectedEmailMessages$, workSignal);
+    workSignal.throwIfAborted();
+    await set(cleanDiagnostics$, workSignal);
+    return { cleaned: cleanedRecommendations + cleanedAttachments };
+  }),
+);
 
 export const cronCleanupBackgroundJobsRoutes: readonly RouteEntry[] = [
   { route: cronCleanupBackgroundJobsContract.cleanup, handler: cleanup$ },

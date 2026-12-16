@@ -2,7 +2,7 @@
 
 mod acp;
 mod backend;
-mod config;
+pub(crate) mod config;
 mod events;
 #[cfg(target_os = "linux")]
 mod memory;

@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import addon_process_logging
@@ -27,8 +28,17 @@ type _RegistryFileKey = state_file.StateFileIdentity
 MAX_REGISTRY_BYTES = 16 * 1024 * 1024
 
 
-class _RegistrySandboxInfo(dict):
+class RegistrySandboxInfo(dict):
     """Published sandbox mapping with private process-local ownership state."""
+
+    @cached_property
+    def active_firewall_names(self) -> frozenset[str]:
+        """Resolved entries stay fixed until a registry or catalog reload replaces this object."""
+        return frozenset(
+            name
+            for firewall in self.get("firewalls") or ()
+            if isinstance(name := firewall.get("name"), str) and name
+        )
 
 
 class _RegistryFormatError(ValueError):
@@ -71,7 +81,7 @@ class InvalidSandboxEntry:
 
 @dataclass(frozen=True)
 class _RegistrySnapshot:
-    sandboxes: dict
+    sandboxes: dict[str, RegistrySandboxInfo]
     invalid_sandboxes: dict[str, InvalidSandboxEntry]
     compiled_firewalls: dict[str, matching.CompiledFirewallSet]
     compiled_custom_firewalls: dict[str, matching.CompiledFirewallSet]
@@ -365,14 +375,14 @@ def _classify_registry_sandboxes(
     builtin_firewall_catalog_cache_path: str | None,
     builtin_catalog_snapshot: registry_firewalls.BuiltinFirewallCatalogSnapshot | None = None,
 ) -> tuple[
-    dict,
+    dict[str, RegistrySandboxInfo],
     dict[str, InvalidSandboxEntry],
     dict[str, tuple[registry_firewalls.ResolvedFirewallEntry, ...]],
     dict[str, frozenset[str]],
     dict[str, frozenset[str]],
     registry_firewalls.BuiltinFirewallCatalogSnapshot | None,
 ]:
-    new_registry: dict = {}
+    new_registry: dict[str, RegistrySandboxInfo] = {}
     invalid_sandboxes: dict[str, InvalidSandboxEntry] = {}
     resolved_entries_by_client_ip: dict[
         str,
@@ -407,7 +417,7 @@ def _classify_registry_sandboxes(
             invalid_sandboxes[client_ip] = InvalidSandboxEntry("invalid_firewalls", str(e))
             continue
 
-        sandbox = _RegistrySandboxInfo(sandbox)
+        sandbox = RegistrySandboxInfo(sandbox)
         sandbox.pop(FIREWALL_AUTH_REGISTRY_GENERATION_ATTRIBUTE, None)
         if resolved_firewalls.entries is not None:
             sandbox["firewalls"] = [entry.firewall for entry in resolved_firewalls.entries]

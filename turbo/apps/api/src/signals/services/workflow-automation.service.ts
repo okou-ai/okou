@@ -108,7 +108,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishChatThreadAutomationsChangedSafely } from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -176,6 +176,7 @@ import {
   mintWorkflowWebhookToken,
   buildWorkflowWebhookSummaryFields$,
   revealWorkflowWebhookSecretFields$,
+  type WebhookAutomationRow,
 } from "./workflow-webhook-automation-config.service";
 
 type AutomationRow = typeof workflowAutomations.$inferSelect;
@@ -547,20 +548,17 @@ function rowSummaryBase(
   };
 }
 
-type RowToSummaryOptions = {
+interface CalendarWatchWarningRow {
+  readonly reason: GoogleCalendarWatchActionRequiredReason | null;
+  readonly startedAt: Date | null;
+}
+
+interface RowToSummaryOptions {
   readonly officialDefinitionName?: string | null;
-  readonly chatThreadId?: string | null;
-  readonly warning?: string;
-} & (
-  | {
-      readonly webhookToken: string;
-      readonly webhookSecret: string;
-    }
-  | {
-      readonly webhookToken?: undefined;
-      readonly webhookSecret?: undefined;
-    }
-);
+  readonly chatThreadId: string | null;
+  readonly webhook?: WebhookAutomationRow | null;
+  readonly calendarWatch?: CalendarWatchWarningRow | null;
+}
 
 type EventSummary = Extract<WorkflowAutomationSummary, { kind: "event" }>;
 
@@ -666,6 +664,15 @@ function eventRowToSummary(
   }
 }
 
+function resolveCalendarWatchWarning(
+  state: CalendarWatchWarningRow | null | undefined,
+): GoogleCalendarWatchActionRequiredReason | undefined {
+  if (state && (state.reason === null) !== (state.startedAt === null)) {
+    throw new Error("Incomplete Google Calendar action-required episode");
+  }
+  return state?.reason ?? undefined;
+}
+
 const loadGoogleCalendarAutomationWarning$ = command(
   async (
     { get },
@@ -693,12 +700,74 @@ const loadGoogleCalendarAutomationWarning$ = command(
       )
       .limit(1);
     signal?.throwIfAborted();
-    if (state && (state.reason === null) !== (state.startedAt === null)) {
-      throw new Error("Incomplete Google Calendar action-required episode");
-    }
-    return state?.reason ?? undefined;
+    return resolveCalendarWatchWarning(state);
   },
 );
+
+function calendarWatchJoinCondition() {
+  return and(
+    eq(googleCalendarWatchStates.orgId, workflowAutomations.orgId),
+    eq(googleCalendarWatchStates.userId, workflowAutomations.ownerUserId),
+    eq(
+      googleCalendarWatchStates.connectorId,
+      workflowAutomations.eventConnectorId,
+    ),
+    sql`${googleCalendarWatchStates.calendarId} = ${workflowAutomations.eventConfig}->>'calendarId'`,
+  );
+}
+
+function preloadedRowToSummary(
+  row: AutomationRow,
+  options: RowToSummaryOptions & {
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
+  },
+): WorkflowAutomationSummary {
+  const { chatThreadId } = options;
+  if (row.kind === "event") {
+    if (row.eventType === "webhook-received") {
+      if (!options.webhook) {
+        throw new Error(
+          `Workflow webhook automation config missing: ${row.id}`,
+        );
+      }
+      return {
+        ...rowSummaryBase(row, chatThreadId),
+        kind: "event",
+        eventType: "webhook-received",
+        eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
+        schedule: null,
+        scheduleSummary: null,
+        ...workflowWebhookSummaryFields(options.webhook, {}),
+      };
+    }
+    const summary = eventRowToSummary(row, chatThreadId);
+    if (isCalendarSummary(summary)) {
+      const warning =
+        row.eventConnectorId === null
+          ? undefined
+          : resolveCalendarWatchWarning(options.calendarWatch);
+      return warning === undefined ? summary : { ...summary, warning };
+    }
+    if (summary) {
+      return summary;
+    }
+  }
+  const schedule = rowToSchedule(row);
+  const builtin = builtInWorkflow(options.officialDefinitionName ?? null);
+  const bindings =
+    schedule.type === "cron" &&
+    builtin &&
+    builtin.blueprintKey === row.officialBlueprintKey
+      ? builtinCronBindings(schedule.cronExpression)
+      : row.officialParameterBindings;
+  return {
+    ...rowSummaryBase(row, chatThreadId, bindings),
+    kind: "schedule",
+    schedule,
+    scheduleSummary: summarizeSchedule(schedule),
+  };
+}
 
 const rowToSummary$ = command(
   async (
@@ -707,19 +776,7 @@ const rowToSummary$ = command(
     options: RowToSummaryOptions,
     signal: AbortSignal,
   ): Promise<WorkflowAutomationSummary> => {
-    const chatThreadId =
-      "chatThreadId" in options
-        ? (options.chatThreadId ?? null)
-        : await set(
-            loadWorkflowUserAutomationThreadId$,
-            {
-              orgId: row.orgId,
-              userId: row.ownerUserId,
-              workflowId: row.workflowId,
-            },
-            signal,
-          );
-    signal.throwIfAborted();
+    const { chatThreadId } = options;
     if (row.kind === "event") {
       if (row.eventType === "webhook-received") {
         return {
@@ -729,14 +786,7 @@ const rowToSummary$ = command(
           eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
           schedule: null,
           scheduleSummary: null,
-          ...(await set(
-            buildWorkflowWebhookSummaryFields$,
-            {
-              automation: row,
-              ...options,
-            },
-            signal,
-          )),
+          ...(await set(buildWorkflowWebhookSummaryFields$, row.id, signal)),
         };
       }
       const summary = eventRowToSummary(row, chatThreadId);
@@ -750,48 +800,30 @@ const rowToSummary$ = command(
         signal.throwIfAborted();
         return warning === undefined ? summary : { ...summary, warning };
       }
-      if (
-        summary?.eventType === "google-forms-response-submitted" &&
-        options.warning !== undefined
-      ) {
-        return { ...summary, warning: options.warning };
-      }
       if (summary) {
         return summary;
       }
     }
-    const schedule = rowToSchedule(row);
-    const builtin = builtInWorkflow(options.officialDefinitionName ?? null);
-    const bindings =
-      schedule.type === "cron" &&
-      builtin &&
-      builtin.blueprintKey === row.officialBlueprintKey
-        ? builtinCronBindings(schedule.cronExpression)
-        : row.officialParameterBindings;
-    return {
-      ...rowSummaryBase(row, chatThreadId, bindings),
-      kind: "schedule",
-      schedule,
-      scheduleSummary: summarizeSchedule(schedule),
-    };
+    return preloadedRowToSummary(row, {
+      ...options,
+      webhook: null,
+      calendarWatch: null,
+    });
   },
 );
-const rowToPublicSummary$ = command(
-  async (
-    { set },
-    row: AutomationRow,
-    options: {
-      readonly chatThreadId?: string | null;
-      readonly officialDefinitionName: string | null;
-    },
-    signal: AbortSignal,
-  ): Promise<WorkflowAutomationSummary | null> => {
-    if (row.kind === "event" && !supportedAutomationEventType(row.eventType)) {
-      return null;
-    }
-    return await set(rowToSummary$, row, options, signal);
+
+function rowToPublicSummary(
+  row: AutomationRow,
+  options: RowToSummaryOptions & {
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
   },
-);
+): WorkflowAutomationSummary | null {
+  if (row.kind === "event" && !supportedAutomationEventType(row.eventType)) {
+    return null;
+  }
+  return preloadedRowToSummary(row, options);
+}
 
 export const loadAutomationWorkflowRunTarget$ = command(
   async (
@@ -891,16 +923,28 @@ const loadVisibleAutomation$ = command(
     readonly automation: AutomationRow;
     readonly officialDefinitionName: string | null;
     readonly chatThreadId: string | null;
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
   } | null> => {
     const [row] = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         officialDefinitionName: workflows.officialDefinitionName,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
       .innerJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
       .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.id, args.automationId),
@@ -946,7 +990,7 @@ export const loadAutomationOwnerTimezone$ = command(
  */
 export const loadWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly workflowId: string;
@@ -955,15 +999,23 @@ export const loadWorkflowAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<readonly WorkflowAutomationSummary[]> => {
-    const db = get(db$);
-
-    const rows = await db
+    const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
       .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -973,26 +1025,17 @@ export const loadWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
-    if (rows.length === 0) {
-      return [];
-    }
-    const summaries = await Promise.all(
-      rows.map(({ automation, chatThreadId }) => {
-        return set(
-          rowToPublicSummary$,
-          automation,
-          {
-            chatThreadId,
-            officialDefinitionName: args.officialDefinitionName,
-          },
-          signal,
-        );
-      }),
+    return rows.flatMap(
+      ({ automation, chatThreadId, webhook, calendarWatch }) => {
+        const summary = rowToPublicSummary(automation, {
+          chatThreadId,
+          officialDefinitionName: args.officialDefinitionName,
+          webhook,
+          calendarWatch,
+        });
+        return summary ? [summary] : [];
+      },
     );
-    signal.throwIfAborted();
-    return summaries.flatMap((summary) => {
-      return summary ? [summary] : [];
-    });
   },
 );
 
@@ -1003,24 +1046,32 @@ export const loadWorkflowAutomations$ = command(
  */
 export const listWorkspaceWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly member: WorkflowMember;
     },
     signal: AbortSignal,
   ): Promise<readonly WorkflowAutomationsListEntry[]> => {
-    const db = get(db$);
-
-    const rows = await db
+    const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
       .innerJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
       .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -1031,34 +1082,24 @@ export const listWorkspaceWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt), asc(workflowAutomations.id));
     signal.throwIfAborted();
-
-    const entries = await Promise.all(
-      rows.map(async (row): Promise<WorkflowAutomationsListEntry | null> => {
-        const automation = await set(
-          rowToPublicSummary$,
-          row.automation,
-          {
-            chatThreadId: row.chatThreadId,
-            officialDefinitionName: null,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (!automation) {
-          return null;
-        }
-        return {
-          workflow: workflowSummary({
-            workflow: row.workflow,
-            member: args.member,
-          }),
-          automation,
-        };
-      }),
-    );
-    signal.throwIfAborted();
-    return entries.flatMap((entry) => {
-      return entry ? [entry] : [];
+    return rows.flatMap((row) => {
+      const automation = rowToPublicSummary(row.automation, {
+        chatThreadId: row.chatThreadId,
+        officialDefinitionName: null,
+        webhook: row.webhook,
+        calendarWatch: row.calendarWatch,
+      });
+      return automation
+        ? [
+            {
+              workflow: workflowSummary({
+                workflow: row.workflow,
+                member: args.member,
+              }),
+              automation,
+            },
+          ]
+        : [];
     });
   },
 );
@@ -1092,7 +1133,7 @@ function chatThreadAutomationFromSummary(args: {
  */
 export const listThreadBoundWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -1100,13 +1141,16 @@ export const listThreadBoundWorkflowAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<readonly ChatThreadWorkflowAutomation[]> => {
-    const db = get(db$);
-
-    const rows = await db
+    const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
       .innerJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
@@ -1117,6 +1161,11 @@ export const listThreadBoundWorkflowAutomations$ = command(
           eq(workflows.orgId, workflowAutomations.orgId),
         ),
       )
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -1128,27 +1177,20 @@ export const listThreadBoundWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
-
-    const summaries = await Promise.all(
-      rows.map(async ({ automation, workflow, chatThreadId }) => {
-        const summary = await set(
-          rowToPublicSummary$,
-          automation,
-          {
+    return rows.flatMap(
+      ({ automation, workflow, chatThreadId, webhook, calendarWatch }) => {
+        return chatThreadAutomationFromSummary({
+          workflow,
+          chatThreadId,
+          summary: rowToPublicSummary(automation, {
             officialDefinitionName: workflow.officialDefinitionName,
             chatThreadId,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        return { workflow, summary, chatThreadId };
-      }),
+            webhook,
+            calendarWatch,
+          }),
+        });
+      },
     );
-    signal.throwIfAborted();
-
-    return summaries.flatMap((summary) => {
-      return chatThreadAutomationFromSummary(summary);
-    });
   },
 );
 
@@ -1175,18 +1217,7 @@ export const getWorkflowAutomation$ = command(
       },
       signal,
     );
-    if (!visible) {
-      return null;
-    }
-    return await set(
-      rowToPublicSummary$,
-      visible.automation,
-      {
-        chatThreadId: visible.chatThreadId,
-        officialDefinitionName: visible.officialDefinitionName,
-      },
-      signal,
-    );
+    return visible ? rowToPublicSummary(visible.automation, visible) : null;
   },
 );
 
@@ -1219,7 +1250,7 @@ export const revealWorkflowWebhookSecret$ = command(
     }
     return await set(
       revealWorkflowWebhookSecretFields$,
-      { automation: visible.automation },
+      { automation: visible.automation, webhook: visible.webhook },
       signal,
     );
   },
@@ -2045,13 +2076,6 @@ const prepareGmailEventConfigForPersist$ = command(
     };
   },
 );
-const deleteFailedEventAutomation$ = command(
-  async ({ set }, automationId: string): Promise<void> => {
-    await set(writeDb$)
-      .delete(workflowAutomations)
-      .where(eq(workflowAutomations.id, automationId));
-  },
-);
 
 type CreatedAutomationWatchPlan =
   | {
@@ -2112,7 +2136,9 @@ const ensureCreatedAutomationWatch$ = command(
     const { watchPlan } = args;
     const isGoogleMeet = watchPlan.kind === "google-meet";
     const rollback = async (reconcile: boolean): Promise<void> => {
-      await set(deleteFailedEventAutomation$, args.summary.id);
+      await set(writeDb$)
+        .delete(workflowAutomations)
+        .where(eq(workflowAutomations.id, args.summary.id));
       if (!reconcile) {
         return;
       }
@@ -2716,7 +2742,6 @@ const createEventAutomationForWorkflow$ = command(
       readonly input: EventInputs[T] & { readonly eventType: T };
       readonly workflowId: string;
       readonly workflowTitle: string;
-      readonly automationId?: string;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
@@ -2820,7 +2845,10 @@ async function publishThreadBoundWorkflowAutomationChanged(
   if (chatThreadId === null) {
     return;
   }
-  await publishChatThreadAutomationsChangedSafely(userId, chatThreadId);
+  await publishUserSignal(
+    [userId],
+    `chatThreadAutomationsChanged:${chatThreadId}`,
+  );
 }
 
 export const loadOwnedAutomation$ = command(

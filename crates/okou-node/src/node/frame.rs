@@ -78,6 +78,8 @@ pub enum Control {
         node_id: String,
         kind: String,
         node_version: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        screen_features: Vec<String>,
         services: Vec<String>,
         limits: Limits,
         session_id: String,

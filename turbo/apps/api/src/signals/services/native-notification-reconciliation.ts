@@ -40,51 +40,46 @@ export const reconcileDeliveredNotifications$ = command(
         }),
       ),
     ];
-    const db = get(db$);
-    const [threads, terminals] = await Promise.all([
-      db
-        .select({
-          id: chatThreads.id,
-          lastReadAt: chatThreads.lastReadAt,
-          hidden: chatThreads.hidden,
-          muted: chatThreads.muted,
-          archived: chatThreads.archived,
-        })
-        .from(chatThreads)
-        .where(
-          and(
-            eq(chatThreads.userId, args.userId),
-            inArray(chatThreads.id, threadIds),
-          ),
+    const rows = await get(db$)
+      .select({
+        id: chatThreads.id,
+        lastReadAt: chatThreads.lastReadAt,
+        hidden: chatThreads.hidden,
+        muted: chatThreads.muted,
+        archived: chatThreads.archived,
+        runId: chatEvents.runId,
+        terminalAt: chatEvents.createdAt,
+      })
+      .from(chatThreads)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          inArray(chatEvents.runId, runIds),
+          chatEventTerminalPredicate(chatEvents.eventType),
         ),
-      db
-        .select({
-          threadId: chatEvents.chatThreadId,
-          runId: chatEvents.runId,
-          createdAt: chatEvents.createdAt,
-        })
-        .from(chatEvents)
-        .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-        .where(
-          and(
-            eq(chatThreads.userId, args.userId),
-            inArray(chatEvents.chatThreadId, threadIds),
-            inArray(chatEvents.runId, runIds),
-            chatEventTerminalPredicate(chatEvents.eventType),
-          ),
+      )
+      .where(
+        and(
+          eq(chatThreads.userId, args.userId),
+          inArray(chatThreads.id, threadIds),
         ),
-    ]);
+      );
     signal.throwIfAborted();
-    const owned = new Map(
-      threads.map((thread) => {
-        return [thread.id, thread];
-      }),
-    );
-    const finished = new Map(
-      terminals.map((terminal) => {
-        return [`${terminal.threadId}:${terminal.runId}`, terminal.createdAt];
-      }),
-    );
+    const owned = new Map<
+      string,
+      Pick<
+        (typeof rows)[number],
+        "lastReadAt" | "hidden" | "muted" | "archived"
+      >
+    >();
+    const finished = new Map<string, Date>();
+    for (const row of rows) {
+      owned.set(row.id, row);
+      if (row.runId !== null && row.terminalAt !== null) {
+        finished.set(`${row.id}:${row.runId}`, row.terminalAt);
+      }
+    }
     return receipts.flatMap((receipt) => {
       const thread = owned.get(receipt.threadId);
       if (!thread || thread.hidden || thread.muted || thread.archived) {

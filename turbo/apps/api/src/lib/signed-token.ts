@@ -25,11 +25,10 @@ export function timingSafeTextEqual(expected: string, actual: string): boolean {
 export function isTimestampWithinSeconds(
   timestampSeconds: number,
   maxAgeSeconds: number,
-  maxFutureSeconds = 60,
 ): boolean {
   const currentSeconds = Math.floor(now() / 1000);
   return (
-    timestampSeconds <= currentSeconds + maxFutureSeconds &&
+    timestampSeconds <= currentSeconds + 60 &&
     currentSeconds - timestampSeconds <= maxAgeSeconds
   );
 }

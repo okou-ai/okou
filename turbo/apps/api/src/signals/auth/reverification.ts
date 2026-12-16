@@ -1,3 +1,4 @@
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { computed } from "ccstate";
 import { eq } from "drizzle-orm";
@@ -12,12 +13,16 @@ export const reverificationEnabled$ = computed(async (get) => {
   }
   const [org] = await get(db$)
     .select({
-      tier: orgMetadata.tier,
+      allowed: orgPlanEntitlements.reverificationAllowed,
       enabled: orgMetadata.requireReverification,
     })
     .from(orgMetadata)
+    .innerJoin(
+      orgPlanEntitlements,
+      eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+    )
     .where(eq(orgMetadata.orgId, orgId));
-  return org?.tier === "team" && org.enabled;
+  return org?.allowed === true && org.enabled;
 });
 
 export const verificationRequired = {

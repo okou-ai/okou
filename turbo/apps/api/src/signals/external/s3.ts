@@ -1012,16 +1012,8 @@ async function readS3ObjectBody(
 export function downloadHostedSitesS3Buffer(
   bucket: string,
   key: string,
-  options?: { readonly maxBytes?: number },
-  signal?: AbortSignal,
 ): Computed<Promise<Buffer>> {
-  return downloadS3BufferWithClient(
-    hostedSitesS3Client$,
-    bucket,
-    key,
-    { maxBytes: options?.maxBytes },
-    signal,
-  );
+  return downloadS3BufferWithClient(hostedSitesS3Client$, bucket, key, {});
 }
 
 export const readArtifactPreviewBytes$ = command(
@@ -1061,18 +1053,17 @@ export function generatePresignedPutUrl(
   key: string,
   contentType: string,
   options: {
-    readonly usePublicEndpoint?: boolean;
     readonly metadata?: Readonly<Record<string, string>>;
     /** Bind a browser File PUT to the declared byte length as well. */
     readonly contentLength?: number;
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
-  },
+  } = {},
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(
-    s3ClientForBucket(bucket, options.usePublicEndpoint ?? false),
+    s3ClientForBucket(bucket, true),
     { bucket, key, contentType, ...options },
     signal,
   );
@@ -1333,38 +1324,27 @@ export function generateHostedSitesPresignedPutUrl(
   bucket: string,
   key: string,
   contentType: string,
-  usePublicEndpoint = false,
   immutable?: {
     readonly contentLength: number;
     readonly immutableChecksum: string;
   },
 ): Computed<Promise<string>> {
-  return generatePresignedPutUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
-    {
-      bucket,
-      key,
-      contentType,
-      ...immutable,
-    },
-  );
+  return generatePresignedPutUrlWithClient(hostedSitesPublicS3Client$, {
+    bucket,
+    key,
+    contentType,
+    ...immutable,
+  });
 }
 
 export function generateHostedSitesPresignedGetUrl(
   bucket: string,
   key: string,
-  usePublicEndpoint = false,
-  options?: {
-    readonly filename?: string;
-    readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
-  },
 ): Computed<Promise<string>> {
   return generatePresignedGetUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
+    hostedSitesPublicS3Client$,
     bucket,
     key,
-    options,
   );
 }
 
@@ -1396,17 +1376,14 @@ export const generateArtifactPreviewUrl$ = command(
     key: string,
     options: {
       readonly signingDate: Date;
-      readonly filename?: string;
     },
     signal: AbortSignal,
   ): Promise<{ url: string; expiresAt: string }> => {
-    const { filename } = options;
     const signingDate = new Date(
       Math.floor(options.signingDate.getTime() / 1000) * 1000,
     );
     const sign = get(presignedGetUrlSignerForBucket(bucket, true));
     const url = await sign(bucket, key, {
-      filename,
       signingDate,
       responseCacheControl:
         bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
@@ -1430,7 +1407,6 @@ function generatePresignedGetUrlWithClient(
   options?: {
     readonly filename?: string;
     readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
   },
 ): Computed<Promise<string>> {
   return computed((get): Promise<string> => {
@@ -1624,7 +1600,6 @@ interface PutS3ObjectArgs {
   readonly body: string | Buffer;
   readonly contentType: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly ifMatch?: string;
   readonly ifNoneMatch?: "*";
 }
 
@@ -1635,7 +1610,6 @@ function createPutS3ObjectCommand(args: PutS3ObjectArgs): PutObjectCommand {
     Body: args.body,
     ContentType: args.contentType,
     Metadata: args.metadata,
-    ...(args.ifMatch === undefined ? {} : { IfMatch: args.ifMatch }),
     ...(args.ifNoneMatch === undefined
       ? {}
       : { IfNoneMatch: args.ifNoneMatch }),
@@ -1715,22 +1689,16 @@ export function putS3ObjectReturningEtag(
   contentType: string,
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
-  return putS3ObjectReturningEtagWithClient(
-    s3ClientForBucket(bucket),
-    { bucket, key, body, contentType },
-    signal,
-  );
-}
-
-function putS3ObjectReturningEtagWithClient(
-  client$: Computed<S3Client>,
-  args: PutS3ObjectArgs,
-  signal?: AbortSignal,
-): Computed<Promise<string>> {
   return computed(async (get): Promise<string> => {
-    const stored = await get(sendPutS3Object(client$, args, signal));
+    const stored = await get(
+      sendPutS3Object(
+        s3ClientForBucket(bucket),
+        { bucket, key, body, contentType },
+        signal,
+      ),
+    );
     if (!stored.ETag) {
-      throw new Error(`S3 put returned no revision for ${args.key}`);
+      throw new Error(`S3 put returned no revision for ${key}`);
     }
     return stored.ETag;
   });
@@ -1831,11 +1799,10 @@ export function copyArtifactShareObject(
     readonly sourceKey: string;
     readonly targetKey: string;
     readonly hosted: boolean;
-    readonly sourceEtag?: string;
   },
   signal: AbortSignal,
 ): Computed<Promise<void>> {
-  const { bucket, sourceKey, targetKey, hosted, sourceEtag } = args;
+  const { bucket, sourceKey, targetKey, hosted } = args;
   return computed(async (get) => {
     const client = get(
       hosted ? hostedSitesS3Client$ : s3ClientForBucket(bucket),
@@ -1845,7 +1812,6 @@ export function copyArtifactShareObject(
         Bucket: bucket,
         Key: targetKey,
         CopySource: `${bucket}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
-        CopySourceIfMatch: sourceEtag,
       }),
       { abortSignal: signal },
     );
@@ -1857,11 +1823,10 @@ export function readHostedSiteSnapshotSource(
   bucket: string,
   key: string,
   signal: AbortSignal,
-  etag?: string,
 ) {
   return computed(async (get) => {
     const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key, IfMatch: etag }),
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
       { abortSignal: signal },
     );
     const buffer = await readS3ObjectBody(

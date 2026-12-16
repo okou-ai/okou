@@ -59,7 +59,7 @@ elif endpoint == 'repos/okou-ai/okou/actions/runs/777':
            'head_sha':os.environ['LOOKUP_SHA'], 'head_branch':branch,
            'repository':{'full_name':'okou-ai/okou'}, 'head_repository':{'full_name':'okou-ai/okou'},
            'path':'.github/workflows/turbo.yml'}
-    if case.startswith('crates-'): run['path'] = '.github/workflows/crates.yml'
+    if case.startswith(('crates-', 'reopen-')): run['path'] = '.github/workflows/crates.yml'
     if case == 'wrong-workflow': run['path'] = '.github/workflows/runner-image.yml'
     if case == 'other-repository': run['repository']['full_name'] = 'other/repo'
     if case == 'other-pr': run['head_branch'] = 'gh-readonly-queue/main/pr-999-' + 'a'*40
@@ -90,10 +90,66 @@ elif '/git/ref/' in endpoint:
 elif endpoint == 'graphql':
     state = 'CLOSED' if case == 'closed-pr' else 'OPEN'
     sha = 'c'*40 if case in ['changed-pr', 'crates-changed-pr'] else os.environ['LOOKUP_SHA']
+    reopenings = []
+    if case.startswith('reopen-') and (case != 'reopen-during-download' or (base / 'downloaded').exists()):
+        reopenings = [{'createdAt':'2026-10-12T09:00:00Z'}]
     body = {'data':{'repository':{'pullRequest':{'state':state,'headRefOid':sha,
+             'timelineItems':{'nodes':reopenings},
              'isInMergeQueue':case == 'queued-pr','headRepository':{'nameWithOwner':'okou-ai/okou'}}}}}
     if case == 'pr-query-error': body = {'errors':[{'message':'fixture'}]}
     respond(body)
+elif case.startswith('reopen-'):
+    env = os.environ
+    name = f"runner-image-manifest-{env['TARGET']}-{env['HEAD_SHA']}-{env['JOB_REF']}"
+    if '/actions/workflows/runner-image.yml/runs?' in endpoint:
+        def producer(run, created, status, conclusion=None):
+            return dict(id=run, event='pull_request', head_branch=env['GITHUB_HEAD_REF'],
+                        head_repository={'full_name':env['GITHUB_REPOSITORY']}, pull_requests=[],
+                        head_sha=env['LOOKUP_SHA'], created_at=created, status=status,
+                        conclusion=conclusion, html_url=f'https://example.test/run/{run}')
+
+        runs = [producer(42, '2026-10-12T08:00:00Z', 'completed', 'failure')]
+        if case != 'reopen-no-producer':
+            current = producer(43, '2026-10-12T09:00:00Z', 'in_progress')
+            if case == 'reopen-failure':
+                current.update(status='completed', conclusion='failure')
+            runs.append(current)
+        other = producer(44, '2026-10-12T09:00:01Z', 'completed', 'cancelled')
+        other['pull_requests'] = [{'number':999}]
+        respond({'workflow_runs':runs + [other]})
+    elif '/actions/artifacts?' in endpoint:
+        def artifact(run, key, created):
+            return dict(workflow_run={'id':run}, name=key, expired=False, created_at=created)
+
+        # Even a late upload by the old producer cannot revive its binary directory.
+        old_upload = '2026-10-12T09:04:00Z' if case == 'reopen-reuse' else '2026-10-12T08:05:00Z'
+        artifacts = [artifact(42, name, old_upload),
+                     artifact(43, name.replace('aarch64', 'x86_64'), '2026-10-12T09:03:00Z')]
+        if case == 'reopen-reuse' or (case in ('reopen-overlap', 'reopen-during-download')
+                                     and int((base / 'clock').read_text()) >= 1030):
+            image = base / 'images/rootfs'
+            snapshot = image / 'snapshots/snapshot'
+            snapshot.mkdir(parents=True, exist_ok=True)
+            (image / 'rootfs.ext4').touch()
+            (snapshot / 'snapshot.bin').touch()
+            binary = base / 'bin/pr-123-image-43/runner'
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.touch(mode=0o755)
+            artifacts.append(artifact(43, name, '2026-10-12T09:02:00Z'))
+        respond({'artifacts':artifacts})
+    elif args[:2] == ['run', 'download']:
+        run = int(args[2])
+        (base / 'downloaded').touch()
+        guests = json.loads(Path(env['GUEST_INVENTORY']).read_text())
+        manifest = dict(schemaVersion=1, headSha=env['HEAD_SHA'], jobRef=env['JOB_REF'],
+                        target=env['TARGET'], profile=env['PROFILE'],
+                        binDir=f'/var/lib/vm0-runner/bin/pr-123-image-{run}',
+                        runnerDir='/var/lib/vm0-runner/runners/pr-123', runnerSha256='a'*64,
+                        guestSha256={g['binary']:'b'*64 for g in guests},
+                        hosts={'fixture':{'rootfsHash':'rootfs','snapshotHash':'snapshot'}})
+        (Path(args[args.index('-D') + 1]) / 'manifest.json').write_text(json.dumps(manifest))
+    else:
+        sys.exit(64)
 elif '/actions/artifacts?' in endpoint:
     respond({'artifacts':[]})
 elif '/actions/workflows/runner-image.yml/runs?' in endpoint:
@@ -128,7 +184,8 @@ pr_sha=$(printf 'b%.0s' {1..40})
 run_case() {
   local case=$1 event=${2:-merge_group}
   local case_dir="$test_dir/$case" lookup_sha="$build_sha" ref="refs/heads/gh-readonly-queue/main/pr-123-$build_sha"
-  local wait_seconds=1800
+  local wait_seconds=1800 poll_seconds=0
+  if [[ "$case" == reopen-* ]]; then wait_seconds=90; poll_seconds=30; fi
   if [ "$case" = near-deadline ]; then wait_seconds=1; fi
   mkdir -p "$case_dir"
   echo 1000 >"$case_dir/clock"
@@ -138,7 +195,8 @@ run_case() {
     GITHUB_EVENT_NAME="$event" GITHUB_REF="$ref" GITHUB_HEAD_REF=fixture-head GITHUB_SHA="$build_sha" \
     HEAD_SHA="$build_sha" LOOKUP_SHA="$lookup_sha" JOB_REF=pr-123 METAL_HOSTS=fixture TARGET=aarch64-unknown-linux-musl \
     PROFILE=vm0/default OUTPUT_DIR="$case_dir/output" GITHUB_OUTPUT="$case_dir/outputs" \
-    CONSUMER_CANCEL_WAIT_SECONDS=5 TIMEOUT_SECONDS="$wait_seconds" POLL_SECONDS=0 \
+    GUEST_INVENTORY="$root/crates/runner/guest-binaries.json" SELECTED_HOST=fixture \
+    CONSUMER_CANCEL_WAIT_SECONDS=5 TIMEOUT_SECONDS="$wait_seconds" POLL_SECONDS="$poll_seconds" \
     bash "$root/.github/scripts/runner/wait-runner-image.sh" >"$case_dir/stdout" 2>"$case_dir/stderr"
 }
 
@@ -188,6 +246,19 @@ queue_case() {
     set -euo pipefail
     local status=0
     case "$kind" in
+      ready)
+        local dir="$test_dir/$case" bin rootfs snapshot
+        run_case "$case" "$event" || { cat "$dir/stderr" >&2; fail "$case failed"; }
+        bin=$(sed -n 's/^bin-dir=//p' "$dir/outputs")
+        rootfs=$(sed -n 's/^selected-rootfs-hash=//p' "$dir/outputs")
+        snapshot=$(sed -n 's/^selected-snapshot-hash=//p' "$dir/outputs")
+        [[ -f "$dir/images/$rootfs/rootfs.ext4" && -f "$dir/images/$rootfs/snapshots/$snapshot/snapshot.bin" &&
+           -x "$dir/${bin#/var/lib/vm0-runner/}/runner" ]] ||
+          fail "$case released missing native inputs: $bin $rootfs $snapshot"
+        if [ "$case" = reopen-reuse ]; then
+          [ "$(cat "$dir/clock")" = 1000 ] || fail "current image should be reusable immediately"
+        fi
+        ;;
       obsolete)
         if run_case "$case" "$event"; then fail "obsolete $case must await interruption, never succeed"; else status=$?; fi
         [ "$status" -eq 143 ] || fail "$case must terminate through the external cancellation signal (got $status)"
@@ -209,6 +280,12 @@ queue_case() {
         if [ "$case" = no-interruption ]; then
           grep -q 'did not interrupt obsolete consumer' "$test_dir/no-interruption/stderr" || fail "accepted cancellation still needs interruption"
         fi
+        if [ "$case" = reopen-failure ]; then
+          grep -q 'conclusion=failure: https://example.test/run/43' "$test_dir/$case/stderr" || fail "lost current producer failure"
+        fi
+        if [ "$case" = reopen-no-producer ]; then
+          grep -q 'deadline' "$test_dir/$case/stderr" || fail "earlier failure must not end discovery"
+        fi
         ;;
       push)
         if run_case push push; then fail "push dependency cancellation must not pass"; fi
@@ -223,6 +300,12 @@ queue_case() {
     drain_oldest
   fi
 }
+
+for case in reopen-overlap reopen-reuse reopen-during-download; do
+  queue_case ready "$case" pull_request
+done
+queue_case not-success reopen-failure pull_request
+queue_case not-success reopen-no-producer pull_request
 
 for case in missing-ref changed-ref rate-limited changed-pr closed-pr queued-pr cancel-conflict near-deadline crates-missing-ref crates-changed-pr initial-run-rate-limited final-ref-rate-limited; do
   event=merge_group

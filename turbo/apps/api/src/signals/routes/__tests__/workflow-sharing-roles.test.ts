@@ -9,7 +9,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { workflowsRoutes } from "../workflows";
 import { createRouteMocks } from "./helpers/route-test";
-import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 const app = setupApp({
@@ -30,7 +30,7 @@ function as(actor: Actor) {
   return { authorization: "Bearer clerk-session" };
 }
 async function actors() {
-  installWorkflowVolumeS3Fixture(context);
+  installWorkflowStorageHttp(context);
   const orgId = `org_${randomUUID()}`;
   const owner: Actor = {
     userId: `user_${randomUUID()}`,
@@ -162,7 +162,10 @@ test("workspace viewers and administrators cannot edit; withdrawing access revok
     app(workflowsDetailContract).update({
       headers: as(editor),
       params,
-      body: { instruction: "Authorized edit" },
+      body: {
+        instruction: "Authorized edit",
+        files: [{ path: "notes.md", content: "Members only" }],
+      },
     }),
     [200],
   );
@@ -202,6 +205,9 @@ test("workspace viewers and administrators cannot edit; withdrawing access revok
     [200],
   );
   expect(own.body.instruction).toBe("Authorized edit");
+  expect(own.body.fileContents).toStrictEqual([
+    { path: "notes.md", content: "Members only" },
+  ]);
 });
 
 test("a known workflow ID never grants sharing or editing across workspaces", async () => {

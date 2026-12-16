@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
@@ -22,23 +21,21 @@ import ai.okou.android.connectors.ConnectorModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.File
-import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -65,11 +62,13 @@ class ConversationActionCardsTest {
         var ownerJob: Job? = null
         try {
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
-            val history = MutableStateFlow(ConversationUiState())
+            var featureSwitchReads = 0
             val switches =
-                WorkspaceFeatureSwitches({ setOf("mailBatchSend", "mcpFormElicitation") }).also {
-                    store.put("switches", it)
-                }
+                WorkspaceFeatureSwitches({
+                        featureSwitchReads++
+                        setOf("mailBatchSend")
+                    })
+                    .also { store.put("switches", it) }
 
             var remoteReads = 0
             var codexReads = 0
@@ -171,7 +170,6 @@ class ConversationActionCardsTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
-            val elicitationComposer = ElicitationTestComposer()
 
             val cards =
                 ConversationActionCards.forTesting(changes) { scope ->
@@ -211,15 +209,6 @@ class ConversationActionCardsTest {
                                 onSessionFailure = { throw it },
                                 scope = scope,
                             ),
-                        elicitationActions =
-                            ElicitationActionModel(
-                                elicitationComposer,
-                                switches,
-                                history,
-                                {},
-                                { throw it },
-                                scope = scope,
-                            ),
                     )
                 }
             ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
@@ -233,14 +222,15 @@ class ConversationActionCardsTest {
                     "https://app.link.com/activity/approve/example?signature=a%2Bb_",
                     threadId,
                 )
-            val elicitationReq = elicitationFixtureRequest()
 
             checkNotNull(cards.remoteDeviceActions).activate(remoteReq)
             checkNotNull(cards.codexResets).activate(codexReq)
             checkNotNull(cards.browserAuthorizations).activate(browserReq)
             checkNotNull(cards.conversationHandoffs).activate(handoffReq)
-            checkNotNull(cards.mailDrafts).activate(listOf(firstMailId))
-            checkNotNull(cards.elicitationActions).activate(elicitationReq)
+            val mail = checkNotNull(cards.mailDrafts)
+            mail.activate(listOf(firstMailId))
+            mail.mountSwitches()
+            mail.observeSwitches()
             runCurrent()
             fun readCounts() =
                 listOf(
@@ -249,7 +239,7 @@ class ConversationActionCardsTest {
                     browserAuthReads,
                     handoffReads,
                     mailReads,
-                    elicitationComposer.reads,
+                    featureSwitchReads,
                 )
 
             assertEquals(listOf(1, 1, 1, 1, 1, 1), readCounts())
@@ -274,19 +264,10 @@ class ConversationActionCardsTest {
             runCurrent()
             assertEquals(listOf(2, 2, 1, 2, 2, 1), readCounts())
 
-            // Unconfirmed elicitation submission refreshes on messageThreads for its thread only.
-            elicitationComposer.send = { throw ApiFailure.Network(IOException("lost receipt")) }
-            checkNotNull(cards.elicitationActions).submit(elicitationReq)
-            advanceUntilIdle()
-            val readsAfterUnconfirmed = elicitationComposer.reads
-            changes.emit(ChatChanges(messageThreads = setOf(elicitationReq.threadId)))
-            runCurrent()
-            assertEquals(listOf(2, 2, 1, 2, 2, readsAfterUnconfirmed + 1), readCounts())
-
             // Resync fans out to all visible card stores, including browser authorizations.
             changes.emit(ChatChanges(resync = true))
             runCurrent()
-            assertEquals(listOf(3, 3, 2, 3, 3, readsAfterUnconfirmed + 2), readCounts())
+            assertEquals(listOf(3, 3, 2, 3, 3, 2), readCounts())
         } finally {
             store.clear()
             runCurrent()
@@ -316,10 +297,6 @@ class ConversationActionCardsTest {
                                 ),
                         )
                     val history = MutableStateFlow(ConversationUiState())
-                    val switches =
-                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
-                            store.put("switches", it)
-                        }
                     val cards = ConversationActionCards.forTesting { scope ->
                         ConversationActionCardStores(
                             browserUserActions =
@@ -333,7 +310,6 @@ class ConversationActionCardsTest {
                             elicitationActions =
                                 ElicitationActionModel(
                                     ElicitationTestComposer(),
-                                    switches,
                                     history,
                                     {},
                                     { throw it },
@@ -408,7 +384,8 @@ class ConversationActionCardsTest {
                                 store.put("connectors", it)
                                 jobs += checkNotNull(it.viewModelScope.coroutineContext[Job])
                             }
-                    val overlay = ConversationConnectorAuthorization(connectorModel)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(connectorModel, overlays)
                     val switches =
                         WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                             store.put("switches", it)
@@ -444,31 +421,32 @@ class ConversationActionCardsTest {
                             ) = error("Unexpected download")
                         }
 
-                    val cards = ConversationActionCards.forTesting { scope ->
-                        ConversationActionCardStores(
-                            connectorConversation =
-                                ConnectorConversationModel(
-                                    connectorApi.service,
-                                    TestChatComposerService(),
-                                    overlay,
-                                    {},
-                                    { throw it },
-                                    scope = scope,
-                                ),
-                            mailDrafts =
-                                MailDraftModel(
-                                    mailService,
-                                    featureSwitches = switches,
-                                    onSessionFailure = { throw it },
-                                    scope = scope,
-                                    overlayAuthorization = overlay,
-                                ),
-                        )
-                    }
+                    val cards =
+                        ConversationActionCards.forTesting(overlays = overlays) { scope ->
+                            ConversationActionCardStores(
+                                connectors =
+                                    ConnectorCardStores(
+                                        connectorApi.service,
+                                        TestChatComposerService(),
+                                        overlay,
+                                        {},
+                                        { throw it },
+                                        scope = scope,
+                                    ),
+                                mailDrafts =
+                                    MailDraftModel(
+                                        mailService,
+                                        featureSwitches = switches,
+                                        onSessionFailure = { throw it },
+                                        scope = scope,
+                                        overlayAuthorization = overlay,
+                                    ),
+                            )
+                        }
                     store.put("cards", cards)
                     jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
 
-                    val connectorCards = checkNotNull(cards.connectorConversation)
+                    val connectorCards = checkNotNull(cards.connectors?.authorization)
                     val authId = "auth-card"
                     connectorCards.activate(
                         authId,
@@ -479,8 +457,8 @@ class ConversationActionCardsTest {
                         ),
                     )
                     val ready =
-                        connectorCards.state.first {
-                            it.entries[authId]?.phase == ConnectorConversationModel.Phase.Ready
+                        connectorCards.entries.first {
+                            it[authId]?.phase == ConnectorCardPhase.Ready
                         }
                     val permissionReview =
                         ConversationCardOverlay.Permissions(
@@ -503,13 +481,13 @@ class ConversationActionCardsTest {
                     assertTrue(cards.closeOverlay(permissionReview))
                     connectorCards.openAuthorization(
                         authId,
-                        ready.entries.getValue(authId).account,
+                        ready.getValue(authId).account,
                     )
-                    connectorCards.state.first { it.authorizing?.entryId == authId }
+                    connectorCards.authorizing.first { it?.entryId == authId }
                     assertFalse(cards.showOverlay(permissionReview))
 
                     cards.dismissOverlays()
-                    assertNull(connectorCards.state.value.authorizing)
+                    assertNull(connectorCards.authorizing.value)
 
                     val mailDrafts = checkNotNull(cards.mailDrafts)
                     mailDrafts.activate(listOf(firstMailId))
@@ -549,19 +527,9 @@ class ConversationActionCardsTest {
                                     ),
                                 ),
                         )
-                    val holdRead = CompletableDeferred<Unit>()
-                    val composer =
-                        ElicitationTestComposer().apply {
-                            read = {
-                                holdRead.await()
-                                null
-                            }
-                        }
+                    val composer = ElicitationTestComposer()
+                    composer.send = { awaitCancellation() }
                     val history = MutableStateFlow(ConversationUiState())
-                    val switches =
-                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
-                            store.put("switches", it)
-                        }
                     val cards = ConversationActionCards.forTesting { scope ->
                         ConversationActionCardStores(
                             browserUserActions =
@@ -575,7 +543,6 @@ class ConversationActionCardsTest {
                             elicitationActions =
                                 ElicitationActionModel(
                                     composer,
-                                    switches,
                                     history,
                                     {},
                                     { throw it },
@@ -593,10 +560,11 @@ class ConversationActionCardsTest {
                     val elicitationModel = checkNotNull(cards.elicitationActions)
                     val request = elicitationFixtureRequest()
                     elicitationModel.activate(request)
+                    elicitationModel.submit(request)
                     runCurrent()
                     assertEquals(
-                        ElicitationOperation.Reading,
-                        elicitationModel.observe(request).first().entry.operation,
+                        FollowupState.Sending,
+                        elicitationModel.observe(request).first().entry,
                     )
 
                     store.clear()
@@ -605,7 +573,7 @@ class ConversationActionCardsTest {
 
                     assertTrue(ownerJob.isCancelled)
                     assertEquals(
-                        ElicitationEntry(),
+                        FollowupState.Idle,
                         elicitationModel.observe(request).first().entry,
                     )
                     assertNull(elicitationModel.observe(request).first().editor)
@@ -671,6 +639,66 @@ class ConversationActionCardsTest {
             store.clear()
             runCurrent()
             ownerJob?.join()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mailReviewBlocksOtherOverlaysAllowsMailDraftStackingAndRestoresOnClose() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var ownerJob: Job? = null
+        try {
+            val overlays = ConversationCardOverlaySlot()
+            val cards =
+                ConversationActionCards.forTesting(
+                    ConversationActionCardStores(),
+                    overlays = overlays,
+                )
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val mailReview = ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId))
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertFalse(cards.showOverlay(ConversationCardOverlay.RecoveryReset("reset-1")))
+
+            // MailDraft reconnect may stack over MailReview and restores it when closed.
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            assertTrue(cards.activeOverlay === ConversationAuthorizationOwner.MailDraft)
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertTrue(
+                overlays.close(ConversationAuthorizationOwner.MailDraft, returnFocus = true),
+            )
+            assertTrue(cards.activeOverlay === mailReview)
+            assertTrue(
+                cards.overlayState.value.focusReturnTarget ===
+                    ConversationAuthorizationOwner.MailDraft,
+            )
+
+            assertTrue(cards.closeMailReview(mailReview))
+            assertNull(cards.activeOverlay)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
+            // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            cards.dismissOverlays()
+            assertNull(cards.activeOverlay)
+            assertNull(cards.overlayState.value.suspendedMailReview)
+            assertNull(cards.overlayState.value.focusReturnTarget)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
+            val recoveryReset = ConversationCardOverlay.RecoveryReset("reset-1")
+            assertTrue(cards.showOverlay(recoveryReset))
+            assertFalse(cards.showMailReview(mailReview))
+            assertTrue(cards.closeOverlay(recoveryReset))
+            assertNull(cards.activeOverlay)
+            assertTrue(cards.overlayState.value.focusReturnTarget === recoveryReset)
+        } finally {
+            store.clear()
+            runCurrent()
+            withContext(NonCancellable) { ownerJob?.join() }
             Dispatchers.resetMain()
         }
     }

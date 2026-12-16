@@ -1,3 +1,5 @@
+import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
+import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
@@ -63,7 +65,9 @@ export interface OrgPickCursor {
 
 /** Actual lease-write receipt, including this invocation's plain prefetch. */
 interface LeasedThreadClaim
-  extends ThreadClaim, Pick<PublishedChatThreadLease, "preparation"> {
+  extends
+    ThreadClaim,
+    Pick<PublishedChatThreadLease, "preparation" | "environment"> {
   readonly queuedAt: Date;
   readonly userId: string;
   readonly context?: AgentRunContextSignals;
@@ -84,7 +88,7 @@ function createOrgHasCapacity(context: AgentRunContextSignals) {
     const [row] = await database
       .select({ count: count() })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.orgId, orgId));
+      .where(occupiesOrgSlot(orgId));
     if (!row) {
       throw new Error("Active agent run count returned no row");
     }
@@ -126,13 +130,13 @@ function createCapturedClaimObjects(
 }
 
 interface PickInput {
+  readonly proactiveOnly?: boolean;
   readonly orgId: string;
   readonly chatThreadId?: string;
   readonly after?: OrgPickCursor | null;
   readonly context?: AgentRunContextSignals;
   readonly requestInput?: EnqueuedChatInputFacts;
   readonly publishedLease?: PublishedChatThreadLease;
-  readonly computerUseHostChangedForUserId?: string;
 }
 
 export interface PickIteration {
@@ -197,6 +201,15 @@ function nextOrgThread(
     .where(
       and(
         claimableQueuedThreadCondition(input.orgId, at),
+        input.proactiveOnly
+          ? inArray(
+              queuedChatThreads.chatThreadId,
+              database
+                .select({ id: proactiveSchedules.chatThreadId })
+                .from(proactiveSchedules)
+                .where(eq(proactiveSchedules.orgId, input.orgId)),
+            )
+          : undefined,
         after === null
           ? undefined
           : or(
@@ -342,7 +355,11 @@ function createPickObjects() {
         // Install the private receipt node synchronously, before its model
         // promise can yield. Concurrent receipt-list evaluations share it.
         graph = computed(() => {
-          const context = matchAgentRunContextSignals(claim.context, claim);
+          const context = matchAgentRunContextSignals(
+            claim.context,
+            claim,
+            claim.environment,
+          );
           return Promise.resolve(createCapturedClaimObjects(claim, context));
         });
         graphCache.set(claim, graph);
@@ -396,13 +413,12 @@ function createPickObjects() {
       claim: LeasedThreadClaim,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const [row] = await set(writeDb$)
+      const row = await set(writeDb$)
         .update(queuedChatThreads)
         .set({ claimId: null, claimExpiresAt: null })
-        .where(claimIdentityCondition(claim))
-        .returning({ chatThreadId: queuedChatThreads.chatThreadId });
+        .where(claimIdentityCondition(claim));
       signal.throwIfAborted();
-      return row !== undefined;
+      return Boolean(row.rowCount);
     },
   );
 
@@ -482,17 +498,16 @@ function createPickObjects() {
       claim: LeasedThreadClaim,
       signal: AbortSignal,
     ): Promise<void> => {
-      const [deleted] = await set(writeDb$)
+      const deleted = await set(writeDb$)
         .delete(queuedChatThreads)
         .where(
           and(
             claimIdentityCondition(claim),
             eq(queuedChatThreads.queuedAt, claim.queuedAt),
           ),
-        )
-        .returning({ chatThreadId: queuedChatThreads.chatThreadId });
+        );
       signal.throwIfAborted();
-      if (!deleted) {
+      if (!deleted.rowCount) {
         await set(releaseClaimAndSchedulePick$, claim, signal);
       }
     },
@@ -564,140 +579,118 @@ function createPickObjects() {
   );
 
   const pickOnce$ = command(
-    (
+    async (
       { get, set },
       input: PickInput,
       resolveFirstPostHandoff: (() => void) | undefined,
       signal: AbortSignal,
     ): Promise<PickIteration> => {
-      let hostChangeUserId = input.computerUseHostChangedForUserId;
-      const picked = (async (): Promise<PickIteration> => {
-        signal.throwIfAborted();
-        const { claim, cursor } = await set(claim$, input, signal);
-        if (!claim) {
-          return { result: { kind: "none" }, cursor };
-        }
-        const captured = get(capturedClaims$).get(claim.claimId);
-        if (!captured) {
-          throw new Error("Successful queue claim has no captured run graph");
-        }
-        const claimed = await get(captured);
-        signal.throwIfAborted();
-        const [threadHasActiveRun, hasCapacity, hasInput] = await Promise.all([
-          get(claimed.threadHasActiveRun$),
-          get(claimed.orgHasCapacity$),
-          get(claimed.hasFirstPickableChatEvent$),
-        ]);
-        signal.throwIfAborted();
-        // Publication can wait for a launch whose active row was not visible in
-        // its earlier snapshot. Reobserve before reporting full/deleting empty
-        // work so the send still notifies that running Run about pending input.
-        if (threadHasActiveRun) {
-          // Run completion may have skipped this live lease before its release.
-          await set(releaseClaimAndSchedulePick$, claim, signal);
-          return { result: { kind: "none" }, cursor };
-        }
-        if (!hasCapacity) {
-          return await set(releaseFullClaim$, claim, cursor, signal);
-        }
-        if (!hasInput) {
-          await set(deleteEmptyQueue$, claim, signal);
-          return { result: { kind: "none" }, cursor };
-        }
-        // Load the run context only when this claim has work and capacity.
-        set(preloadAgentRunContext$, claimed.context, signal);
-        waitUntil(settle(get(claimed.inputResources$)));
-        signal.throwIfAborted();
-        const preparation = set(claimed.prepareRunAdmission$, signal);
-        const bundleUrls = set(
-          prepareExecutionBundleUrls$,
-          get(claimed.executionBundles$),
-          signal,
+      signal.throwIfAborted();
+      const { claim, cursor } = await set(claim$, input, signal);
+      if (!claim) {
+        return { result: { kind: "none" }, cursor };
+      }
+      const captured = get(capturedClaims$).get(claim.claimId);
+      if (!captured) {
+        throw new Error("Successful queue claim has no captured run graph");
+      }
+      const claimed = await get(captured);
+      signal.throwIfAborted();
+      const [threadHasActiveRun, hasCapacity, hasInput] = await Promise.all([
+        get(claimed.threadHasActiveRun$),
+        get(claimed.orgHasCapacity$),
+        get(claimed.hasFirstPickableChatEvent$),
+      ]);
+      signal.throwIfAborted();
+      // Publication can wait for a launch whose active row was not visible in
+      // its earlier snapshot. Reobserve before reporting full/deleting empty
+      // work so the send still notifies that running Run about pending input.
+      if (threadHasActiveRun) {
+        // Run completion may have skipped this live lease before its release.
+        await set(releaseClaimAndSchedulePick$, claim, signal);
+        return { result: { kind: "none" }, cursor };
+      }
+      if (!hasCapacity) {
+        return await set(releaseFullClaim$, claim, cursor, signal);
+      }
+      if (!hasInput) {
+        await set(deleteEmptyQueue$, claim, signal);
+        return { result: { kind: "none" }, cursor };
+      }
+      // Load the run context only when this claim has work and capacity.
+      set(preloadAgentRunContext$, claimed.context, signal);
+      waitUntil(settle(get(claimed.inputResources$)));
+      signal.throwIfAborted();
+      const preparation = set(claimed.prepareRunAdmission$, signal);
+      const bundleUrls = set(
+        prepareExecutionBundleUrls$,
+        get(claimed.executionBundles$),
+        signal,
+      );
+      // The pick owns preparation even if admission loses.
+      waitUntil(settle(bundleUrls));
+      waitUntil(settle(preparation.resources.memoryArchive));
+      waitUntil(settle(preparation.resources.candidateSnapshot));
+      const prepared = await preparation.context;
+      signal.throwIfAborted();
+      const admitted = prepared
+        ? set(
+            claimed.admitRun$,
+            prepared,
+            preparation.resources,
+            bundleUrls,
+            signal,
+          )
+        : null;
+      const pending = await awaitPendingAdmission(admitted);
+      signal.throwIfAborted();
+      if (pending?.kind === "org-full") {
+        return await set(releaseFullClaim$, claim, cursor, signal);
+      }
+      set(
+        scheduleClaimEffects$,
+        claim,
+        resolveFirstPostHandoff !== undefined,
+        pending?.getStartedTaskEventId,
+        signal,
+      );
+      if (!admitted || !pending) {
+        await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
+        return { result: { kind: "none" }, cursor };
+      }
+      const activation = (async () => {
+        await publishDesktopShellAuthorizationChangedSafely(
+          pending.head.userId,
         );
-        // The pick owns preparation even if admission loses.
-        waitUntil(settle(bundleUrls));
-        waitUntil(settle(preparation.resources.memoryArchive));
-        waitUntil(settle(preparation.resources.candidateSnapshot));
-        const prepared = await preparation.context;
         signal.throwIfAborted();
-        const admitted = prepared
-          ? set(
-              claimed.admitRun$,
-              prepared,
-              preparation.resources,
-              bundleUrls,
-              signal,
-            )
-          : null;
-        const pending = await awaitPendingAdmission(admitted);
-        signal.throwIfAborted();
-        if (pending?.kind === "org-full") {
-          return await set(releaseFullClaim$, claim, cursor, signal);
-        }
-        set(
-          scheduleClaimEffects$,
-          claim,
-          resolveFirstPostHandoff !== undefined,
-          pending?.getStartedTaskEventId,
-          signal,
-        );
-        if (!admitted || !pending) {
-          await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
-          return { result: { kind: "none" }, cursor };
-        }
-        // The pending slot has committed. Its refresh also covers an earlier
-        // host change for the same user, even if Runner delivery fails.
-        const activation = (async () => {
-          const pendingUserId = pending.head.userId;
-          await publishDesktopShellAuthorizationChangedSafely(pendingUserId);
-          if (hostChangeUserId === pendingUserId) {
-            hostChangeUserId = undefined;
-          }
-          signal.throwIfAborted();
-          await set(claimed.publishPendingRun$, pending, signal);
-        })();
-        // Activation is outside the admission-failure boundary. Slot scheduling
-        // precedes terminal callbacks so they cannot delay the next queued input.
-        const [, dispatchPreparation] = await joinAllInOrder(
-          [
-            activation,
-            set(
-              prepareDirectRunDispatch$,
-              pending.admittedLaunch,
-              { bundleUrls, resources: admitted.resources },
-              admitted.early,
-              signal,
-            ),
-          ],
-          signal,
-        );
-        const dispatched = await set(
-          deliverPickedRun$,
-          dispatchPreparation,
-          resolveFirstPostHandoff,
-          signal,
-        );
-        await set(claimed.finishPendingRun$, pending, dispatched, signal);
-        return {
-          result: { kind: "launched", runId: pending.admittedLaunch.run.id },
-          cursor,
-        };
+        await set(claimed.publishPendingRun$, pending, signal);
       })();
-      return hostChangeUserId === undefined
-        ? picked
-        : (async () => {
-            const outcome = await settleIncludingAbort(picked);
-            if (hostChangeUserId !== undefined) {
-              // Enqueue committed the host change even if picking failed.
-              await publishDesktopShellAuthorizationChangedSafely(
-                hostChangeUserId,
-              );
-            }
-            if (!outcome.ok) {
-              throw outcome.error;
-            }
-            return outcome.value;
-          })();
+      // Activation is outside the admission-failure boundary. Slot scheduling
+      // precedes terminal callbacks so they cannot delay the next queued input.
+      const [, dispatchPreparation] = await joinAllInOrder(
+        [
+          activation,
+          set(
+            prepareDirectRunDispatch$,
+            pending.admittedLaunch,
+            { bundleUrls, resources: admitted.resources },
+            admitted.early,
+            signal,
+          ),
+        ],
+        signal,
+      );
+      const dispatched = await set(
+        deliverPickedRun$,
+        dispatchPreparation,
+        resolveFirstPostHandoff,
+        signal,
+      );
+      await set(claimed.finishPendingRun$, pending, dispatched, signal);
+      return {
+        result: { kind: "launched", runId: pending.admittedLaunch.run.id },
+        cursor,
+      };
     },
   );
 
@@ -750,8 +743,8 @@ export const pickChatThread$ = createPickObjects().pick$;
 
 /**
  * A finite organization pass visits at most the queued-thread count captured
- * at entry. Active or leased threads are skipped; only full org capacity stops
- * the pass early. Enqueue, slot release and cron own subsequent passes.
+ * at entry. After a full workspace blocks a regular task, only consider
+ * scheduled Proactive threads. Launch still verifies the actual queue head.
  */
 export const pickOrgQueuedChatThreads$ = command(
   async (
@@ -768,17 +761,21 @@ export const pickOrgQueuedChatThreads$ = command(
       throw new Error("Queued chat thread count returned no row");
     }
     let cursor: OrgPickCursor | null = null;
+    let proactiveOnly = false;
     let launched = 0;
     for (let visited = 0; visited < snapshot.count; visited++) {
       const { result: picked, cursor: nextCursor }: PickIteration = await set(
         pickChatThread$,
-        { orgId: input.orgId, after: cursor },
+        { orgId: input.orgId, after: cursor, proactiveOnly },
         signal,
       );
-      cursor = nextCursor;
       signal.throwIfAborted();
+      if (nextCursor === cursor) {
+        break;
+      }
+      cursor = nextCursor;
       if (picked.kind === "org-full") {
-        return launched;
+        proactiveOnly = true;
       }
       if (picked.kind === "launched") {
         launched += 1;

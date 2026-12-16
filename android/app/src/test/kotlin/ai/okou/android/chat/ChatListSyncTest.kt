@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -81,9 +82,9 @@ class ChatListSyncTest {
                 val row = replayChats(confirmed).single()
                 assertEquals("Renamed chat", row.title)
                 assertEquals(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST, row.serviceTier)
-                val snapshot = fixture.server.takeRequest()
-                val archive = fixture.server.takeRequest()
-                val tail = fixture.server.takeRequest()
+                val snapshot = fixture.server.requireRequest()
+                val archive = fixture.server.requireRequest()
+                val tail = fixture.server.requireRequest()
                 assertEquals("Bearer fixture-token", snapshot.getHeader("Authorization"))
                 assertEquals("/archive?signature=private", archive.path)
                 assertNull(archive.getHeader("Authorization"))
@@ -102,8 +103,8 @@ class ChatListSyncTest {
             val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
             assertTrue(replayChats(confirmed).isEmpty())
             assertEquals(ChatCursor(), confirmed.cursor)
-            assertEquals("/api/chat-threads/snapshot", fixture.server.takeRequest().path)
-            assertEquals("/api/chat-threads/events", fixture.server.takeRequest().path)
+            assertEquals("/api/chat-threads/snapshot", fixture.server.requireRequest().path)
+            assertEquals("/api/chat-threads/events", fixture.server.requireRequest().path)
         }
     }
 
@@ -120,10 +121,10 @@ class ChatListSyncTest {
             assertTrue(error is ApiFailure.Http && error.status == 410)
             assertEquals(
                 "/api/chat-threads/events?sinceSeqId=17",
-                fixture.server.takeRequest().path,
+                fixture.server.requireRequest().path,
             )
-            assertEquals("/api/chat-threads/snapshot", fixture.server.takeRequest().path)
-            assertEquals("/api/chat-threads/events", fixture.server.takeRequest().path)
+            assertEquals("/api/chat-threads/snapshot", fixture.server.requireRequest().path)
+            assertEquals("/api/chat-threads/events", fixture.server.requireRequest().path)
             fixture.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
             val unchanged = ChatListSync(fixture.service).synchronize(previous)
             assertFalse(unchanged.changed)
@@ -217,13 +218,13 @@ class ChatListSyncTest {
             assertEquals("Newest title", replayChats(confirmed).single().title)
             assertEquals(
                 "/api/chat-threads/events?sinceSeqId=101",
-                fixture.server.takeRequest().path,
+                fixture.server.requireRequest().path,
             )
-            assertEquals("/api/chat-threads/snapshot", fixture.server.takeRequest().path)
-            assertEquals("/archive", fixture.server.takeRequest().path)
+            assertEquals("/api/chat-threads/snapshot", fixture.server.requireRequest().path)
+            assertEquals("/archive", fixture.server.requireRequest().path)
             assertEquals(
                 "/api/chat-threads/events?sinceSeqId=102",
-                fixture.server.takeRequest().path,
+                fixture.server.requireRequest().path,
             )
         }
     }
@@ -319,7 +320,7 @@ class ChatListSyncTest {
                 assertEquals("Newest title", replayChats(confirmed).single().title)
                 assertEquals(
                     "/api/chat-threads/events?sinceSeqId=101",
-                    fixture.server.takeRequest().path,
+                    fixture.server.requireRequest().path,
                 )
             }
         }

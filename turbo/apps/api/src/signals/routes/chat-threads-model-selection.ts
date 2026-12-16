@@ -40,7 +40,6 @@ const updateModelSelectionInner$ = command(
         codexServiceTier: preserveTier
           ? { kind: "preserve" }
           : { kind: "set", value: body.data.codexServiceTier ?? null },
-        emitServiceTierEvent: true,
         eventIds: {
           ...(body.data.eventId === undefined
             ? {}

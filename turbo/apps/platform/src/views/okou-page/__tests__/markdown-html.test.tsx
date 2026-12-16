@@ -5,7 +5,10 @@ import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realti
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -146,7 +149,7 @@ test("Chat defers image loading while streaming and rejects an external image wh
   expect(requests).toHaveLength(0);
 });
 
-test("Opening a chat follows late HTML preview heights until the reader scrolls up", async () => {
+async function openScrollablePreview() {
   mockChatGeometry();
   await setupPage({
     context,
@@ -172,17 +175,25 @@ test("Opening a chat follows late HTML preview heights until the reader scrolls 
   const session = new DOMParser()
     .parseFromString(frame.srcdoc, "text/html")
     .querySelector<HTMLScriptElement>("script[data-session]")?.dataset.session;
-  const reportHeight = (height: number) => {
+  const report = (data: Record<string, unknown>) => {
     fireEvent(
       window,
       new MessageEvent("message", {
         origin: "null",
         source: frame.contentWindow,
-        data: { type: "markdown-html-height", session, height },
+        data: { session, ...data },
       }),
     );
   };
 
+  const reportHeight = (height: number) => {
+    report({ type: "markdown-html-height", height });
+  };
+  return { frame, pane, report, reportHeight };
+}
+
+test("Opening a chat follows late HTML preview heights until the reader scrolls up", async () => {
+  const { frame, pane, reportHeight } = await openScrollablePreview();
   reportHeight(1600);
   await waitFor(() => {
     expect(frame.height).toBe("1600");
@@ -196,6 +207,60 @@ test("Opening a chat follows late HTML preview heights until the reader scrolls 
   reportHeight(1800);
   expect(frame.height).toBe("1800");
   expect(pane.scrollTop).toBe(0);
+});
+
+test.each(["before", "after"])(
+  "The bottom button follows preview wheel input delivered %s the chat scroll",
+  async (delivery) => {
+    const { pane, report, reportHeight } = await openScrollablePreview();
+    reportHeight(1600);
+    fireEvent.scroll(pane);
+    const bottom = pane.scrollHeight - pane.clientHeight;
+
+    // A wheel in the sandbox scrolls the parent without bubbling to it.
+    const wheelTo = (top: number) => {
+      const gesture = {
+        type: "markdown-html-wheel",
+        direction: Math.sign(top - pane.scrollTop),
+        startedAt: performance.timeOrigin + performance.now(),
+      };
+      if (delivery === "before") {
+        report(gesture);
+      }
+      pane.scrollTop = top;
+      fireEvent.scroll(pane);
+      fireEvent(pane, new Event("scrollend"));
+      if (delivery === "after") {
+        report(gesture);
+      }
+    };
+
+    wheelTo(bottom - 180);
+    await findFastControl("button", "Scroll to bottom");
+    wheelTo(bottom);
+    await waitFor(() => {
+      expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
+    });
+    reportHeight(1800);
+    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+  },
+);
+
+test("A stale preview gesture cannot turn a layout shift into a reading position", async () => {
+  const { pane, report, reportHeight } = await openScrollablePreview();
+  reportHeight(1600);
+  fireEvent.scroll(pane);
+  pane.scrollTop -= 180;
+  fireEvent.scroll(pane);
+  fireEvent(pane, new Event("scrollend"));
+  report({
+    type: "markdown-html-wheel",
+    direction: -1,
+    startedAt: performance.timeOrigin + performance.now() - 1000,
+  });
+  reportHeight(1800);
+  expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+  expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
 });
 
 test("A chat preview follows theme changes and keeps authored colors", async () => {

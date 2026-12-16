@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { nodeTunnelRoutes } from "../node-tunnel";
@@ -49,7 +47,6 @@ async function workspace(tier: "team" | "pro" | "free") {
         };
       },
     });
-    return actor;
   };
 }
 
@@ -137,25 +134,4 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
     [403],
   );
   expect(desktop.body.error.code).toBe("REVERIFICATION_REQUIRED");
-});
-
-test("a personal rollout override cannot turn off an active Team policy", async () => {
-  const signIn = await workspace("team");
-  const actor = signIn();
-  await accept(change(true), [200]);
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgRole: "org:admin" },
-    {
-      [FeatureSwitchKey.OrgReverification]: false,
-    },
-  );
-  signIn();
-  const blocked = await accept(grant("allow"), [403]);
-  expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
-  signIn("org:admin", true);
-  await accept(change(false), [200]);
-  await accept(change(true), [403]);
-  const policy = await accept(org.reverification({ headers }), [200]);
-  expect(policy.body.enabled).toBeFalsy();
 });

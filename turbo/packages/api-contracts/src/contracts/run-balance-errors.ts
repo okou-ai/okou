@@ -64,14 +64,10 @@ export function isProviderBalanceErrorBody(body: unknown): boolean {
 }
 
 /** Current provider error messages; callers must establish a failed provider event. */
-export function isProviderBalanceErrorMessage(
-  message: string,
-  framework: string | null | undefined,
-): boolean {
+export function isProviderBalanceErrorMessage(message: string): boolean {
   const normalized = message.trim().toLowerCase();
   return (
-    (framework === "claude-code" &&
-      normalized === "credit balance is too low") ||
+    normalized === "credit balance is too low" ||
     (normalized.startsWith("api error: 402 ") &&
       normalized.includes("requires more credits") &&
       normalized.includes("can only afford")) ||

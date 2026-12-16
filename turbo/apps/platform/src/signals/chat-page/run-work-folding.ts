@@ -38,6 +38,7 @@ export interface RunWorkSection {
   /** Messages at the start of the group, before any status tail. */
   readonly resultCount: number;
   readonly hiddenEvents: readonly EnrichedChatEvent[];
+  readonly remainingActionCards: readonly Element[];
   readonly remainingArtifactCards: readonly RunWorkArtifactCard[];
   readonly startTime: number;
   readonly endTime?: number;
@@ -109,6 +110,43 @@ function artifactCardsInTree(
   };
   visit(tree);
   return cards;
+}
+
+function foldedActionKey(
+  card: MarkdownCardRef | undefined,
+  url: string,
+): string {
+  // A repeated approval can have different callback wording in the final reply.
+  return card?.kind === "remote-device-approval"
+    ? `remote-device-approval:${card.signals.action.actionId}`
+    : url;
+}
+
+// Only standalone card slots carry a URL. Keep the parsed nodes so the
+// original controls, signals and any fallback link survive folding.
+function remainingActionCards(
+  messages: readonly EnrichedChatEvent[],
+  results: readonly EnrichedChatEvent[],
+): readonly Element[] {
+  if (messages.length === results.length) {
+    return [];
+  }
+  const cards = new Map<string, Element>();
+  for (const message of messages) {
+    for (const node of message.tree?.children ?? []) {
+      if (node.type === "element" && node.data?.cardUrl !== undefined) {
+        cards.set(foldedActionKey(node.data.card, node.data.cardUrl), node);
+      }
+    }
+  }
+  for (const result of results) {
+    for (const node of result.tree?.children ?? []) {
+      if (node.type === "element" && node.data?.cardUrl !== undefined) {
+        cards.delete(foldedActionKey(node.data.card, node.data.cardUrl));
+      }
+    }
+  }
+  return [...cards.values()];
 }
 
 function remainingArtifactCards(
@@ -395,6 +433,7 @@ export function buildRunWorkFolding(
       hiddenEvents: events.slice(0, anchorIndex).filter((event) => {
         return !results.includes(event) && isRunWorkAssistantOutput(event);
       }),
+      remainingActionCards: remainingActionCards(messages, results),
       remainingArtifactCards: remainingArtifactCards(messages),
       startTime,
       ...(endTime === undefined ? {} : { endTime }),

@@ -63,11 +63,11 @@ class _AggregateBucket:
     source_event_count: int = 0
 
 
-@dataclass(frozen=True)
-class _BufferedSourceEvent:
-    run_id: str
-    event: UsageEvent
-    encoded_size: int
+@dataclass
+class _SourceBatch:
+    payload_bytes: int
+    resource_count: int = 0
+    events: list[UsageEvent] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

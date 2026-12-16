@@ -1,5 +1,6 @@
 """Diagnostic-only matching for unavailable built-in connector URLs."""
 
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -114,7 +115,7 @@ def find_candidate(
     url: str,
     method: str,
     *,
-    active_firewall_names: set[str],
+    active_firewall_names: Set[str],
 ) -> ConnectorDiagnosticCandidate | None:
     """Select an inactive connector that may explain an upstream auth failure.
 
@@ -182,7 +183,7 @@ def _find_shared_base_candidate(
     catalog: _DiagnosticCatalog,
     *,
     candidate_connector_slugs: tuple[str, ...],
-    active_firewall_names: set[str],
+    active_firewall_names: Set[str],
 ) -> ConnectorDiagnosticCandidate | None:
     matches = _ownership_matches(
         url, method, catalog, candidate_connector_slugs=candidate_connector_slugs
@@ -205,7 +206,7 @@ def resolve_shared_base_ownership(
     url: str,
     method: str,
     *,
-    active_firewall_names: set[str],
+    active_firewall_names: Set[str],
     matched_firewall_name: str,
 ) -> SharedBaseOwnershipResolution | None:
     """Resolve shared-base ownership for an active unknown-endpoint allow.

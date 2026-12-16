@@ -100,19 +100,15 @@ const listConnectorCatalogInner$ = command(
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
-    const catalogReadFeatureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        return await (async () => {
-          const viewArgs = { featureStates: catalogReadFeatureStates };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogListFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
+        const snapshot = await set(
+          loadAcceptedDisplayConnectorCatalogSnapshot$,
+        );
+        return connectorCatalogListFromSnapshot({
+          featureStates: context.featureStates,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );
@@ -165,9 +161,8 @@ const listConnectorCatalogStatusInner$ = command(
         );
         return connectorCatalogStatusFromSnapshot({
           featureStates,
-          referenceConnectorSlugs: [],
           catalog: snapshot,
-        }).status;
+        });
       })(),
       signal,
     );
@@ -252,23 +247,16 @@ const discoverConnectorCatalogInner$ = command(
     const catalogDiscoveryCategory = query.category;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const read = await (async () => {
-          const viewArgs = {
-            featureStates: catalogDiscoveryFeatureStates,
-            savedConnectorSlugs,
-            keyword: catalogDiscoveryKeyword,
-            category: catalogDiscoveryCategory,
-            referenceConnectorSlugs: [],
-          };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogDiscoveryFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
-        return read.status;
+        const snapshot = await set(
+          loadAcceptedDisplayConnectorCatalogSnapshot$,
+        );
+        return connectorCatalogDiscoveryFromSnapshot({
+          featureStates: catalogDiscoveryFeatureStates,
+          savedConnectorSlugs,
+          keyword: catalogDiscoveryKeyword,
+          category: catalogDiscoveryCategory,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );

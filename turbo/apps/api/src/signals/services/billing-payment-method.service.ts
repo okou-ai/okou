@@ -77,11 +77,11 @@ function customerPaymentMethods(customer: unknown) {
 }
 
 function subscriptionCustomerId(
-  org: BillingSubscriptionOrg,
+  customerId: string | null,
   subscription: unknown,
 ): string | null {
-  if (org.stripeCustomerId) {
-    return org.stripeCustomerId;
+  if (customerId) {
+    return customerId;
   }
   return typeof subscription === "object" && subscription !== null
     ? unknownStripeObjectId(
@@ -97,7 +97,6 @@ export async function billingDefaultPaymentMethodStatus(args: {
 }): Promise<{ readonly ready: boolean; readonly customerId: string | null }> {
   const route = await resolveBillingPurchaseRoute({
     stripe: args.stripe,
-    supportsInAppPreview: true,
     customerId: args.org.stripeCustomerId,
     subscriptionId: args.org.stripeSubscriptionId,
     subscription: args.subscription,
@@ -146,25 +145,15 @@ export async function setStripeSubscriptionPaymentMethod(
   signal.throwIfAborted();
 }
 
-type BillingPurchasePreviewRoute = {
-  readonly kind: "preview";
-  readonly paymentMethodPreviewToken?: string;
-};
-
 export async function resolveBillingPurchaseRoute(
   args: {
     readonly stripe: ReturnType<typeof getStripeClient>;
-    readonly supportsInAppPreview: boolean;
     readonly customerId: string | null;
     readonly subscriptionId?: string | null;
     readonly subscription?: unknown;
   },
   signal?: AbortSignal,
 ): Promise<BillingPurchaseRoute> {
-  if (!args.supportsInAppPreview) {
-    return { kind: "checkout", customerId: args.customerId };
-  }
-
   const subscription = args.subscriptionId
     ? (args.subscription ??
       (await args.stripe.subscriptions.retrieve(args.subscriptionId)))
@@ -172,13 +161,7 @@ export async function resolveBillingPurchaseRoute(
   signal?.throwIfAborted();
   const subscriptionMethods = subscriptionPaymentMethods(subscription);
   const customerId = subscription
-    ? subscriptionCustomerId(
-        {
-          stripeCustomerId: args.customerId,
-          stripeSubscriptionId: args.subscriptionId ?? null,
-        },
-        subscription,
-      )
+    ? subscriptionCustomerId(args.customerId, subscription)
     : args.customerId;
   if (subscriptionMethods.defaultPaymentMethodId && customerId) {
     return {
@@ -244,21 +227,19 @@ export async function routeBillingPurchasePreview(
     readonly returnUrl: string;
   },
   signal: AbortSignal,
-): Promise<BillingPurchasePreviewRoute> {
+): Promise<{ readonly paymentMethodPreviewToken?: string }> {
   const route = await resolveBillingPurchaseRoute(
     {
       stripe: args.stripe,
-      supportsInAppPreview: true,
       customerId: args.customerId,
       subscriptionId: args.subscriptionId,
     },
     signal,
   );
   if (route.kind === "checkout") {
-    return { kind: "preview" };
+    return {};
   }
   return {
-    kind: "preview",
     paymentMethodPreviewToken: createBillingPaymentMethodPreviewToken({
       version: 1,
       operation: args.operation,
@@ -271,48 +252,6 @@ export async function routeBillingPurchasePreview(
       expiresAt: billingPreviewExpiresAt(),
     }),
   };
-}
-
-type RevalidatedBillingPurchase =
-  | ({ readonly kind: "preview" } & BillingPurchasePaymentMethod)
-  | { readonly kind: "hosted_invoice" }
-  | { readonly kind: "invalid_preview" };
-
-export async function revalidateBillingPurchase(
-  args: {
-    readonly stripe: ReturnType<typeof getStripeClient>;
-    readonly orgId: string;
-    readonly customerId: string;
-    readonly subscriptionId: string;
-    readonly paymentMethodId: string;
-    readonly operation: BillingPaymentMethodPreviewToken["operation"];
-    readonly operationId: string;
-    readonly returnUrl: string;
-  },
-  signal: AbortSignal,
-): Promise<RevalidatedBillingPurchase> {
-  const route = await resolveBillingPurchaseRoute(
-    {
-      stripe: args.stripe,
-      supportsInAppPreview: true,
-      customerId: args.customerId,
-      subscriptionId: args.subscriptionId,
-    },
-    signal,
-  );
-  if (route.customerId !== args.customerId) {
-    return { kind: "invalid_preview" };
-  }
-  if (route.kind === "checkout") {
-    return { kind: "hosted_invoice" };
-  }
-  return route.paymentMethodId === args.paymentMethodId
-    ? {
-        kind: "preview",
-        paymentMethodId: route.paymentMethodId,
-        paymentMethodType: route.paymentMethodType,
-      }
-    : { kind: "invalid_preview" };
 }
 
 export type RevalidatedBillingPaymentMethodPreview =
@@ -347,25 +286,29 @@ export async function revalidateBillingPaymentMethodPreview(
   ) {
     return { kind: "invalid_preview" };
   }
-  const revalidated = await revalidateBillingPurchase(
+  const route = await resolveBillingPurchaseRoute(
     {
       stripe: args.stripe,
-      orgId: args.orgId,
       customerId: preview.customerId,
       subscriptionId: preview.subscriptionId,
-      paymentMethodId: preview.paymentMethodId,
-      operation: preview.operation,
-      operationId: preview.operationId,
-      returnUrl: preview.returnUrl,
     },
     signal,
   );
-  if (revalidated.kind === "invalid_preview") {
+  if (route.customerId !== preview.customerId) {
     return { kind: "invalid_preview" };
   }
-  return revalidated.kind === "preview"
-    ? { kind: "continue", paymentMethod: revalidated }
-    : { kind: "continue" };
+  if (route.kind === "checkout") {
+    return { kind: "continue" };
+  }
+  return route.paymentMethodId === preview.paymentMethodId
+    ? {
+        kind: "continue",
+        paymentMethod: {
+          paymentMethodId: route.paymentMethodId,
+          paymentMethodType: route.paymentMethodType,
+        },
+      }
+    : { kind: "invalid_preview" };
 }
 
 export const loadActiveUsagePackBilling$ = command(
@@ -414,7 +357,6 @@ export const routeUsagePackPaymentPreview$ = command(
       readonly operation: BillingPaymentMethodPreviewToken["operation"];
       readonly operationId: string;
       readonly returnUrl: string;
-      readonly useWriteDb?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -423,7 +365,7 @@ export const routeUsagePackPaymentPreview$ = command(
   > => {
     const billing = await set(
       loadActiveUsagePackBilling$,
-      { orgId: args.orgId, useWriteDb: args.useWriteDb },
+      { orgId: args.orgId, useWriteDb: true },
       signal,
     );
     if (!billing) {
@@ -496,7 +438,6 @@ export async function createBillingSetupCheckout(args: {
   readonly subscriptionId: string;
   readonly returnUrl: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly idempotencyKey?: string;
 }): Promise<string> {
   const metadata = {
     purpose: args.purpose,
@@ -504,7 +445,7 @@ export async function createBillingSetupCheckout(args: {
     subscriptionId: args.subscriptionId,
     ...args.metadata,
   };
-  const params = {
+  const session = await args.stripe.checkout.sessions.create({
     mode: "setup",
     customer: args.customerId,
     currency: "usd",
@@ -512,12 +453,7 @@ export async function createBillingSetupCheckout(args: {
     cancel_url: args.returnUrl,
     metadata,
     setup_intent_data: { metadata },
-  } as const;
-  const session = args.idempotencyKey
-    ? await args.stripe.checkout.sessions.create(params, {
-        idempotencyKey: args.idempotencyKey,
-      })
-    : await args.stripe.checkout.sessions.create(params);
+  });
 
   if (!session.url) {
     throw new Error("Stripe checkout session did not return a URL");

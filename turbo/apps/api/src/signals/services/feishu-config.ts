@@ -1,7 +1,6 @@
 import {
   featureSwitchContextFromRows,
   userFeatureSwitchRowCondition,
-  type UserFeatureSwitchOverrideRow,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -219,20 +218,6 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
   } as const;
 }
 
-export function feishuInstallationEnabledFromRows(
-  scope: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly installationType?: "custom" | "official";
-  },
-  rows: readonly UserFeatureSwitchOverrideRow[],
-): boolean {
-  return isFeishuInstallationFeatureEnabled(
-    scope.installationType,
-    featureSwitchContextFromRows(scope.orgId, scope.userId, rows),
-  );
-}
-
 export function isFeishuInstallationFeatureEnabled(
   installationType: "custom" | "official" | undefined,
   context: FeatureSwitchContext,
@@ -262,7 +247,10 @@ export const isFeishuInstallationEnabled$ = command(
       .from(userFeatureSwitches)
       .where(plan.condition);
     signal?.throwIfAborted();
-    return feishuInstallationEnabledFromRows(plan.scope, rows);
+    return isFeishuInstallationFeatureEnabled(
+      plan.scope.installationType,
+      featureSwitchContextFromRows(plan.scope.orgId, plan.scope.userId, rows),
+    );
   },
 );
 

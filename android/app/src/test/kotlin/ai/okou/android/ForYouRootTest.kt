@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouService
 import android.graphics.Insets
 import android.net.Uri
@@ -28,6 +29,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -262,7 +265,7 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
         val conversation = compose.onNodeWithTag("conversation")
         compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         back.commit()
         awaitText(FIRST_SUGGESTION_TITLE)
         conversation.assertDoesNotExist()
@@ -450,11 +453,11 @@ class ForYouRootTest : ForYouRootFixture() {
         val rows = bounds.groupBy { it.top }.values.toList()
         assertTrue(rows.size > 1)
         val gap = with(compose.density) { 8.dp.toPx() }
-        rows.zipWithNext { upper, lower ->
+        for ((upper, lower) in rows.zipWithNext()) {
             assertEquals(gap, lower.first().top - upper.maxOf { it.bottom })
         }
         rows.forEach { row ->
-            row.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            for ((left, right) in row.zipWithNext()) assertEquals(gap, right.left - left.right)
         }
     }
 
@@ -986,15 +989,31 @@ class ForYouRootTest : ForYouRootFixture() {
         val fixture = feed
         fixture.firstPresetThread = null
         openFeed()
-        val option = compose.onNodeWithText("Continue in the original chat").performScrollTo()
+        val option = compose.onNode(hasText("Continue in the original chat") and isEnabled())
+        option.performScrollTo()
         val outdatedClick =
             checkNotNull(option.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
-        reloadFeed()
-        awaitText("Updated interview follow-up")
-        compose.runOnIdle { assertTrue(outdatedClick()) }
+        // Deliver the old click after the model refreshes but before recomposition rebinds it.
+        compose.mainClock.autoAdvance = false
+        try {
+            val model = reloadFeed()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val card = model.state.value.current as? ForYouCard.Suggestion
+                card?.content?.title == fixture.firstSuggestionTitle
+            }
+            compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
+            compose.runOnIdle { assertTrue(outdatedClick()) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        awaitText(fixture.firstSuggestionTitle)
+        compose.waitUntil(10_000) { option.fetchSemanticsNodeOrNull() != null }
+        assertTrue(fixture.consumes.isEmpty())
         option.performScrollTo().performClick()
 
         compose.waitUntil(10_000) {
@@ -1127,11 +1146,9 @@ class ForYouRootTest : ForYouRootFixture() {
         previous.assertIsEnabled()
     }
 
-    private fun reloadFeed() {
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            checkNotNull(session.uiState.value.ready?.forYou).load()
-        }
+    private fun reloadFeed() = compose.runOnIdle {
+        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        checkNotNull(session.uiState.value.ready?.forYou).also { it.load() }
     }
 
     private fun withHardwareKeyboard(run: () -> Unit) {

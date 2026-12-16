@@ -35,21 +35,19 @@ function activeUserPermissionGrants(
 
 function userPermissionGrantsToActiveFirewallPolicies(
   grants: readonly PlatformUserPermissionGrant[],
-  checkedAtMs = now(),
 ): FirewallPolicies | null {
   return permissionGrantsToFirewallPolicies(
-    activeUserPermissionGrants(grants, checkedAtMs),
+    activeUserPermissionGrants(grants, now()),
   );
 }
 
 export function activeUserPermissionGrantSnapshot(
   grants: readonly PlatformUserPermissionGrant[],
-  checkedAtMs = now(),
 ): {
   readonly grants: readonly PlatformUserPermissionGrant[];
   readonly policies: FirewallPolicies | null;
 } {
-  const activeGrants = activeUserPermissionGrants(grants, checkedAtMs);
+  const activeGrants = activeUserPermissionGrants(grants, now());
   return {
     grants: activeGrants,
     policies: permissionGrantsToFirewallPolicies(activeGrants),
@@ -60,10 +58,9 @@ export function resolveActiveUserPermissionGrantPolicy(
   grants: readonly PlatformUserPermissionGrant[],
   metadata: PlatformConnectorPermissionMetadata,
   permission: string,
-  checkedAtMs = now(),
 ): FirewallPolicyValue | undefined {
   const policies = resolveFirewallMetadataPolicies(
-    userPermissionGrantsToActiveFirewallPolicies(grants, checkedAtMs),
+    userPermissionGrantsToActiveFirewallPolicies(grants),
     [metadata],
   )?.[metadata.connectorSlug];
   return permission === UNKNOWN_PERMISSION_GRANT

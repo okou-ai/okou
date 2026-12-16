@@ -19,8 +19,9 @@ import {
 import { settle } from "../utils";
 import { db$ } from "../external/db";
 import {
-  checkHostedSiteAccess$,
+  checkHostedSitePolicyAccess$,
   readHostedSitePolicy$,
+  type SitePolicy,
 } from "./hosted-site-access.service";
 
 export const HOSTED_SITE_DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
@@ -43,14 +44,13 @@ export const createHostedSiteDownloadGrant$ = command(
       readonly viewerId?: string;
       readonly browserDownload?: boolean;
       readonly expiresAt?: string;
+      readonly authorizedPolicy?: NonNullable<SitePolicy>;
     },
     signal: AbortSignal,
   ) => {
-    const policy = await set(
-      readHostedSitePolicy$,
-      args.manifest.siteId,
-      signal,
-    );
+    const policy =
+      args.authorizedPolicy ??
+      (await set(readHostedSitePolicy$, args.manifest.siteId, signal));
     if (!policy) {
       throw new Error("Hosted site is no longer available");
     }
@@ -60,13 +60,16 @@ export const createHostedSiteDownloadGrant$ = command(
     if (policy.revision === null && !args.browserDownload) {
       return null;
     }
-    const access = await set(
-      checkHostedSiteAccess$,
-      { siteId: args.manifest.siteId, userId: args.viewerId },
-      signal,
-    );
-    if (!access.allowed) {
-      throw new Error("Hosted site download is no longer authorized");
+    if (!args.authorizedPolicy) {
+      const access = await set(
+        checkHostedSitePolicyAccess$,
+        policy,
+        args.viewerId,
+        signal,
+      );
+      if (!access.allowed) {
+        throw new Error("Hosted site download is no longer authorized");
+      }
     }
     const token = randomBytes(24).toString("hex");
     const grant = hostedSiteDownloadGrantSchema.parse({
@@ -201,8 +204,9 @@ export const authorizeHostedSiteDownload$ = command(
       return { file: null };
     }
     const access = await set(
-      checkHostedSiteAccess$,
-      { siteId: grant.siteId, userId: grant.viewerId ?? undefined },
+      checkHostedSitePolicyAccess$,
+      policy,
+      grant.viewerId ?? undefined,
       signal,
     );
     if (!access.allowed || Date.parse(grant.expiresAt) <= nowDate().getTime()) {

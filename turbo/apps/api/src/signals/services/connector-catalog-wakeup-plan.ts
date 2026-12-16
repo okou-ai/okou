@@ -9,7 +9,7 @@ import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-cata
 import type { CustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "./feishu-custom-connector-permissions";
 import type { ConnectorRuntimeWakeupBusinessArgs } from "./connector-runtime-wakeup.service";
-import { createAcceptedConnectorServerFirewallCatalog } from "./connector-server-firewall-catalog.service";
+import { createAcceptedConnectorServerFirewallCatalogFromConnectors } from "./connector-server-firewall-catalog.service";
 
 type CustomConnectorWakeupRow = Pick<
   typeof orgCustomConnectors.$inferSelect,
@@ -27,8 +27,8 @@ export function customCatalogWakeupReadPlan(
   artifact: ConnectorCatalogArtifact,
 ) {
   return {
-    catalog: createAcceptedConnectorServerFirewallCatalog({
-      artifact,
+    catalog: createAcceptedConnectorServerFirewallCatalogFromConnectors({
+      connectors: artifact.connectors,
       runtimeMethodsForSlug: () => {
         return [];
       },

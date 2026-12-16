@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 import { getNamedButton } from "./chat-attachment-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
@@ -226,3 +227,96 @@ test("Website from the Create card shows only its examples under its own title a
     ),
   ).resolves.toBeInTheDocument();
 });
+
+test.each([
+  { categories: true, motion: true },
+  { categories: true, motion: false },
+  { categories: false, motion: true },
+  { categories: false, motion: false },
+])(
+  "website covers follow visibility and reduced motion with categories=$categories and motion=$motion",
+  async ({ categories, motion }) => {
+    mockTemplateChat();
+    const reduced = (query: string) => {
+      return (
+        query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
+        query === "(prefers-reduced-motion: reduce)"
+      );
+    };
+    const media = context.mocks.browser.matchMedia(reduced);
+    const playing = new Set<HTMLMediaElement>();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      playing.add(this);
+      this.dispatchEvent(new Event("playing"));
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      playing.delete(this);
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(
+      function (this: HTMLMediaElement) {
+        return !playing.has(this);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: {
+        [FeatureSwitchKey.ComposerWebsiteCategories]: categories,
+        [FeatureSwitchKey.WebsiteMotionPreviews]: motion,
+      },
+    });
+    const panel = await openCreateTab("Website");
+    const posterName = categories
+      ? "Court and lesson booking"
+      : "Use template Blueprint Grid";
+    const poster = await within(panel).findByLabelText(posterName);
+    expect(poster.querySelector("img")).toBeInTheDocument();
+    expect(poster.querySelector("video")).toBeNull();
+
+    const name = categories ? "Conference registration" : "Use template Cobalt";
+    const card = await within(panel).findByLabelText(name);
+    const video = card.querySelector("video")!;
+    const scroller = card.closest<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+    const viewport = card.closest<HTMLElement>(
+      '[data-slot="scroll-area-root"]',
+    )!;
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 100, 900, 250),
+    );
+    const position = vi
+      .spyOn(video, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(10, 120, 208, 117));
+    expect(card.querySelector("img")).toBeInTheDocument();
+    expect(video).not.toHaveAttribute("src");
+    media.setMatches((query) => {
+      return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+    });
+    expect(video.hasAttribute("src")).toBe(motion);
+    expect(video.paused).toBe(!motion);
+    if (!motion) {
+      return;
+    }
+    expect(video.src).toContain("/website/motion/events-cobalt-");
+    expect(video.muted).toBeTruthy();
+    expect(video.loop).toBeTruthy();
+    position.mockReturnValue(new DOMRect(10, 370, 208, 117));
+    fireEvent.scroll(scroller);
+    await waitFor(() => {
+      expect(video.paused).toBeTruthy();
+    });
+    position.mockReturnValue(new DOMRect(10, 120, 208, 117));
+    fireEvent.scroll(scroller);
+    await waitFor(() => {
+      expect(video.paused).toBeFalsy();
+    });
+    media.setMatches(reduced);
+    expect(video.paused).toBeTruthy();
+  },
+);

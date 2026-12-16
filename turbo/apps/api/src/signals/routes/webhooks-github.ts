@@ -249,12 +249,11 @@ const postGithubWebhook$ = command(
     const body = await request.text();
     signal.throwIfAborted();
 
-    const signatureVerified = await verifyGitHubWebhookSignature({
+    const signatureVerified = verifyGitHubWebhookSignature({
       secret: webhookSecret,
       signature: headers.signature,
       body,
     });
-    signal.throwIfAborted();
 
     if (!signatureVerified) {
       return jsonError("Invalid signature", 401);

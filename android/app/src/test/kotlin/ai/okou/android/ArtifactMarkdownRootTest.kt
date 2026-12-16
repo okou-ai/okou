@@ -68,7 +68,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
 
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back to artifact preview"))
         compose.onNode(image, useUnmergedTree = true).assertExists()
         compose.onNode(image).assertDoesNotExist()
         back.commit()
@@ -96,7 +96,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         viewer.assertIsDisplayed()
         assertEquals(paneWidth, viewport.getUnclippedBoundsInRoot().width)
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back to artifact preview"))
         back.commit()
         compose.waitUntilExactlyOneExists(image and isFocused(), 10_000)
     }
@@ -376,7 +376,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithText("Open chat", substring = true).performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(ready.chatArtifacts.documentReturn)
+        assertNull(ready.chatArtifacts.previewStore.documentReturn)
 
         compose.onNodeWithText("Checklist", substring = true).performFirstLinkClick()
         awaitText("Overlay chat", partial = true)
@@ -386,10 +386,50 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithText("Overlay chat", substring = true).performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(ready.chatArtifacts.documentReturn)
+        assertNull(ready.chatArtifacts.previewStore.documentReturn)
 
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         awaitText("Open chat", partial = true)
+    }
+
+    @Test
+    fun hubDocumentChatDetourSurvivesActivityRecreation() = withHardwareKeyboard {
+        openDocument(markdown = "[Original chat](/chats/$CHAT_PERSONAL#event-output)")
+        awaitText("Original chat", partial = true)
+        compose.onNodeWithText("Original chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        awaitText("Native history", partial = true)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        awaitText("Native history", partial = true)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Original chat")
+    }
+
+    @Test
+    fun inlineDocumentChatDetourSurvivesActivityRecreation() = withHardwareKeyboard {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        fixture.installInlineHistory()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary")
+                MockResponse().setBody("[Self chat](/chats/$CHAT_PERSONAL)")
+            else respond(request)
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Self chat", partial = true)
+        compose.onNodeWithText("Self chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Self chat")
     }
 
     private fun awaitUnavailableImage() {
@@ -646,7 +686,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
 
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back"))
         compose.onNode(diagram, useUnmergedTree = true).assertExists()
         compose.onNode(diagram).assertDoesNotExist()
         back.commit()
@@ -772,7 +812,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             .performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(artifactModel.documentReturn)
+        assertNull(artifactModel.previewStore.documentReturn)
 
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         assertLinkFocused("Checklist")

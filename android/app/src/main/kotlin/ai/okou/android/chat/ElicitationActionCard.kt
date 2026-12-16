@@ -33,15 +33,9 @@ internal fun ElicitationActionCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry.operation != null,
-            enabled =
-                state.editor == null &&
-                    (entry.canRespond || entry.receipt == ElicitationReceipt.Unconfirmed),
+            busy = entry == FollowupState.Sending || state.editor != null,
+            enabled = state.editor == null && entry.canSend,
         )
-    if (entry.receipt == ElicitationReceipt.Unavailable) {
-        ConversationUnavailableActionCard(modifier)
-        return
-    }
 
     val schema = request.payload.schema
     val form = schema.fields.isNotEmpty()
@@ -59,70 +53,50 @@ internal fun ElicitationActionCard(
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
-        if (entry.receipt == ElicitationReceipt.Loading && entry.problem == null) {
-            ConversationActionSkeleton(request.receiptKey, "elicitation-action-skeleton")
-        } else {
-            ElicitationStatus(entry)
-        }
-        if (state.editor == null) {
-            when (entry.receipt) {
-                ElicitationReceipt.Pending -> {
-                    if (choice != null) {
-                        ElicitationActionField(
-                            key = choice.key,
-                            field = choice.value,
-                            value = answer[choice.key],
-                            text = null,
-                            required = true,
-                            enabled = entry.canRespond,
-                            issue = null,
-                            change = { value ->
-                                answer =
-                                    if (value == null) emptyMap() else mapOf(choice.key to value)
-                            },
-                            toggleOption = { _, _ -> },
-                        )
-                    }
-                    ConversationActionButtons {
-                        Button(
-                            onClick = {
-                                if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
-                                else model.submit(request, answer)
-                            },
-                            modifier = Modifier.focusRequester(focus.requester),
-                            enabled = entry.canRespond && (choice == null || answer.isNotEmpty()),
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (opensSheet) R.string.elicitation_answer
-                                    else R.string.elicitation_submit,
-                                ),
-                            )
-                        }
-                        OutlinedButton({ model.decline(request) }, enabled = entry.canRespond) {
-                            Text(
-                                stringResource(
-                                    if (form) R.string.elicitation_decline_answer
-                                    else R.string.elicitation_decline,
-                                ),
-                            )
-                        }
-                        TextButton({ model.cancelRequest(request) }, enabled = entry.canRespond) {
-                            Text(stringResource(R.string.elicitation_cancel_request))
-                        }
-                    }
+        ElicitationStatus(entry)
+        if (state.editor == null && !entry.isReceipt) {
+            if (choice != null) {
+                ElicitationActionField(
+                    key = choice.key,
+                    field = choice.value,
+                    value = answer[choice.key],
+                    text = null,
+                    required = true,
+                    enabled = entry.canSend,
+                    issue = null,
+                    change = { value ->
+                        answer = if (value == null) emptyMap() else mapOf(choice.key to value)
+                    },
+                    toggleOption = { _, _ -> },
+                )
+            }
+            ConversationActionButtons {
+                Button(
+                    onClick = {
+                        if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
+                        else model.submit(request, answer)
+                    },
+                    modifier = Modifier.focusRequester(focus.requester),
+                    enabled = entry.canSend && (choice == null || answer.isNotEmpty()),
+                ) {
+                    Text(
+                        stringResource(
+                            if (opensSheet) R.string.elicitation_answer
+                            else R.string.elicitation_submit,
+                        ),
+                    )
                 }
-                ElicitationReceipt.Unconfirmed ->
-                    ConversationActionButtons {
-                        Button(
-                            { model.check(request) },
-                            Modifier.focusRequester(focus.requester),
-                            enabled = entry.operation == null,
-                        ) {
-                            Text(stringResource(R.string.conversation_action_check_status))
-                        }
-                    }
-                else -> Unit
+                OutlinedButton({ model.decline(request) }, enabled = entry.canSend) {
+                    Text(
+                        stringResource(
+                            if (form) R.string.elicitation_decline_answer
+                            else R.string.elicitation_decline,
+                        ),
+                    )
+                }
+                TextButton({ model.cancelRequest(request) }, enabled = entry.canSend) {
+                    Text(stringResource(R.string.elicitation_cancel_request))
+                }
             }
         }
     }
@@ -143,21 +117,17 @@ internal fun ElicitationActionModel.activeCard(
 }
 
 @Composable
-internal fun ElicitationStatus(entry: ElicitationEntry) {
+internal fun ElicitationStatus(entry: FollowupState) {
     val status =
-        when {
-            entry.receipt == ElicitationReceipt.Answered ->
-                ActionStatusNote(R.string.elicitation_submitted)
-            entry.operation == ElicitationOperation.Responding &&
-                entry.receipt != ElicitationReceipt.Unconfirmed ->
-                ActionStatusNote(R.string.elicitation_submitting)
-            entry.receipt == ElicitationReceipt.Unconfirmed ->
-                ActionStatusNote(R.string.elicitation_unconfirmed)
-            entry.problem == ElicitationProblem.ReadFailed ->
-                ActionStatusNote(R.string.conversation_action_check_failed)
-            entry.problem == ElicitationProblem.WriteFailed ->
+        when (entry) {
+            FollowupState.Sent -> ActionStatusNote(R.string.elicitation_submitted)
+            FollowupState.Rejected ->
+                ActionStatusNote(R.string.chat_followup_rejected, error = true)
+            FollowupState.Revoked -> ActionStatusNote(R.string.chat_followup_revoked, error = true)
+            FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
+            FollowupState.Failed ->
                 ActionStatusNote(R.string.elicitation_write_failed, error = true)
-            else -> null
+            FollowupState.Idle -> null
         }
     status?.let { ConversationActionNote(it) }
 }

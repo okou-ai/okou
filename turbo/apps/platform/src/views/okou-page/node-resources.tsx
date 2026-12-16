@@ -1,5 +1,11 @@
 import { Meter } from "@base-ui/react/meter";
-import { Popover, PopoverContent, PopoverTrigger, Skeleton } from "@okouai/ui";
+import {
+  Card,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Skeleton,
+} from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   Cpu,
@@ -156,7 +162,7 @@ export function ResourceDetails({
       <p className="truncate text-muted-foreground" title={system}>
         {system}
       </p>
-      <div className="grid gap-5 rounded-xl border border-divider p-4 @sm:p-5">
+      <Card className="grid gap-5 p-4 @sm:p-5">
         <UsageMeter
           icon={Cpu}
           color="bg-emerald-500"
@@ -190,8 +196,8 @@ export function ResourceDetails({
               {...capacity(data.diskAvailable, data.diskTotal)}
             />
           )}
-      </div>
-      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5 @2xl:grid-cols-2">
+      </Card>
+      <Card className="grid gap-4 p-4 @sm:p-5 @2xl:grid-cols-2">
         <h4 className="col-span-full flex items-center gap-1.5 text-[13px] font-medium">
           <Network size={16} aria-hidden className="text-muted-foreground" />
           {t(($) => {
@@ -247,7 +253,7 @@ export function ResourceDetails({
           })}
           formatRate={transferRate}
         />
-      </div>
+      </Card>
     </>
   );
 }

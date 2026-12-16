@@ -155,7 +155,7 @@ async fn gc_extracted_storage_uses_existing_lock_accounting_and_preserves_pinned
     cache.warm_from_archive("name", "v1").await.unwrap();
     let pinned = cache.get_ready("name", "v1").await.unwrap().unwrap();
     let name = runner_host::paths::short_digest("name");
-    let version = format!("decoded-v2-{}", runner_host::paths::short_digest("v1"));
+    let version = format!("decoded-v3-{}", runner_host::paths::short_digest("v1"));
     let entry = home.storages_dir().join(&name).join(&version);
     assert_eq!(std::fs::read(entry.join("data.bin")).unwrap(), b"hello");
     let set_old = |path: &Path| {
@@ -194,9 +194,11 @@ async fn gc_extracted_storage_uses_existing_lock_accounting_and_preserves_pinned
 #[tokio::test]
 async fn gc_extracted_staging_uses_the_final_version_lock() {
     for prefix in [
+        "decoded-v3-",
         "decoded-v2-",
         "decoded-v1-rejected-",
         "decoded-rejected-p2-",
+        "decoded-rejected-p3-",
     ] {
         let dir = tempfile::tempdir().unwrap();
         let home = test_home(dir.path());

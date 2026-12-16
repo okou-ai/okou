@@ -77,10 +77,9 @@ const markMemberOnboardingComplete$ = command(
             ? isNull(orgMembersMetadata.proactiveSuggestionsEnabled)
             : undefined,
         ),
-      })
-      .returning({ userId: orgMembersMetadata.userId });
+      });
     signal.throwIfAborted();
-    return rows.length > 0;
+    return (rows.rowCount ?? 0) > 0;
   },
 );
 
@@ -120,10 +119,9 @@ const preserveOrStoreTimezoneFallback$ = command(
         target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
         set: { timezone: args.timezone, updatedAt },
         setWhere: isNull(orgMembersMetadata.timezone),
-      })
-      .returning({ timezone: orgMembersMetadata.timezone });
+      });
     signal.throwIfAborted();
-    return rows.length > 0 ? "stored" : "preserved";
+    return (rows.rowCount ?? 0) > 0 ? "stored" : "preserved";
   },
 );
 
@@ -198,6 +196,7 @@ export function needsOnboarding(
 
 export function memberOnboardingStatus(
   auth: AuthContext,
+  organizationComplete$?: Computed<Promise<boolean>>,
 ): Computed<Promise<OnboardingStatusResponse>> {
   return computed(async (get): Promise<OnboardingStatusResponse> => {
     if (!auth.orgId) {
@@ -212,7 +211,9 @@ export function memberOnboardingStatus(
     }
 
     const isAdmin = "orgRole" in auth && auth.orgRole === "admin";
-    const complete = await get(onboardingComplete(auth.orgId));
+    const complete = await get(
+      organizationComplete$ ?? onboardingComplete(auth.orgId),
+    );
     // `onboardingComplete` stays the organization's answer for everyone; only
     // `needsOnboarding` is personal for a member.
     const needsOnboarding = isAdmin

@@ -28,6 +28,9 @@ import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
@@ -153,7 +156,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -256,13 +258,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
                 Box(Modifier.size(240.dp).background(Color.White).testTag("viewport")) {
-                    LivePageHost(
-                        showingDetail,
-                        IntSize(240, 240),
-                        Modifier.fillMaxSize(),
-                        predictiveBack =
+                    OkouNavDisplay(
+                        backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                        modifier = Modifier.fillMaxSize(),
+                        onBack =
                             if (showingDetail) {
-                                LivePredictiveBackSpec(false) { showingDetail = false }
+                                { showingDetail = false }
                             } else null,
                         transition = { _, to ->
                             WorkspacePageTransition(
@@ -573,16 +574,14 @@ internal class OkouLiveTransitionTest {
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
                 ArtifactPreview(
-                    preview = preview,
+                    source = ViewerMediaSource.Artifact(preview, model = null),
                     position = rememberScrollState(),
                     wide = false,
-                    source = source,
+                    sourceChat = source,
                     restoreSourceFocus = previewRestored == 0,
                     onSourceFocusRestored = { previewRestored++ },
                     onSource = {},
-                    saveResult = null,
-                    sharing = false,
-                    shareSnackbar = null,
+                    chrome = ViewerPageChrome(),
                     onBrowserLaunchFailure = null,
                 )
             }
@@ -611,13 +610,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             scope = rememberCoroutineScope()
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(
@@ -726,13 +724,13 @@ internal class OkouLiveTransitionTest {
                         CompositionLocalProvider(
                             LocalSoftwareKeyboardController provides keyboard,
                         ) {
-                            LivePageHost(
-                                showingDetail,
-                                IntSize(360, 640),
-                                Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                                predictiveBack =
+                            OkouNavDisplay(
+                                backStack =
+                                    if (showingDetail) listOf(false, true) else listOf(false),
+                                modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                                onBack =
                                     if (showingDetail) {
-                                        LivePredictiveBackSpec(false) { showingDetail = false }
+                                        { showingDetail = false }
                                     } else null,
                                 transition = { _, to ->
                                     WorkspacePageTransition(
@@ -812,13 +810,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
-                    LivePageHost(
-                        showingDetail,
-                        IntSize(360, 640),
-                        Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                        predictiveBack =
+                    OkouNavDisplay(
+                        backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                        modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                        onBack =
                             if (showingDetail) {
-                                LivePredictiveBackSpec(false) { showingDetail = false }
+                                { showingDetail = false }
                             } else null,
                         transition = { _, to ->
                             WorkspacePageTransition(
@@ -1374,13 +1371,12 @@ internal class OkouLiveTransitionTest {
             compose.setContent {
                 MaterialTheme {
                     CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
-                        LivePageHost(
-                            showingDetail,
-                            IntSize(360, 640),
-                            Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                            predictiveBack =
+                        OkouNavDisplay(
+                            backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                            modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                            onBack =
                                 if (showingDetail) {
-                                    LivePredictiveBackSpec(false) { showingDetail = false }
+                                    { showingDetail = false }
                                 } else null,
                             transition = { _, to ->
                                 WorkspacePageTransition(
@@ -1597,23 +1593,27 @@ internal class OkouLiveTransitionTest {
                                 Text("Sibling")
                             }
                             ImageViewerPage(
-                                preview = preview,
-                                model = null,
+                                source =
+                                    localFile?.let { ViewerMediaSource.Local(it) }
+                                        ?: ViewerMediaSource.Artifact(preview, model = null),
                                 description = "Photo",
                                 zoom = null,
                                 viewer = null,
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 animationScale = 0f,
-                                localFile = localFile,
-                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                onViewportFocusRestored =
-                                    if (restorePending) {
-                                        {
-                                            restorePending = false
-                                            restored++
-                                        }
-                                    } else null,
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions =
+                                            listOf(CustomAccessibilityAction("Next") { true }),
+                                        focusForPaging = true,
+                                        onViewportFocusRestored =
+                                            if (restorePending) {
+                                                {
+                                                    restorePending = false
+                                                    restored++
+                                                }
+                                            } else null,
+                                    ),
                             )
                         }
                     }
@@ -1756,7 +1756,7 @@ internal class OkouLiveTransitionTest {
 
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    model.state.value.preview(fixture.summary.id)?.info != null
+                    model.observePreview(fixture.summary.id).value?.info != null
                 }
                 compose.onNodeWithContentDescription(fixture.summary.title).assertIsFocused()
 
@@ -1996,13 +1996,12 @@ internal class OkouLiveTransitionTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(
@@ -2023,14 +2022,13 @@ internal class OkouLiveTransitionTest {
     private fun render() {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
-            LivePageHost(
-                showingDetail,
-                IntSize(240, 240),
-                Modifier.size(240.dp).testTag("viewport"),
+            OkouNavDisplay(
+                backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                modifier = Modifier.size(240.dp).testTag("viewport"),
                 pauseOnDrag = true,
-                predictiveBack =
+                onBack =
                     if (showingDetail) {
-                        LivePredictiveBackSpec(false) { showingDetail = false }
+                        { showingDetail = false }
                     } else null,
                 transition = { _, to ->
                     WorkspacePageTransition(

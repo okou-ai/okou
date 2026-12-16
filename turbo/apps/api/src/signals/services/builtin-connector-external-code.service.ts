@@ -285,39 +285,50 @@ const persistClaimedExternalCodeConnector$ = command(
       );
     }
 
-    const persisted = await set(
-      persistExternalCodeConnector$,
+    const connectorResult = await set(
+      upsertBuiltinConnectorTokenConnection$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        resolvedMethod: args.resolvedMethod,
-        oauthRequestedScopes: args.session.oauthRequestedScopes,
+        runtimeMethod: args.resolvedMethod.runtimeMethod,
+        snapshot: args.resolvedMethod.snapshot,
+        outputs: args.token.outputs,
+        userInfo: args.token.userInfo,
+        oauthRequestedScopes: resolveBuiltinAuthSessionRequestedScopes(
+          args.session.oauthRequestedScopes,
+          args.resolvedMethod,
+        ),
+        oauthGrantedScopes: args.token.scopes,
+        expiresIn: args.token.expiresIn,
+        extraConnectorSecrets: args.token.extraConnectorSecrets,
         account: args.session.accountMutation,
-        token: args.token,
       },
       signal,
     );
     signal.throwIfAborted();
-    if (!persisted.ok) {
+    if (connectorResult.status !== "connected") {
+      const rejection = connectorConnectionWriteRejection(
+        connectorResult.status,
+      );
       await set(
         markExternalCodeClaimError$,
         {
           sessionId: args.session.id,
           claimStartedAt: args.claimStartedAt,
-          errorMessage: persisted.message,
+          errorMessage: rejection.message,
         },
         signal,
       );
-      return conflict(persisted.message);
+      return conflict(rejection.message);
     }
 
     const completedAt = nowDate();
     const writeDb = set(writeDb$);
-    const [completedSession] = await writeDb
+    const completedSession = await writeDb
       .update(builtinConnectorExternalCodeSessions)
       .set({
         status: "complete",
-        completedConnectorId: persisted.connector.id,
+        completedConnectorId: connectorResult.connector.id,
         errorCode: null,
         errorMessage: null,
         updatedAt: completedAt,
@@ -332,10 +343,9 @@ const persistClaimedExternalCodeConnector$ = command(
             args.claimStartedAt,
           ),
         ),
-      )
-      .returning({ id: builtinConnectorExternalCodeSessions.id });
+      );
     signal.throwIfAborted();
-    if (!completedSession) {
+    if (!completedSession.rowCount) {
       throw new Error(
         "External-code authorization session is no longer active",
       );
@@ -344,9 +354,9 @@ const persistClaimedExternalCodeConnector$ = command(
       status: 200,
       body: {
         status: "complete",
-        connectionId: persisted.connector.id,
+        connectionId: connectorResult.connector.id,
       },
-      getStartedTaskEventId: persisted.getStartedTaskEventId,
+      getStartedTaskEventId: connectorResult.getStartedTaskEventId,
     };
   },
 );
@@ -372,37 +382,6 @@ function terminalErrorResponse(
     }
   }
 }
-
-const completedExternalCodeSessionResponse$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly session: BuiltinConnectorExternalCodeSessionRow;
-      readonly method: ResolvedConnectorActionMethod;
-    },
-    signal: AbortSignal,
-  ): Promise<CompleteSuccess> => {
-    const connector = await set(
-      readCompletedBuiltinAuthSessionConnector$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        completedConnectorId: args.session.completedConnectorId,
-        method: args.method,
-        missingIdMessage:
-          "Completed external-code session is missing its connector ID",
-        notFoundMessage: "Completed external-code connector not found",
-      },
-      signal,
-    );
-    return {
-      status: 200,
-      body: { status: "complete", connectionId: connector.id },
-    };
-  },
-);
 
 const completeClaimedExternalCodeSession$ = command(
   async (
@@ -545,59 +524,6 @@ function errorMessage(error: unknown): string {
     : "External-code completion failed";
 }
 
-const createExternalCodeSession$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorSlug: ConnectorSlug;
-      readonly authMethod: ConnectorAuthMethodId;
-      readonly account: ConnectorAccountMutationIntent;
-      readonly sessionToken: string;
-      readonly encryptedProviderState: string;
-      readonly authorizationUrl: string;
-      readonly oauthRequestedScopes: readonly string[];
-      readonly now: Date;
-      readonly expiresAt: Date;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await set(
-      createBuiltinAuthSession$,
-      {
-        table: builtinConnectorExternalCodeSessions,
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        authMethod: args.authMethod,
-        account: args.account,
-        values: {
-          orgId: args.orgId,
-          userId: args.userId,
-          connectorSlug: args.connectorSlug,
-          authMethod: args.authMethod,
-          status: "pending",
-          sessionTokenHash: hashBuiltinAuthSessionToken(args.sessionToken),
-          encryptedProviderState: args.encryptedProviderState,
-          accountMutation: args.account,
-          authorizationUrl: args.authorizationUrl,
-          oauthRequestedScopes: JSON.stringify(args.oauthRequestedScopes),
-          createdAt: args.now,
-          updatedAt: args.now,
-          expiresAt: args.expiresAt,
-        },
-        supersedableStatuses: SUPERSEDABLE_EXTERNAL_CODE_SESSION_STATUSES,
-        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
-        now: args.now,
-        createErrorMessage:
-          "Failed to create external-code authorization session",
-      },
-      signal,
-    );
-  },
-);
-
 export const startBuiltinConnectorExternalCodeSession$ = command(
   async (
     { set },
@@ -658,19 +584,36 @@ export const startBuiltinConnectorExternalCodeSession$ = command(
     signal.throwIfAborted();
 
     const sessionResult = await set(
-      createExternalCodeSession$,
+      createBuiltinAuthSession$,
       {
+        table: builtinConnectorExternalCodeSessions,
         orgId: args.orgId,
         userId: args.userId,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         account: args.account,
-        sessionToken,
-        encryptedProviderState,
-        authorizationUrl: startResult.authorizationUrl,
-        oauthRequestedScopes: connectorGrantScopes(resolved.method.grant),
+        values: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorSlug: resolved.connectorSlug,
+          authMethod: resolved.authMethodId,
+          status: "pending",
+          sessionTokenHash: hashBuiltinAuthSessionToken(sessionToken),
+          encryptedProviderState,
+          accountMutation: args.account,
+          authorizationUrl: startResult.authorizationUrl,
+          oauthRequestedScopes: JSON.stringify(
+            connectorGrantScopes(resolved.method.grant),
+          ),
+          createdAt: now,
+          updatedAt: now,
+          expiresAt,
+        },
+        supersedableStatuses: SUPERSEDABLE_EXTERNAL_CODE_SESSION_STATUSES,
+        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
         now,
-        expiresAt,
+        createErrorMessage:
+          "Failed to create external-code authorization session",
       },
       signal,
     );
@@ -688,50 +631,6 @@ export const startBuiltinConnectorExternalCodeSession$ = command(
       expiresIn: startResult.expiresIn,
     };
     return { status: 200 as const, body };
-  },
-);
-
-const persistExternalCodeConnector$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly resolvedMethod: ResolvedConnectorActionMethod;
-      readonly oauthRequestedScopes: string | null;
-      readonly account: ConnectorAccountMutationIntent;
-      readonly token: ConnectorAuthProviderGrantResult;
-    },
-    signal: AbortSignal,
-  ) => {
-    const connectorResult = await set(
-      upsertBuiltinConnectorTokenConnection$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeMethod: args.resolvedMethod.runtimeMethod,
-        snapshot: args.resolvedMethod.snapshot,
-        outputs: args.token.outputs,
-        userInfo: args.token.userInfo,
-        oauthRequestedScopes: resolveBuiltinAuthSessionRequestedScopes(
-          args.oauthRequestedScopes,
-          args.resolvedMethod,
-        ),
-        oauthGrantedScopes: args.token.scopes,
-        expiresIn: args.token.expiresIn,
-        extraConnectorSecrets: args.token.extraConnectorSecrets,
-        account: args.account,
-      },
-      signal,
-    );
-    if (connectorResult.status !== "connected") {
-      return connectorConnectionWriteRejection(connectorResult.status);
-    }
-    return {
-      ok: true as const,
-      connector: connectorResult.connector,
-      getStartedTaskEventId: connectorResult.getStartedTaskEventId,
-    };
   },
 );
 
@@ -784,11 +683,23 @@ export const completeBuiltinConnectorExternalCodeSession$ = command(
     }
 
     if (session.status === "complete") {
-      return await set(
-        completedExternalCodeSessionResponse$,
-        { ...args, session, method: resolvedMethod },
+      const connector = await set(
+        readCompletedBuiltinAuthSessionConnector$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          completedConnectorId: session.completedConnectorId,
+          method: resolvedMethod,
+          missingIdMessage:
+            "Completed external-code session is missing its connector ID",
+          notFoundMessage: "Completed external-code connector not found",
+        },
         signal,
       );
+      return {
+        status: 200,
+        body: { status: "complete", connectionId: connector.id },
+      };
     }
 
     const terminal = terminalErrorResponse(session);

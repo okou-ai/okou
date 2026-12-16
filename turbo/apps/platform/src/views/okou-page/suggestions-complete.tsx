@@ -218,16 +218,14 @@ function FireworkSparkle({
 }
 
 export function SuggestionsComplete({
-  className,
   celebrate = true,
 }: {
-  readonly className?: string;
   readonly celebrate?: boolean;
 }) {
   const { t } = useTranslation();
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
   return (
-    <div className={cn("flex flex-col items-center text-center", className)}>
+    <div className="absolute inset-x-4 top-58 mx-auto flex max-w-160 flex-col items-center pt-8 text-center sm:top-56 sm:pt-12">
       <div
         className={cn(
           "flex flex-col items-center",

@@ -838,7 +838,6 @@ async function postTeamsActivity(
     readonly serviceUrl: string;
     readonly conversationId: string;
     readonly activityId?: string;
-    readonly tenantId: string;
     readonly activity: TeamsActivityBody;
   },
   signal: AbortSignal,
@@ -1059,7 +1058,6 @@ export function sendTeamsMessage(
       serviceUrl: args.serviceUrl,
       conversationId: args.conversationId,
       activityId: args.activityId,
-      tenantId: args.tenantId,
       activity: {
         type: "message",
         ...(args.card
@@ -1103,7 +1101,6 @@ export function sendTeamsTypingActivity(
     {
       serviceUrl: args.serviceUrl,
       conversationId: args.conversationId,
-      tenantId: args.tenantId,
       activity: {
         type: "typing",
         channelData: {
@@ -1160,24 +1157,6 @@ export function fetchTeamsChannelMessages(
   );
 }
 
-function fetchTeamsChatMessages(
-  args: {
-    readonly tenantId: string;
-    readonly chatId: string;
-    readonly limit: number;
-  },
-  signal: AbortSignal,
-): Promise<FetchTeamsGraphMessagesResult> {
-  return fetchTeamsGraphMessages(
-    {
-      tenantId: args.tenantId,
-      url: teamsGraphChatMessagesUrl(args),
-      reverse: true,
-    },
-    signal,
-  );
-}
-
 export async function fetchTeamsPersonalChatMessages(
   args: {
     readonly tenantId: string;
@@ -1224,11 +1203,14 @@ export async function fetchTeamsPersonalChatMessages(
   if (chatResult.data.chatType !== "oneOnOne") {
     return teamsApiError(404, "Microsoft Teams personal chat not found");
   }
-  return await fetchTeamsChatMessages(
+  return await fetchTeamsGraphMessages(
     {
       tenantId: args.tenantId,
-      chatId: chatResult.data.id,
-      limit: args.limit,
+      url: teamsGraphChatMessagesUrl({
+        chatId: chatResult.data.id,
+        limit: args.limit,
+      }),
+      reverse: true,
     },
     signal,
   );

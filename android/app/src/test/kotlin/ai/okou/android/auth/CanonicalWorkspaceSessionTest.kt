@@ -1,11 +1,13 @@
 package ai.okou.android.auth
 
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TEST_PREFERENCES
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
+import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
@@ -28,6 +30,7 @@ class CanonicalWorkspaceSessionTest {
             WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a"),
             WorkspaceTokenProvider { "token" },
             ::testImageContext,
+            TEST_APP_VERSION,
             InitializePreferencesRequestLocale.ZH_HANT,
             timezone,
         )
@@ -40,7 +43,7 @@ class CanonicalWorkspaceSessionTest {
                 UpdatePreferencesRequest(locale = UpdatePreferencesRequestLocale.ZH_HANT),
             )
         }
-        val request = server.takeRequest()
+        val request = server.requireRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/user-preferences", request.path)
         assertEquals("Bearer token", request.getHeader("Authorization"))
@@ -53,7 +56,7 @@ class CanonicalWorkspaceSessionTest {
         server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
         owner().use { assertTrue(it.preferences().memoryInitialized) }
         assertEquals(1, server.requestCount)
-        assertEquals("/api/user-preferences", server.takeRequest().path)
+        assertEquals("/api/user-preferences", server.requireRequest().path)
     }
 
     @Test
@@ -80,8 +83,8 @@ class CanonicalWorkspaceSessionTest {
             server.enqueue(response)
             server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
             owner().use { assertTrue(it.preferences().memoryInitialized) }
-            server.takeRequest()
-            val initialize = server.takeRequest()
+            server.requireRequest()
+            val initialize = server.requireRequest()
             assertEquals("POST", initialize.method)
             assertEquals("/api/user-preferences/initialize", initialize.path)
             assertEquals(
@@ -100,8 +103,8 @@ class CanonicalWorkspaceSessionTest {
             MockResponse().setBody(TEST_PREFERENCES.replace("UTC", "America/Los_Angeles")),
         )
         owner(timezone).use { assertEquals("America/Los_Angeles", it.preferences().timezone) }
-        server.takeRequest()
-        val initialize = server.takeRequest()
+        server.requireRequest()
+        val initialize = server.requireRequest()
         assertEquals("/api/user-preferences/initialize", initialize.path)
         assertEquals("""{"locale":"zh-Hant"}""", initialize.body.readUtf8())
     }
@@ -114,7 +117,7 @@ class CanonicalWorkspaceSessionTest {
                 runCatching { it.organization() }.exceptionOrNull() is ApiFailure.Unauthenticated,
             )
         }
-        assertEquals("/api/org", server.takeRequest().path)
+        assertEquals("/api/org", server.requireRequest().path)
         server.enqueue(MockResponse().setBody("""{"id":"org-a","name":"A"}"""))
         owner().use { assertEquals("org-a", it.organization().id) }
     }
@@ -184,6 +187,6 @@ class CanonicalWorkspaceSessionTest {
             assertTrue(session.newChatReady())
             assertFalse(session.newChatReady())
         }
-        assertEquals("/api/onboarding/status", server.takeRequest().path)
+        assertEquals("/api/onboarding/status", server.requireRequest().path)
     }
 }

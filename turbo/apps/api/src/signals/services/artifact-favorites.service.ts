@@ -19,8 +19,11 @@ import { pgTextDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
-import { artifactProjectThreadFilter } from "./artifact-catalog.service";
-import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
+import {
+  artifactProjectThreadFilter,
+  ownedChatThreadJoin,
+} from "./artifact-catalog.service";
+import { readFavoriteArtifactRows$ } from "./artifact-favorite-access.service";
 import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
 interface CollectionOwner {
@@ -218,8 +221,18 @@ export const listArtifactFavorites$ = command(
           sql`to_char(${artifactFavorites.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.mapWith(
             pgTextDecoder,
           ),
+        artifact: artifacts,
+        sourceChatThreadId: chatThreads.id,
       })
       .from(artifactFavorites)
+      .leftJoin(
+        artifacts,
+        and(
+          eq(artifacts.id, artifactFavorites.artifactId),
+          isNull(artifacts.deletedAt),
+        ),
+      )
+      .leftJoin(chatThreads, ownedChatThreadJoin(args))
       .where(
         and(
           eq(artifactFavorites.orgId, args.orgId),
@@ -240,15 +253,14 @@ export const listArtifactFavorites$ = command(
       .limit(limit + 1);
     signal.throwIfAborted();
     const page = rows.slice(0, limit);
-    const hydrated = await Promise.all(
-      page.map(async (row) => {
-        const current = await set(
-          readFavoriteArtifact$,
-          { ...args, artifactId: row.artifactId },
-          signal,
-        );
-        return { row, current };
-      }),
+    const hydrated = await set(
+      readFavoriteArtifactRows$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        rows: page,
+      },
+      signal,
     );
     signal.throwIfAborted();
     const references = args.includeChatReferences

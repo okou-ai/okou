@@ -59,7 +59,6 @@ const restoreHandoffWorkspaceDraft$ = command(
       {
         content: handoff.manifest.prompt,
         userMessage: null,
-        generationTemplate: undefined,
         attachments: get(imported.attachments$),
       },
       signal,

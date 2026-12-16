@@ -8,9 +8,8 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { sql, type SQL } from "drizzle-orm";
 
 interface MetadataEventInput {
-  readonly kind: "renamed" | "model_selection_updated" | "service_tier_updated";
+  readonly kind: "model_selection_updated" | "service_tier_updated";
   readonly eventId?: string;
-  readonly title?: string | null;
   readonly modelSettingsPatch?: ModelSettingsPatch;
 }
 
@@ -23,13 +22,6 @@ export function metadataModelSettingsPatchSql(patch: ModelSettingsPatch): SQL {
   )`;
 }
 
-const metadataResultSql = sql`SELECT
-  id AS "threadId", left(title, 500) AS title,
-  COALESCE(length(title) > 500, false) AS "titleTruncated",
-  selected_model AS "selectedModel", model_settings AS "modelSettings",
-  codex_service_tier AS "codexServiceTier", updated_at::text AS "updatedAt"
-FROM updated`;
-
 /** One actual root UPDATE, one natural sequence reservation, ordered event rows. */
 export function metadataCommitWithEventsSql(args: {
   readonly updated: SQL;
@@ -37,9 +29,6 @@ export function metadataCommitWithEventsSql(args: {
   readonly orgId: string;
   readonly events: readonly MetadataEventInput[];
 }): SQL {
-  if (args.events.length === 0) {
-    return sql`WITH updated AS (${args.updated}) ${metadataResultSql}`;
-  }
   const count = sql.param(
     args.events.length,
     chatThreadEventSequences.lastSeqId,
@@ -49,7 +38,6 @@ export function metadataCommitWithEventsSql(args: {
       ${sql.param(index + 1, chatThreadEventSequences.lastSeqId)}::bigint,
       ${event.eventId ?? randomUUID()}::uuid,
       ${event.kind}::chat_thread_event_kind,
-      ${event.title ?? null}::text,
       ${event.modelSettingsPatch === undefined ? null : JSON.stringify(event.modelSettingsPatch)}::jsonb
     )`;
   });
@@ -68,7 +56,7 @@ export function metadataCommitWithEventsSql(args: {
     )
     SELECT event.id, ${args.userId}, ${args.orgId},
       reserved.last_seq_id - ${count} + event.ordinal,
-      updated.id, event.kind, event.title, NULL, NULL,
+      updated.id, event.kind, NULL, NULL, NULL,
       CASE WHEN event.kind = 'model_selection_updated' THEN updated.selected_model ELSE NULL END,
       NULL, event.model_settings_patch,
       CASE WHEN event.kind = 'service_tier_updated' THEN
@@ -77,9 +65,9 @@ export function metadataCommitWithEventsSql(args: {
       updated.updated_at
     FROM updated CROSS JOIN reserved CROSS JOIN (
       VALUES ${sql.join(eventValues, sql`, `)}
-    ) AS event(ordinal, id, kind, title, model_settings_patch)
+    ) AS event(ordinal, id, kind, model_settings_patch)
     ORDER BY event.ordinal
     ON CONFLICT (id) DO NOTHING
     RETURNING id
-  ) ${metadataResultSql}`;
+  ) SELECT id FROM updated`;
 }
