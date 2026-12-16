@@ -30,12 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -189,40 +186,6 @@ private class FocusPresence {
 // An inert hit target. Detaching it cancels the entire pointer path below it, including
 // long presses that could otherwise fire before the next pointer event.
 private val LayerHitTarget = Modifier.pointerInput(Unit) {}
-
-private const val ExitingLayerHitOffsetPx = 100_000
-
-// Places an exiting layer off-screen for hit testing while translating it back during draw, so
-// touches reach the live destination beneath it without unplacing children or breaking
-// hardware/software draw passes.
-@Composable
-internal fun PassThroughExitingLayer(
-    passThrough: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(
-        modifier =
-            modifier.drawWithContent {
-                if (passThrough) {
-                    translate(left = -ExitingLayerHitOffsetPx.toFloat()) {
-                        this@drawWithContent.drawContent()
-                    }
-                } else {
-                    drawContent()
-                }
-            },
-        content = content,
-    ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints) }
-        val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
-        val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
-        layout(width, height) {
-            val x = if (passThrough) ExitingLayerHitOffsetPx else 0
-            placeables.forEach { it.place(x, 0) }
-        }
-    }
-}
 
 @Composable
 internal fun LiveTransitionLayer(

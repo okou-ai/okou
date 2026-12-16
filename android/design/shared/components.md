@@ -564,7 +564,8 @@ status and actions together with the fields.
 ## Motion
 
 Use platform navigation, IME and system chooser motion, native component
-entry and exit, and the user's animation scale. Update background results,
+entry and exit, and the user's animation scale. `OkouTheme` configures Material
+components with `MotionScheme.standard()`. Update background results,
 progress values and same-size states in place. For a custom transition use
 the documented behavior at 1×. The design uses 150ms (Short3), 200ms
 (Short4) and 250ms (Medium1) from Material motion, as referenced by each
@@ -585,33 +586,36 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 Primary page push and pop and secondary destinations that drill down or
 return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
 transitions with a 250ms (`Medium1`) horizontal shared-axis motion.
-On push, slide the departing source toward start over 90ms (`WorkspacePageExitMillis`)
-while fading it out with accelerating easing, and bring the destination in from
-12% toward end over 250ms with standard translation easing and 160ms decelerating
-fade-in after a 90ms delay. Pop reverses those directions. Mirror start and end
-in RTL. An interrupted return follows the same visual path from the current
-progress.
+On push, slide the departing source 8% toward start over 90ms
+(`WorkspacePageExitMillis`) while fading it out with accelerating easing, and
+bring the destination in from 12% toward end over 250ms with standard
+translation easing and 160ms decelerating fade-in after a 90ms delay. Pop
+reverses those directions. Mirror start and end in RTL. An interrupted return
+follows the same visual path from the current progress.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
-destination input, accessibility focus and Back, letting new touches reach the
-returning live destination without activating exiting controls. Conversation
-Find uses the same 90ms exit and 160ms entry fades at a fixed horizontal
-position. Keyboard insets can reflow the pane during the fade. Window or pane
-resizing reflows directly in place.
+destination input, accessibility focus and Back so exiting controls cannot be
+triggered during the transition. Conversation Find uses the same 90ms exit and
+160ms entry fades at a fixed horizontal position. Keyboard insets can reflow
+the pane during the fade. Window or pane resizing reflows directly in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
 `NavDisplay` drives a `SeekableTransitionState` `predictivePopTransitionSpec`
 over the stationary live `STARTED` source: scale the current page from 100% to
 88% and shift it 4% away from the physical swipe edge (or toward the logical end
-when no swipe edge is supplied) with standard easing, finishing the predictive
-exit transform from the current progress on completion. Keep the page and source
+when no swipe edge is supplied) with standard easing while keeping the dragged
+page opaque, and fade the exiting page out with accelerating easing over the
+final 75ms of completion so it dissolves smoothly instead of vanishing abruptly.
+Finish the predictive exit transform from the current progress on completion. Keep the page and source
 inside the same viewport, and skip drawing the underlay at zero gesture progress
-until dragged. On cancel, reverse to the original position. Workspace Search
-uses its fade-through and toolbar geometry along the gesture, revealing live
-Home content. In-conversation Find results stay at a fixed horizontal position
-at 100% scale, fading linearly as the gesture progresses, cancelling back to
-100% opacity, and finishing from the current opacity on release.
+until dragged. When a Back gesture starts while a previous page transition is
+still settling, skip the preview drag and complete Back directly on release. On
+cancel, reverse to the original position. Workspace Search uses its
+fade-through and toolbar geometry along the gesture, revealing live Home
+content. In-conversation Find results stay at a fixed horizontal position at
+100% scale, fading linearly as the gesture progresses, cancelling back to 100%
+opacity, and finishing from the current opacity on release.
 
 ### In-place motion
 
@@ -650,14 +654,14 @@ pane's pixels can obscure the newly selected destination.
 
 ### Adaptive panel transitions
 
-Within a `SettingsSheet`, a child level and its parent use a compact
-horizontal shared-axis transition driven by `pageDepth`. A depth increase
-pushes the source 20dp toward start and brings the destination in from 20dp
-toward end. A depth decrease reverses those directions. At 1×, run the
-horizontal shared-axis transition over 200ms (Short4) with standard translation
-easing `(0.2, 0, 0, 1)`, 72ms of accelerating fade-out, and 128ms of
-decelerating fade-in. Mirror in RTL and reverse an interrupted return from the
-current progress.
+Within a `SettingsSheet`, a child level and its parent use Compose
+`AnimatedContent` for a compact horizontal shared-axis transition driven by
+`pageDepth`. A depth increase pushes the source 20dp toward start and brings
+the destination in from 20dp toward end. A depth decrease reverses those
+directions. At 1×, run the horizontal shared-axis transition over 200ms (Short4)
+with standard translation easing `(0.2, 0, 0, 1)`, 72ms of accelerating
+fade-out, and 128ms of decelerating fade-in. Mirror in RTL and reverse an
+interrupted return from the current progress.
 
 Only the active level receives touch, keyboard focus, accessibility actions,
 and Snackbar feedback during the transition. Keep the footer with that
@@ -671,18 +675,9 @@ transition the heading text. Keep the short-window full-screen Back visible
 during the transition. If the header must scroll with the content to keep
 controls reachable, replace the header and body in place.
 
-On Android 14 and later, a system Back gesture from a Chat Options or batch
-mail review child moves the body up to 20dp toward the logical end and fades
-it from 100% to 55% opacity using standard easing over the live parent. Clip
-both layers to the body viewport, fill the moving child with the panel
-surface, and disable input, keyboard focus, and accessibility on the parent
-until Back completes. Keep the panel frame, title and pinned footer steady
-during the drag. Fade the Back icon in its fixed slot when the parent has no
-Back icon, and keep full-screen Back visible. Cancellation restores the
-current body and icon from the dragged position. On release, hand ownership
-to the live parent and finish the compact pop from the same position and
-opacity over 120–200ms, proportional to the remaining distance. A scrolling
-header and zero animation scale settle directly.
+System Back from a child level runs the compact pop transition on completion;
+root-level Back delegates to native `ModalBottomSheet` or `Dialog` dismissal,
+including native sheet predictive-back scaling on Android 14 and later.
 
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a

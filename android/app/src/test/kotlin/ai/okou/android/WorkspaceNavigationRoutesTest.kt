@@ -41,18 +41,6 @@ internal class WorkspaceNavigationRoutesTest {
     }
 
     @Test
-    fun isNavDisplayPopMatchesStrictPrefixSemantics() {
-        assertTrue(isNavDisplayPop(listOf("a", "b"), listOf("a")))
-        assertTrue(isNavDisplayPop(listOf("a", "b", "c"), listOf("a", "b")))
-        assertFalse(isNavDisplayPop(emptyList(), listOf("a")))
-        assertFalse(isNavDisplayPop(listOf("a"), emptyList()))
-        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("a", "b")))
-        assertFalse(isNavDisplayPop(listOf("a"), listOf("a", "b")))
-        assertFalse(isNavDisplayPop(listOf("b", "a"), listOf("a", "b")))
-        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("x", "a")))
-    }
-
-    @Test
     fun buildLinkAncestorRoutesPreservesOwnerChatAndRootContextualOrigins() {
         val mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main = { target ->
             val key = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
@@ -85,12 +73,6 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(
             listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
             resourcesAncestors.map(WorkspaceDetailRoute::key),
-        )
-        assertTrue(
-            isNavDisplayPop(
-                oldKeys = resourcesAncestors.map(WorkspaceDetailRoute::key) + "thread:chat-b",
-                newKeys = listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
-            ),
         )
 
         // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.

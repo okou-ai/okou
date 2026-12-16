@@ -266,7 +266,7 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun returningPageHandlesNewPressWhilePredictiveExitIsStillDrawing() {
+    fun returningPageKeepsExitingLayerNonInteractiveAndHandlesPressOnceSettled() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -290,14 +290,14 @@ internal class OkouLiveTransitionEffectsTest {
             compose.onNodeWithTag("detail").assertDoesNotExist()
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
             val home = compose.onNodeWithTag("home-action")
+            // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
-            compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
+            compose.runOnIdle { assertEquals(listOf("detail"), actions) }
 
-            home.performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(320)
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
-            home.performTouchInput { up() }
-            compose.runOnIdle { assertEquals(listOf("detail", "home", "home"), actions) }
+            home.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -380,7 +380,7 @@ internal class OkouLiveTransitionEffectsTest {
             compose.runOnIdle { chat = "next-chat" }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(320)
             compose.waitForIdle()
             assertEquals(
                 settledBounds,

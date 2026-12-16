@@ -394,7 +394,7 @@ class SettingsModalLayoutTest {
             back.assertDoesNotExist()
             compose.onNodeWithText("Detail body").assertDoesNotExist()
             details.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(200)
+            compose.mainClock.advanceTimeBy(240)
             compose.runOnIdle {
                 assertEquals(setOf(false), interactivePages)
                 assertEquals(setOf(false), mounted)
@@ -634,7 +634,7 @@ class SettingsModalLayoutTest {
                 }
                 compose.onNodeWithText("Open model").performClick()
                 drawFrames(1)
-                compose.mainClock.advanceTimeBy(200)
+                compose.mainClock.advanceTimeBy(240)
                 compose.waitForIdle()
                 compose.runOnIdle {
                     assertEquals(setOf(true), interactivePages)

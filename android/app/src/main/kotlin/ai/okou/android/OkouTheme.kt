@@ -12,6 +12,7 @@ import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -133,6 +134,7 @@ fun OkouTheme(
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
     MaterialTheme(
         colorScheme = colors,
+        motionScheme = MotionScheme.standard(),
         typography = OkouTypography,
         content = {
             CompositionLocalProvider(

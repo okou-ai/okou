@@ -27,20 +27,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -49,10 +44,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -80,76 +71,23 @@ class SettingsSheetPredictiveBackTest {
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)
     private var depth by mutableIntStateOf(0)
-    private var parentColor by mutableStateOf(Color.Red)
     private var dismissible by mutableStateOf(true)
     private var discardAllowed = false
     private var backs = 0
     private var dismisses = 0
     private var keyboardHides = 0
     private var confirmations = 0
-    private var parentClicks = 0
     private var parentEffects = 0
     private val lifecycles = mutableMapOf<Int, Lifecycle>()
     private val interactiveStates = mutableMapOf<Int, Boolean>()
     private val mountCounts = mutableMapOf<Int, Int>()
 
     @Test
-    fun phoneGestureMovesOnlyTheBodyAndCancelsWithoutLosingScrollOrFocus() {
-        render(longChild = true)
-        openNextPage()
-        val editor = compose.onNodeWithTag("detail-editor")
-        val selection = TextRange(2, 7)
-        editor.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-        editor.performTextInputSelection(selection)
-        editor.assertIsFocused()
-        val initialScroll = compose.runOnIdle { childScroll.value }
-        assertTrue(initialScroll > 0)
-        val bounds = panel().getUnclippedBoundsInRoot()
-        val titleBounds = compose.onNodeWithText("Level 1").getUnclippedBoundsInRoot()
-        val dialog = currentDialog()
-        val center = bodyProbe(1, 0.5f)
-        val start = bodyProbe(1, 0.02f)
-        assertEquals(Color.Blue, pixel(center))
-
-        compose.mainClock.autoAdvance = false
-        try {
-            val back = startBack()
-            progress(back, 0.2f)
-            val early = pixel(center)
-            progress(back, 0.85f)
-            assertTrue(pixel(center).red > early.red + 0.1f)
-            assertEquals(Color.Red, pixel(start))
-            assertEquals(bounds, panel().getUnclippedBoundsInRoot())
-            assertEquals(titleBounds, compose.onNodeWithText("Level 1").getUnclippedBoundsInRoot())
-            compose.onNodeWithTag("body-0").assertDoesNotExist()
-
-            compose.runOnIdle { back.dispatchOnBackCancelled() }
-            drawFrame()
-            assertTrue(pixel(center).red > 0.1f)
-            compose.mainClock.advanceTimeBy(240)
-            assertEquals(Color.Blue, pixel(center))
-            editor.assertIsFocused()
-            assertEquals(
-                selection,
-                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-            assertEquals(initialScroll, compose.runOnIdle { childScroll.value })
-            assertSame(dialog, currentDialog())
-            assertEquals(0, backs)
-            assertEquals(0, dismisses)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
     fun phoneRootHandsBackToNativeSheetDismissal() {
         render()
         openNextPage()
         val dialog = currentDialog()
-        val childBack = startBack()
-        progress(childBack, 0.75f)
-        compose.runOnIdle { childBack.onBackPressed() }
+        pressBack()
         compose.onNodeWithTag("body-0").assertIsDisplayed()
         assertSame(dialog, currentDialog())
         assertEquals(1, backs)
@@ -170,39 +108,24 @@ class SettingsSheetPredictiveBackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun centeredDialogCommitsFromTheDragAndHandsRootBackToTheDialog() {
+    fun centeredDialogPopsChildLevelsAndHandsRootBackToTheDialog() {
         render(direction = LayoutDirection.Rtl, childFeedback = true)
         openNextPage()
         openNextPage()
         val dialog = currentDialog()
         val center = bodyProbe(2, 0.5f)
-        val end = bodyProbe(2, 0.98f)
-        val start = bodyProbe(2, 0.02f)
         compose.mainClock.autoAdvance = false
         try {
-            val back = startBack()
-            progress(back, 0.7f)
-            assertEquals(Color.Blue, pixel(end))
-            assertTrue(pixel(start).green > 0.5f)
-            val dragged = pixel(center)
-            compose.runOnIdle { back.onBackPressed() }
+            pressBack()
             assertEquals(1, backs)
             awaitPage(1)
-            val finishing = pixel(center)
-            assertTrue(
-                "Expected a continuous pop from $dragged, saw $finishing",
-                finishing.green > 0.1f && finishing.green <= dragged.green + 0.03f,
-            )
             compose.mainClock.advanceTimeBy(240)
             assertEquals(Color.Blue, pixel(center))
         } finally {
             compose.mainClock.autoAdvance = true
         }
 
-        val back = startBack()
-        progress(back, 0.8f)
-        assertEquals(Color.Red, pixel(end))
-        compose.runOnIdle { back.onBackPressed() }
+        pressBack()
         compose.onNodeWithTag("body-0").assertIsDisplayed()
         assertSame(dialog, currentDialog())
         assertEquals(2, backs)
@@ -215,77 +138,36 @@ class SettingsSheetPredictiveBackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun shortFullScreenGestureKeepsTheToolbarAndCommitsToTheParent() {
+    fun shortFullScreenChildBackKeepsToolbarAndPopsToParent() {
         render()
         openNextPage()
         val dialog = currentDialog()
         val toolbar = compose.onNodeWithTag("compact-panel-top-app-bar")
         val toolbarBounds = toolbar.getUnclippedBoundsInRoot()
-        val bounds = panel().getUnclippedBoundsInRoot()
-        val start = bodyProbe(1, 0.02f)
 
-        val back = startBack()
-        progress(back, 0.85f)
-        assertEquals(Color.Red, pixel(start))
-        assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
-        assertEquals(bounds, panel().getUnclippedBoundsInRoot())
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-
-        compose.runOnIdle { back.onBackPressed() }
+        pressBack()
         compose.onNodeWithTag("body-0").assertIsDisplayed()
+        assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         assertSame(dialog, currentDialog())
         assertEquals(1, backs)
         assertEquals(0, dismisses)
-    }
 
-    @Test
-    fun backGestureDoesNotPopThePageThatReplacedItsSource() {
-        var discardAllowed = true
-        render(confirmDismiss = { discardAllowed })
-        openNextPage()
-        openNextPage()
-        val back = startBack()
-        progress(back, 0.7f)
-
-        // A directory refresh can retire the connector accounts page during a drag.
-        compose.runOnIdle { depth = 1 }
-        compose.onNodeWithTag("body-1").assertIsDisplayed()
-        compose.runOnIdle { back.onBackPressed() }
-        compose.onNodeWithTag("body-1").assertIsDisplayed()
-        assertEquals(0, backs)
-
-        discardAllowed = false
-        val center = bodyProbe(1, 0.5f)
-        compose.mainClock.autoAdvance = false
-        try {
-            pressBack()
-            drawFrame()
-            assertEquals(Color.Blue, pixel(center))
-            assertEquals(0, backs)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-
-        discardAllowed = true
         pressBack()
-        compose.onNodeWithTag("body-0").assertIsDisplayed()
-        assertEquals(1, backs)
-        assertEquals(0, dismisses)
+        panel().assertDoesNotExist()
+        assertEquals(1, dismisses)
     }
 
     @Test
-    fun zeroAnimationScalePopsWithoutMovingTheSheetBody() {
+    fun zeroAnimationScalePopsImmediatelyWithoutMovingTheSheetBody() {
         scale.floatValue = 0f
         render()
         openNextPage()
         val start = bodyProbe(1, 0.02f)
-        val back = startBack()
-        progress(back, 0.85f)
-        assertEquals(Color.Blue, pixel(start))
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { back.onBackPressed() }
+            pressBack()
             assertEquals(1, backs)
             awaitPage(0)
             assertEquals(Color.Red, pixel(start))
@@ -320,9 +202,7 @@ class SettingsSheetPredictiveBackTest {
         assertEquals(0, confirmations)
 
         setImeVisible(dialog, false)
-        val back = startBack()
-        progress(back, 0.85f)
-        compose.runOnIdle { back.onBackPressed() }
+        pressBack()
         compose.onNodeWithTag("body-1").assertIsDisplayed()
         assertEquals(0, backs)
         assertEquals(1, confirmations)
@@ -342,116 +222,41 @@ class SettingsSheetPredictiveBackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h112dp")
-    fun scrollingHeaderReplacesTheBodyOnCommitWithoutPreview() {
+    fun scrollingHeaderReplacesTheBodyInPlaceOnBack() {
         render(pinnedActions = true)
         openNextPage()
-        val child = compose.onNodeWithTag("body-1").performScrollTo().assertIsDisplayed()
-        val bounds = child.getUnclippedBoundsInRoot()
-        val start = bodyProbe(1, 0.02f)
-        val back = startBack()
-        progress(back, 0.85f)
-        assertEquals(bounds, child.getUnclippedBoundsInRoot())
-        assertEquals(Color.Blue, pixel(start))
-        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithTag("body-1").performScrollTo().assertIsDisplayed()
+
+        pressBack()
         compose.onNodeWithTag("body-1").assertDoesNotExist()
         compose.onNodeWithTag("body-0").assertExists()
         assertEquals(1, backs)
     }
 
     @Test
-    fun coldEntryRevealsLiveParentUpdatesAndEnforcesUnderlayAndExitLifecycles() {
-        depth = 1
-        render()
-        val start = bodyProbe(1, 0.02f)
-        assertEquals(Color.Blue, pixel(start))
+    fun childBackEnforcesExitLifecycleAndPreservesParentRetainedScroll() {
+        render(longParent = true)
+        compose.onNodeWithTag("action-0").performScrollTo().assertIsDisplayed()
+        val initialParentScroll = compose.runOnIdle { parentScroll.value }
+        assertTrue(initialParentScroll > 0)
+
+        openNextPage()
+        assertEquals(initialParentScroll, compose.runOnIdle { parentScroll.value })
 
         compose.mainClock.autoAdvance = false
         try {
-            val back = startBack()
-            progress(back, 0.85f)
-            assertEquals(Color.Red, pixel(start))
-            assertEquals(Lifecycle.State.STARTED, lifecycles[0]?.currentState)
-            assertEquals(false, interactiveStates[0])
-            assertEquals(0, parentEffects)
-            compose.onNodeWithTag("body-0").assertDoesNotExist()
-
-            compose.runOnIdle { parentColor = Color.Yellow }
-            compose.waitForIdle()
-            drawFrame()
-            assertEquals(Color.Yellow, pixel(start))
-
-            panel().performTouchInput { click(Offset(start.x.toFloat(), start.y.toFloat())) }
-            compose.waitForIdle()
-            assertEquals(0, parentClicks)
-
-            compose.runOnIdle { back.onBackPressed() }
+            pressBack()
             awaitPage(0)
             assertEquals(Lifecycle.State.RESUMED, lifecycles[0]?.currentState)
             assertEquals(true, interactiveStates[0])
-            assertEquals(1, parentEffects)
+            assertEquals(2, parentEffects)
             assertEquals(Lifecycle.State.CREATED, lifecycles[1]?.currentState)
             assertEquals(false, interactiveStates[1])
 
             compose.mainClock.advanceTimeBy(240)
             compose.waitForIdle()
             assertEquals(Lifecycle.State.DESTROYED, lifecycles[1]?.currentState)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun parentRetainedScrollRendersAtOffsetDuringDragWithoutClamping() {
-        render(longParent = true)
-        compose.onNodeWithTag("action-0").performScrollTo().assertIsDisplayed()
-        val initialParentScroll = compose.runOnIdle { parentScroll.value }
-        assertTrue(initialParentScroll > 0)
-        assertEquals(Color.Yellow, pixel(bodyProbe(0, 0.5f)))
-
-        openNextPage()
-        assertEquals(initialParentScroll, compose.runOnIdle { parentScroll.value })
-        val start = bodyProbe(1, 0.02f)
-
-        compose.mainClock.autoAdvance = false
-        try {
-            val back = startBack()
-            progress(back, 0.85f)
-            assertEquals(Color.Yellow, pixel(start))
             assertEquals(initialParentScroll, compose.runOnIdle { parentScroll.value })
-
-            compose.runOnIdle { back.onBackPressed() }
-            awaitPage(0)
-            compose.mainClock.advanceTimeBy(240)
-            compose.waitForIdle()
-            assertEquals(initialParentScroll, compose.runOnIdle { parentScroll.value })
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun freshTapOnRevealedParentPassesThroughExitingPredictiveBackLayer() {
-        render()
-        openNextPage()
-        val probe = bodyProbe(1, 0.5f)
-        val clicksBefore = parentClicks
-        compose.mainClock.autoAdvance = false
-        try {
-            val back = startBack()
-            progress(back, 0.7f)
-            compose.runOnIdle { back.onBackPressed() }
-            awaitPage(0)
-            assertTrue(pixel(probe).blue > 0.1f)
-            assertEquals(clicksBefore, parentClicks)
-
-            val button = compose.onNodeWithTag("action-0")
-            button.performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(240)
-            compose.waitForIdle()
-            button.performTouchInput { up() }
-            compose.waitForIdle()
-            assertEquals(clicksBefore + 1, parentClicks)
-            assertEquals(1, compose.runOnIdle { depth })
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -459,7 +264,7 @@ class SettingsSheetPredictiveBackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h170dp")
-    fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossTransitions() {
+    fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossBackTransition() {
         depth = 1
         render(longChild = true, pinnedActions = true)
         assertEquals(1, mountCounts[1])
@@ -471,12 +276,7 @@ class SettingsSheetPredictiveBackTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            val back = startBack()
-            progress(back, 0.85f)
-            assertEquals(1, mountCounts[0])
-            assertEquals(1, mountCounts[1])
-
-            compose.runOnIdle { back.onBackPressed() }
+            pressBack()
             awaitPage(0)
             assertEquals(1, mountCounts[0])
             assertEquals(1, mountCounts[1])
@@ -519,7 +319,6 @@ class SettingsSheetPredictiveBackTest {
                         SettingsSheet(
                             page = page,
                             pageDepth = { it },
-                            backParent = (page - 1).takeIf { page > 0 },
                             title = "Level $page",
                             onDismiss = {
                                 dismisses++
@@ -572,7 +371,7 @@ class SettingsSheetPredictiveBackTest {
                             }
                             val color =
                                 when (entryPage) {
-                                    0 -> parentColor
+                                    0 -> Color.Red
                                     1 -> Color.Blue
                                     else -> Color.Green
                                 }
@@ -590,10 +389,7 @@ class SettingsSheetPredictiveBackTest {
                                     Column(Modifier.fillMaxWidth().background(Color.Yellow)) {
                                         Spacer(Modifier.height(760.dp))
                                         TextButton(
-                                            onClick = {
-                                                parentClicks++
-                                                depth++
-                                            },
+                                            onClick = { depth++ },
                                             Modifier.testTag("action-0"),
                                         ) {
                                             Text("Open next")
@@ -609,10 +405,7 @@ class SettingsSheetPredictiveBackTest {
                                     Spacer(Modifier.height(64.dp))
                                 } else {
                                     TextButton(
-                                        onClick = {
-                                            if (entryPage == 0) parentClicks++
-                                            depth++
-                                        },
+                                        onClick = { depth++ },
                                         Modifier.testTag("action-$entryPage"),
                                     ) {
                                         Text("Open next")
