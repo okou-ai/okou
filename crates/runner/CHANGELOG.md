@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.272.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.10...runner-rs-v0.272.11) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.9...runner-rs-v0.272.10) (2026-12-16)
 
 

@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1311.1](https://github.com/okou-ai/okou/compare/app-v0.1311.0...app-v0.1311.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy local development entry points ([#57126](https://github.com/okou-ai/okou/issues/57126)) ([555e71d](https://github.com/okou-ai/okou/commit/555e71dee598801802e72f57b74953a84e41f9cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.1
+    * @okouai/core bumped to 8.985.1
+    * @okouai/ui bumped to 1.31.6
+
 ## [0.1311.0](https://github.com/okou-ai/okou/compare/app-v0.1310.1...app-v0.1311.0) (2026-12-16)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.6...runner-executor-v0.35.7) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.35.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.5...runner-executor-v0.35.6) (2026-12-16)
 
 

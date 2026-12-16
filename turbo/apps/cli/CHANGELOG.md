@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.34.2](https://github.com/okou-ai/okou/compare/cli-v11.34.1...cli-v11.34.2) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.60.1
+    * @okouai/core bumped to 8.985.1
+    * @okouai/pi-agent-runtime bumped to 1.57.17
+
 ## [11.34.1](https://github.com/okou-ai/okou/compare/cli-v11.34.0...cli-v11.34.1) (2026-12-16)
 
 

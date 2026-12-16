@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.3...guest-contracts-v0.45.4) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.45.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.2...guest-contracts-v0.45.3) (2026-12-16)
 
 
