@@ -1678,6 +1678,7 @@
       "selectedModelUnavailable": "चयनित मॉडल उपलब्ध नहीं है. भेजने से पहले इसे कॉन्फ़िगर करें.",
       "selectedModelUnavailableToast": "चयनित मॉडल उपलब्ध नहीं है",
       "selectModel": "मॉडल चुनें",
+      "setAsDefault": "डिफ़ॉल्ट बनाएँ",
       "slashActions": {
         "actions": "कार्रवाइयाँ",
         "archive": "चैट संग्रहित करें",
@@ -1708,6 +1709,8 @@
         "useTemplate": "टेम्पलेट {{title}} इस्तेमाल करें"
       },
       "temporarilySwitchTo": "अस्थायी रूप से इस पर स्विच करें",
+      "thisChatOnly": "सिर्फ़ इस चैट में",
+      "ultrafastTemporary": "Ultrafast को डिफ़ॉल्ट नहीं बनाया जा सकता।",
       "useForFutureChats": "भविष्य की चैट के लिए इस मॉडल का इस्तेमाल करें",
       "useSuggestion": "इस सुझाव का उपयोग करें",
       "workflows": {

@@ -1,153 +1,73 @@
-import type { ReactNode } from "react";
+import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { Button } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  disabledPaidTools$,
-  paidToolDisabledMessage,
-  type AvailablePaidToolId,
-} from "../../signals/okou-page/paid-tools.ts";
+import { paidToolDisabledMessage } from "../../signals/okou-page/paid-tools.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 
-interface PaidToolNoticeRow {
-  /** A read in flight only reports; a settled one names a tool or a failure. */
-  readonly kind: "pending" | "settled";
-  readonly message: string;
-  readonly action: { readonly label: string; readonly run: () => void } | null;
-  readonly discard?: { readonly label: string; readonly run: () => void };
-}
-
-/** Only called for a non-empty tool list, so other surfaces read nothing. */
-function usePaidToolNoticeRow(
-  tools: readonly AvailablePaidToolId[],
-  onDiscardImage?: () => void,
-): PaidToolNoticeRow | null {
+/** Only a settled warning takes priority over the temporary model. */
+export function useComposerPaidToolNotice(signals: ComposerSignals) {
   const { t } = useTranslation();
-  const disabled = useLoadable(disabledPaidTools$);
+  const blocked = useLoadable(signals.blockedPaidTools$);
   const openSettings = useSet(openSettingsDialogAt$);
   const signal = useGet(pageSignal$);
-  if (disabled.state === "loading") {
-    return {
-      kind: "pending",
-      message: t(($) => {
-        return $.settings.paidTools.loading;
-      }),
-      action: null,
-    };
-  }
-  if (disabled.state === "hasError") {
-    return {
-      kind: "settled",
-      message: t(($) => {
-        return $.settings.paidTools.loadError;
-      }),
-      action: null,
-    };
-  }
-  const blocked = tools.filter((tool) => {
-    return disabled.data.includes(tool);
-  });
-  if (blocked.length === 0) {
+  const imageMode = useGet(signals.create.mode$) === "image";
+  const clearTask = useSet(signals.taskChips.selectTask$);
+  if (
+    blocked.state === "loading" ||
+    (blocked.state === "hasData" && blocked.data.length === 0)
+  ) {
     return null;
   }
-  return {
-    kind: "settled",
-    message: blocked.map(paidToolDisabledMessage).join(" "),
-    ...(blocked.includes("image-generation") && onDiscardImage
-      ? {
-          discard: {
-            label: t(($) => {
-              return $.settings.shared.discard;
-            }),
-            run: onDiscardImage,
-          },
-        }
-      : {}),
-    action: {
-      label: t(($) => {
-        return $.settings.paidTools.openSettings;
-      }),
-      run: () => {
-        detach(openSettings("tools", signal), Reason.DomCallback);
-      },
-    },
-  };
-}
-
-function ComposerPaidToolNoticeContent({
-  tools,
-  fallback,
-  onDiscardImage,
-}: {
-  readonly tools: readonly AvailablePaidToolId[];
-  readonly fallback: ReactNode;
-  readonly onDiscardImage?: () => void;
-}) {
-  const row = usePaidToolNoticeRow(tools, onDiscardImage);
-  // The tray holds one row. A read in flight has nothing to say yet, so the
-  // notice it would replace keeps the tray until the read settles.
-  if (!row || row.kind === "pending") {
-    return fallback;
+  if (blocked.state === "hasError") {
+    return (
+      <ComposerNoticeTray role="status">
+        <span className="min-w-0 max-w-full text-muted-foreground">
+          {t(($) => {
+            return $.settings.paidTools.loadError;
+          })}
+        </span>
+      </ComposerNoticeTray>
+    );
   }
   return (
     <ComposerNoticeTray role="status">
       <span className="min-w-0 max-w-full text-muted-foreground">
-        {row.message}
+        {blocked.data.map(paidToolDisabledMessage).join(" ")}
       </span>
-      {(row.discard || row.action) && (
-        <div className="ml-auto flex shrink-0 items-center">
-          {row.discard && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              className="bg-transparent text-xs font-normal text-gray-700 hover:bg-state-hover active:bg-state-pressed"
-              onClick={row.discard.run}
-            >
-              {row.discard.label}
-            </Button>
-          )}
-          {row.action && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="text-xs font-medium text-foreground"
-              onClick={row.action.run}
-            >
-              {row.action.label}
-            </Button>
-          )}
-        </div>
-      )}
+      <div className="ml-auto flex shrink-0 items-center">
+        {imageMode && blocked.data.includes("image-generation") && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            className="bg-transparent text-xs font-normal text-gray-700 hover:bg-state-hover active:bg-state-pressed"
+            onClick={() => {
+              clearTask(null);
+            }}
+          >
+            {t(($) => {
+              return $.settings.shared.discard;
+            })}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="text-xs font-medium text-foreground"
+          onClick={() => {
+            detach(openSettings("tools", signal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.settings.paidTools.openSettings;
+          })}
+        </Button>
+      </div>
     </ComposerNoticeTray>
-  );
-}
-
-/**
- * The composer's own copy of the notice, in the tray the temporary model card
- * already owns. A blocked tool outranks that card: the member cannot run the
- * task at all, so the tray shows this row and the model card waits.
- */
-export function ComposerPaidToolNotice({
-  tools,
-  fallback,
-  onDiscardImage,
-}: {
-  readonly tools: readonly AvailablePaidToolId[];
-  readonly fallback: ReactNode;
-  readonly onDiscardImage?: () => void;
-}) {
-  return tools.length > 0 ? (
-    <ComposerPaidToolNoticeContent
-      tools={tools}
-      fallback={fallback}
-      onDiscardImage={onDiscardImage}
-    />
-  ) : (
-    fallback
   );
 }

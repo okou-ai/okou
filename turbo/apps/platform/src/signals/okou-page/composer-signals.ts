@@ -23,6 +23,7 @@ import type {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   checkPaidToolForCreation$,
+  disabledPaidTools$,
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
@@ -286,7 +287,7 @@ export interface ComposerSignals {
   readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
-  readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
+  readonly blockedPaidTools$: Computed<Promise<readonly AvailablePaidToolId[]>>;
   readonly create: ComposerCreateSignals;
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
@@ -609,11 +610,11 @@ function createComposerVoiceInput(
   );
 }
 
-function createPaidToolHints(
+function createBlockedPaidTools(
   create: ComposerCreateSignals,
   composer: WorkflowComposerSignals,
 ) {
-  return computed((get) => {
+  return computed(async (get) => {
     const mode = get(create.mode$);
     const tools = new Set<AvailablePaidToolId>();
     if (mode === "image") {
@@ -625,7 +626,13 @@ function createPaidToolHints(
         tools.add(tool);
       }
     }
-    return [...tools];
+    if (tools.size === 0) {
+      return [];
+    }
+    const disabled = await get(disabledPaidTools$);
+    return [...tools].filter((tool) => {
+      return disabled.includes(tool);
+    });
   });
 }
 
@@ -720,7 +727,7 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    paidToolHints$: createPaidToolHints(create, workflowComposer),
+    blockedPaidTools$: createBlockedPaidTools(create, workflowComposer),
     create,
     addMenu: ui.addMenu,
     googleDrivePicker,

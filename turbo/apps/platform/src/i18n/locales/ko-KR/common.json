@@ -1672,6 +1672,7 @@
       "selectedModelUnavailable": "선택한 모델을 사용할 수 없습니다. 전송 전에 구성하세요.",
       "selectedModelUnavailableToast": "선택한 모델을 사용할 수 없습니다",
       "selectModel": "모델 선택",
+      "setAsDefault": "기본값으로 설정",
       "slashActions": {
         "actions": "작업",
         "archive": "채팅 보관",
@@ -1702,6 +1703,8 @@
         "useTemplate": "템플릿 {{title}} 사용"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
+      "thisChatOnly": "이 채팅에만 적용",
+      "ultrafastTemporary": "Ultrafast는 기본값으로 설정할 수 없습니다.",
       "useForFutureChats": "향후 채팅에도 사용",
       "useSuggestion": "이 제안 사용",
       "workflows": {

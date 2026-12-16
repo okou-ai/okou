@@ -1678,6 +1678,7 @@
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
       "selectModel": "Select model",
+      "setAsDefault": "Set as default",
       "slashActions": {
         "actions": "Actions",
         "archive": "Archive chat",
@@ -1708,6 +1709,8 @@
         "useTemplate": "Use template {{title}}"
       },
       "temporarilySwitchTo": "Temporarily switch to",
+      "thisChatOnly": "This chat only",
+      "ultrafastTemporary": "Ultrafast can’t be set as default.",
       "useForFutureChats": "Use this for future chats",
       "useSuggestion": "Use this suggestion",
       "workflows": {

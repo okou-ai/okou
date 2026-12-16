@@ -1672,6 +1672,7 @@
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
       "selectModel": "Pilih model",
+      "setAsDefault": "Jadikan default",
       "slashActions": {
         "actions": "Tindakan",
         "archive": "Arsipkan obrolan",
@@ -1702,6 +1703,8 @@
         "useTemplate": "Gunakan templat {{title}}"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
+      "thisChatOnly": "Hanya chat ini",
+      "ultrafastTemporary": "Ultrafast tidak dapat dijadikan default.",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
