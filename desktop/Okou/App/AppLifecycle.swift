@@ -140,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           updater.checkForUpdates()
         }
       }
+      // Clerk presents a sheet, including for grants initiated from the menu bar.
+      model.showAccessWindow = { [weak self] in self?.showWindow() }
       model.requestRequiredUpdate = { [weak self] in
         self?.showWindow()
         self?.checkRequiredUpdate()

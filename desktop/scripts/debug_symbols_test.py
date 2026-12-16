@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the symbol command with real Mach-O files, dSYMs and packages."""
 
+import base64
 import json
 import os
 import plistlib
@@ -10,9 +11,13 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
+
+import build
 
 SCRIPT = Path(__file__).with_name("debug_symbols.py")
 BUILD = Path(__file__).with_name("build.py")
@@ -35,6 +40,7 @@ def make_app(directory, value):
     contents.mkdir(parents=True)
     resources = contents / "Resources"
     (resources / "Clerk_ClerkKit.bundle").mkdir(parents=True)
+    (resources / "Clerk_ClerkKitUI.bundle").mkdir()
     (resources / "desktop-runtime-config.json").write_text(
         json.dumps(
             {
@@ -266,6 +272,35 @@ if sys.argv[2] == "upload":
 
 
 class DebugSymbolsTests(DebugSymbolsTestCase):
+    def embed_profile(self, app_id="C5UWSXYB67.ai.okou.desktop", domains=("*",)):
+        profile = {
+            "ProvisionsAllDevices": True,
+            "ExpirationDate": datetime(2099, 1, 1),
+            "Entitlements": {
+                "com.apple.application-identifier": app_id,
+                "com.apple.developer.team-identifier": "C5UWSXYB67",
+                "com.apple.developer.associated-domains": list(domains),
+            },
+        }
+        encoded = base64.b64encode(b"fixture").decode()
+        with patch("subprocess.check_output", return_value=plistlib.dumps(profile)):
+            return build.embed_passkey_profile(self.app, encoded)
+
+    def test_passkey_profile_limits_the_grant_to_the_clerk_domain(self):
+        grants = self.embed_profile()
+        self.assertEqual(
+            grants["com.apple.developer.associated-domains"], ["webcredentials:clerk.okou.ai"]
+        )
+        self.assertEqual((self.app / "Contents/embedded.provisionprofile").read_bytes(), b"fixture")
+
+    def test_passkey_signing_rejects_a_profile_for_another_app(self):
+        with self.assertRaisesRegex(ValueError, "Developer ID profile"):
+            self.embed_profile(app_id="C5UWSXYB67.ai.okou.desktop.dev")
+
+    def test_passkey_signing_rejects_a_profile_without_associated_domains(self):
+        with self.assertRaisesRegex(ValueError, "Developer ID profile"):
+            self.embed_profile(domains=())
+
     def test_zip_only_packaging_preserves_the_verified_app(self):
         output = self.case / "packages"
         run(
