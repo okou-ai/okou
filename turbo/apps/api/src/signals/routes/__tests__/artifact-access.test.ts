@@ -26,6 +26,7 @@ import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { setupResendHttp } from "./helpers/resend-http";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
@@ -254,12 +255,7 @@ async function seedMember(orgId?: string): Promise<ApiTestUser> {
   return user;
 }
 
-function acceptEmails(): void {
-  context.mocks.resend.send.mockResolvedValue({
-    data: { id: `email-${randomUUID()}` },
-    error: null,
-  });
-}
+const { acceptEmails, deliveries } = setupResendHttp();
 
 async function uploadPrivateFileArtifact(
   owner: ApiTestUser,
@@ -666,7 +662,7 @@ describe("Unified artifact access API", () => {
       [404],
     );
     await flushWaitUntilForTest();
-    expect(context.mocks.resend.send).toHaveBeenCalledWith(
+    expect(deliveries()).toContainEqual(
       expect.objectContaining({ to: recipient.email }),
     );
   });
