@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +35,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -49,9 +47,9 @@ private const val MathFontScale = 1.12f
 private const val MathAxisRatio = 0.25f
 private const val GlyphBleedPx = 1f
 
-internal val LocalBeforeRichContentResize = compositionLocalOf<(() -> Unit)?> { null }
+val LocalBeforeRichContentResize = compositionLocalOf<(() -> Unit)?> { null }
 
-internal fun AnnotatedString.Builder.appendMath(formula: MathFormula, render: Boolean = true) {
+fun AnnotatedString.Builder.appendMath(formula: MathFormula, render: Boolean = true) {
     val start = length
     append(formula.raw)
     if (render) {
@@ -60,17 +58,16 @@ internal fun AnnotatedString.Builder.appendMath(formula: MathFormula, render: Bo
 }
 
 @Composable
-internal fun mathInk(style: TextStyle): Int =
-    style.color.takeOrElse { LocalContentColor.current }.toArgb()
+fun mathInk(style: TextStyle): Int = style.color.takeOrElse { LocalContentColor.current }.toArgb()
 
 @Composable
-internal fun mathTextSizePx(style: TextStyle): Float {
+fun mathTextSizePx(style: TextStyle): Float {
     val fontSize = style.fontSize.takeIf { it.isSpecified } ?: LocalTextStyle.current.fontSize
     return with(LocalDensity.current) { (fontSize.takeIf { it.isSpecified } ?: 16.sp).toPx() }
 }
 
 @Composable
-internal fun rememberMathRenderings(
+fun rememberMathRenderings(
     requests: Set<MathRenderRequest>,
 ): Map<MathRenderRequest, MathRenderOutput.Ready> {
     if (requests.isEmpty()) return emptyMap()
@@ -107,7 +104,7 @@ internal fun rememberMathRenderings(
 }
 
 @Composable
-internal fun ConversationDisplayMath(
+fun ConversationDisplayMath(
     formula: MathFormula,
     style: TextStyle,
     modifier: Modifier = Modifier,
@@ -181,7 +178,7 @@ internal fun computeInlineMathLayout(
     )
 }
 
-internal fun inlineMathContent(
+fun inlineMathContent(
     output: MathRenderOutput.Ready,
     textSizePx: Float,
     maxWidthPx: Float,
@@ -208,41 +205,6 @@ internal fun inlineMathContent(
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.withTranslation(y = layout.topPx) { paint(this) }
             }
-        }
-    }
-}
-
-@Composable
-internal fun QuotedMathText(text: String, style: TextStyle) {
-    val parts = remember(text) { splitQuotedMath(text) }
-    Column {
-        var index = 0
-        while (index < parts.size) {
-            val start = index
-            val display = parts[start] as? QuotedMathPart.Formula
-            if (display?.displayMode == true) {
-                ConversationDisplayMath(display.formula, style)
-                index++
-                continue
-            }
-            while (
-                index < parts.size && (parts[index] as? QuotedMathPart.Formula)?.displayMode != true
-            ) {
-                index++
-            }
-            val end = index
-            val prose =
-                remember(parts, start, end) {
-                    buildAnnotatedString {
-                        for (part in parts.subList(start, end)) {
-                            when (part) {
-                                is QuotedMathPart.Text -> append(part.value)
-                                is QuotedMathPart.Formula -> appendMath(part.formula)
-                            }
-                        }
-                    }
-                }
-            ConversationLinkText(prose, style, "quote/$start", actions = null)
         }
     }
 }

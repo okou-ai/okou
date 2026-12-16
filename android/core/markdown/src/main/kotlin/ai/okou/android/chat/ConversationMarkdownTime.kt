@@ -24,7 +24,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-internal data class MarkdownTimeFormat(
+data class MarkdownTimeFormat(
     val locale: Locale,
     val timeZoneId: String,
     val pattern: String,
@@ -33,12 +33,12 @@ internal data class MarkdownTimeFormat(
         SimpleDateFormat(pattern, locale).apply { timeZone = TimeZone.getTimeZone(timeZoneId) }
 }
 
-internal val LocalMarkdownTimeFormat = compositionLocalOf<MarkdownTimeFormat?> { null }
+val LocalMarkdownTimeFormat = compositionLocalOf<MarkdownTimeFormat?> { null }
 
-internal fun String.mayContainMarkdownTime(): Boolean = contains("<time", ignoreCase = true)
+fun String.mayContainMarkdownTime(): Boolean = contains("<time", ignoreCase = true)
 
 @Composable
-internal fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
+fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     var revision by remember { mutableIntStateOf(0) }
@@ -81,7 +81,7 @@ internal fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
     return remember(context, locale, revision) { markdownTimeFormat(context, locale) }
 }
 
-internal fun markdownTimeFormat(
+fun markdownTimeFormat(
     context: Context,
     locale: Locale = context.resources.configuration.locales[0],
 ): MarkdownTimeFormat {
@@ -93,5 +93,4 @@ internal fun markdownTimeFormat(
     )
 }
 
-internal fun SimpleDateFormat.formatMarkdownTime(epochMillis: Long): String =
-    format(Date(epochMillis))
+fun SimpleDateFormat.formatMarkdownTime(epochMillis: Long): String = format(Date(epochMillis))

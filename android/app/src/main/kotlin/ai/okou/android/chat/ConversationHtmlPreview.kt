@@ -29,7 +29,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,12 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -57,36 +53,6 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
-
-internal class HtmlPage(val html: String, val managedImages: Boolean) {
-    var measured by mutableIntStateOf(0)
-    var drawable by mutableStateOf(false)
-    var shown by mutableStateOf(false)
-    var failed by mutableStateOf(false)
-}
-
-internal class HtmlCard(initialHeight: Int) {
-    var height by mutableIntStateOf(initialHeight)
-    var page by mutableStateOf<HtmlPage?>(null)
-    var visible by mutableStateOf(false)
-    var coordinates: LayoutCoordinates? = null
-
-    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport) {
-        if (visible == inside) return
-        visible = inside
-        viewport.forget(this)
-        val current = page ?: return
-        if (!inside) {
-            if (current.shown && !current.managedImages) viewport.retain(this) else page = null
-        }
-    }
-
-    // The reverse list already keeps content below a top-clipped card fixed.
-    fun keepTop(): Boolean {
-        val node = coordinates?.takeIf { it.isAttached } ?: return false
-        return node.positionInWindow().y >= node.boundsInWindow().top - 1f
-    }
-}
 
 @Composable
 internal fun ConversationHtmlPreview(

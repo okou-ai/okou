@@ -1532,7 +1532,11 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 }
 
 internal fun parseConversationMarkdownWithLinks(source: String): Node =
-    parseConversationMarkdownDocumentWithLinks(source)
+    parseConversationMarkdownDocumentWithLinks(
+        source,
+        relativePrefixes = TrustedPlatformUrls.relativePrefixes,
+        completeRelativePaths = listOf(BankingAccessPath),
+    )
 
 private fun parseSearchMarkdown(source: String): Node =
     if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)

@@ -126,15 +126,18 @@ private val workspaceSearchMarkdownParsers =
         supportMath = true,
     )
 
-internal fun parseHistoryMarkdownDocument(source: String): Node =
-    historyMarkdownParsers.parse(source)
+fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.parse(source)
 
-internal fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
+fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
-internal fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
+fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
 
-internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
+fun parseConversationMarkdownDocumentWithLinks(
+    source: String,
+    relativePrefixes: List<String> = emptyList(),
+    completeRelativePaths: List<String> = emptyList(),
+): Node {
     val cjkRepair = mayNeedCjkEmphasisRepair(source)
     val parseMath = source.mayContainMarkdownMath()
     val builder =
@@ -144,7 +147,7 @@ internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
             .customBlockParserFactory(ConversationLineBreakBlockFactory)
             .apply { if (parseMath) supportMath(source) }
             .customInlineContentParserFactory(
-                ConversationMarkdownLinks(source) {
+                ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths) {
                     parseWorkspaceSearchMarkdownDocument(source)
                 },
             )
@@ -166,10 +169,10 @@ private fun Parser.Builder.repairCjkDelimiters(source: String): Parser.Builder =
         )
         .postProcessor(CjkDelimiterPostProcessor)
 
-internal fun Node.listItemContentBlocks(): Sequence<Node> =
+fun Node.listItemContentBlocks(): Sequence<Node> =
     generateSequence(firstChild) { it.next }.filterNot { it is TaskListItemMarker }
 
-internal fun Node.taskListCheckedState(): Boolean? = (firstChild as? TaskListItemMarker)?.isChecked
+fun Node.taskListCheckedState(): Boolean? = (firstChild as? TaskListItemMarker)?.isChecked
 
 internal fun mayNeedCjkEmphasisRepair(source: String): Boolean {
     if ('*' !in source && "~~" !in source) return false

@@ -5,9 +5,16 @@ import android.util.AndroidRuntimeException
 import android.util.LruCache
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
@@ -21,13 +28,43 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal val LocalHtmlViewport = compositionLocalOf<ConversationHtmlViewport?> { null }
+val LocalHtmlViewport = compositionLocalOf<ConversationHtmlViewport?> { null }
 
 // Height hints never identify a live page or retain HTML, images or an Activity.
-internal data class HtmlSizeKey(val block: String, val sourceHash: Int, val width: Int)
+data class HtmlSizeKey(val block: String, val sourceHash: Int, val width: Int)
+
+class HtmlPage(val html: String, val managedImages: Boolean) {
+    var measured by mutableIntStateOf(0)
+    var drawable by mutableStateOf(false)
+    var shown by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+}
+
+class HtmlCard(initialHeight: Int) {
+    var height by mutableIntStateOf(initialHeight)
+    var page by mutableStateOf<HtmlPage?>(null)
+    var visible by mutableStateOf(false)
+    var coordinates: LayoutCoordinates? = null
+
+    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport) {
+        if (visible == inside) return
+        visible = inside
+        viewport.forget(this)
+        val current = page ?: return
+        if (!inside) {
+            if (current.shown && !current.managedImages) viewport.retain(this) else page = null
+        }
+    }
+
+    // The reverse list already keeps content below a top-clipped card fixed.
+    fun keepTop(): Boolean {
+        val node = coordinates?.takeIf { it.isAttached } ?: return false
+        return node.positionInWindow().y >= node.boundsInWindow().top - 1f
+    }
+}
 
 /** One reverse timeline. The individual AndroidViews still own and destroy their WebViews. */
-internal class ConversationHtmlViewport(
+class ConversationHtmlViewport(
     private val list: LazyListState,
     start: () -> CompletableDeferred<Boolean>,
 ) {
@@ -65,7 +102,7 @@ internal class ConversationHtmlViewport(
     }
 }
 
-internal fun startChatWebView(context: Context): CompletableDeferred<Boolean> {
+fun startChatWebView(context: Context): CompletableDeferred<Boolean> {
     val started = CompletableDeferred<Boolean>()
     // AndroidX loads the provider on this executor before it can report startup errors.
     val executor = Executor { task ->

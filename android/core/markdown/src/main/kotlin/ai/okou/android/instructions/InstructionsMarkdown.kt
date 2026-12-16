@@ -33,7 +33,7 @@ import org.commonmark.node.StrongEmphasis
 import org.commonmark.parser.IncludeSourceSpans
 
 @Composable
-internal fun rememberInstructionsMarkdown(source: String): OutputTransformation {
+fun rememberInstructionsMarkdown(source: String): OutputTransformation {
     val formatted =
         produceState<AnnotatedString?>(null, source) {
             value = withContext(Dispatchers.Default) { styleInstructionsMarkdown(source) }
@@ -58,7 +58,7 @@ private val instructionsParsers =
 private val linkWithStrikethroughDecoration =
     TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
 
-internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+fun styleInstructionsMarkdown(source: String): AnnotatedString = buildAnnotatedString {
     append(source)
     val code = SpanStyle(fontFamily = FontFamily.Monospace)
     val emphasis = SpanStyle(fontStyle = FontStyle.Italic)
