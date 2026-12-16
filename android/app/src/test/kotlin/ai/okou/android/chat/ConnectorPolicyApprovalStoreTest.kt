@@ -143,8 +143,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(setOf(gmail), ready.permissionsNeedingChange)
             policy.confirmPolicy(id, ready, PermissionDuration.Day)
 
-            val updated =
-                policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
+            val updated = policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
             assertEquals(setOf(calendar), updated.permissionsNeedingChange)
             assertEquals(FollowupState.Idle, updated.followup)
             assertEquals(null, updated.selectedDuration)

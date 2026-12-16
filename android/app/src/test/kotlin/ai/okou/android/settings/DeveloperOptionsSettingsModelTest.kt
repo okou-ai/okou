@@ -185,8 +185,7 @@ class DeveloperOptionsSettingsModelTest {
                 EnabledFeatureSwitches(emptyList())
             }
         val otherWorkspace = env.api.identity.copy(workspaceId = "org-other")
-        val second =
-            env.settings(identity = otherWorkspace, cache = cache, service = otherService)
+        val second = env.settings(identity = otherWorkspace, cache = cache, service = otherService)
         second.visible(SettingsDestination.Overview)
         otherReadStarted.await()
         assertNull(second.uiState.value.conversationOptions.value?.debug)
@@ -386,14 +385,11 @@ class DeveloperOptionsSettingsModelTest {
                     viewModelFactory {
                         initializer {
                             val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                            val bg = scope.backgroundScope
                             val defaultModelStore =
                                 DefaultModelStore(
-                                    PreferenceDataStoreFactory.create(
-                                        scope = scope.backgroundScope,
-                                    ) {
-                                        file
-                                    },
-                                    scope.backgroundScope,
+                                    PreferenceDataStoreFactory.create(scope = bg) { file },
+                                    bg,
                                 )
                             WorkspaceSettingsModel(
                                 service,

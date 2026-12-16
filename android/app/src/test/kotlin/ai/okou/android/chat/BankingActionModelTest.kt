@@ -80,8 +80,11 @@ class BankingActionModelTest {
         block: suspend TestScope.(ViewModelStore, BankingApiFixture) -> Unit,
     ) = withStore { store ->
         BankingApiFixture().use { api ->
-            block(store, api)
-            store.clear()
+            try {
+                block(store, api)
+            } finally {
+                store.clear()
+            }
         }
     }
 
@@ -274,12 +277,7 @@ class BankingActionModelTest {
         assertNull(model.consumeConnectLaunch(launch.sessionId))
         model.state.first { !it.busy }
         assertTrue(
-            api.requests
-                .single { it.method == "POST" }
-                .body
-                .clone()
-                .readUtf8()
-                .contains("\"fix\""),
+            api.requests.single { it.method == "POST" }.body.clone().readUtf8().contains("\"fix\""),
         )
     }
 

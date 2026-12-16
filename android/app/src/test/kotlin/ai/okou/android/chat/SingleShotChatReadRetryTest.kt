@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -61,7 +62,7 @@ internal class SingleShotChatReadRetryTest {
 
     private fun withHistory(
         service: TestChatService,
-        block: suspend TestScope.(ConversationHistoryModel, StandardTestDispatcher) -> Unit,
+        block: suspend TestScope.(ConversationHistoryModel, TestDispatcher) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)

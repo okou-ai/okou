@@ -1527,7 +1527,7 @@ abstract class MailReviewPanelFixture {
         }
     }
 
-    protected fun withConnectorAuthorization(
+    internal fun withConnectorAuthorization(
         setup: (ConnectorApiFixture) -> Unit = {},
         block: (ConnectorModel) -> Unit,
     ) {

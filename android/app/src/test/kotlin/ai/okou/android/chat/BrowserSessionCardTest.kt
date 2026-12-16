@@ -59,8 +59,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -114,8 +114,8 @@ class BrowserSessionCardTest {
             compose.setContent {
                 val cards =
                     androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                        val createStores: (CoroutineScope) -> ConversationActionCardStores = {
-                            scope ->
+                        val flow = changes ?: emptyFlow()
+                        ConversationActionCards.forTesting(changes = flow) { scope ->
                             val service = checkNotNull(api.service.browserSessions)
                             ConversationActionCardStores(
                                 browserSessions =
@@ -125,11 +125,6 @@ class BrowserSessionCardTest {
                                         BrowserSessionModel(service, { throw it }, scope, images)
                                     },
                             )
-                        }
-                        if (changes == null) {
-                            ConversationActionCards.forTesting(createStores)
-                        } else {
-                            ConversationActionCards.forTesting(changes, createStores)
                         }
                     }
                 OkouTheme(dark = dark) { content(cards) }
@@ -480,8 +475,7 @@ class BrowserSessionCardTest {
 
                 // If the link cannot be resolved/opened, notify the conversation Snackbar host.
                 compose.runOnIdle {
-                    block.value =
-                        browserBlock("https://untrusted.example/browsers/$CHAT_PERSONAL")
+                    block.value = browserBlock("https://untrusted.example/browsers/$CHAT_PERSONAL")
                 }
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(1, unavailableCount.get())

@@ -72,9 +72,10 @@ class InlineArtifactImagesTest {
             try {
                 ChatListApiFixture().use { api ->
                     block(api) {
-                        ArtifactCatalogModel(api.service.artifacts) { throw it }.also {
-                            owners.put("catalog", it)
-                        }
+                        ArtifactCatalogModel(api.service.artifacts) { throw it }
+                            .also {
+                                owners.put("catalog", it)
+                            }
                     }
                 }
             } finally {

@@ -140,44 +140,45 @@ internal abstract class ConversationHistoryTestFixture {
         recentTimelineBudget: Long? = null,
         runUsageService: ConversationRunUsageService? = null,
         block: suspend (ConversationHistoryModel, ChatCacheStore.Lease) -> Unit,
-    ): ConversationHistoryModel {
+    ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val model =
-            if (recentTimelineBudget != null) {
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    onFailure,
-                    onRead,
-                    dispatcher,
-                    precedingReadWrite = precedingReadWrite,
-                    wallMillis = wallMillis,
-                    recentTimelineBudget = recentTimelineBudget,
-                    runUsageService = runUsageService,
-                )
-            } else {
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    onFailure,
-                    onRead,
-                    dispatcher,
-                    precedingReadWrite = precedingReadWrite,
-                    wallMillis = wallMillis,
-                    runUsageService = runUsageService,
-                )
-            }
+        var model: ConversationHistoryModel? = null
         try {
-            block(model, lease)
+            val activeModel =
+                if (recentTimelineBudget != null) {
+                    ConversationHistoryModel(
+                        service,
+                        lease,
+                        backgroundScope,
+                        { true },
+                        onFailure,
+                        onRead,
+                        dispatcher,
+                        precedingReadWrite = precedingReadWrite,
+                        wallMillis = wallMillis,
+                        recentTimelineBudget = recentTimelineBudget,
+                        runUsageService = runUsageService,
+                    )
+                } else {
+                    ConversationHistoryModel(
+                        service,
+                        lease,
+                        backgroundScope,
+                        { true },
+                        onFailure,
+                        onRead,
+                        dispatcher,
+                        precedingReadWrite = precedingReadWrite,
+                        wallMillis = wallMillis,
+                        runUsageService = runUsageService,
+                    )
+                }
+            model = activeModel
+            block(activeModel, lease)
         } finally {
-            model.close()
+            model?.close()
             lease.close()
         }
-        return model
     }
 
     protected suspend fun ConversationHistoryModel.openReady(

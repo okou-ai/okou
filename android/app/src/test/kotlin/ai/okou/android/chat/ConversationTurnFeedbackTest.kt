@@ -1137,11 +1137,7 @@ class ConversationTurnFeedbackTest {
                 .onNodeWithText("The model response timed out")
                 .performScrollTo()
                 .assertIsDisplayed()
-            compose
-                .onNodeWithText("Retry")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .assertIsEnabled()
+            compose.onNodeWithText("Retry").performScrollTo().assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithText("Continue").assertDoesNotExist()
 
             // Latest standalone output.error classified as FailureKind.Settings surfaces
