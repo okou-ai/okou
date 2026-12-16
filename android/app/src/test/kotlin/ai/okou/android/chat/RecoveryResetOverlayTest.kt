@@ -8,21 +8,33 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.historyEventWire
+import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +43,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -53,7 +66,10 @@ class RecoveryResetOverlayTest {
         val failure: HistoryMessage,
     )
 
-    private fun withHarness(block: (Harness) -> Unit) {
+    private fun withHarness(
+        setup: (RecoveryApiFixture) -> Unit = {},
+        block: (Harness) -> Unit,
+    ) {
         val cacheStore = ChatCacheStore(compose.activity, temporary.newFolder())
         val journalStore = ComposerJournalStore(compose.activity, temporary.newFolder())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -64,6 +80,7 @@ class RecoveryResetOverlayTest {
             ChatListApiFixture().use { api ->
                 val remote = RecoveryApiFixture(api)
                 remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure())
+                setup(remote)
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
                 val activeHistory =
                     ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
@@ -243,6 +260,136 @@ class RecoveryResetOverlayTest {
             }
             compose.onNodeWithText(confirmationCopy).assertDoesNotExist()
             assertNull(harness.cards.activeOverlay)
+        }
+    }
+
+    @Test
+    fun confirmedResetWithQueuedMessageShowsNewerMessageNoteAndHidesActions() {
+        withHarness(
+            setup = { remote ->
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    historyEventWire(
+                        "33333333-3333-4333-8333-333333333333",
+                        3,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+                        run = null,
+                    ),
+                )
+            },
+        ) { harness ->
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
+                        ConversationCardOverlayHost(harness.cards)
+                        AssistantRecoveryPanel(
+                            harness.recovery,
+                            harness.composer,
+                            harness.target,
+                            harness.failure,
+                        )
+                    }
+                }
+            }
+            val panelResetButton =
+                hasText("Reset usage and continue") and
+                    hasClickAction() and
+                    !hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(panelResetButton, 10_000)
+            compose.onNode(panelResetButton).performClick()
+
+            val dialogConfirmButton =
+                hasText("Reset usage and continue") and
+                    hasClickAction() and
+                    hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(dialogConfirmButton, 10_000)
+            compose.onNode(dialogConfirmButton).performClick()
+
+            val newerMessageCopy = "Usage reset. Sent messages will continue as usual."
+            compose.waitUntilAtLeastOneExists(hasText(newerMessageCopy), 10_000)
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            compose
+                .onNodeWithText(newerMessageCopy, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assertTextColor(colors.onSurfaceVariant)
+            compose.onNode(hasText("Continue") and hasClickAction()).assertDoesNotExist()
+            compose.onNode(panelResetButton).assertDoesNotExist()
+            assertEquals(1, harness.remote.resets.size)
+            assertEquals(0, harness.remote.inputs.size)
+        }
+    }
+
+    @Test
+    fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val enteredRetry = CountDownLatch(1)
+        val releaseRetry = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            withHarness(
+                setup = { remote ->
+                    var count = 0
+                    remote.reset = {
+                        if (++count == 1) {
+                            jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost"}}""")
+                                .setResponseCode(503)
+                        } else {
+                            enteredRetry.countDown()
+                            check(releaseRetry.await(5, TimeUnit.SECONDS))
+                            jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                        }
+                    }
+                },
+            ) { harness ->
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides harness.cards,
+                        ) {
+                            ConversationCardOverlayHost(harness.cards)
+                            AssistantRecoveryPanel(
+                                harness.recovery,
+                                harness.composer,
+                                harness.target,
+                                harness.failure,
+                            )
+                        }
+                    }
+                }
+                val panelResetButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        !hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(panelResetButton, 10_000)
+                compose.onNode(panelResetButton).performClick()
+                val dialogConfirmButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(dialogConfirmButton, 10_000)
+                compose.onNode(dialogConfirmButton).performClick()
+
+                val checkResetButton = hasText("Check original reset") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(checkResetButton and isEnabled(), 10_000)
+                compose.onNode(checkResetButton).performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNode(checkResetButton).assertIsFocused().performClick()
+                compose.waitUntil(10_000) { compose.runOnIdle { enteredRetry.count == 0L } }
+                compose.waitUntilAtLeastOneExists(hasText("Checking the original request…"), 10_000)
+                compose.onNode(checkResetButton).assertIsNotEnabled().assertIsFocused()
+                releaseRetry.countDown()
+                compose.waitUntil(10_000) { compose.runOnIdle { harness.remote.inputs.size == 1 } }
+            }
+        } finally {
+            releaseRetry.countDown()
+            instrumentation.resetInTouchMode()
         }
     }
 }

@@ -538,6 +538,37 @@ class ChatCardLocalizedResourcesTest {
             )
         }
     }
+
+    @Test
+    fun chatCardProgressAndFailureCopyResolvesInEveryAndroidLocale() {
+        val expectedEnglish =
+            mapOf(
+                R.string.banking_connecting to "Starting bank connection…",
+                R.string.banking_revoking to "Revoking banking access…",
+                R.string.chat_remote_approval_failed to "Couldn’t allow access.",
+                R.string.conversation_reset_applying to "Resetting Codex usage…",
+                R.string.recovery_reset_newer_message to
+                    "Usage reset. Sent messages will continue as usual.",
+                R.string.mail_review_batch_read_failed to "Couldn’t load this mail batch.",
+            )
+        val english = resourcesFor("en-US")
+        for ((id, label) in expectedEnglish) {
+            assertEquals(label, english.getString(id))
+        }
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for ((id, englishLabel) in expectedEnglish) {
+                val label = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}: $label",
+                    label.isNotBlank() && label != englishLabel,
+                )
+            }
+        }
+    }
 }
 
 private fun resourcesFor(tag: String): Resources {

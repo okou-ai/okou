@@ -158,7 +158,7 @@
     <string name="conversation_action_checking">Verificando a solicitação…</string>
     <string name="conversation_action_check_failed">Não foi possível verificar esta solicitação.</string>
     <string name="chat_remote_approving">Concedendo acesso…</string>
-    <string name="chat_remote_approval_failed">Não foi possível se conectar ao Okou.</string>
+    <string name="chat_remote_approval_failed">Não foi possível permitir o acesso.</string>
     <string name="chat_remote_allowed">Acesso permitido</string>
     <string name="conversation_action_access_sending_followup">Acesso permitido. Enviando a mensagem de acompanhamento…</string>
     <string name="conversation_action_access_followup_failed">Acesso permitido. Não foi possível enviar a mensagem de acompanhamento.</string>
@@ -184,6 +184,8 @@
     <string name="banking_connect_start_failed">Não foi possível iniciar a conexão bancária. Tente novamente.</string>
     <string name="banking_revoke_failed">Não foi possível revogar o acesso bancário. Tente novamente.</string>
     <string name="banking_read_failed">Não foi possível carregar o acesso bancário.</string>
+    <string name="banking_connecting">Iniciando a conexão bancária…</string>
+    <string name="banking_revoking">Revogando o acesso bancário…</string>
     <string name="banking_pending">Aguardando conexão bancária…</string>
     <string name="banking_connect_failed">A conexão bancária falhou. Conecte novamente.</string>
     <string name="banking_repair_needed">A conexão bancária precisa de reparo.</string>

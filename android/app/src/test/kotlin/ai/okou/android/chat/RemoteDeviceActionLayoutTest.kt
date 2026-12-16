@@ -32,11 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -49,10 +51,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.platform.app.InstrumentationRegistry
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -281,7 +285,7 @@ class RemoteDeviceActionLayoutTest {
         val allow = compose.onNodeWithText("Allow for 1 hour")
         allow.performClick()
         compose
-            .onNodeWithText("Couldn’t reach Okou.", useUnmergedTree = true)
+            .onNodeWithText("Couldn’t allow access.", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextColor(resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).error)
 
@@ -668,7 +672,7 @@ class RemoteDeviceActionLayoutTest {
             check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText(checkFailed).assertIsDisplayed()
-        compose.onNodeWithText(followupFailed).assertDoesNotExist()
+        compose.onNodeWithText(followupFailed).assertIsDisplayed()
         compose.onNodeWithText(continueLabel).assertIsNotEnabled()
 
         compose.runOnIdle {
@@ -678,6 +682,122 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText(followupFailed).assertIsDisplayed()
         compose.onNodeWithText(checkFailed).assertDoesNotExist()
         compose.onNodeWithText(continueLabel).assertIsEnabled()
+    }
+
+    @Test
+    fun directoryRefreshFailurePreservesApprovalFailureAndAllowedOutcome() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var failDirectory = false
+        var failApproval = true
+        val service =
+            remoteDeviceService(
+                directory = {
+                    if (failDirectory) throw ApiFailure.IncompatibleResponse()
+                    RemoteDeviceDirectory(listOf(device()))
+                },
+                approveConnection = { _, _ ->
+                    if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
+                    RemoteDevice(deviceId, "Desktop", true, null)
+                },
+                approveService = { _, _, _ ->
+                    error("Unified request must use approveRemoteConnection")
+                },
+            )
+        setApprovalCard(service, request = request(followup = null), changes = changes)
+        val checkFailed = compose.activity.getString(R.string.conversation_action_check_failed)
+        val approvalFailed = compose.activity.getString(R.string.chat_remote_approval_failed)
+        val allowed = compose.activity.getString(R.string.chat_remote_allowed)
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+
+        compose.onNodeWithText("Allow for 1 hour").performClick()
+        compose.onNodeWithText(approvalFailed).assertIsDisplayed()
+
+        compose.runOnIdle {
+            failDirectory = true
+            check(changes.tryEmit(Unit))
+        }
+        compose
+            .onNodeWithText(approvalFailed, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextColor(colors.error)
+        compose
+            .onNodeWithText(checkFailed, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextColor(colors.onSurfaceVariant)
+
+        compose.runOnIdle {
+            failDirectory = false
+            failApproval = false
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Allow for 1 hour").performClick()
+        compose.onNodeWithText(allowed).assertIsDisplayed()
+
+        compose.runOnIdle {
+            failDirectory = true
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText(allowed).assertIsDisplayed()
+        compose.onNodeWithText(checkFailed).assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingAllowAndContinueRetainKeyboardFocusWhileDisabled() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val releaseApprove = CompletableDeferred<Unit>()
+        val releaseSend = CompletableDeferred<Unit>()
+        try {
+            compose.activityRule.scenario.recreate()
+            val service =
+                remoteDeviceService(
+                    directory = { RemoteDeviceDirectory(listOf(device())) },
+                    approveConnection = { _, _ ->
+                        releaseApprove.await()
+                        RemoteDevice(deviceId, "Desktop", true, null)
+                    },
+                    approveService = { _, _, _ ->
+                        error("Unified request must use approveRemoteConnection")
+                    },
+                )
+            var failFirstSend = true
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        if (failFirstSend) {
+                            failFirstSend = false
+                            throw ApiFailure.Network(ConnectException("Offline"))
+                        }
+                        releaseSend.await()
+                        return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
+                    }
+                }
+            setApprovalCard(service, request = request(followup = "Continue"), composer = composer)
+            val allow = compose.onNodeWithText("Allow for 1 hour")
+            allow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            allow.assertIsFocused().performClick()
+            allow.assertIsNotEnabled().assertIsFocused()
+
+            releaseApprove.complete(Unit)
+            val continueButton = compose.onNodeWithText("Continue")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty()
+            }
+            continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                assertTrue(it())
+            }
+            continueButton.assertIsFocused().performClick()
+            continueButton.assertIsNotEnabled().assertIsFocused()
+
+            releaseSend.complete(Unit)
+            val followupSent =
+                compose.activity.getString(R.string.conversation_action_followup_sent)
+            compose.onNodeWithText(followupSent).assertIsDisplayed()
+        } finally {
+            releaseApprove.complete(Unit)
+            releaseSend.complete(Unit)
+            instrumentation.resetInTouchMode()
+        }
     }
 
     private fun request(

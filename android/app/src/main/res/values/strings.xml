@@ -157,7 +157,7 @@
     <string name="conversation_action_checking">Checking request…</string>
     <string name="conversation_action_check_failed">Couldn’t check this request.</string>
     <string name="chat_remote_approving">Allowing access…</string>
-    <string name="chat_remote_approval_failed">Couldn’t reach Okou.</string>
+    <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
     <string name="chat_remote_allowed">Access allowed</string>
     <string name="conversation_action_access_sending_followup">Access allowed. Sending follow-up…</string>
     <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
@@ -183,6 +183,8 @@
     <string name="banking_connect_start_failed">Couldn’t start bank connection. Try again.</string>
     <string name="banking_revoke_failed">Couldn’t revoke banking access. Try again.</string>
     <string name="banking_read_failed">Couldn’t load banking access.</string>
+    <string name="banking_connecting">Starting bank connection…</string>
+    <string name="banking_revoking">Revoking banking access…</string>
     <string name="banking_pending">Waiting for bank connection…</string>
     <string name="banking_connect_failed">Bank connection failed. Connect again to continue.</string>
     <string name="banking_repair_needed">Bank connection needs repair.</string>

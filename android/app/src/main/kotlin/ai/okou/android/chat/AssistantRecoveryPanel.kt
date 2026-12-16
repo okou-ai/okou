@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -173,22 +175,30 @@ fun AssistantRecoveryPanel(
             it.selection != read.selection && it.reset != null && it.outcome == null
         } == true
     val unknownReset = attempt?.reset != null && attempt.outcome == null
-    val showActions =
-        entry.pending == null &&
-            !input.hasRejectedContinuation(attempt) &&
-            attempt?.submitted != true
-    val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
-    val recoveryProgress = read.selection?.let(input.recovering::get)
-    val account = read.data?.resetAccount
-    val cards = LocalConversationActionCards.current
-    val canHostResetOverlay = cards != null && cards.recovery != null && cards.composer != null
-    val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
     val confirmedReset =
         resolvedData != null &&
             attempt?.reset?.accountId == resolvedData.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
             attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+    val hasNewerLocalPending =
+        entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
+    val resetWithNewerMessage =
+        confirmedReset &&
+            (input.recoveryResetNewerMessage[target.key] == read.selection ||
+                resolvedData.hasQueuedMessage ||
+                hasNewerLocalPending)
+    val showActions =
+        entry.pending == null &&
+            !input.hasRejectedContinuation(attempt) &&
+            attempt?.submitted != true &&
+            !resetWithNewerMessage
+    val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
+    val recoveryProgress = read.selection?.let(input.recovering::get)
+    val account = read.data?.resetAccount
+    val cards = LocalConversationActionCards.current
+    val canHostResetOverlay = cards != null && cards.recovery != null && cards.composer != null
+    val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
     var localConfirmReset by
         remember(read.selection, account?.id, unknownReset, confirmedReset) {
             mutableStateOf(false)
@@ -278,6 +288,11 @@ fun AssistantRecoveryPanel(
                     )
                 attempt?.submitted == true ->
                     RecoveryNote(stringResource(R.string.recovery_submitted), announced = true)
+                resetWithNewerMessage ->
+                    RecoveryNote(
+                        stringResource(R.string.recovery_reset_newer_message),
+                        announced = true,
+                    )
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
                 attempt?.outcome == ResetSubscriptionResultOutcome.NOCREDIT ->
@@ -286,11 +301,8 @@ fun AssistantRecoveryPanel(
             if (data.classification.canContinue && showActions)
                 ConversationActionButtons {
                     if (data.canSend)
-                        Button(
-                            onClick = { composer.recover(target, data.selection.failureId) },
-                            enabled = recoveryEnabled,
-                        ) {
-                            Text(
+                        OkouActionButton(
+                            label =
                                 stringResource(
                                     when (data.classification.kind) {
                                         FailureKind.Retryable,
@@ -299,8 +311,11 @@ fun AssistantRecoveryPanel(
                                         else -> R.string.recovery_continue
                                     },
                                 ),
-                            )
-                        }
+                            onClick = { composer.recover(target, data.selection.failureId) },
+                            enabled = recoveryEnabled,
+                            retainDisabledFocus =
+                                recoveryProgress == RecoveryOperationPhase.Preparing,
+                        )
                     if (data.classification.canChangeModel && changeModel != null) {
                         val label = stringResource(R.string.recovery_change_model)
                         if (data.canSend)
@@ -311,7 +326,12 @@ fun AssistantRecoveryPanel(
                             Button(onClick = changeModel, enabled = recoveryEnabled) { Text(label) }
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
-                        OutlinedButton(
+                        OkouActionButton(
+                            label =
+                                stringResource(
+                                    if (unknownReset) R.string.recovery_reset_retry
+                                    else R.string.recovery_reset,
+                                ),
                             onClick = {
                                 if (unknownReset)
                                     composer.checkRecoveryReset(
@@ -339,14 +359,10 @@ fun AssistantRecoveryPanel(
                                 resetFocus?.let { Modifier.focusRequester(it.requester) }
                                     ?: Modifier,
                             enabled = resetEnabled,
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (unknownReset) R.string.recovery_reset_retry
-                                    else R.string.recovery_reset,
-                                ),
-                            )
-                        }
+                            treatment = OkouActionTreatment.Outline,
+                            retainDisabledFocus =
+                                recoveryProgress == RecoveryOperationPhase.CheckingReset,
+                        )
                     }
                 }
         }
