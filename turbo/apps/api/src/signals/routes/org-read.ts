@@ -1,6 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
+import { computerAccessRollout$ } from "../services/computer-access-limit";
+import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
+import { remoteDeviceStatementTime } from "../services/remote-device-access";
+import { and, eq, sql } from "drizzle-orm";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
+import { publishComputerAccessLimitChangedSafely } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
 import {
@@ -240,7 +245,83 @@ const setReverification$ = command(
   },
 );
 
+const setComputerAccessLimit$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.orgRole !== "admin" || !(await get(computerAccessRollout$))) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "FORBIDDEN",
+            message: "Computer access policy management is unavailable",
+          },
+        },
+      };
+    }
+    const body = await get(bodyResultOf(orgContract.setComputerAccessLimit));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const denied = await set(verifyOperation$, "computerAccessLimit");
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+    const { limit } = body.data;
+    const hours = computerAccessHours[limit];
+    const audit = auditEventSql({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      type: "remote_device",
+      action: "device.access_limit_changed",
+      details: auditDetailsSql({ operation: limit }),
+    });
+    const { rowCount } = await set(writeDb$).execute(sql`
+    WITH policy AS MATERIALIZED (
+      SELECT ${orgMetadata.orgId}, ${orgMetadata.computerAccessHours} AS previous
+      FROM ${orgMetadata} JOIN ${orgPlanEntitlements}
+        ON ${eq(orgPlanEntitlements.orgId, orgMetadata.orgId)}
+      WHERE ${eq(orgMetadata.orgId, auth.orgId)} AND ${eq(orgPlanEntitlements.planKey, "team")} AND ${eq(orgPlanEntitlements.status, "active")}
+      FOR UPDATE OF ${orgMetadata}
+    ), changed AS (
+      UPDATE ${orgMetadata} SET computer_access_hours = ${hours}
+      FROM policy WHERE ${orgMetadata.orgId} = policy.org_id
+        AND policy.previous IS DISTINCT FROM ${hours}::integer
+      RETURNING ${orgMetadata.orgId}, ${orgMetadata.computerAccessHours} AS hours
+    )
+    SELECT CASE WHEN changed.hours IS NOT NULL AND (previous IS NULL OR changed.hours < previous)
+      THEN public.limit_computer_access(policy.org_id, ${remoteDeviceStatementTime()} + changed.hours * interval '1 hour')
+    END, CASE WHEN changed.org_id IS NOT NULL THEN ${audit} END
+    FROM policy LEFT JOIN changed ON true
+  `);
+    signal.throwIfAborted();
+    if (!rowCount) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "TEAM_REQUIRED",
+            message: "Upgrade to Team to manage computer access limits",
+          },
+        },
+      };
+    }
+    await publishComputerAccessLimitChangedSafely(auth.orgId);
+    signal.throwIfAborted();
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 export const orgReadRoutes: readonly RouteEntry[] = [
+  {
+    route: orgContract.setComputerAccessLimit,
+    handler: authRoute(
+      { accept: ["session"], requireOrganization: true },
+      setComputerAccessLimit$,
+    ),
+  },
   {
     route: orgContract.verifyConsent,
     handler: authRoute(

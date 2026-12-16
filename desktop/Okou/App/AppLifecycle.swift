@@ -424,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           choices.addItem(item("Includes network access on this older Mac", enabled: false))
           choices.addItem(.separator())
         }
-        for option in ServiceAccessOption.allCases {
+        for option in access.serviceOptions {
           let title = option.title(currentlyOpen: model.accessPhase.isOpen)
           let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
           choice.representedObject = HostRuntime.AccessChange.service(target, option)

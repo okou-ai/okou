@@ -567,6 +567,7 @@
       "accountReconnectRequired": "需要重新連接",
       "accountRenamed": "已重新命名帳號",
       "accountSelected": "已切換對話帳號",
+      "computerLimitChanged": "已變更電腦授權時間上限",
       "connectionAccessChanged": "已更新連線存取權限",
       "connectionAccessed": "已解析連線存取",
       "connectionCreated": "已新增連線",
@@ -5960,7 +5961,12 @@
         "sectionTitle": "基本資訊"
       },
       "security": {
+        "computerDays": "{{days}} 天",
+        "computerDescription": "適用於工作區內的所有電腦，包括共用電腦。縮短上限後，現有授權的剩餘時間也會受限。",
+        "computerLimit": "電腦最長授權時間",
         "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "limitFailed": "無法儲存電腦授權時間上限。",
+        "noLimit": "不限制",
         "sectionTitle": "安全性",
         "title": "敏感操作二次驗證",
         "upgrade": "升級至 Team",

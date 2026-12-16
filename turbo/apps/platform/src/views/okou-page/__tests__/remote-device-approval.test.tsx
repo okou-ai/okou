@@ -1026,6 +1026,7 @@ test("a computer row opens permissions directly and changes Control without gran
 test.each([true, false])(
   "manages Mac permissions with batchAccess=%s",
   async (batchAccess) => {
+    let accessDurations = ["1h", "24h", "7d", "14d"];
     const user = userEvent.setup();
     const changes: unknown[] = [];
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -1037,6 +1038,7 @@ test.each([true, false])(
             accessAllowed: false,
             accessExpiresAt: null,
             unifiedAccess: true,
+            accessDurations,
             batchAccess,
             connections: [
               {
@@ -1071,6 +1073,19 @@ test.each([true, false])(
     if (!batchAccess) {
       await screen.findByText(/Across all your chats/);
     }
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Allow 14 days")).toBeInTheDocument();
+    expect(within(menu).queryByText("Allow 30 days")).not.toBeInTheDocument();
+    expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
+    accessDurations = ["1h"];
+    context.mocks.ably.triggerOnChannel(
+      "org:org_default",
+      "computerAccessLimitChanged",
+    );
+    await waitFor(() => {
+      expect(within(menu).queryByText("Allow 14 days")).not.toBeInTheDocument();
+      expect(within(menu).getByText("Allow for 1h")).toBeInTheDocument();
+    });
     await user.click(await findFastControl("menuitem", "Block access"));
     await waitFor(() => {
       expect(changes).toStrictEqual([
