@@ -146,6 +146,7 @@ internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsP
 private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
     val block = this[index]
     when (block.kind) {
+        HistoryBlockKind.Voice,
         HistoryBlockKind.Unsupported -> true
         HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
         HistoryBlockKind.Feedback -> block.feedback?.note?.needsPreviewWarning() == true

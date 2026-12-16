@@ -1,15 +1,11 @@
 //! Orphan sandbox reconciliation for `runner start`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sandbox::SandboxId;
-use tokio::sync::OwnedSemaphorePermit;
 use tracing::{info, warn};
-use uuid::Uuid;
 
-use crate::ephemeral_task::RetainedSandbox;
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::ownership::{OwnershipTransitions, RunSandbox};
 use runner_host::process;
@@ -28,144 +24,6 @@ struct OrphanedActiveRunState {
     sandbox_id: SandboxId,
     absent_scans: u8,
     retained_budget: Option<crate::resource_budget::BudgetLease>,
-}
-
-/// The concurrency slot stays with its physical owner after the request task exits.
-pub(crate) struct EphemeralLease {
-    pub(crate) sandbox_id: SandboxId,
-    pub(crate) task_id: Uuid,
-    pub(crate) _slot: OwnedSemaphorePermit,
-}
-
-struct EphemeralOrphan {
-    lease: Arc<EphemeralLease>,
-    sandbox: Option<RetainedSandbox>,
-    absent_scans: u8,
-}
-
-impl EphemeralOrphan {
-    fn may_have_live_vm(&self) -> bool {
-        self.sandbox
-            .as_ref()
-            .is_none_or(|sandbox| !sandbox.is_stopped())
-    }
-}
-
-pub(crate) struct OrphanedEphemeralSandboxes {
-    base_dir: PathBuf,
-    orphans: BTreeMap<SandboxId, EphemeralOrphan>,
-}
-
-impl OrphanedEphemeralSandboxes {
-    pub(crate) fn new(base_dir: PathBuf) -> Self {
-        Self {
-            base_dir,
-            orphans: BTreeMap::new(),
-        }
-    }
-
-    pub(crate) fn insert(&mut self, lease: Arc<EphemeralLease>, sandbox: Option<RetainedSandbox>) {
-        warn!(task_id = %lease.task_id, sandbox_id = %lease.sandbox_id,
-            "retaining ephemeral sandbox capacity after uncertain teardown");
-        self.orphans.insert(
-            lease.sandbox_id,
-            EphemeralOrphan {
-                lease,
-                sandbox,
-                absent_scans: 0,
-            },
-        );
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.orphans.is_empty()
-    }
-
-    pub(crate) fn may_have_live_vms(&self) -> bool {
-        self.orphans.values().any(EphemeralOrphan::may_have_live_vm)
-    }
-
-    pub(crate) fn take_ready(&mut self) -> Vec<(Arc<EphemeralLease>, RetainedSandbox)> {
-        self.orphans
-            .extract_if(.., |_, orphan| {
-                orphan
-                    .sandbox
-                    .as_ref()
-                    .is_some_and(RetainedSandbox::can_reconcile)
-            })
-            .filter_map(|(_, orphan)| orphan.sandbox.map(|sandbox| (orphan.lease, sandbox)))
-            .collect()
-    }
-
-    pub(crate) fn take_all(
-        &mut self,
-    ) -> impl Iterator<Item = (Arc<EphemeralLease>, RetainedSandbox)> {
-        std::mem::take(&mut self.orphans)
-            .into_values()
-            .filter_map(|orphan| orphan.sandbox.map(|sandbox| (orphan.lease, sandbox)))
-    }
-
-    async fn terminate_live_processes(&self, firecrackers: &[process::FirecrackerProcessInfo]) {
-        if firecrackers.is_empty() || !self.may_have_live_vms() {
-            return;
-        }
-        let base_dir = match tokio::fs::canonicalize(&self.base_dir).await {
-            Ok(base_dir) => base_dir,
-            Err(error) => {
-                warn!(%error, "cannot resolve the Runner workspace for ephemeral orphan termination");
-                return;
-            }
-        };
-        for (id, orphan) in &self.orphans {
-            if !orphan.may_have_live_vm() {
-                continue;
-            }
-            let sandbox_id = id.to_string();
-            for firecracker in firecrackers.iter().filter(|firecracker| {
-                firecracker.sandbox_id == sandbox_id
-                    && firecracker.base_dir.as_deref() == Some(base_dir.as_path())
-            }) {
-                if let Err(error) = process::request_firecracker_termination(firecracker).await {
-                    warn!(%error, %sandbox_id, pid = firecracker.pid,
-                        "could not terminate orphaned ephemeral Firecracker");
-                }
-            }
-        }
-    }
-
-    fn observe_processes(
-        &mut self,
-        firecrackers: &[process::FirecrackerProcessInfo],
-        discovery_incomplete: bool,
-        required_absent_scans: u8,
-    ) {
-        self.orphans.retain(|id, orphan| {
-            if !orphan.may_have_live_vm() {
-                return true;
-            }
-            if process::firecracker_process_exists_for_sandbox_id(firecrackers, &id.to_string()) {
-                orphan.absent_scans = 0;
-                return true;
-            }
-            if discovery_incomplete {
-                return true;
-            }
-            orphan.absent_scans = orphan.absent_scans.saturating_add(1);
-            if orphan.absent_scans < required_absent_scans {
-                return true;
-            }
-            if let Some(sandbox) = orphan.sandbox.as_mut() {
-                // Absence proves the VM is gone, but we still own its address
-                // until the old proxy policy is cleared.
-                sandbox.confirm_absent();
-                true
-            } else {
-                info!(task_id = %orphan.lease.task_id, sandbox_id = %id,
-                    "ephemeral sandbox absent; releasing retained capacity");
-                false
-            }
-        });
-    }
 }
 
 /// Runs whose outer task is gone but whose sandbox ownership is uncertain.
@@ -326,8 +184,7 @@ pub async fn reap_orphaned_active_runs(
     status: &StatusTracker,
     mode: OrphanReapMode,
 ) {
-    reap_orphaned_active_runs_inner(orphaned_active_runs, idle_pool, status, mode, None, None)
-        .await;
+    reap_orphaned_active_runs_inner(orphaned_active_runs, idle_pool, status, mode, None).await;
 }
 
 /// Deterministic process-discovery seam for cross-crate recovery tests.
@@ -345,20 +202,21 @@ pub async fn reap_orphaned_active_runs_with_discovery(
         status,
         mode,
         process_discovery_override,
-        None,
     )
     .await;
 }
 
-pub(crate) async fn reap_orphaned_active_runs_inner(
+async fn reap_orphaned_active_runs_inner(
     orphaned_active_runs: &OrphanedActiveRuns,
     idle_pool: &SharedIdlePool,
     status: &StatusTracker,
     mode: OrphanReapMode,
     process_discovery_override: Option<&OrphanReapProcessDiscovery>,
-    ephemeral: Option<&mut OrphanedEphemeralSandboxes>,
 ) {
     let records = orphaned_active_runs.snapshot();
+    if records.is_empty() {
+        return;
+    }
     reap_orphaned_active_run_records(
         orphaned_active_runs,
         idle_pool,
@@ -366,7 +224,6 @@ pub(crate) async fn reap_orphaned_active_runs_inner(
         records,
         mode,
         process_discovery_override,
-        ephemeral,
     )
     .await;
 }
@@ -378,16 +235,10 @@ async fn reap_orphaned_active_run_records(
     records: Vec<OrphanedActiveRun>,
     mode: OrphanReapMode,
     process_discovery_override: Option<&OrphanReapProcessDiscovery>,
-    ephemeral: Option<&mut OrphanedEphemeralSandboxes>,
 ) {
     let non_idle_records =
         reconcile_idle_runs(orphaned_active_runs, idle_pool, status, records).await;
-    if mode == OrphanReapMode::Immediate
-        || (non_idle_records.is_empty()
-            && ephemeral
-                .as_ref()
-                .is_none_or(|orphans| !orphans.may_have_live_vms()))
-    {
+    if mode == OrphanReapMode::Immediate || non_idle_records.is_empty() {
         return;
     }
 
@@ -412,14 +263,6 @@ async fn reap_orphaned_active_run_records(
         };
     let discovery_incomplete_for_current_runner =
         !proc_scan_complete || identity_incomplete_for_current_runner;
-    if let Some(ephemeral) = ephemeral {
-        ephemeral.terminate_live_processes(firecrackers).await;
-        ephemeral.observe_processes(
-            firecrackers,
-            discovery_incomplete_for_current_runner,
-            mode.absent_scans_before_remove(),
-        );
-    }
     reap_orphaned_active_runs_with_firecrackers(
         orphaned_active_runs,
         status,

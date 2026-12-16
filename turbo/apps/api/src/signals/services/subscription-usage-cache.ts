@@ -186,39 +186,6 @@ export function subscriptionUsageDue(
   return !freshQuota(stored, nowMs);
 }
 
-/** Lightweight cache-freshness check for Run admission without loading full account rows. */
-export function isSubscriptionUsageCacheDue(
-  account: Pick<
-    AccountRow,
-    "needsReconnect" | "subscriptionUsageCache" | "subscriptionUsageCachedAt"
-  >,
-  nowMs: number,
-): boolean {
-  if (account.needsReconnect) {
-    return false;
-  }
-  const pendingExpiresAtMs =
-    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
-  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
-    return false;
-  }
-  const snapshot = account.subscriptionUsageCache
-    ? storedSubscriptionUsageCacheSchema.safeParse(
-        account.subscriptionUsageCache,
-      ).data
-    : undefined;
-  if ((snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
-    return false;
-  }
-  return !freshQuota(
-    {
-      snapshot,
-      cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
-    },
-    nowMs,
-  );
-}
-
 function selectWindowReset(
   type: string,
   fiveHour: UsageWindow | null,

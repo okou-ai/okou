@@ -151,7 +151,6 @@ export function completeDirectRunPreparation(
         ? {
             providerType: facts.modelProvider.type,
             accountId: facts.modelProvider.subscriptionAccountId,
-            usageDue: facts.modelProvider.subscriptionUsageDue,
           }
         : undefined,
   });

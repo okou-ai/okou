@@ -114,6 +114,11 @@ internal fun composerMessageParts(
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
 ): List<JsonObject> {
+    if (attachments.any { it.voice }) {
+        val (clips, files) = attachments.partition { it.voice }
+        return listOf(voicePart(clips)) +
+            composerMessageParts(text, mentions, files, structuredParts)
+    }
     if (structuredParts == null && mentions.isEmpty())
         return buildList {
             if (!text.isBlankWebDraft()) add(textDraftPart(text))

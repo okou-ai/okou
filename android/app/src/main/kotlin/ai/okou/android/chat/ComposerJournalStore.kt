@@ -87,6 +87,10 @@ class ComposerJournalStore(
         },
     internal val wallMillis: () -> Long = System::currentTimeMillis,
 ) {
+    private val application = context.applicationContext
+    internal val voicePrompt
+        get() = application.getString(ai.okou.android.R.string.voice_message)
+
     internal val contentResolver = context.applicationContext.contentResolver
     internal val cacheDir: File = context.cacheDir
     private val attachmentCache = context.cacheDir.resolve("chat-attachments")

@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 // Keep each control's existing hover and keyboard focus treatment.
@@ -207,7 +207,15 @@ internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .layout { measurable, constraints ->
+                    // A greeting is optional. Never leave just a slice of the avatar or title
+                    // behind a growing composer.
+                    val greeting =
+                        measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+                    layout(greeting.width, minOf(constraints.maxHeight, greeting.height)) {
+                        if (greeting.height <= constraints.maxHeight) greeting.placeRelative(0, 0)
+                    }
+                }
                 .padding(horizontal = if (wide) 32.dp else 24.dp)
                 .padding(vertical = 12.dp),
             horizontalAlignment = if (short) Alignment.Start else Alignment.CenterHorizontally,

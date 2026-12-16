@@ -943,7 +943,8 @@ class OkouAppTest {
         input.performTextReplacement(draft)
         input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
-        input.assertHeightIsEqualTo(160.dp)
+        // Six complete 24dp lines plus 6dp above and below fit under the 160dp cap.
+        input.assertHeightIsEqualTo(156.dp)
         waitForSendBeforeResize()
 
         resize(479)
@@ -970,11 +971,13 @@ class OkouAppTest {
         assertEquals(selection, compactSemantics[SemanticsProperties.TextSelectionRange])
 
         resize(480)
-        input.assertHeightIsEqualTo(144.dp).assertIsFocused()
+        // At the 144dp cap only five complete lines fit with the same padding.
+        input.assertHeightIsEqualTo(132.dp).assertIsFocused()
         assertDraftAndSelection()
 
         resize(520)
-        input.assertHeightIsEqualTo(156.dp)
+        input.assertHeightIsEqualTo(156.dp).assertIsFocused()
+        assertDraftAndSelection()
     }
 
     @Test

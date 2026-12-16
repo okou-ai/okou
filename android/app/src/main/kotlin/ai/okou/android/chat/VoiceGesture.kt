@@ -1,0 +1,448 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouMotion
+import ai.okou.android.R
+import ai.okou.android.contentFade
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
+
+internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
+    fun onScreen(popup: Offset) = copy(text = text + popup, send = send + popup)
+
+    fun hit(position: Offset) =
+        when {
+            (position - send).getDistance() <= radius -> VoiceAction.Send
+            (position - text).getDistance() <= radius -> VoiceAction.Text
+            else -> VoiceAction.Draft
+        }
+}
+
+/** Place both targets in the recording surface, leaving the entire mic touch area neutral. */
+internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
+    // The mic can sit just above the IME. Preserve room for the timer above the Send target.
+    val reachRatio = 2.55f
+    val aboveMic = ((origin.y - 116f * density) / (1f + reachRatio)).coerceAtLeast(40f * density)
+    val short = origin.y < 238f * density
+    val radius =
+        if (short) {
+            val room = maxOf(origin.x, size.width - origin.x)
+            minOf(
+                40f * density,
+                size.height * .45f,
+                ((room - 44f * density) / 4).coerceAtLeast(24f * density),
+            )
+        } else minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
+    val inset = radius + 4f * density
+    val direction = if (origin.x >= size.width / 2f) -1 else 1
+    val reach = radius * reachRatio
+    fun center(dx: Float, dy: Float) =
+        Offset(
+            (origin.x + direction * dx).coerceIn(inset, maxOf(inset, size.width - inset)),
+            (origin.y - dy).coerceIn(inset, maxOf(inset, size.height - inset)),
+        )
+    if (short) {
+        // With a landscape IME the mic can be almost at the top. Clamping Send above it
+        // would put the release target under a stationary thumb.
+        val near = radius + 32f * density
+        return VoiceTargets(center(near + 2 * radius + 8f * density, 0f), center(near, 0f), radius)
+    }
+    return VoiceTargets(center(reach, radius * .44f), center(radius * .44f, reach), radius)
+}
+
+@Composable
+internal fun VoiceMicButton(
+    capture: () -> VoiceCapture?,
+    request: (Boolean) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+) {
+    var corner by remember { mutableStateOf(Offset.Zero) }
+    var center by remember { mutableStateOf(Offset.Zero) }
+    VoiceOverlay(capture()?.takeIf { visible && it.holding }, center)
+    if (!visible) return
+    val haptic = LocalHapticFeedback.current
+    val latestRequest by rememberUpdatedState(request)
+    val currentCapture by rememberUpdatedState(capture)
+    val label = stringResource(R.string.voice_record)
+    FilledIconButton(
+        onClick = { request(false) },
+        enabled = enabled,
+        shape = CircleShape,
+        modifier =
+            modifier
+                .semantics { contentDescription = label }
+                .onGloballyPositioned {
+                    corner = it.positionOnScreen()
+                    center = corner + Offset(it.size.width / 2f, it.size.height / 2f)
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        // Start on Main after the icon button has seen this down. Starting on
+                        // Initial would feed its consumed down back to the long-press detector.
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val start = corner + down.position
+                        awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                        latestRequest(true)
+                        val session = currentCapture()?.takeIf { it.holding }
+                        if (session != null)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val pointer =
+                                    event.changes.firstOrNull { it.id == down.id } ?: break
+                                val cancelled = pointer.isConsumed || event.changes.size != 1
+                                pointer.consume()
+                                if (cancelled) break
+                                if (session != null && session === currentCapture()) {
+                                    val position = corner + pointer.position
+                                    val hit =
+                                        if (
+                                            (position - start).getDistance() <=
+                                                viewConfiguration.touchSlop
+                                        )
+                                            VoiceAction.Draft
+                                        else session.targets?.hit(position) ?: VoiceAction.Draft
+                                    if (hit != session.action) {
+                                        session.action = hit
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove,
+                                        )
+                                    }
+                                    if (!pointer.pressed) session.finish(hit)
+                                }
+                                if (!pointer.pressed) break
+                            }
+                        } finally {
+                            session?.finish()
+                        }
+                    }
+                },
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_mic),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+private object VoiceWindowPosition : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ) = IntOffset.Zero
+}
+
+@Composable
+internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
+    val capture = retainLivePageContent(held != null, held) ?: return
+    val reduced = rememberReducedMotion()
+    val opacity = remember { Animatable(0f) }
+    val visible by remember { derivedStateOf { opacity.value > 0f } }
+    if (held == null && (!visible || reduced)) return
+    LaunchedEffect(held, reduced) {
+        val target = if (held == null) 0f else 1f
+        if (reduced) opacity.snapTo(target)
+        else
+            opacity.animateTo(
+                target,
+                tween(
+                    OkouMotion.Short3,
+                    easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
+                ),
+            )
+    }
+    // Keep input focus and the gesture stream on the original mic through the entire hold.
+    Popup(
+        popupPositionProvider = VoiceWindowPosition,
+        properties =
+            PopupProperties(
+                focusable = false,
+                dismissOnClickOutside = false,
+                dismissOnBackPress = false,
+            ),
+    ) {
+        val colors = MaterialTheme.colorScheme
+        // The platform can inset the popup below system bars independently of the activity.
+        var popup by remember { mutableStateOf(Offset.Unspecified) }
+        val surface =
+            if (held != null) Modifier
+            else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+        BoxWithConstraints(
+            surface
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (reduced) 1f else opacity.value }
+                .background(colors.surface)
+                .onGloballyPositioned {
+                    popup = it.positionOnScreen()
+                },
+        ) {
+            if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
+            val origin = micOnScreen - popup
+            val density = LocalDensity.current
+            val size = IntSize(constraints.maxWidth, constraints.maxHeight)
+            val targets = voiceTargets(origin, size, density.density)
+            SideEffect { capture.targets = targets.onScreen(popup) }
+            val available = with(density) { (targets.send.y - targets.radius).toDp() }
+            val compact = available < 244.dp * density.fontScale
+            val beside = available < 96.dp
+            val feedback =
+                if (beside) {
+                    val rightHand = origin.x >= size.width / 2f
+                    val reserved =
+                        with(density) {
+                            ((if (rightHand) size.width - targets.text.x else targets.text.x) +
+                                    targets.radius)
+                                .toDp()
+                        }
+                    Modifier.fillMaxSize()
+                        .absolutePadding(
+                            left = if (rightHand) 0.dp else reserved,
+                            right = if (rightHand) reserved else 0.dp,
+                        )
+                } else Modifier.fillMaxWidth().height(available)
+            Column(
+                feedback
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                        ),
+                    )
+                    .padding(horizontal = if (beside) 4.dp else 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement =
+                    Arrangement.spacedBy(if (compact) 6.dp else 16.dp, Alignment.CenterVertically),
+            ) {
+                if (!compact)
+                    Text(
+                        stringResource(R.string.voice_recording),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                VoiceTimer(capture.seconds, large = !compact)
+                if (available > 148.dp * density.fontScale) {
+                    VoiceWaveform(
+                        capture.levels,
+                        Modifier.fillMaxWidth(.84f).height(if (compact) 40.dp else 88.dp),
+                    )
+                }
+                val hint =
+                    when (capture.action) {
+                        VoiceAction.Draft -> R.string.voice_release_draft
+                        VoiceAction.Text -> R.string.voice_release_text
+                        VoiceAction.Send -> R.string.voice_release_send
+                    }
+                Text(
+                    stringResource(hint),
+                    style =
+                        if (compact) MaterialTheme.typography.titleSmall
+                        else MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier =
+                        Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            VoiceBubble(
+                targets.text,
+                targets.radius,
+                R.drawable.ic_speech_to_text,
+                R.string.voice_text,
+                capture.action == VoiceAction.Text,
+            )
+            VoiceBubble(
+                targets.send,
+                targets.radius,
+                R.drawable.ic_arrow_upward,
+                R.string.composer_send,
+                capture.action == VoiceAction.Send,
+            )
+            val mic = with(density) { 24.dp.toPx() }
+            Box(
+                Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
+                    .size(48.dp)
+                    .background(colors.primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_mic), null, tint = colors.onPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, selected: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val diameter = with(LocalDensity.current) { (radius * 2).toDp() }
+    val target = if (selected) 1f else 0f
+    val highlight =
+        if (rememberReducedMotion()) target
+        else
+            animateFloatAsState(
+                    target,
+                    tween(OkouMotion.Short3, easing = OkouMotion.Standard),
+                    label = "Voice target",
+                )
+                .value
+    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, highlight)
+    Column(
+        Modifier.absoluteOffset { (center - Offset(radius, radius)).round() }
+            .size(diameter)
+            .background(lerp(colors.secondaryContainer, colors.primary, highlight), CircleShape)
+            .border(
+                (1f + highlight).dp,
+                lerp(colors.outlineVariant, colors.onPrimary, highlight),
+                CircleShape,
+            )
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            stringResource(label),
+            tint = foreground,
+            modifier = Modifier.size(28.dp),
+        )
+        if (diameter >= 76.dp)
+            Text(
+                stringResource(label),
+                color = foreground,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+    }
+}
+
+@Composable
+internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val style =
+        (if (large) typography.displaySmall else typography.titleMedium).copy(
+            fontFeatureSettings = "tnum",
+        )
+    val sample = stringResource(R.string.voice_time, 0, VoiceCaptureSeconds)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val width =
+        remember(measurer, density, style, sample) {
+            with(density) { measurer.measure(sample, style, softWrap = false).size.width.toDp() }
+        }
+    Text(
+        stringResource(R.string.voice_time, seconds, VoiceCaptureSeconds),
+        modifier = Modifier.width(width),
+        color = if (seconds >= VoiceCaptureSeconds - 10) colors.error else colors.onSurface,
+        style = style,
+        textAlign = TextAlign.Center,
+        softWrap = false,
+        maxLines = 1,
+    )
+}
+
+@Composable
+internal fun VoiceWaveform(levels: List<Float>, modifier: Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier) {
+        val count = (size.width / 6.dp.toPx()).roundToInt().coerceIn(1, 48)
+        val stride = size.width / count
+        val middle = size.height / 2
+        for (i in 0 until count) {
+            val sample =
+                if (levels.size > count) i * levels.size / count else levels.size - count + i
+            val peak = levels.getOrNull(sample) ?: 0f
+            val half = maxOf(1.dp.toPx(), peak * middle * .94f)
+            val x = stride * (i + .5f)
+            drawLine(
+                color,
+                Offset(x, middle - half),
+                Offset(x, middle + half),
+                strokeWidth = minOf(stride * .6f, 4.dp.toPx()),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}

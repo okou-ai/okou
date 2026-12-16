@@ -1,4 +1,5 @@
 import { toJSONSchema } from "zod";
+import { isNoBody } from "../contracts/trpc-contract";
 import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
 import {
   kotlinIdentifier as identifier,
@@ -7,7 +8,7 @@ import {
 } from "./syntax";
 import { isNever, scalarPredicate } from "./schema-shapes";
 
-/** Each binding represents exactly one canonical success, including explicit no-body responses. */
+/** Retrofit represents an optional 204 alongside a single body with a null response body. */
 export function successResponse(
   route: KotlinRouteBinding["route"],
 ): KotlinRouteBinding["route"]["responses"][number] {
@@ -15,6 +16,13 @@ export function successResponse(
     const code = Number(status);
     return Number.isInteger(code) && code >= 200 && code < 300;
   });
+  if (
+    successes.length === 2 &&
+    route.responses[200] &&
+    !isNoBody(route.responses[200]) &&
+    isNoBody(route.responses[204])
+  )
+    return route.responses[200];
   if (successes.length !== 1)
     throw new Error("Expected one canonical success response");
   return successes[0]![1];
