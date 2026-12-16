@@ -8,9 +8,10 @@ import ai.okou.android.api.ApiFailure
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -28,68 +29,70 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTestFixture() {
+    private fun replyService(
+        readThreads: MutableList<String>? = null,
+        failThreadId: String? = null,
+    ) =
+        Service().apply {
+            rowsRead = { threadId, cursor ->
+                readThreads?.add(threadId)
+                if (threadId == failThreadId) {
+                    throw ApiFailure.Http(400, null, "bad request", null)
+                } else if (cursor.seqId == 0L) {
+                    HistoryPage(
+                        listOf(
+                            row(
+                                id = HISTORY_LAST_EVENT,
+                                seq = 37,
+                                thread = threadId,
+                                payload = """{"content":"reply-$threadId"}""",
+                            ),
+                        ),
+                        HistoryCursor(HISTORY_LAST_EVENT, 37),
+                        false,
+                    )
+                } else {
+                    HistoryPage(emptyList(), cursor, false)
+                }
+            }
+        }
+
+    private fun TestScope.observeStates(
+        model: ConversationHistoryModel,
+        threadId: String,
+    ): Pair<MutableList<ConversationUiState>, Job> {
+        val states = mutableListOf<ConversationUiState>()
+        val job =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.observe(threadId).collect { states += it }
+            }
+        return states to job
+    }
+
+    private suspend fun ConversationHistoryModel.openObservedReady(threadId: String) {
+        open(thread(threadId))
+        observe(threadId).first { it.phase == HistoryPhase.Ready }
+    }
+
     @Test
     fun concurrentObserversRetainInactiveTimelineWithoutExtraReads() =
         runTest(timeout = 15.seconds) {
             val readThreads = mutableListOf<String>()
-            val service =
-                Service().apply {
-                    rowsRead = { threadId, cursor ->
-                        readThreads += threadId
-                        if (cursor.seqId == 0L) {
-                            HistoryPage(
-                                listOf(
-                                    row(
-                                        id = HISTORY_LAST_EVENT,
-                                        seq = 37,
-                                        thread = threadId,
-                                        payload = """{"content":"reply-$threadId"}""",
-                                    ),
-                                ),
-                                HistoryCursor(HISTORY_LAST_EVENT, 37),
-                                false,
-                            )
-                        } else {
-                            HistoryPage(emptyList(), cursor, false)
-                        }
-                    }
-                }
-            val lease = cache().open(identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
-            try {
-                val firstStates = mutableListOf<ConversationUiState>()
-                val secondStates = mutableListOf<ConversationUiState>()
-                val collectFirst =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_PERSONAL).collect { firstStates += it }
-                    }
-                val collectSecond =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_IN_PROJECT).collect { secondStates += it }
-                    }
+            withHistoryModel(replyService(readThreads = readThreads)) { model, _ ->
+                val (firstStates, collectFirst) = observeStates(model, CHAT_PERSONAL)
+                val (secondStates, collectSecond) = observeStates(model, CHAT_IN_PROJECT)
                 try {
                     // Passive observation never triggers fetches.
                     runCurrent()
                     assertTrue(readThreads.isEmpty())
                     assertEquals(HistoryPhase.Loading, secondStates.last().phase)
 
-                    model.open(thread(CHAT_PERSONAL))
-                    model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Ready }
+                    model.openObservedReady(CHAT_PERSONAL)
                     assertEquals(setOf(CHAT_PERSONAL), readThreads.toSet())
                     val readsAfterFirst = readThreads.size
                     assertEquals(HistoryPhase.Loading, secondStates.last().phase)
 
-                    model.open(thread(CHAT_IN_PROJECT))
-                    model.observe(CHAT_IN_PROJECT).first { it.phase == HistoryPhase.Ready }
+                    model.openObservedReady(CHAT_IN_PROJECT)
                     runCurrent()
 
                     val inactiveFirst = firstStates.last()
@@ -113,9 +116,6 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                     collectFirst.cancel()
                     collectSecond.cancel()
                 }
-            } finally {
-                model.close()
-                lease.close()
             }
         }
 
@@ -123,64 +123,16 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
     fun inactiveThreadAccessLossAndDeletionNotifyMountedObserversWithoutDisturbingActiveThread() =
         runTest(timeout = 15.seconds) {
             val readThreads = mutableListOf<String>()
-            val service =
-                Service().apply {
-                    rowsRead = { threadId, cursor ->
-                        readThreads += threadId
-                        if (cursor.seqId == 0L) {
-                            HistoryPage(
-                                listOf(
-                                    row(
-                                        id = HISTORY_LAST_EVENT,
-                                        seq = 37,
-                                        thread = threadId,
-                                        payload = """{"content":"reply-$threadId"}""",
-                                    ),
-                                ),
-                                HistoryCursor(HISTORY_LAST_EVENT, 37),
-                                false,
-                            )
-                        } else {
-                            HistoryPage(emptyList(), cursor, false)
-                        }
-                    }
-                }
-            val lease = cache().open(identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
             val thirdId = UUID(0, 3).toString()
-            try {
-                model.open(thread(CHAT_PERSONAL))
-                model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Ready }
-                model.open(thread(CHAT_IN_PROJECT))
-                model.observe(CHAT_IN_PROJECT).first { it.phase == HistoryPhase.Ready }
-                model.open(thread(thirdId))
-                model.observe(thirdId).first { it.phase == HistoryPhase.Ready }
+            withHistoryModel(replyService(readThreads = readThreads)) { model, lease ->
+                model.openObservedReady(CHAT_PERSONAL)
+                model.openObservedReady(CHAT_IN_PROJECT)
+                model.openObservedReady(thirdId)
                 val readsBeforeEviction = readThreads.size
 
-                val firstStates = mutableListOf<ConversationUiState>()
-                val secondStates = mutableListOf<ConversationUiState>()
-                val thirdStates = mutableListOf<ConversationUiState>()
-                val collectFirst =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_PERSONAL).collect { firstStates += it }
-                    }
-                val collectSecond =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_IN_PROJECT).collect { secondStates += it }
-                    }
-                val collectThird =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(thirdId).collect { thirdStates += it }
-                    }
+                val (firstStates, collectFirst) = observeStates(model, CHAT_PERSONAL)
+                val (secondStates, collectSecond) = observeStates(model, CHAT_IN_PROJECT)
+                val (thirdStates, collectThird) = observeStates(model, thirdId)
                 try {
                     model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
                     runCurrent()
@@ -209,8 +161,7 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
 
                     // Reopening a recovered thread restores it and clears only that thread from
                     // unavailableThreads.
-                    model.open(thread(CHAT_PERSONAL))
-                    model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Ready }
+                    model.openObservedReady(CHAT_PERSONAL)
                     assertFalse(CHAT_PERSONAL in model.unavailableThreads.value)
                     assertTrue(CHAT_IN_PROJECT in model.unavailableThreads.value)
                 } finally {
@@ -218,60 +169,32 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                     collectSecond.cancel()
                     collectThird.cancel()
                 }
-            } finally {
-                model.close()
-                lease.close()
             }
         }
 
     @Test
     fun resubscribingAfterStopReflectsEvictionWhileUnsubscribed() =
         runTest(timeout = 15.seconds) {
-            val service = Service()
-            val lease = cache().open(identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
-            try {
-                val firstCollect = mutableListOf<ConversationUiState>()
-                val job =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_PERSONAL).collect { firstCollect += it }
-                    }
-                model.open(thread(CHAT_PERSONAL))
-                model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Ready }
+            withHistoryModel { model, lease ->
+                val (firstCollect, job) = observeStates(model, CHAT_PERSONAL)
+                model.openObservedReady(CHAT_PERSONAL)
                 assertEquals(HistoryPhase.Ready, firstCollect.last().phase)
                 job.cancel()
 
                 // Switch active chat and evict CHAT_PERSONAL while unsubscribed.
-                model.open(thread(CHAT_IN_PROJECT))
-                model.observe(CHAT_IN_PROJECT).first { it.phase == HistoryPhase.Ready }
+                model.openObservedReady(CHAT_IN_PROJECT)
                 model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
                 runCurrent()
 
                 // Re-subscribing after ON_STOP -> ON_START must immediately reflect Missing.
                 assertEquals(HistoryPhase.Missing, model.observe(CHAT_PERSONAL).value.phase)
-                val secondCollect = mutableListOf<ConversationUiState>()
-                val resumedJob =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_PERSONAL).collect { secondCollect += it }
-                    }
+                val (secondCollect, resumedJob) = observeStates(model, CHAT_PERSONAL)
                 try {
                     assertEquals(HistoryPhase.Missing, secondCollect.last().phase)
                     assertNull(secondCollect.last().transcript)
                 } finally {
                     resumedJob.cancel()
                 }
-            } finally {
-                model.close()
-                lease.close()
             }
         }
 
@@ -279,23 +202,9 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
     fun passiveObservationRespectsRecentBudgetAndCloseClearsMountedObservers() =
         runTest(timeout = 15.seconds) {
             val service = Service()
-            val lease = cache().open(identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
-            try {
+            withHistoryModel(service) { model, _ ->
                 val ids = (1..5).map { UUID(0, it.toLong()).toString() }
-                for (id in ids) {
-                    model.open(thread(id))
-                    model.observe(id).first { it.phase == HistoryPhase.Ready }
-                }
+                for (id in ids) model.openObservedReady(id)
                 val readsAfterOpen = service.requested.size
 
                 // Thread 1 was evicted past the 3-entry recent cache budget.
@@ -308,11 +217,7 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                 assertNotNull(recentSnapshot.transcript)
                 assertEquals(readsAfterOpen, service.requested.size)
 
-                val activeStates = mutableListOf<ConversationUiState>()
-                val job =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(ids.last()).collect { activeStates += it }
-                    }
+                val (activeStates, job) = observeStates(model, ids.last())
                 try {
                     val beforeCloseGeneration = activeStates.last().generation
                     model.close()
@@ -325,62 +230,20 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                 } finally {
                     job.cancel()
                 }
-            } finally {
-                model.close()
-                lease.close()
             }
         }
 
     @Test
     fun switchingAwayFromInitialReadFailurePreservesInitialReadFailedForInactiveObserver() =
         runTest(timeout = 15.seconds) {
-            val service =
-                Service().apply {
-                    rowsRead = { threadId, cursor ->
-                        if (threadId == CHAT_PERSONAL) {
-                            throw ApiFailure.Http(400, null, "bad request", null)
-                        } else if (cursor.seqId == 0L) {
-                            HistoryPage(
-                                listOf(
-                                    row(
-                                        id = HISTORY_LAST_EVENT,
-                                        seq = 37,
-                                        thread = threadId,
-                                        payload = """{"content":"reply-$threadId"}""",
-                                    ),
-                                ),
-                                HistoryCursor(HISTORY_LAST_EVENT, 37),
-                                false,
-                            )
-                        } else {
-                            HistoryPage(emptyList(), cursor, false)
-                        }
-                    }
-                }
-            val lease = cache().open(identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
-            try {
-                val firstStates = mutableListOf<ConversationUiState>()
-                val collectFirst =
-                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                        model.observe(CHAT_PERSONAL).collect { firstStates += it }
-                    }
+            withHistoryModel(replyService(failThreadId = CHAT_PERSONAL)) { model, _ ->
+                val (firstStates, collectFirst) = observeStates(model, CHAT_PERSONAL)
                 try {
                     model.open(thread(CHAT_PERSONAL))
                     model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Failed }
                     assertTrue(firstStates.last().initialReadFailed)
 
-                    model.open(thread(CHAT_IN_PROJECT))
-                    model.observe(CHAT_IN_PROJECT).first { it.phase == HistoryPhase.Ready }
+                    model.openObservedReady(CHAT_IN_PROJECT)
                     runCurrent()
 
                     assertEquals(HistoryPhase.Failed, firstStates.last().phase)
@@ -388,9 +251,6 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                 } finally {
                     collectFirst.cancel()
                 }
-            } finally {
-                model.close()
-                lease.close()
             }
         }
 }

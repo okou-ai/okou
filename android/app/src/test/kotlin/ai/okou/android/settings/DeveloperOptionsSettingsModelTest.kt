@@ -62,456 +62,298 @@ class DeveloperOptionsSettingsModelTest {
     }
 
     @Test
-    fun startupAndUnrelatedSettingsSubpagesDoNotReadFeatureSwitches() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                val cache =
-                    WorkspaceSettingsCache.create(backgroundScope) {
-                        temporary.newFolder().resolve("settings.preferences_pb")
-                    }
-                val model = settings(store, api, cache = cache)
-                runCurrent()
-                assertEquals(0, fixture.featureSwitchReads.get())
-                assertNull(model.uiState.value.conversationOptions.value?.debug)
+    fun startupAndUnrelatedSettingsSubpagesDoNotReadFeatureSwitches() = runSettingsTest { env ->
+        val model = env.settings(cache = env.cache())
+        runCurrent()
+        assertEquals(0, env.fixture.featureSwitchReads.get())
+        assertNull(model.uiState.value.conversationOptions.value?.debug)
 
-                model.visible(SettingsDestination.ModelAccounts)
-                runCurrent()
-                model.visible(SettingsDestination.CreditBalance)
-                runCurrent()
-                assertEquals(0, fixture.featureSwitchReads.get())
-                assertNull(model.uiState.value.conversationOptions.value?.debug)
-            }
-        } finally {
-            closeOwners(store)
-        }
+        model.visible(SettingsDestination.ModelAccounts)
+        runCurrent()
+        model.visible(SettingsDestination.CreditBalance)
+        runCurrent()
+        assertEquals(0, env.fixture.featureSwitchReads.get())
+        assertNull(model.uiState.value.conversationOptions.value?.debug)
     }
 
     @Test
-    fun overviewRefreshesOncePerVisitRestoresCacheOnReopenAndUpdatesWhenDisabled() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val firstStore = ViewModelStore()
-        val secondStore = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
-                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+    fun overviewRefreshesOncePerVisitRestoresCacheOnReopenAndUpdatesWhenDisabled() =
+        runSettingsTest { env ->
+            val cache = env.cache()
+            val first = env.settings(cache = cache)
+            first.visible(SettingsDestination.Overview)
+            first.awaitDebug(true)
+            assertEquals(1, env.fixture.featureSwitchReads.get())
 
-                val first = settings(firstStore, api, cache = cache)
-                first.visible(SettingsDestination.Overview)
-                val firstState = first.uiState.first { it.conversationOptions.value?.debug == true }
-                assertEquals(true, firstState.conversationOptions.value?.debug)
-                assertEquals(1, fixture.featureSwitchReads.get())
+            first.visible(SettingsDestination.DeveloperOptions)
+            runCurrent()
+            first.visible(SettingsDestination.Overview)
+            runCurrent()
+            first.visible(SettingsDestination.Account)
+            runCurrent()
+            first.visible(SettingsDestination.Overview)
+            runCurrent()
+            assertEquals(1, env.fixture.featureSwitchReads.get())
 
-                first.visible(SettingsDestination.DeveloperOptions)
-                runCurrent()
-                first.visible(SettingsDestination.Overview)
-                runCurrent()
-                first.visible(SettingsDestination.Account)
-                runCurrent()
-                first.visible(SettingsDestination.Overview)
-                runCurrent()
-                assertEquals(1, fixture.featureSwitchReads.get())
+            first.visible(null)
+            runCurrent()
 
-                first.visible(null)
-                runCurrent()
+            val releaseReopenRead = CompletableDeferred<Unit>()
+            env.fixture.enabledFeatureSwitches = emptyList()
+            val blockedService =
+                env.api.withFeatureSwitches {
+                    releaseReopenRead.await()
+                    env.api.service.featureSwitches()
+                }
+            val reopened = env.settings(cache = cache, service = blockedService)
+            reopened.visible(SettingsDestination.Overview)
+            val restored = reopened.awaitDebug(true)
+            assertEquals(ConversationSwitches(debug = true), restored.conversationOptions.value)
+            assertFalse(restored.conversationOptions.initialFailure)
 
-                val releaseReopenRead = CompletableDeferred<Unit>()
-                fixture.enabledFeatureSwitches = emptyList()
-                val blockedService =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                            releaseReopenRead.await()
-                            return api.service.featureSwitches()
-                        }
-                    }
-                val reopened = settings(secondStore, api, cache = cache, service = blockedService)
-                reopened.visible(SettingsDestination.Overview)
-                val restored =
-                    reopened.uiState.first { it.conversationOptions.value?.debug == true }
-                assertEquals(
-                    ConversationSwitches(debug = true),
-                    restored.conversationOptions.value,
-                )
-                assertFalse(restored.conversationOptions.initialFailure)
-
-                releaseReopenRead.complete(Unit)
-                val refreshed =
-                    reopened.uiState.first { it.conversationOptions.value?.debug == false }
-                assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
-                assertEquals(2, fixture.featureSwitchReads.get())
-            }
-        } finally {
-            closeOwners(firstStore, secondStore)
+            releaseReopenRead.complete(Unit)
+            val refreshed = reopened.awaitDebug(false)
+            assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
+            assertEquals(2, env.fixture.featureSwitchReads.get())
         }
+
+    @Test
+    fun transientFailureRetainsCachedEnabledStateAnd403ClearsCache() = runSettingsTest { env ->
+        val cache = env.cache()
+        var failureStatus: Int? = null
+        var attempts = 0
+        val service =
+            env.api.withFeatureSwitches {
+                attempts += 1
+                failureStatus?.let { throw ApiFailure.Http(it, null, null, null) }
+                env.api.service.featureSwitches()
+            }
+
+        val first = env.settings(cache = cache, service = service)
+        first.visible(SettingsDestination.Overview)
+        first.awaitDebug(true)
+
+        first.visible(null)
+        failureStatus = 500
+        first.visible(SettingsDestination.DeveloperOptions)
+        val failed = first.uiState.first { it.conversationOptions.unavailable }
+        assertEquals(true, failed.conversationOptions.value?.debug)
+        assertFalse(failed.conversationOptions.initialFailure)
+        assertNull(failed.conversationOptions.refreshFailure)
+        val attemptsAfterFailure = attempts
+        first.visible(SettingsDestination.Overview)
+        runCurrent()
+        assertEquals(attemptsAfterFailure, attempts)
+
+        first.visible(null)
+        failureStatus = 403
+        first.visible(SettingsDestination.Overview)
+        val denied = first.uiState.first { it.conversationOptions.initialFailure }
+        assertNull(denied.conversationOptions.value?.debug)
+        assertTrue(denied.conversationOptions.initialFailure)
+
+        val readStarted = CompletableDeferred<Unit>()
+        val releaseRead = CompletableDeferred<Unit>()
+        val blockedService =
+            env.api.withFeatureSwitches {
+                readStarted.complete(Unit)
+                releaseRead.await()
+                EnabledFeatureSwitches(emptyList())
+            }
+        val reopened = env.settings(cache = cache, service = blockedService)
+        reopened.visible(SettingsDestination.Overview)
+        readStarted.await()
+        assertNull(reopened.uiState.value.conversationOptions.value?.debug)
+        releaseRead.complete(Unit)
+        reopened.awaitDebug(false)
     }
 
     @Test
-    fun transientFailureRetainsCachedEnabledStateAnd403ClearsCache() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val firstStore = ViewModelStore()
-        val secondStore = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
-                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+    fun debugOptionsCacheIsIsolatedAcrossWorkspaces() = runSettingsTest { env ->
+        val cache = env.cache()
+        val first = env.settings(cache = cache)
+        first.visible(SettingsDestination.Overview)
+        first.awaitDebug(true)
+        first.visible(null)
 
-                var failureStatus: Int? = null
-                var attempts = 0
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                            attempts += 1
-                            failureStatus?.let { throw ApiFailure.Http(it, null, null, null) }
-                            return api.service.featureSwitches()
-                        }
-                    }
-
-                val first = settings(firstStore, api, cache = cache, service = service)
-                first.visible(SettingsDestination.Overview)
-                assertEquals(
-                    true,
-                    first.uiState
-                        .first { it.conversationOptions.value?.debug == true }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-
-                first.visible(null)
-                failureStatus = 500
-                first.visible(SettingsDestination.DeveloperOptions)
-                val failed = first.uiState.first { it.conversationOptions.unavailable }
-                assertEquals(true, failed.conversationOptions.value?.debug)
-                assertFalse(failed.conversationOptions.initialFailure)
-                assertNull(failed.conversationOptions.refreshFailure)
-                val attemptsAfterFailure = attempts
-                first.visible(SettingsDestination.Overview)
-                runCurrent()
-                assertEquals(attemptsAfterFailure, attempts)
-
-                first.visible(null)
-                failureStatus = 403
-                first.visible(SettingsDestination.Overview)
-                val denied = first.uiState.first { it.conversationOptions.initialFailure }
-                assertNull(denied.conversationOptions.value?.debug)
-                assertTrue(denied.conversationOptions.initialFailure)
-
-                val readStarted = CompletableDeferred<Unit>()
-                val releaseRead = CompletableDeferred<Unit>()
-                val blockedService =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                            readStarted.complete(Unit)
-                            releaseRead.await()
-                            return EnabledFeatureSwitches(emptyList())
-                        }
-                    }
-                val reopened = settings(secondStore, api, cache = cache, service = blockedService)
-                reopened.visible(SettingsDestination.Overview)
-                readStarted.await()
-                assertNull(reopened.uiState.value.conversationOptions.value?.debug)
-                releaseRead.complete(Unit)
-                assertEquals(
-                    false,
-                    reopened.uiState
-                        .first { it.conversationOptions.value?.debug == false }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
+        val otherReadStarted = CompletableDeferred<Unit>()
+        val releaseOtherRead = CompletableDeferred<Unit>()
+        val otherService =
+            env.api.withFeatureSwitches {
+                otherReadStarted.complete(Unit)
+                releaseOtherRead.await()
+                EnabledFeatureSwitches(emptyList())
             }
-        } finally {
-            closeOwners(firstStore, secondStore)
-        }
+        val otherWorkspace = env.api.identity.copy(workspaceId = "org-other")
+        val second =
+            env.settings(identity = otherWorkspace, cache = cache, service = otherService)
+        second.visible(SettingsDestination.Overview)
+        otherReadStarted.await()
+        assertNull(second.uiState.value.conversationOptions.value?.debug)
+
+        releaseOtherRead.complete(Unit)
+        second.awaitDebug(false)
     }
 
     @Test
-    fun debugOptionsCacheIsIsolatedAcrossWorkspaces() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val firstStore = ViewModelStore()
-        val secondStore = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
-                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+    fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() =
+        runSettingsTest { env ->
+            val cache = env.cache()
+            val first = env.settings(cache = cache)
+            first.showConversation(true)
+            first.awaitDebug(true)
+            assertEquals(1, env.fixture.featureSwitchReads.get())
 
-                val first = settings(firstStore, api, cache = cache)
-                first.visible(SettingsDestination.Overview)
-                assertEquals(
-                    true,
-                    first.uiState
-                        .first { it.conversationOptions.value?.debug == true }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-                first.visible(null)
+            // Direct ModelAccounts entry while transitioning from a conversation adds no read.
+            first.visible(SettingsDestination.ModelAccounts)
+            first.showConversation(false)
+            runCurrent()
+            assertEquals(1, env.fixture.featureSwitchReads.get())
 
-                val otherReadStarted = CompletableDeferred<Unit>()
-                val releaseOtherRead = CompletableDeferred<Unit>()
-                val otherService =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                            otherReadStarted.complete(Unit)
-                            releaseOtherRead.await()
-                            return EnabledFeatureSwitches(emptyList())
-                        }
-                    }
-                val otherWorkspace = api.identity.copy(workspaceId = "org-other")
-                val second =
-                    settings(
-                        secondStore,
-                        api,
-                        identity = otherWorkspace,
-                        cache = cache,
-                        service = otherService,
-                    )
-                second.visible(SettingsDestination.Overview)
-                otherReadStarted.await()
-                assertNull(second.uiState.value.conversationOptions.value?.debug)
+            // Leaving both Settings and conversation resets the per-visit refresh latch.
+            first.visible(null)
+            runCurrent()
 
-                releaseOtherRead.complete(Unit)
-                assertEquals(
-                    false,
-                    second.uiState
-                        .first { it.conversationOptions.value?.debug == false }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-            }
-        } finally {
-            closeOwners(firstStore, secondStore)
+            val releaseReopenRead = CompletableDeferred<Unit>()
+            env.fixture.enabledFeatureSwitches = emptyList()
+            val blockedService =
+                env.api.withFeatureSwitches {
+                    releaseReopenRead.await()
+                    env.api.service.featureSwitches()
+                }
+            val reopened = env.settings(cache = cache, service = blockedService)
+            reopened.showConversation(true)
+            val restored = reopened.awaitDebug(true)
+            assertFalse(restored.conversationOptions.initialFailure)
+
+            releaseReopenRead.complete(Unit)
+            reopened.awaitDebug(false)
+            assertEquals(2, env.fixture.featureSwitchReads.get())
         }
-    }
 
     @Test
-    fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val firstStore = ViewModelStore()
-        val secondStore = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
-                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+    fun directConversationToSettingsOverviewTransitionRefreshesDebugState() =
+        runSettingsTest(enabledSwitches = emptyList()) { env ->
+            val model = env.settings()
 
-                val first = settings(firstStore, api, cache = cache)
-                first.showConversation(true)
-                assertEquals(
-                    true,
-                    first.uiState
-                        .first { it.conversationOptions.value?.debug == true }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-                assertEquals(1, fixture.featureSwitchReads.get())
+            model.showConversation(true)
+            model.awaitDebug(false)
+            assertFalse(model.conversationSwitches.first { !it.debug }.debug)
+            assertEquals(1, env.fixture.featureSwitchReads.get())
 
-                // Direct ModelAccounts entry while transitioning from a conversation adds no read.
-                first.visible(SettingsDestination.ModelAccounts)
-                first.showConversation(false)
-                runCurrent()
-                assertEquals(1, fixture.featureSwitchReads.get())
+            // OkouApp updates Settings visibility before conversation visibility on direct
+            // wide-screen transitions from an open conversation into Settings Overview.
+            env.fixture.enabledFeatureSwitches = listOf("_debug")
+            model.visible(SettingsDestination.Overview)
+            model.showConversation(false)
+            model.awaitDebug(true)
+            assertTrue(model.conversationSwitches.first { it.debug }.debug)
+            assertEquals(2, env.fixture.featureSwitchReads.get())
 
-                // Leaving both Settings and conversation resets the per-visit refresh latch.
-                first.visible(null)
-                runCurrent()
-
-                val releaseReopenRead = CompletableDeferred<Unit>()
-                fixture.enabledFeatureSwitches = emptyList()
-                val blockedService =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                            releaseReopenRead.await()
-                            return api.service.featureSwitches()
-                        }
-                    }
-                val reopened = settings(secondStore, api, cache = cache, service = blockedService)
-                reopened.showConversation(true)
-                val restored =
-                    reopened.uiState.first { it.conversationOptions.value?.debug == true }
-                assertEquals(true, restored.conversationOptions.value?.debug)
-                assertFalse(restored.conversationOptions.initialFailure)
-
-                releaseReopenRead.complete(Unit)
-                assertEquals(
-                    false,
-                    reopened.uiState
-                        .first { it.conversationOptions.value?.debug == false }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-                assertEquals(2, fixture.featureSwitchReads.get())
-            }
-        } finally {
-            closeOwners(firstStore, secondStore)
+            model.visible(SettingsDestination.DeveloperOptions)
+            runCurrent()
+            model.visible(SettingsDestination.Overview)
+            runCurrent()
+            assertEquals(2, env.fixture.featureSwitchReads.get())
         }
-    }
-
-    @Test
-    fun directConversationToSettingsOverviewTransitionRefreshesDebugState() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = emptyList()
-                val model = settings(store, api)
-
-                model.showConversation(true)
-                assertEquals(
-                    false,
-                    model.uiState
-                        .first { it.conversationOptions.value?.debug == false }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-                assertFalse(model.conversationSwitches.first { !it.debug }.debug)
-                assertEquals(1, fixture.featureSwitchReads.get())
-
-                // OkouApp updates Settings visibility before conversation visibility on direct
-                // wide-screen transitions from an open conversation into Settings Overview.
-                fixture.enabledFeatureSwitches = listOf("_debug")
-                model.visible(SettingsDestination.Overview)
-                model.showConversation(false)
-                assertEquals(
-                    true,
-                    model.uiState
-                        .first { it.conversationOptions.value?.debug == true }
-                        .conversationOptions
-                        .value
-                        ?.debug,
-                )
-                assertTrue(model.conversationSwitches.first { it.debug }.debug)
-                assertEquals(2, fixture.featureSwitchReads.get())
-
-                model.visible(SettingsDestination.DeveloperOptions)
-                runCurrent()
-                model.visible(SettingsDestination.Overview)
-                runCurrent()
-                assertEquals(2, fixture.featureSwitchReads.get())
-            }
-        } finally {
-            closeOwners(store)
-        }
-    }
 
     @Test
     fun directConversationToModelAccountsCancelsInFlightDebugReadWithoutLatchingSettings() =
-        runTest {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val store = ViewModelStore()
-            try {
-                ChatListApiFixture().use { api ->
-                    val fixture = SettingsApiFixture(api)
-                    fixture.enabledFeatureSwitches = listOf("_debug")
-                    val readStarted = CompletableDeferred<Unit>()
-                    val releaseRead = CompletableDeferred<Unit>()
-                    val readCancelled = CompletableDeferred<Unit>()
-                    val blockedService =
-                        object : WorkspaceSession by api.service {
-                            override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                                if (!readStarted.isCompleted) {
-                                    readStarted.complete(Unit)
-                                    try {
-                                        releaseRead.await()
-                                    } catch (cancelled: CancellationException) {
-                                        readCancelled.complete(Unit)
-                                        throw cancelled
-                                    }
-                                }
-                                return api.service.featureSwitches()
-                            }
+        runSettingsTest { env ->
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            val readCancelled = CompletableDeferred<Unit>()
+            val blockedService =
+                env.api.withFeatureSwitches {
+                    if (!readStarted.isCompleted) {
+                        readStarted.complete(Unit)
+                        try {
+                            releaseRead.await()
+                        } catch (cancelled: CancellationException) {
+                            readCancelled.complete(Unit)
+                            throw cancelled
                         }
-                    val model = settings(store, api, service = blockedService)
-
-                    model.showConversation(true)
-                    readStarted.await()
-
-                    model.visible(SettingsDestination.ModelAccounts)
-                    model.showConversation(false)
-                    readCancelled.await()
-                    runCurrent()
-                    assertNull(model.uiState.value.conversationOptions.value?.debug)
-                    assertFalse(model.conversationSwitches.value.debug)
-                    assertEquals(0, fixture.featureSwitchReads.get())
-
-                    // Navigating from ModelAccounts to Overview still refreshes once for Settings.
-                    releaseRead.complete(Unit)
-                    model.visible(SettingsDestination.Overview)
-                    assertEquals(
-                        true,
-                        model.uiState
-                            .first { it.conversationOptions.value?.debug == true }
-                            .conversationOptions
-                            .value
-                            ?.debug,
-                    )
-                    assertTrue(model.conversationSwitches.first { it.debug }.debug)
-                    assertEquals(1, fixture.featureSwitchReads.get())
+                    }
+                    env.api.service.featureSwitches()
                 }
-            } finally {
-                closeOwners(store)
-            }
+            val model = env.settings(service = blockedService)
+
+            model.showConversation(true)
+            readStarted.await()
+
+            model.visible(SettingsDestination.ModelAccounts)
+            model.showConversation(false)
+            readCancelled.await()
+            runCurrent()
+            assertNull(model.uiState.value.conversationOptions.value?.debug)
+            assertFalse(model.conversationSwitches.value.debug)
+            assertEquals(0, env.fixture.featureSwitchReads.get())
+
+            // Navigating from ModelAccounts to Overview still refreshes once for Settings.
+            releaseRead.complete(Unit)
+            model.visible(SettingsDestination.Overview)
+            model.awaitDebug(true)
+            assertTrue(model.conversationSwitches.first { it.debug }.debug)
+            assertEquals(1, env.fixture.featureSwitchReads.get())
         }
 
     @Test
-    fun disablingUsageSubscriptionTokensSwitchEvictsModelUsageSnapshots() = runTest {
+    fun disablingUsageSubscriptionTokensSwitchEvictsModelUsageSnapshots() =
+        runSettingsTest(enabledSwitches = listOf("usageSubscriptionTokens")) { env ->
+            val model = env.settings()
+
+            model.visible(SettingsDestination.ModelUsage)
+            model.uiState.first { it.conversationOptions.value?.usageSubscriptionTokens == true }
+            model.modelUsage.show("UTC")
+            model.modelUsage.state.first { it.data.value != null }
+
+            // Resume with the page still composed while the switch refreshes.
+            model.modelUsage.setForeground(false)
+            model.visible(null)
+            env.fixture.enabledFeatureSwitches = emptyList()
+            model.visible(SettingsDestination.ModelUsage)
+            model.uiState.first { it.conversationOptions.value?.usageSubscriptionTokens == false }
+            assertNull(model.modelUsage.state.value.data.value)
+            model.modelUsage.hide()
+
+            model.visible(null)
+            env.fixture.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+            model.visible(SettingsDestination.Overview)
+            model.uiState.first { it.conversationOptions.value?.usageSubscriptionTokens == true }
+            model.modelUsage.show("UTC", foreground = false)
+            assertNull(model.modelUsage.state.value.data.value)
+        }
+
+    private fun runSettingsTest(
+        enabledSwitches: List<String> = listOf("_debug"),
+        block: suspend TestScope.(SettingsEnv) -> Unit,
+    ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
+        val stores = mutableListOf<ViewModelStore>()
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
-                val model = settings(store, api)
-
-                model.visible(SettingsDestination.ModelUsage)
-                model.uiState.first {
-                    it.conversationOptions.value?.usageSubscriptionTokens == true
-                }
-                model.modelUsage.show("UTC")
-                model.modelUsage.state.first { it.data.value != null }
-
-                // Resume with the page still composed while the switch refreshes.
-                model.modelUsage.setForeground(false)
-                model.visible(null)
-                fixture.enabledFeatureSwitches = emptyList()
-                model.visible(SettingsDestination.ModelUsage)
-                model.uiState.first {
-                    it.conversationOptions.value?.usageSubscriptionTokens == false
-                }
-                assertNull(model.modelUsage.state.value.data.value)
-                model.modelUsage.hide()
-
-                model.visible(null)
-                fixture.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
-                model.visible(SettingsDestination.Overview)
-                model.uiState.first {
-                    it.conversationOptions.value?.usageSubscriptionTokens == true
-                }
-                model.modelUsage.show("UTC", foreground = false)
-                assertNull(model.modelUsage.state.value.data.value)
+                fixture.enabledFeatureSwitches = enabledSwitches
+                block(SettingsEnv(this, api, fixture, stores))
             }
         } finally {
-            closeOwners(store)
+            closeOwners(stores)
         }
     }
 
-    private suspend fun closeOwners(vararg stores: ViewModelStore) {
+    private suspend fun WorkspaceSettingsModel.awaitDebug(expected: Boolean) =
+        uiState
+            .first { it.conversationOptions.value?.debug == expected }
+            .also { assertEquals(expected, it.conversationOptions.value?.debug) }
+
+    private fun ChatListApiFixture.withFeatureSwitches(
+        read: suspend () -> EnabledFeatureSwitches,
+    ): WorkspaceSession =
+        object : WorkspaceSession by service {
+            override suspend fun featureSwitches(): EnabledFeatureSwitches = read()
+        }
+
+    private suspend fun closeOwners(stores: List<ViewModelStore>) {
         try {
             withContext(NonCancellable) {
                 stores.forEach { it.clear() }
@@ -522,38 +364,54 @@ class DeveloperOptionsSettingsModelTest {
         }
     }
 
-    private fun TestScope.settings(
-        store: ViewModelStore,
-        api: ChatListApiFixture,
-        identity: WorkspaceIdentity = api.identity,
-        cache: WorkspaceSettingsCache? = null,
-        service: WorkspaceSession = api.service,
-    ): WorkspaceSettingsModel =
-        ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        val file = temporary.newFolder().resolve("default-model.preferences_pb")
-                        val defaultModelStore =
-                            DefaultModelStore(
-                                PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
-                                backgroundScope,
-                            )
-                        WorkspaceSettingsModel(
-                            service,
-                            identity,
-                            defaultModelStore,
-                            initialWorkspaceAdmin = false,
-                            readWorkspaceAdmin = { false },
-                            authorized = { true },
-                            onSessionFailure = { throw it },
-                            cache = cache,
-                            monotonicMillis = { 0L },
-                        )
-                    }
-                },
-            )[WorkspaceSettingsModel::class.java]
-            .also {
-                presentationJobs += checkNotNull(it.viewModelScope.coroutineContext[Job])
+    private inner class SettingsEnv(
+        private val scope: TestScope,
+        val api: ChatListApiFixture,
+        val fixture: SettingsApiFixture,
+        private val stores: MutableList<ViewModelStore>,
+    ) {
+        fun cache(): WorkspaceSettingsCache =
+            WorkspaceSettingsCache.create(scope.backgroundScope) {
+                temporary.newFolder().resolve("settings.preferences_pb")
             }
+
+        fun settings(
+            identity: WorkspaceIdentity = api.identity,
+            cache: WorkspaceSettingsCache? = null,
+            service: WorkspaceSession = api.service,
+        ): WorkspaceSettingsModel {
+            val store = ViewModelStore().also { stores += it }
+            return ViewModelProvider(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                            val defaultModelStore =
+                                DefaultModelStore(
+                                    PreferenceDataStoreFactory.create(
+                                        scope = scope.backgroundScope,
+                                    ) {
+                                        file
+                                    },
+                                    scope.backgroundScope,
+                                )
+                            WorkspaceSettingsModel(
+                                service,
+                                identity,
+                                defaultModelStore,
+                                initialWorkspaceAdmin = false,
+                                readWorkspaceAdmin = { false },
+                                authorized = { true },
+                                onSessionFailure = { throw it },
+                                cache = cache,
+                                monotonicMillis = { 0L },
+                            )
+                        }
+                    },
+                )[WorkspaceSettingsModel::class.java]
+                .also {
+                    presentationJobs += checkNotNull(it.viewModelScope.coroutineContext[Job])
+                }
+        }
+    }
 }
