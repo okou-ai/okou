@@ -117,7 +117,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="GET",
             host="api.anthropic.com",
             path="/api/oauth/usage",
-            endpoint="claude_usage",
+            endpoint="usage",
             body_statuses=frozenset({_HTTP_STATUS_OK}),
             optional_body_statuses=frozenset(),
             status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED, _HTTP_STATUS_FORBIDDEN}),
@@ -533,6 +533,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
 
         payload: dict[str, object] = {
             "accountId": state.account_id,
+            "providerType": state.target.provider_type,
             "endpoint": state.target.endpoint,
             "observedAtMs": time.time_ns() // 1_000_000,
             "httpStatus": status_code,

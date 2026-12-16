@@ -176,6 +176,7 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert url == "https://api.okou.ai/api/webhooks/subscription-usage"
     assert auth_header == f"Bearer {FIREWALL_TOKEN}"
     assert body["accountId"] == ACCOUNT_ID
+    assert body["providerType"] == "codex-oauth-token"
     assert body["endpoint"] == "usage"
     assert body["httpStatus"] == 200
     assert isinstance(body["observedAtMs"], int)
@@ -269,6 +270,8 @@ async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compac
 async def test_forwards_401_without_body_and_rejects_non_object_or_invalid_json() -> None:
     sent_401 = await _run_and_capture(_make_flow(status_code=401, content=b'{"error":"expired"}'))
     assert len(sent_401) == 1
+    assert sent_401[0][2]["providerType"] == "codex-oauth-token"
+    assert sent_401[0][2]["endpoint"] == "usage"
     assert sent_401[0][2]["httpStatus"] == 401
     assert "responseBody" not in sent_401[0][2]
 
@@ -433,6 +436,7 @@ async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map()
     )
     assert len(sent_load) == 1
     assert sent_load[0][2]["accountId"] == ACCOUNT_ID
+    assert sent_load[0][2]["providerType"] == "antigravity"
     assert sent_load[0][2]["endpoint"] == "load_code_assist"
     assert sent_load[0][2]["httpStatus"] == 200
     assert sent_load[0][2]["responseBody"] == json.dumps(load_payload, separators=(",", ":"))
@@ -465,6 +469,7 @@ async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map()
     )
     assert len(sent_quota) == 1
     assert sent_quota[0][2]["accountId"] == ACCOUNT_ID
+    assert sent_quota[0][2]["providerType"] == "antigravity"
     assert sent_quota[0][2]["endpoint"] == "quota_summary"
     assert sent_quota[0][2]["httpStatus"] == 200
     assert sent_quota[0][2]["responseBody"] == json.dumps(quota_payload, separators=(",", ":"))
@@ -492,6 +497,7 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_403_json) == 1
+    assert sent_403_json[0][2]["providerType"] == "antigravity"
     assert sent_403_json[0][2]["endpoint"] == "quota_summary"
     assert sent_403_json[0][2]["httpStatus"] == 403
     assert sent_403_json[0][2]["responseBody"] == json.dumps(forbidden_body, separators=(",", ":"))
@@ -508,6 +514,7 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_403_html) == 1
+    assert sent_403_html[0][2]["providerType"] == "antigravity"
     assert sent_403_html[0][2]["endpoint"] == "load_code_assist"
     assert sent_403_html[0][2]["httpStatus"] == 403
     assert "responseBody" not in sent_403_html[0][2]
@@ -688,7 +695,8 @@ async def test_claude_forwards_200_identity_gzip_and_zstd_usage_snapshots() -> N
     assert url == "https://api.okou.ai/api/webhooks/subscription-usage"
     assert auth_header == f"Bearer {FIREWALL_TOKEN}"
     assert body["accountId"] == ACCOUNT_ID
-    assert body["endpoint"] == "claude_usage"
+    assert body["providerType"] == "claude-code-oauth-token"
+    assert body["endpoint"] == "usage"
     assert body["httpStatus"] == 200
     assert isinstance(body["observedAtMs"], int)
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
@@ -701,7 +709,8 @@ async def test_claude_forwards_200_identity_gzip_and_zstd_usage_snapshots() -> N
         stream_chunks=[compressed_gzip[:16], compressed_gzip[16:], b""],
     )
     assert len(sent_gzip) == 1
-    assert sent_gzip[0][2]["endpoint"] == "claude_usage"
+    assert sent_gzip[0][2]["providerType"] == "claude-code-oauth-token"
+    assert sent_gzip[0][2]["endpoint"] == "usage"
     assert sent_gzip[0][2]["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
     compressed_zstd = zstd.compress(json.dumps(payload).encode("utf-8"))
@@ -712,7 +721,8 @@ async def test_claude_forwards_200_identity_gzip_and_zstd_usage_snapshots() -> N
         stream_chunks=[compressed_zstd[:12], compressed_zstd[12:], b""],
     )
     assert len(sent_zstd) == 1
-    assert sent_zstd[0][2]["endpoint"] == "claude_usage"
+    assert sent_zstd[0][2]["providerType"] == "claude-code-oauth-token"
+    assert sent_zstd[0][2]["endpoint"] == "usage"
     assert sent_zstd[0][2]["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
@@ -728,7 +738,8 @@ async def test_claude_forwards_401_and_403_status_only_and_drops_other_errors() 
         )
         assert len(sent) == 1
         assert sent[0][2]["accountId"] == ACCOUNT_ID
-        assert sent[0][2]["endpoint"] == "claude_usage"
+        assert sent[0][2]["providerType"] == "claude-code-oauth-token"
+        assert sent[0][2]["endpoint"] == "usage"
         assert sent[0][2]["httpStatus"] == status_code
         assert "responseBody" not in sent[0][2]
 

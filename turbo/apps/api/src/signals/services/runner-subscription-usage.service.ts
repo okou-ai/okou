@@ -31,7 +31,7 @@ import {
   parseCodexUsageResponseJson,
   type ParsedCodexUsageResponse,
 } from "./codex-usage.service";
-import { userFeatureSwitchContext } from "./feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
 import {
   storedSubscription,
@@ -42,9 +42,6 @@ import {
 
 const L = logger("runner-subscription-usage.service");
 
-const CODEX_PROVIDER_TYPE = "codex-oauth-token";
-const ANTIGRAVITY_PROVIDER_TYPE = "antigravity";
-const CLAUDE_CODE_PROVIDER_TYPE = "claude-code-oauth-token";
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // Bounded retry handles concurrent startup webhooks (e.g. repeated
@@ -52,9 +49,7 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
-  | typeof CODEX_PROVIDER_TYPE
-  | typeof ANTIGRAVITY_PROVIDER_TYPE
-  | typeof CLAUDE_CODE_PROVIDER_TYPE;
+  WebhookSubscriptionUsageRequest["providerType"];
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
 
 interface EligibleRunScope {
@@ -62,6 +57,11 @@ interface EligibleRunScope {
   readonly userId: string;
   readonly accountId: string;
   readonly providerType: SupportedWebhookProviderType;
+}
+
+interface EligibleRunAccount {
+  readonly scope: EligibleRunScope;
+  readonly account: AccountRow;
 }
 
 type ParsedUsageObservation =
@@ -100,23 +100,6 @@ type ParsedUsageObservation =
       readonly httpStatus: 401 | 403;
       readonly effectiveObservedAtMs: number;
     };
-
-function resolveEndpointProviderType(
-  endpoint: WebhookSubscriptionUsageRequest["endpoint"],
-): SupportedWebhookProviderType {
-  switch (endpoint) {
-    case "usage": {
-      return CODEX_PROVIDER_TYPE;
-    }
-    case "claude_usage": {
-      return CLAUDE_CODE_PROVIDER_TYPE;
-    }
-    case "load_code_assist":
-    case "quota_summary": {
-      return ANTIGRAVITY_PROVIDER_TYPE;
-    }
-  }
-}
 
 function resolveEffectiveObservedAtMs(
   observedAtMs: number,
@@ -229,72 +212,73 @@ function parseUsageWebhookPayload(
   effectiveObservedAtMs: number,
   nowMs: number,
 ): ParsedUsageObservation | null {
-  switch (body.endpoint) {
-    case "usage": {
+  switch (body.providerType) {
+    case "codex-oauth-token": {
       return parseCodexUsageWebhook(body, effectiveObservedAtMs, nowMs);
     }
-    case "claude_usage": {
+    case "claude-code-oauth-token": {
       return parseClaudeUsageWebhook(body, effectiveObservedAtMs, nowMs);
     }
-    case "load_code_assist": {
-      return parseAntigravityLoadCodeAssistWebhook(body, effectiveObservedAtMs);
-    }
-    case "quota_summary": {
-      return parseAntigravityQuotaSummaryWebhook(
-        body,
-        effectiveObservedAtMs,
-        nowMs,
-      );
+    case "antigravity": {
+      return body.endpoint === "load_code_assist"
+        ? parseAntigravityLoadCodeAssistWebhook(body, effectiveObservedAtMs)
+        : parseAntigravityQuotaSummaryWebhook(
+            body,
+            effectiveObservedAtMs,
+            nowMs,
+          );
     }
   }
 }
 
-const loadEligibleRunScope$ = command(
+const loadEligibleRunAccount$ = command(
   async (
     { get },
     args: {
       readonly firewallAuth: FirewallAuth;
-      readonly expectedProviderType: SupportedWebhookProviderType;
-      readonly expectedAccountId?: string;
+      readonly providerType: SupportedWebhookProviderType;
+      readonly accountId: string;
     },
     signal: AbortSignal,
-  ): Promise<EligibleRunScope | undefined> => {
-    const [run] = await get(db$)
+  ): Promise<EligibleRunAccount | undefined> => {
+    const [row] = await get(db$)
       .select({
-        orgId: activeAgentRuns.orgId,
-        userId: activeAgentRuns.userId,
-        status: activeAgentRuns.status,
-        modelProvider: activeAgentRuns.modelProvider,
-        modelProviderId: activeAgentRuns.modelProviderId,
-        modelProviderCredentialScope:
-          activeAgentRuns.modelProviderCredentialScope,
+        account: modelProviderAccounts,
       })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.runId, args.firewallAuth.runId))
+      .innerJoin(
+        modelProviderAccounts,
+        eq(modelProviderAccounts.id, activeAgentRuns.modelProviderId),
+      )
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.firewallAuth.runId),
+          eq(activeAgentRuns.status, "running"),
+          eq(activeAgentRuns.orgId, args.firewallAuth.orgId),
+          eq(activeAgentRuns.userId, args.firewallAuth.userId),
+          eq(activeAgentRuns.modelProvider, args.providerType),
+          eq(activeAgentRuns.modelProviderCredentialScope, "member"),
+          eq(activeAgentRuns.modelProviderId, args.accountId),
+          eq(modelProviderAccounts.orgId, args.firewallAuth.orgId),
+          eq(modelProviderAccounts.userId, args.firewallAuth.userId),
+          eq(modelProviderAccounts.type, args.providerType),
+          isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
-    if (
-      !run ||
-      run.status !== "running" ||
-      run.orgId !== args.firewallAuth.orgId ||
-      run.userId !== args.firewallAuth.userId ||
-      run.modelProvider !== args.expectedProviderType ||
-      run.modelProviderCredentialScope !== "member" ||
-      !run.modelProviderId
-    ) {
-      return undefined;
-    }
-    if (
-      args.expectedAccountId !== undefined &&
-      run.modelProviderId !== args.expectedAccountId
-    ) {
+    if (!row) {
       return undefined;
     }
     return {
-      orgId: run.orgId,
-      userId: run.userId,
-      accountId: run.modelProviderId,
-      providerType: args.expectedProviderType,
+      scope: {
+        orgId: args.firewallAuth.orgId,
+        userId: args.firewallAuth.userId,
+        accountId: row.account.id,
+        providerType: args.providerType,
+      },
+      account: row.account,
     };
   },
 );
@@ -315,6 +299,7 @@ const loadConnectedProviderAccount$ = command(
           eq(modelProviderAccounts.userId, scope.userId),
           eq(modelProviderAccounts.type, scope.providerType),
           isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
         ),
       )
       .limit(1);
@@ -490,12 +475,13 @@ const persistUsageObservation$ = command(
     { set },
     args: {
       readonly scope: EligibleRunScope;
+      readonly initialAccount: AccountRow;
       readonly parsed: ParsedUsageObservation;
       readonly nowMs: number;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { scope, parsed, nowMs } = args;
+    const { scope, initialAccount, parsed, nowMs } = args;
     const isCodexAuthRejected = parsed.kind === "codex_auth_rejected";
     const isAuthRejected =
       isCodexAuthRejected ||
@@ -506,7 +492,10 @@ const persistUsageObservation$ = command(
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
 
     for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
-      const account = await set(loadConnectedProviderAccount$, scope, signal);
+      const account =
+        attempt === 0
+          ? initialAccount
+          : await set(loadConnectedProviderAccount$, scope, signal);
       if (
         !account ||
         account.needsReconnect ||
@@ -572,7 +561,7 @@ const persistUsageObservation$ = command(
 
 export const publishSubscriptionUsageWebhook$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly auth: FirewallAuth;
       readonly body: WebhookSubscriptionUsageRequest;
@@ -588,35 +577,6 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
-    const expectedProviderType = resolveEndpointProviderType(
-      args.body.endpoint,
-    );
-    const scope = await set(
-      loadEligibleRunScope$,
-      {
-        firewallAuth: args.auth,
-        expectedProviderType,
-        expectedAccountId: args.body.accountId,
-      },
-      signal,
-    );
-    if (!scope) {
-      return { status: "ignored" };
-    }
-
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(scope.orgId, scope.userId),
-    );
-    signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      )
-    ) {
-      return { status: "ignored" };
-    }
-
     const parsed = parseUsageWebhookPayload(
       args.body,
       effectiveObservedAtMs,
@@ -626,9 +586,42 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
+    const [eligible, featureSwitchContext] = await Promise.all([
+      set(
+        loadEligibleRunAccount$,
+        {
+          firewallAuth: args.auth,
+          providerType: args.body.providerType,
+          accountId: args.body.accountId,
+        },
+        signal,
+      ),
+      set(
+        loadUserFeatureSwitchContext$,
+        args.auth.orgId,
+        args.auth.userId,
+        signal,
+      ),
+    ]);
+    signal.throwIfAborted();
+    if (
+      !eligible ||
+      !isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      )
+    ) {
+      return { status: "ignored" };
+    }
+
     return await set(
       persistUsageObservation$,
-      { scope, parsed, nowMs },
+      {
+        scope: eligible.scope,
+        initialAccount: eligible.account,
+        parsed,
+        nowMs,
+      },
       signal,
     );
   },

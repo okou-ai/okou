@@ -390,6 +390,7 @@ describe("Unified MITM subscription usage webhook", () => {
       expect(execution.featureFlags).toBeUndefined();
       const validBody: WebhookSubscriptionUsageRequest = {
         accountId: accountA.providerId,
+        providerType: "codex-oauth-token",
         endpoint: "usage",
         observedAtMs: now(),
         httpStatus: 200,
@@ -439,6 +440,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountBId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
@@ -449,25 +451,67 @@ describe("Unified MITM subscription usage webhook", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Non-usage endpoints are rejected by the strict webhook schema.
-      await accept(
-        app()(webhookSubscriptionUsageContract).publish({
-          headers: { authorization: `Bearer ${execution.firewallToken}` },
-          body: {
-            accountId: accountA.providerId,
-            endpoint: "reset_credit_details" as "usage",
-            observedAtMs: now(),
-            httpStatus: 200,
-            responseBody: JSON.stringify({ credits: [] }),
-          },
-        }),
-        [400],
-      );
+      // Invalid (providerType, endpoint) combinations and missing required fields
+      // are rejected by the strict discriminated webhook schema with 400.
+      const malformedSchemaBodies: readonly Record<string, unknown>[] = [
+        {
+          accountId: accountA.providerId,
+          providerType: "codex-oauth-token",
+          endpoint: "reset_credit_details",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({ credits: [] }),
+        },
+        {
+          accountId: accountA.providerId,
+          providerType: "codex-oauth-token",
+          endpoint: "quota_summary",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+        {
+          accountId: accountA.providerId,
+          providerType: "antigravity",
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+        {
+          accountId: accountA.providerId,
+          providerType: "claude-code-oauth-token",
+          endpoint: "load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+        {
+          accountId: accountA.providerId,
+          providerType: "claude-code-oauth-token",
+          endpoint: "claude_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+        {
+          providerType: "codex-oauth-token",
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+      ];
+      for (const badBody of malformedSchemaBodies) {
+        await accept(
+          app()(webhookSubscriptionUsageContract).publish({
+            headers: { authorization: `Bearer ${execution.firewallToken}` },
+            body: badBody as WebhookSubscriptionUsageRequest,
+          }),
+          [400],
+        );
+      }
 
       // Run bound to A publishes strictly to A.
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountA.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
@@ -561,6 +605,7 @@ describe("Unified MITM subscription usage webhook", () => {
 
       const published = await publishUsage(run1.execution.firewallToken, {
         accountId: account.providerId,
+        providerType: "codex-oauth-token",
         endpoint: "usage",
         observedAtMs: now(),
         httpStatus: 200,
@@ -609,6 +654,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 401,
@@ -627,6 +673,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
@@ -688,12 +735,14 @@ describe("Unified MITM subscription usage webhook", () => {
       const invalidPayloads: readonly WebhookSubscriptionUsageRequest[] = [
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -701,6 +750,7 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -708,6 +758,7 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -715,6 +766,7 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -722,6 +774,7 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -737,12 +790,14 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 500,
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t - FIVE_MINUTES_MS - 1,
           httpStatus: 200,
@@ -750,6 +805,7 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t + 61_000,
           httpStatus: 200,
@@ -766,6 +822,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -782,6 +839,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -804,6 +862,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -827,6 +886,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 401,
@@ -835,6 +895,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t + 1000,
           httpStatus: 401,
@@ -891,6 +952,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -914,6 +976,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t - 1000,
           httpStatus: 200,
@@ -938,6 +1001,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -979,6 +1043,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: beforeResetMs,
           httpStatus: 200,
@@ -993,6 +1058,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
@@ -1023,6 +1089,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: beforeReconnectMs,
           httpStatus: 401,
@@ -1033,6 +1100,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: t + 1000,
           httpStatus: 401,
@@ -1295,6 +1363,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
@@ -1310,6 +1379,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t - 500,
           httpStatus: 403,
@@ -1320,6 +1390,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t + 200,
           httpStatus: 200,
@@ -1359,6 +1430,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t,
           httpStatus: 200,
@@ -1371,6 +1443,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t - 1000,
           httpStatus: 200,
@@ -1396,6 +1469,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       const concurrentResults = await Promise.all([
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
@@ -1406,6 +1480,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         }),
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t,
           httpStatus: 200,
@@ -1432,6 +1507,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
@@ -1444,6 +1520,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t,
           httpStatus: 401,
@@ -1456,6 +1533,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t,
           httpStatus: 403,
@@ -1478,6 +1556,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t,
           httpStatus: 403,
@@ -1490,6 +1569,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
@@ -1538,6 +1618,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: t + 1000,
           httpStatus: 200,
@@ -1592,6 +1673,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
@@ -1601,6 +1683,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(codexRun.execution.firewallToken, {
           accountId: codexAccount.providerId,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
@@ -1630,6 +1713,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountB,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
@@ -1644,6 +1728,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
@@ -1665,6 +1750,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: now() + 1000,
           httpStatus: 200,
@@ -1950,7 +2036,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeClaudeUsageJson({
@@ -2006,7 +2093,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t - 500,
           httpStatus: 200,
           responseBody: makeClaudeUsageJson({
@@ -2024,7 +2112,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeClaudeUsageJson({
@@ -2050,7 +2139,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 401,
         }),
@@ -2060,7 +2150,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 403,
         }),
@@ -2105,7 +2196,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 403,
         }),
@@ -2118,7 +2210,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: t + 1000,
           httpStatus: 200,
           responseBody: makeClaudeUsageJson({
@@ -2200,7 +2293,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(codexRun.execution.firewallToken, {
           accountId: codexAccount.providerId,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: claudeBody,
@@ -2209,7 +2303,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccount,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: claudeBody,
@@ -2218,6 +2313,7 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountA,
+          providerType: "codex-oauth-token",
           endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
@@ -2227,6 +2323,7 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountA,
+          providerType: "antigravity",
           endpoint: "load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
@@ -2239,6 +2336,7 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountA,
+          providerType: "antigravity",
           endpoint: "quota_summary",
           observedAtMs: now(),
           httpStatus: 200,
@@ -2268,7 +2366,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountB,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: claudeBody,
@@ -2279,7 +2378,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountA,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: claudeBody,
@@ -2297,7 +2397,8 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(claudeRun.execution.firewallToken, {
           accountId: claudeAccountA,
-          endpoint: "claude_usage",
+          providerType: "claude-code-oauth-token",
+          endpoint: "usage",
           observedAtMs: now() + 1000,
           httpStatus: 200,
           responseBody: claudeBody,
