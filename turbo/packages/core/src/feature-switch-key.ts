@@ -36,7 +36,6 @@ export enum FeatureSwitchKey {
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
-  WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
   SandboxSubscriptionUsage = "_sandboxSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",

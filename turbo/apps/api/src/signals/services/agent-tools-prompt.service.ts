@@ -13,7 +13,6 @@ export interface AgentToolsPromptInputs {
   readonly larkEnabled: boolean;
   readonly larkOfficialEnabled: boolean;
   readonly wechatEnabled: boolean;
-  readonly whatsappEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
   readonly markdownHtmlPreviewEnabled: boolean;
 }
@@ -43,10 +42,6 @@ export function buildAgentToolsPromptInputs(args: {
       FeatureSwitchKey.WechatIntegration,
       context,
     ),
-    whatsappEnabled: isFeatureEnabled(
-      FeatureSwitchKey.WhatsappIntegration,
-      context,
-    ),
     bankingEnabled: isFeatureEnabled(FeatureSwitchKey.Banking, context),
     larkEnabled:
       isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context) ||
@@ -74,7 +69,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     "telegram",
     "discord",
     "phone",
-    ...(args.whatsappEnabled ? ["whatsapp"] : []),
+    "whatsapp",
     ...(args.wechatEnabled ? ["wechat"] : []),
     ...(args.larkEnabled ? ["lark"] : []),
   ];

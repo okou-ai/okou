@@ -1059,9 +1059,7 @@ export function WorksPage() {
             <TelegramCard key={`telegram:${owner}`} />
             <AgentPhoneCard />
             <EmailCard />
-            {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
-              <WhatsappCard />
-            ) : null}
+            <WhatsappCard />
             {features?.[FeatureSwitchKey.WechatIntegration] ? (
               <WechatCard />
             ) : null}
