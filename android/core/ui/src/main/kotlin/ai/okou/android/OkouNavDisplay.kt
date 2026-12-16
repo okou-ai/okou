@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -135,6 +134,8 @@ private class OkouNavLayerState<T : Any>(
     var previewDurationMillis by mutableIntStateOf(OkouMotion.Medium1)
     var slideOverTopSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var slideOverUnderlaySceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var slideOverLeadingRightEdge by mutableStateOf(false)
+    var lastEntryContentKeys: List<Any> = emptyList()
     var canSeekGesture: Boolean = true
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
@@ -373,8 +374,7 @@ private class OkouDecoratedScene<T : Any>(
                         val away = standardSlideAway.value
                         if (away > 0.001f && away < 0.999f) {
                             drawSlideOverEdgeShadow(
-                                leadingRightEdge =
-                                    layerState.layoutDirection == LayoutDirection.Rtl,
+                                leadingRightEdge = layerState.slideOverLeadingRightEdge,
                                 shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
                                 alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
                             )
@@ -450,38 +450,47 @@ private fun <T> rememberReferentiallyUpdatedState(newValue: T): State<T> {
     return state
 }
 
+private fun isNavPrefixPop(oldKeys: List<Any>, newKeys: List<Any>): Boolean =
+    oldKeys.isNotEmpty() &&
+        newKeys.isNotEmpty() &&
+        newKeys.size < oldKeys.size &&
+        newKeys.indices.all { index -> newKeys[index] == oldKeys[index] }
+
 private fun resolveStandardContentTransform(
     spec: WorkspacePageTransition?,
     layoutDirection: LayoutDirection,
+    targetAboveInitial: Boolean = true,
 ): ContentTransform {
     if (spec == null) return EnterTransition.None togetherWith ExitTransition.None
     val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
     val enterDuration = OkouMotion.Medium1 - WorkspacePageExitMillis
     return when (spec.motion) {
-        WorkspacePageMotion.Standard ->
-            if (spec.direction == WorkspacePageDirection.Push) {
+        WorkspacePageMotion.Standard -> {
+            val dirSign = if (spec.direction == WorkspacePageDirection.Push) rtlSign else -rtlSign
+            if (targetAboveInitial) {
                 slideInHorizontally(
                     animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                 ) { fullWidth ->
-                    fullWidth * rtlSign
+                    fullWidth * dirSign
                 } togetherWith
                     slideOutHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                     ) { fullWidth ->
-                        -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
+                        -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
                     }
             } else {
                 slideInHorizontally(
                     animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                 ) { fullWidth ->
-                    -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
+                    (fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
                 } togetherWith
                     slideOutHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                     ) { fullWidth ->
-                        fullWidth * rtlSign
+                        -fullWidth * dirSign
                     }
             }
+        }
         WorkspacePageMotion.FadeThrough ->
             fadeIn(
                 animationSpec =
@@ -603,6 +612,7 @@ fun <T : Any> OkouNavDisplay(
     fun transitionSpec(from: T?, to: T?): WorkspacePageTransition? =
         if (from != null && to != null) latestTransition(from, to) else null
 
+    val currentEntryContentKeys = entries.map(NavEntry<T>::contentKey)
     val previousSceneKeyBeforeChange = layerState.lastSceneKey
     if (previousSceneKeyBeforeChange == null) {
         layerState.settledSceneKey = currentSceneKey
@@ -629,12 +639,19 @@ fun <T : Any> OkouNavDisplay(
                     null
                 }
             if (standardSpec?.motion == WorkspacePageMotion.Standard) {
-                if (standardSpec.direction == WorkspacePageDirection.Push) {
+                val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+                val push = standardSpec.direction == WorkspacePageDirection.Push
+                val dirSign = if (push) rtlSign else -rtlSign
+                val targetAboveInitial =
+                    !isNavPrefixPop(layerState.lastEntryContentKeys, currentEntryContentKeys)
+                if (targetAboveInitial) {
                     layerState.slideOverTopSceneKey = currentSceneKey
                     layerState.slideOverUnderlaySceneKey = previousSceneKeyBeforeChange
+                    layerState.slideOverLeadingRightEdge = dirSign < 0
                 } else {
                     layerState.slideOverTopSceneKey = previousSceneKeyBeforeChange
                     layerState.slideOverUnderlaySceneKey = currentSceneKey
+                    layerState.slideOverLeadingRightEdge = dirSign > 0
                 }
             } else {
                 layerState.slideOverTopSceneKey = null
@@ -645,6 +662,7 @@ fun <T : Any> OkouNavDisplay(
             layerState.slideOverUnderlaySceneKey = null
         }
     }
+    layerState.lastEntryContentKeys = currentEntryContentKeys
     layerState.lastSceneKey = currentSceneKey
     layerState.currentSceneKey = currentSceneKey
     layerState.currentDelegate = (currentScene as? OkouDecoratedScene<T>)?.delegate ?: currentScene
@@ -777,7 +795,11 @@ fun <T : Any> OkouNavDisplay(
         layerState.swipeEdge = backEvent.swipeEdge
     }
 
-    val resolveTransition: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform = {
+    fun resolveTransition(
+        initialState: Scene<T>,
+        targetState: Scene<T>,
+        targetAboveInitial: Boolean,
+    ): ContentTransform =
         if (!animate || initialState.rawSceneKey() == targetState.rawSceneKey()) {
             EnterTransition.None togetherWith ExitTransition.None
         } else {
@@ -795,10 +817,10 @@ fun <T : Any> OkouNavDisplay(
                             layerState.routeFor(targetState),
                         ),
                     layoutDirection = layerState.layoutDirection,
+                    targetAboveInitial = targetAboveInitial,
                 )
             }
         }
-    }
 
     NavDisplay(
         sceneState = sceneState,
@@ -806,8 +828,12 @@ fun <T : Any> OkouNavDisplay(
             if (backEvent != null) rawNavigationEventState else idleNavigationEventState,
         modifier = modifier.clipToBounds(),
         contentAlignment = Alignment.Center,
-        transitionSpec = resolveTransition,
-        popTransitionSpec = resolveTransition,
+        transitionSpec = {
+            resolveTransition(initialState, targetState, targetAboveInitial = true)
+        },
+        popTransitionSpec = {
+            resolveTransition(initialState, targetState, targetAboveInitial = false)
+        },
         predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
     )
 }

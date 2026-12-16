@@ -89,13 +89,23 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 previousPane = WorkspacePane.Detail,
             ),
         )
+        val nonContextualHubDetail =
+            buildWorkspacePaneBackStack(
+                listWidth = null,
+                pane = WorkspacePane.HubDetail,
+                showDetail = true,
+                composerKey = "chat-1",
+                previousPane = WorkspacePane.Start,
+            )
         assertEquals(
             listOf(
                 WorkspacePaneEntry.List(WorkspacePane.Start, "chat-1", wide = false),
-                WorkspacePaneEntry.Detail(WorkspacePane.Detail, "chat-1", wide = false),
-                WorkspacePaneEntry.List(WorkspacePane.ContextualHub, "chat-1", wide = false),
                 WorkspacePaneEntry.Detail(WorkspacePane.HubDetail, "chat-1", wide = false),
             ),
+            nonContextualHubDetail,
+        )
+        assertEquals(listOf("list", "detail"), nonContextualHubDetail.map { it.contentKey })
+        val contextualHubDetail =
             buildWorkspacePaneBackStack(
                 listWidth = null,
                 pane = WorkspacePane.HubDetail,
@@ -103,14 +113,49 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 composerKey = "chat-1",
                 previousPane = WorkspacePane.ContextualHub,
                 contextualHub = true,
+            )
+        assertEquals(
+            listOf(
+                WorkspacePaneEntry.List(WorkspacePane.Start, "chat-1", wide = false),
+                WorkspacePaneEntry.Detail(WorkspacePane.Detail, "chat-1", wide = false),
+                WorkspacePaneEntry.List(WorkspacePane.ContextualHub, "chat-1", wide = false),
+                WorkspacePaneEntry.Detail(
+                    WorkspacePane.HubDetail,
+                    "chat-1",
+                    wide = false,
+                    contextualHub = true,
+                ),
             ),
+            contextualHubDetail,
+        )
+        assertEquals(
+            listOf("list", "detail", "contextual_hub", "contextual_hub_detail"),
+            contextualHubDetail.map { it.contentKey },
+        )
+        val contextualHubDetailWithoutBack =
+            buildWorkspacePaneBackStack(
+                listWidth = null,
+                pane = WorkspacePane.HubDetail,
+                showDetail = true,
+                composerKey = "chat-1",
+                previousPane = null,
+                contextualHub = true,
+            )
+        assertEquals(
+            listOf("list", "detail", "contextual_hub", "contextual_hub_detail"),
+            contextualHubDetailWithoutBack.map { it.contentKey },
         )
         assertEquals(
             listOf(
                 WorkspacePaneEntry.List(WorkspacePane.Start, "chat-1", wide = false),
                 WorkspacePaneEntry.Detail(WorkspacePane.Detail, "chat-1", wide = false),
                 WorkspacePaneEntry.List(WorkspacePane.ContextualHub, "chat-1", wide = false),
-                WorkspacePaneEntry.Detail(WorkspacePane.ImagePreview, "chat-1", wide = false),
+                WorkspacePaneEntry.Detail(
+                    WorkspacePane.ImagePreview,
+                    "chat-1",
+                    wide = false,
+                    contextualHub = true,
+                ),
             ),
             buildWorkspacePaneBackStack(
                 listWidth = null,

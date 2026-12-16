@@ -3096,7 +3096,14 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.assertSlides(connector)
         val revealedTitle = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
-        assertEquals(workflowBounds, revealedTitle.getUnclippedBoundsInRoot())
+        val revealedBounds = revealedTitle.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected workflow underlay to parallax left of $workflowBounds, saw $revealedBounds",
+            revealedBounds.left < workflowBounds.left,
+        )
+        assertEquals(workflowBounds.width.value, revealedBounds.width.value, 0.5f)
+        assertEquals(workflowBounds.top, revealedBounds.top)
+        assertEquals(workflowBounds.bottom, revealedBounds.bottom)
 
         back.commit()
         assertEquals(

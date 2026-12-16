@@ -746,9 +746,7 @@ internal class WorkspacePageMotionTest {
             val strengthMatches =
                 if (expectDimmed) sample != null && sample.strength < 0.99f else true
             if (
-                sample != null &&
-                    (sample.center != settledCenter) == translates &&
-                    strengthMatches
+                sample != null && (sample.center != settledCenter) == translates && strengthMatches
             ) {
                 return sample
             }

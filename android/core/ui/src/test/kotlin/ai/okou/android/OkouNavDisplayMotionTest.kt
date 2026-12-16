@@ -82,8 +82,7 @@ internal class OkouNavDisplayMotionTest {
                             .getUnclippedBoundsInRoot()
                             .left
                             .value
-                val frame =
-                    compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+                val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
                 val underlayPixel = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
                 val topPixel = frame[(frame.width * 0.95f).toInt(), frame.height / 2]
                 assertTrue(
@@ -406,6 +405,58 @@ internal class OkouNavDisplayMotionTest {
         assertEquals(Color.Red, settled[settled.width / 2, midY])
     }
 
+    @Test
+    fun nonPrefixStandardPopSlidesReturningPageFullWidthOverParallaxedUnderlay() {
+        backStack = listOf(1, 2)
+        render()
+        compose.onNodeWithTag("motion-page-2").assertIsDisplayed()
+        val initialLeft = unclippedBounds("motion-page-2").left.value
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val enteringLeft = unclippedBounds("motion-page-1").left.value
+            val exitingUnderlayLeft =
+                compose
+                    .onNodeWithTag("motion-page-2", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value
+            assertTrue(
+                "Expected non-prefix standard pop to slide returning page from left of " +
+                    "$initialLeft, saw $enteringLeft",
+                enteringLeft < initialLeft - 20f,
+            )
+            assertTrue(
+                "Expected departing underlay to parallax right of $initialLeft within 25%, " +
+                    "saw $exitingUnderlayLeft",
+                (exitingUnderlayLeft - initialLeft) in 5f..75.5f,
+            )
+            val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            val midY = frame.height / 2
+            assertEquals(Color.Blue, frame[(frame.width * 0.05f).toInt(), midY])
+            val rightUnderlay = frame[(frame.width * 0.95f).toInt(), midY]
+            assertTrue(
+                "Expected dimmed green exiting underlay on right during non-prefix pop, " +
+                    "saw $rightUnderlay",
+                rightUnderlay.green in 0.8f..0.99f && rightUnderlay.blue < 0.05f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(initialLeft, unclippedBounds("motion-page-1").left.value, 0.5f)
+            val settled = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Blue, settled[settled.width / 2, midY])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
@@ -429,9 +480,15 @@ internal class OkouNavDisplayMotionTest {
                                 )
                             },
                         ) { page ->
+                            val color =
+                                when (page) {
+                                    0 -> Color.Red
+                                    1 -> Color.Blue
+                                    else -> Color.Green
+                                }
                             Box(
                                 Modifier.fillMaxSize()
-                                    .background(if (page == 0) Color.Red else Color.Blue)
+                                    .background(color)
                                     .testTag("motion-page-$page"),
                             ) {
                                 Text("Page $page")
