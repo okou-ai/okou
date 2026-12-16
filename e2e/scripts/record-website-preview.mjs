@@ -21,11 +21,11 @@ const standard = {
 const serifStack = {
   captureWidth: 1920,
   fps: 60,
-  duration: 2.25,
-  fade: 0.15,
+  duration: 1,
+  fade: 0.1,
   crf: 16,
-  // Advance one physics frame per sample on the Playwright clock.
-  step: 16,
+  // Advance two physics frames per sample on the Playwright clock.
+  step: 32,
   // Prefilter thin strokes before the browser scales the video down to a card.
   filter: "scale=1280:-2:flags=lanczos,gblur=sigma=0.75:steps=2,eq=gamma=0.9",
 };
@@ -45,9 +45,6 @@ async function interact(page, slug, seconds) {
     const travel = ease((seconds - 0.25) / 2) - ease((seconds - 2.5) / 2);
     await page.mouse.move(1220 - 1000 * travel, 590 - 180 * travel);
     if (seconds === 4.75) await page.mouse.up();
-  } else if (slug === "serif-stack" && seconds >= 0.6) {
-    // Brush across the settled tags so they scatter under the pointer.
-    await page.mouse.move(40 + 1360 * ease((seconds - 0.6) / 1.25), 805);
   } else if (slug === "restaurant-roundel") {
     const angle = 2 * Math.PI * ease((seconds - 0.2) / 4.3);
     await page.mouse.move(
@@ -84,10 +81,18 @@ async function record(page, item, dir, format) {
   await page.clock.pauseAt(
     new Date(await page.evaluate(() => Date.now() + 250)),
   );
-  // Restart the gravity animation after fonts load, then cut in mid-drop.
+  // Replay the same two waves of tags on the isolated recording page.
+  // Random starts can leave some tags colliding above the viewport.
   if (item.slug === "serif-stack") {
-    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
-    await page.clock.runFor(640);
+    await page.evaluate(() => {
+      let seed = 3893;
+      Math.random = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      };
+      window.dispatchEvent(new Event("resize"));
+    });
+    await page.clock.runFor(600);
   }
   for (let i = 0; i < frames; i++) {
     await interact(page, item.slug, i / fps);
@@ -95,6 +100,17 @@ async function record(page, item, dir, format) {
     await page.screenshot({
       path: join(dir, `${String(i).padStart(3, "0")}.png`),
     });
+  }
+  if (item.slug === "serif-stack") {
+    const landed = await page.locator(".hero__cloud .tagpill").evaluateAll(
+      (tags) =>
+        tags.length === 12 &&
+        tags.every((tag) => {
+          const { top } = tag.getBoundingClientRect();
+          return top > innerHeight * 0.7 && top < innerHeight;
+        }),
+    );
+    if (!landed) throw new Error("Serif Stack tags did not finish falling");
   }
   // Dissolve back to the opening frame so even a slideshow can loop.
   const dissolve = `[0][1]xfade=transition=fade:duration=${fade}:offset=${duration - fade}`;
