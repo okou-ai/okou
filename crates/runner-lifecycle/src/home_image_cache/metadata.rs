@@ -244,33 +244,12 @@ impl HomeImageCache {
         Ok((metadata, legacy))
     }
 
-    /// Caller holds the entry lock and has already synced the pinned
-    /// generation image. A late error may mean the commit became visible: never
-    /// delete that candidate in response to an ambiguous rename/directory-sync.
-    #[cfg(test)]
-    pub(super) async fn write_metadata(
-        &self,
-        key: &str,
-        run_id: RunId,
-        metadata: HomeCacheMetadata,
-    ) -> LifecycleResult<()> {
-        let bytes = serde_json::to_vec(&metadata)
-            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))?;
-        self.write_metadata_bytes_with_progress(key, run_id, &metadata, bytes, &mut None)
-            .await
-    }
-
-    /// Entry and IO admission outlive every accepted write/sync.
-    /// Retain the exclusively created staging descriptor before writing, so a
-    /// partial-write retry cannot adopt or overwrite another attempt's inode.
-    pub(super) async fn write_metadata_with_progress(
-        &self,
-        key: &str,
-        run_id: RunId,
+    /// Serialize the bounded Release 1 18-field v4 payload so draining
+    /// pre-Release-1 Runners and rollback targets remain compatible.
+    pub(super) fn serialize_legacy_v4_metadata(
         metadata: &HomeCacheMetadata,
         legacy: &LegacyV4MetadataWriteFields,
-        retained: &mut Option<StagingFile>,
-    ) -> LifecycleResult<()> {
+    ) -> LifecycleResult<Vec<u8>> {
         let payload = LegacyV4MetadataWrite {
             format_version: metadata.format_version,
             cache_scope: &metadata.cache_scope,
@@ -291,18 +270,35 @@ impl HomeImageCache {
             storage_fingerprints: &metadata.storage_fingerprints,
             state: HomeCacheState::Current,
         };
-        let bytes = serde_json::to_vec(&payload)
+        serde_json::to_vec(&payload)
+            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))
+    }
+
+    /// Caller holds the entry lock and has already synced the pinned
+    /// generation image. A late error may mean the commit became visible: never
+    /// delete that candidate in response to an ambiguous rename/directory-sync.
+    #[cfg(test)]
+    pub(super) async fn write_metadata(
+        &self,
+        key: &str,
+        run_id: RunId,
+        metadata: HomeCacheMetadata,
+    ) -> LifecycleResult<()> {
+        let bytes = serde_json::to_vec(&metadata)
             .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))?;
-        self.write_metadata_bytes_with_progress(key, run_id, metadata, bytes, retained)
+        self.write_metadata_bytes_with_progress(key, run_id, &metadata, &bytes, &mut None)
             .await
     }
 
-    async fn write_metadata_bytes_with_progress(
+    /// Entry and IO admission outlive every accepted write/sync.
+    /// Retain the exclusively created staging descriptor before writing, so a
+    /// partial-write retry cannot adopt or overwrite another attempt's inode.
+    pub(super) async fn write_metadata_bytes_with_progress(
         &self,
         key: &str,
         run_id: RunId,
         metadata: &HomeCacheMetadata,
-        bytes: Vec<u8>,
+        bytes: &[u8],
         retained: &mut Option<StagingFile>,
     ) -> LifecycleResult<()> {
         validate_metadata_structure(metadata)?;
@@ -344,7 +340,7 @@ impl HomeImageCache {
                 "injected partial metadata write".into(),
             ));
         }
-        pin.write_owned(&tmp, bytes.clone()).await?;
+        pin.write_owned(&tmp, bytes.to_vec()).await?;
         // Recovery uses the exact previously created staging file, never a
         // path-only adoption of another writer's metadata.
         if runner_host::state_file::read_to_bytes_required(

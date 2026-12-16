@@ -20,8 +20,8 @@ pub(super) struct PublicationProgress {
     copy_target: Option<StagingFile>,
     previous: Option<HomeCacheMetadata>,
     metadata: Option<HomeCacheMetadata>,
+    metadata_bytes: Option<Vec<u8>>,
     allocated_bytes: Option<u64>,
-    legacy_write: Option<LegacyV4MetadataWriteFields>,
     metadata_pin: Option<StagingFile>,
     committed: bool,
 }
@@ -399,12 +399,17 @@ impl HomeImageCache {
                     input.cache_key,
                     HomePhase::DurableCommit,
                 );
-                let expected = progress
-                    .metadata
-                    .as_ref()
+                let expected_bytes = progress
+                    .metadata_bytes
+                    .as_deref()
                     .ok_or_else(|| LifecycleError::Internal("unowned publication commit".into()))?;
-                let stored = self.read_metadata_file(&paths.metadata()).await?;
-                if &stored != expected {
+                let stored_bytes = runner_host::state_file::read_to_bytes_required(
+                    &paths.metadata(),
+                    runner_host::state_file::HOME_METADATA_MAX_BYTES,
+                    runner_host::state_file::OwnerCheck::None,
+                )
+                .await?;
+                if stored_bytes != expected_bytes {
                     return Err(LifecycleError::Internal(
                         "uncertain publication commit changed".into(),
                     ));
@@ -569,22 +574,26 @@ impl HomeImageCache {
                         input.storage_fingerprints,
                     ),
                 });
-                let legacy_write =
-                    progress
-                        .legacy_write
-                        .get_or_insert_with(|| LegacyV4MetadataWriteFields {
+                let metadata_bytes = match &progress.metadata_bytes {
+                    Some(bytes) => bytes.as_slice(),
+                    None => {
+                        let legacy = LegacyV4MetadataWriteFields {
                             rootfs_hash: input.rootfs_hash.to_owned(),
                             working_dir: input.working_dir.to_owned(),
                             last_used_at: local_timestamp(),
                             last_terminal_status: input.terminal_status,
                             allocated_bytes: observed_allocated,
-                        });
+                        };
+                        let bytes = Self::serialize_legacy_v4_metadata(metadata, &legacy)?;
+                        progress.metadata_bytes.insert(bytes).as_slice()
+                    }
+                };
                 image.pin.validate_path(&candidate)?;
-                self.write_metadata_with_progress(
+                self.write_metadata_bytes_with_progress(
                     input.cache_key,
                     input.run_id,
                     metadata,
-                    legacy_write,
+                    metadata_bytes,
                     &mut progress.metadata_pin,
                 )
                 .await?;
