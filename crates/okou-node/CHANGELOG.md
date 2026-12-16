@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/okou-ai/okou/compare/okou-node-v1.25.0...okou-node-v1.26.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
 ## [1.25.0](https://github.com/okou-ai/okou/compare/okou-node-v1.24.2...okou-node-v1.25.0) (2026-12-16)
 
 
