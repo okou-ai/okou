@@ -1107,7 +1107,7 @@ export interface KotlinTypeBinding {
   readonly preserveOptionalNullable?: readonly string[];
 }
 
-export const chatSendTypeBindings = [
+const chatSendTypeBindings = [
   // Keep the existing native editor types as both send variants use these schemas.
   {
     name: "SendRequestVariant1RunOptions",

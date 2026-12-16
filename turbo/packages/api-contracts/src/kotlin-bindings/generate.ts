@@ -42,22 +42,13 @@ import { renderKotlinModels } from "./models";
 import { pathBinding, queryBinding, successResponse } from "./routes";
 import {
   kotlinHistoryFixtureJson,
-  kotlinHistoryFixtureRoutes,
   kotlinHistoryFixtureTypes,
 } from "./history-fixtures";
 import { kotlinTokens } from "./source-tokens";
 import { renderKotlinRunFailureReasons } from "./run-failure-reasons";
 import { kotlinHistorySemanticsFixtureJson } from "./history-semantics-fixtures";
-import {
-  kotlinCommandFixtureJson,
-  kotlinCommandFixtureRoutes,
-  kotlinCommandFixtureTypes,
-} from "./command-fixtures";
-import {
-  kotlinFixtureJson,
-  kotlinFixtureRoutes,
-  kotlinFixtureTypes,
-} from "./fixtures";
+import { kotlinCommandFixtureJson } from "./command-fixtures";
+import { kotlinFixtureJson } from "./fixtures";
 
 export const generatedKotlinRelativeDirectory =
   "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
@@ -272,33 +263,17 @@ export function renderKotlinFiles(
 
 export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
   const files = new Map<string, string>();
-  const directory =
-    "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures";
-  for (const [file, source] of renderKotlinFiles({
-    routes: kotlinFixtureRoutes,
-    types: kotlinFixtureTypes,
-    packageName: "ai.okou.android.api.fixtures",
-  })) {
-    if (file !== "ApiHeaders.kt") files.set(join(directory, file), source);
-  }
   files.set(
     "android/core/api/src/test/resources/api-bindings/chat-list.json",
     kotlinFixtureJson(),
   );
-  for (const [file, source] of renderKotlinFiles({
-    routes: kotlinHistoryFixtureRoutes,
-    types: kotlinHistoryFixtureTypes,
-    packageName: "ai.okou.android.api.historyfixtures",
-  })) {
-    if (file !== "ApiHeaders.kt")
-      files.set(
-        join(
-          "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures",
-          file,
-        ),
-        source,
-      );
-  }
+  files.set(
+    "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
+    renderKotlinTypes(
+      kotlinHistoryFixtureTypes,
+      "ai.okou.android.api.historyfixtures",
+    ),
+  );
   files.set(
     "android/core/api/src/test/resources/api-bindings/chat-history.json",
     kotlinHistoryFixtureJson(),
@@ -307,20 +282,6 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
     "android/app/src/test/resources/api-bindings/chat-history-semantics.json",
     kotlinHistorySemanticsFixtureJson(),
   );
-  for (const [file, source] of renderKotlinFiles({
-    routes: kotlinCommandFixtureRoutes,
-    types: kotlinCommandFixtureTypes,
-    packageName: "ai.okou.android.api.commandfixtures",
-  })) {
-    if (file !== "ApiHeaders.kt")
-      files.set(
-        join(
-          "android/core/api/src/test/kotlin/ai/okou/android/api/commandfixtures",
-          file,
-        ),
-        source,
-      );
-  }
   files.set(
     "android/core/api/src/test/resources/api-bindings/chat-commands.json",
     kotlinCommandFixtureJson(),
