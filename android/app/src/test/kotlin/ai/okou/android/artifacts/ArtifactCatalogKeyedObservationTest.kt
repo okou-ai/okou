@@ -2540,17 +2540,45 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun selectSameInSlotSyncsItemWhileInactiveAndSkipsRefetchForUnsupported() =
+    fun selectSameInSlotRevivesEvictedPreviewAndPreservesDirectReadFailures() =
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val owners = ViewModelStore()
             try {
                 ChatListApiFixture().use { api ->
+                    val deniedDetails = AtomicInteger()
+                    val missingDetails = AtomicInteger()
                     val oversizedDetails = AtomicInteger()
+                    val personalDetails = AtomicInteger()
                     api.commandResponse = { request ->
-                        when (checkNotNull(request.requestUrl).encodedPath) {
-                            "/api/artifacts/catalog/art-missing" ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (url.encodedPath) {
+                            "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                            }
+                            "/api/artifacts/catalog/art-personal" -> {
+                                personalDetails.incrementAndGet()
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/api/artifacts/catalog/art-denied" -> {
+                                deniedDetails.incrementAndGet()
+                                MockResponse().setResponseCode(403)
+                            }
+                            "/api/artifacts/catalog/art-missing" -> {
+                                missingDetails.incrementAndGet()
                                 MockResponse().setResponseCode(404)
+                            }
                             "/api/artifacts/catalog/art-oversized" -> {
                                 oversizedDetails.incrementAndGet()
                                 jsonResponse(
@@ -2565,46 +2593,115 @@ class ArtifactCatalogKeyedObservationTest {
                                     ),
                                 )
                             }
+                            "/artifact-bytes/art-personal.md" -> MockResponse().setBody("# Body")
                             "/artifact-bytes/art-oversized.md" ->
                                 MockResponse().setBody("a".repeat(MAX_TEXT_BYTES.toInt() + 1))
                             else -> null
                         }
                     }
 
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
                     val model =
-                        ArtifactCatalogModel(api.service.artifacts) {
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
                             throw AssertionError("Unexpected session failure", it)
                         }
                     owners.put("catalog", model)
-                    model.setActive(true, showCatalog = false)
 
-                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
-                    val missing =
-                        model.observePreview("art-missing").first {
-                            it?.problem == ArtifactProblem.Missing
-                        }
-                    assertNull(missing?.item)
+                    // 1. An evicted preview stays fail-closed across catalog switches while its
+                    // chat remains unavailable, then hydrates item synchronously on inactive
+                    // same-slot re-selection and reloads once active.
+                    val queryPersonal = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryProject = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    model.setActive(true, queryPersonal)
+                    model.observeCatalog(queryPersonal).first {
+                        it.page != null && it.reading == null
+                    }
+                    model.select("art-personal")
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
 
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    val callsWhileEvicted = personalDetails.get()
+
+                    model.query(queryProject, debounce = false)
+                    model.observeCatalog(queryProject).first {
+                        it.page != null && it.reading == null
+                    }
+                    model.select("art-personal")
+                    model.pause()
+                    model.resume()
+                    runCurrent()
+                    assertEquals(callsWhileEvicted, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    unavailable.value = emptySet()
+                    runCurrent()
                     model.setActive(false)
                     val hydratedItem =
-                        ArtifactItem("art-missing", "Missing Doc", ArtifactKind.File, null)
-                    model.select("art-missing", item = hydratedItem, sourceChatId = CHAT_PERSONAL)
-                    assertEquals(hydratedItem, model.observePreview("art-missing").value?.item)
+                        ArtifactItem("art-personal", "Personal File", ArtifactKind.File, null)
+                    model.select("art-personal", item = hydratedItem)
+                    assertEquals(hydratedItem, model.observePreview("art-personal").value?.item)
+                    assertNull(model.observePreview("art-personal").value?.problem)
 
                     model.setActive(true, showCatalog = false)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    // 2. Direct preview read failures (Denied, Missing, Unsupported) are preserved
+                    // on same-slot re-selection without wiping problem or starting redundant reads.
+                    val deniedItem =
+                        ArtifactItem("art-denied", "Denied Doc", ArtifactKind.File, null)
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-denied").first {
+                        it?.problem == ArtifactProblem.Denied
+                    }
+                    val callsAfterDenied = deniedDetails.get()
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    runCurrent()
+                    assertEquals(callsAfterDenied, deniedDetails.get())
+
+                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-missing").first {
+                        it?.problem == ArtifactProblem.Missing
+                    }
+                    val callsAfterMissing = missingDetails.get()
+                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-missing").value?.problem,
+                    )
+                    runCurrent()
+                    assertEquals(callsAfterMissing, missingDetails.get())
+
                     model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
                     model.observePreview("art-oversized").first {
                         it?.problem == ArtifactProblem.Unsupported
                     }
                     val callsAfterUnsupported = oversizedDetails.get()
-
                     model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
-                    runCurrent()
-                    assertEquals(callsAfterUnsupported, oversizedDetails.get())
                     assertEquals(
                         ArtifactProblem.Unsupported,
                         model.observePreview("art-oversized").value?.problem,
                     )
+                    runCurrent()
+                    assertEquals(callsAfterUnsupported, oversizedDetails.get())
                     model.setActive(false)
                 }
             } finally {
