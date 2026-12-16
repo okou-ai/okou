@@ -234,6 +234,7 @@ import {
   idleThinkingIndicatorsShown$,
   type ChatThreadRowSignals,
 } from "../../signals/chat-page/chat-thread-rows.ts";
+import { sameTranscriptLayout } from "../../signals/chat-page/chat-transcript-pages.ts";
 import { chatEventRenderKey } from "../../signals/chat-page/chat-event-group-keys.ts";
 import {
   chatGroupsForSharing,
@@ -2390,7 +2391,9 @@ function ChatThreadRenderedEventGroups({
   thread: ChatPanelSignals;
 }) {
   const rows = useGet(thread.visibleRows$);
-  const layout = useGet(thread.transcriptPages.layout$);
+  const layout = useGet(thread.transcriptPages.layout$, {
+    equalityFn: sameTranscriptLayout,
+  });
   const bindPages = useSet(thread.transcriptPages.containerOnRef$);
   const bindPage = useSet(thread.transcriptPages.pageOnRef$);
   const renderRow = (row: ChatThreadRowSignals) => {
