@@ -1,0 +1,130 @@
+package ai.okou.android.chat
+
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class ConversationHtmlPreviewTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun denseReplyDoesNotStartDuringScrollOrMountEveryBlockAtRest() {
+        val list = LazyListState()
+        val active = mutableStateOf(false)
+        val stopped = CompletableDeferred<Unit>()
+        val startup = CompletableDeferred<Boolean>()
+        var starts = 0
+        val viewport =
+            ConversationHtmlViewport(list) {
+                starts++
+                startup
+            }
+        compose.setContent {
+            OkouTheme(dark = false) {
+                LaunchedEffect(list) { list.scroll { stopped.await() } }
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides active.value,
+                    LocalHtmlViewport provides viewport,
+                ) {
+                    LazyColumn(
+                        modifier =
+                            Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
+                        state = list,
+                        reverseLayout = true,
+                    ) {
+                        item {
+                            Column {
+                                repeat(12) { index ->
+                                    ConversationHtmlPreview(
+                                        ConversationCodeSource(
+                                            "html-preview",
+                                            "<p>$index</p>",
+                                            closed = true,
+                                        ),
+                                        "reply/$index",
+                                        null,
+                                        Modifier,
+                                    ) {
+                                        error("Unexpected source fallback")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(12)
+        compose.runOnIdle {
+            assertTrue(list.isScrollInProgress)
+            active.value = true
+        }
+        compose.runOnIdle {
+            assertEquals(0, starts)
+            stopped.complete(Unit)
+        }
+        compose.runOnIdle {
+            assertFalse(list.isScrollInProgress)
+            assertEquals(1, starts)
+        }
+        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+        compose.runOnIdle { startup.complete(true) }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+        compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(1)
+    }
+
+    @Test
+    fun onlyTwoRecentlyHiddenDrawnPagesSurviveAndEvictionPreservesHeight() {
+        val viewport = ConversationHtmlViewport(LazyListState()) { error("Unexpected startup") }
+        fun card(managed: Boolean = false, drawn: Boolean = true) =
+            HtmlCard(320).apply {
+                visibility(true, viewport)
+                page = HtmlPage("<p>OK</p>", managed).also { it.shown = drawn }
+                visibility(false, viewport)
+            }
+
+        val first = card()
+        val second = card()
+        val page = checkNotNull(first.page)
+        first.visibility(true, viewport)
+        assertSame(page, first.page)
+        first.visibility(false, viewport)
+        assertNull(card(managed = true).page)
+        assertNull(card(drawn = false).page)
+        assertSame(page, first.page)
+        checkNotNull(second.page)
+        card()
+        assertNull(second.page)
+        assertEquals(320, second.height)
+        assertSame(page, first.page)
+    }
+}
