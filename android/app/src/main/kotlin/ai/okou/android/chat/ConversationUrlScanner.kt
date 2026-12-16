@@ -268,41 +268,6 @@ internal object TrustedPlatformUrls {
 }
 
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
-private const val BareUrlExcludedDelimiters = "<>\"'（）【】《》「」『』“”‘’，。；：！？、"
-
-internal fun isBareUrlCharacter(value: Char): Boolean =
-    value != '\u0000' &&
-        value != '`' &&
-        !value.isWhitespace() &&
-        value !in BareUrlExcludedDelimiters
-
-internal class BareUrlBrackets {
-    private var parenthesisDepth = 0
-    private var squareDepth = 0
-    private var braceDepth = 0
-
-    fun accept(character: Char): Boolean {
-        when (character) {
-            '(' -> parenthesisDepth++
-            '[' -> squareDepth++
-            '{' -> braceDepth++
-            ')' -> {
-                if (parenthesisDepth == 0) return false
-                parenthesisDepth--
-            }
-            ']' -> {
-                if (squareDepth == 0) return false
-                squareDepth--
-            }
-            '}' -> {
-                if (braceDepth == 0) return false
-                braceDepth--
-            }
-        }
-        return true
-    }
-}
-
 private val relativeUrlHints =
     (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
         Regex.escape(it)
@@ -314,130 +279,10 @@ private val artifactHintRegex =
         "[\\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|$escapedChatUploadedFilePath\\?",
     )
 
-private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
-internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
-
-internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
-    codePoint == '*'.code ||
-        codePoint == '_'.code ||
-        codePoint == '~'.code ||
-        codePoint in 0xE0061..0xE007F ||
-        isUrlGraphemeModifier(codePoint)
-
-private fun isUrlGraphemeModifier(codePoint: Int): Boolean =
-    when (Character.getType(codePoint).toByte()) {
-        Character.NON_SPACING_MARK,
-        Character.COMBINING_SPACING_MARK,
-        Character.ENCLOSING_MARK,
-        Character.MODIFIER_SYMBOL -> true
-        else -> false
-    }
-
-internal val bareUrlWrappers =
-    mapOf(
-        '(' to ')',
-        '（' to '）',
-        '[' to ']',
-        '{' to '}',
-        '<' to '>',
-        '【' to '】',
-        '《' to '》',
-        '「' to '」',
-        '『' to '』',
-        '“' to '”',
-        '‘' to '’',
-    )
-private val streamingUrlClosingWrappers = bareUrlWrappers.values.toSet()
-
 internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
 
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
-
-internal fun hasBareUrlBoundary(prefix: String): Boolean {
-    if (endsWithEmojiKeycapOrFlag(prefix, prefix.length)) return true
-    var cursor = prefix.length
-    while (cursor > 0) {
-        val codePoint = Character.codePointBefore(prefix, cursor)
-        cursor -= Character.charCount(codePoint)
-        if (isUrlGraphemeModifier(codePoint)) continue
-        return isBareUrlBoundary(codePoint)
-    }
-    return true
-}
-
-internal fun isBareUrlBoundary(codePoint: Int): Boolean {
-    if (codePoint <= 0 || Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) {
-        return true
-    }
-    if (codePoint < 128 && codePoint.toChar() in EmbeddingDelimiters) return false
-    return when (Character.getType(codePoint).toByte()) {
-        Character.DASH_PUNCTUATION,
-        Character.END_PUNCTUATION,
-        Character.FINAL_QUOTE_PUNCTUATION,
-        Character.INITIAL_QUOTE_PUNCTUATION,
-        Character.OTHER_PUNCTUATION,
-        Character.START_PUNCTUATION,
-        Character.MATH_SYMBOL,
-        Character.OTHER_SYMBOL -> true
-        else -> false
-    }
-}
-
-private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
-    if (end <= 0) return false
-    val last = Character.codePointBefore(source, end)
-    val lastStart = end - Character.charCount(last)
-    // Keycap sequence: [#*0-9]\uFE0F?\u20E3
-    if (last == 0x20E3 && lastStart > 0) {
-        var prev = Character.codePointBefore(source, lastStart)
-        var prevStart = lastStart - Character.charCount(prev)
-        if (prev == 0xFE0F && prevStart > 0) {
-            prev = Character.codePointBefore(source, prevStart)
-        }
-        return prev == '#'.code || prev == '*'.code || prev in '0'.code..'9'.code
-    }
-    // Subdivision flag: U+1F3F4 [U+E0061..U+E007A]+ U+E007F
-    if (last == 0xE007F && lastStart > 0) {
-        var cursor = lastStart
-        var tags = 0
-        while (cursor > 0) {
-            val cp = Character.codePointBefore(source, cursor)
-            cursor -= Character.charCount(cp)
-            if (cp in 0xE0061..0xE007A) {
-                tags++
-            } else {
-                return tags > 0 && cp == 0x1F3F4
-            }
-        }
-    }
-    return false
-}
-
-internal fun isImmediateStreamingUrlBoundary(character: Char): Boolean =
-    character.isWhitespace() || character in streamingUrlClosingWrappers
-
-internal fun isStreamingUrlPunctuation(character: Char): Boolean = character in ".,，。；;:：!！?？"
-
-internal fun hasStreamingUrlBoundary(
-    source: String,
-    end: Int,
-    allowTableSeparator: Boolean = false,
-): Boolean {
-    if (end >= source.length) return false
-    if (
-        isImmediateStreamingUrlBoundary(source[end]) || (allowTableSeparator && source[end] == '|')
-    ) {
-        return true
-    }
-    var cursor = end
-    while (cursor < source.length && isStreamingUrlPunctuation(source[cursor])) {
-        cursor++
-    }
-    return cursor > end &&
-        cursor < source.length &&
-        (source[cursor].isWhitespace() || (allowTableSeparator && source[cursor] == '|'))
-}
 
 internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
     val rawQuery = encodedQuery ?: return this

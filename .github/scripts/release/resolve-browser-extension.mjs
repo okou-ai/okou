@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Deployment-only resolution. Inputs/credentials are env-only; stdout is one UUID. */
+/** Resolve the published extension for local and deployed environments. Inputs/credentials are env-only; stdout is one UUID. */
 import {
   BrowserExtensionRegistryError as ExtensionResolutionError,
   compareExtensionVersions,

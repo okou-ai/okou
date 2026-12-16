@@ -15,26 +15,26 @@ import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
 
-internal data class SearchMessageExcerpt(
+data class SearchMessageExcerpt(
     val text: String,
     val ranges: List<IntRange>,
     val sourceRange: IntRange?,
 )
 
-internal fun Node.searchExcerpt(
+fun Node.searchExcerpt(
     source: String,
     ranges: List<IntRange>,
     escapes: List<Int> = emptyList(),
 ): SearchMessageExcerpt =
     MarkdownExcerpt(source, ranges).apply { append(this@searchExcerpt, escapes) }.build()
 
-internal fun Node.firstReadableSearchRange(source: String, ranges: List<IntRange>): IntRange? =
+fun Node.firstReadableSearchRange(source: String, ranges: List<IntRange>): IntRange? =
     MarkdownExcerpt(source, ranges, firstMatchOnly = true)
         .apply { append(this@firstReadableSearchRange) }
         .sourceRange
 
 // GFM consumes a backslash before an escaped pipe before parsing the cell's inlines.
-internal fun Node.tablePipeEscapes(source: String): List<Int> {
+fun Node.tablePipeEscapes(source: String): List<Int> {
     val span = (this as? TableCell)?.sourceSpans?.singleOrNull() ?: return emptyList()
     return buildList {
         for (index in span.inputIndex until span.inputIndex + span.length - 1) {
@@ -43,7 +43,7 @@ internal fun Node.tablePipeEscapes(source: String): List<Int> {
     }
 }
 
-internal fun List<Int>.originalMarkdownIndex(inlineIndex: Int): Int {
+fun List<Int>.originalMarkdownIndex(inlineIndex: Int): Int {
     // Each removed backslash shifts the subsequent inline positions by one.
     var low = 0
     var high = size

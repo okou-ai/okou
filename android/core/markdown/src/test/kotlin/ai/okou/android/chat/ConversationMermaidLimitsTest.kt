@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.conversationMermaidExamples
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
 import build.raft.mermaid.layout.DrawLine

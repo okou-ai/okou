@@ -1,18 +1,22 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import { boolean, object, string } from "zod";
+import {
+  pgTimestampWithoutTimezoneToDateSchema,
+  parseRawRows,
+} from "../../lib/db-raw-rows";
 import { writeDb$ } from "../external/db";
 import { chatEventAppendResultSchema } from "./chat-event-append.service";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { settleIncludingAbort } from "../utils";
+
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { assistantEventIdForRunEvent } from "./assistant-event-id";
 import { chatEventsInsertSql } from "./chat-event.service";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
-import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
+
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 
 const EXT_MIMETYPE_MAP: Readonly<Record<string, string>> = {
@@ -89,11 +93,7 @@ interface ChatThreadTouchOptions {
   readonly touchedAt?: Date;
   readonly eventId?: string;
   readonly authorizedScope?: AuthorizedChatThreadTouchScope;
-  /**
-   * The thread's organization, already validated by the caller, so its thread
-   * events skip the Agent lookup. Unlike `authorizedScope`, it does not add
-   * predicates to the thread read.
-   */
+  /** Retain the authorized scope on the UPDATE itself. */
   readonly orgId?: string;
   /**
    * Set only for a completed or failed run's terminal marker: that marker makes
@@ -108,82 +108,21 @@ interface ChatThreadTouchOptions {
    * `run.cancelled`). Rides on the same single-row UPDATE as `lastMessageAt`.
    */
   readonly terminalAt?: Date;
-  /**
-   * Optional already-loaded thread identity, archived and hidden state. When
-   * present without `authorizedScope`, skips the redundant pre-update SELECT on
-   * `chat_threads`.
-   */
-  readonly threadSnapshot?: {
-    readonly id: string;
-    readonly userId: string;
-    readonly archived: boolean;
-    readonly hidden: boolean;
-  };
+  readonly userId?: string;
 }
 
-async function runReportedSideEffect<T>(
-  operation: Parameters<typeof reportChatEventSideEffect>[0],
-  threadId: string,
-  work: Promise<T>,
-  signal: AbortSignal,
-) {
-  const startedAt = performance.now();
-  const result = await settleIncludingAbort(work);
-  signal.throwIfAborted();
-  reportChatEventSideEffect(operation, threadId, startedAt, result);
-  return result;
-}
-
-const appendThreadTouchEvent$ = command(
-  async (
-    { set },
-    event: Parameters<typeof chatThreadEventInsertSql>[0],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    await set(writeDb$).execute(chatThreadEventInsertSql(event));
-    signal.throwIfAborted();
-  },
-);
-
-/**
- * An independent sidebar ordering write; its failure is reported, not thrown.
- * No list shows a hidden thread, so it gets none: each event would otherwise
- * advance the scope's sequence and make compaction and every client rebuild
- * the sidebar snapshot.
- */
-const appendThreadSortTouch$ = command(
-  async (
-    { set },
-    thread: { readonly userId: string; readonly hidden: boolean },
-    touch: {
-      readonly orgId: string | undefined;
-      readonly chatThreadId: string;
-      readonly eventId: string | undefined;
-      readonly createdAt: Date;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (thread.hidden) {
-      return;
-    }
-    await runReportedSideEffect(
-      "sort_touched",
-      touch.chatThreadId,
-      set(
-        appendThreadTouchEvent$,
-        { kind: "sort_touched", userId: thread.userId, ...touch },
-        signal,
-      ),
-      signal,
-    );
-  },
-);
+const touchedThread = object({
+  userId: string(),
+  orgId: string(),
+  hidden: boolean(),
+  hadUnread: boolean(),
+  lastReadAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
+});
 
 function chatThreadTouchSetValues(
   touchedAt: Date,
   options: ChatThreadTouchOptions,
-  unarchive: boolean,
+  previouslyArchived: SQL,
 ) {
   return {
     lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
@@ -197,49 +136,16 @@ function chatThreadTouchSetValues(
           lastReadAt: sql`GREATEST(${chatThreads.lastReadAt}, ${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
         }
       : {}),
-    ...(unarchive
+    ...(options.unarchive
       ? {
-          archived: sql`CASE WHEN ${chatThreads.muted} THEN ${chatThreads.archived} ELSE false END`,
+          archived: sql`CASE WHEN NOT ${previouslyArchived} OR ${chatThreads.muted} THEN ${chatThreads.archived} ELSE false END`,
         }
       : {}),
   };
 }
 
-const resolveTouchThread$ = command(
-  async (
-    { set },
-    threadId: string,
-    options: ChatThreadTouchOptions,
-    signal: AbortSignal,
-  ) => {
-    if (!options.authorizedScope && options.threadSnapshot) {
-      return options.threadSnapshot;
-    }
-    const [thread] = await set(writeDb$)
-      .select({
-        id: chatThreads.id,
-        userId: chatThreads.userId,
-        archived: chatThreads.archived,
-        hidden: chatThreads.hidden,
-      })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          options.authorizedScope
-            ? and(
-                eq(chatThreads.userId, options.authorizedScope.userId),
-                chatThreadOrganizationCondition(options.authorizedScope.orgId),
-              )
-            : undefined,
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return thread;
-  },
-);
-
+/** The input has already committed. Its sidebar update and all applicable
+ * list events now succeed or roll back as one statement. */
 export const touchChatThreadLastMessageAtIndependently$ = command(
   async (
     { set },
@@ -248,126 +154,66 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const { touchedAt = nowDate(), eventId, authorizedScope } = options;
-    const orgId = authorizedScope?.orgId ?? options.orgId;
-    // Resolve identity before either independent write. Failure of the weak
-    // timestamp update must not suppress the separate ordering event attempt.
-    const thread = await set(resolveTouchThread$, threadId, options, signal);
-    if (!thread) {
+    const touchedAt = options.touchedAt ?? nowDate();
+    const userId = options.authorizedScope?.userId ?? options.userId;
+    const orgId = options.authorizedScope?.orgId ?? options.orgId;
+    // Direct sends need only the target row. Terminal callbacks also
+    // compare pre-update unread or archive state in the same statement.
+    const previous = alias(chatThreads, "previous_chat_thread");
+    const comparePrevious = options.unarchive || options.markRead;
+    const mutation = chatThreadMutation({
+      kind: "update",
+      name: "touched",
+      set: chatThreadTouchSetValues(
+        touchedAt,
+        options,
+        sql`${previous.archived}`,
+      ),
+      from: comparePrevious ? previous : undefined,
+      where: sql`${and(
+        eq(chatThreads.id, threadId),
+        comparePrevious ? eq(previous.id, chatThreads.id) : undefined,
+        userId === undefined ? undefined : eq(chatThreads.userId, userId),
+        orgId === undefined
+          ? undefined
+          : chatThreadOrganizationCondition(orgId),
+      )}`,
+      extraReturning: comparePrevious
+        ? sql`${previous.archived} AS was_archived,
+        (${previous.lastReadAt} IS NULL OR ${previous.lastReadAt}<${previous.lastMessageAt}) AS had_unread`
+        : undefined,
+      events: [
+        {
+          kind: "sort_touched",
+          eventId: options.eventId,
+          createdAt: touchedAt,
+          visibleOnly: true,
+        },
+        ...(options.unarchive
+          ? [{ kind: "unarchived" as const, onUnarchive: true }]
+          : []),
+      ],
+    });
+    if (!options.markRead) {
+      await set(writeDb$).execute(
+        sql`WITH ${mutation.sql} SELECT id FROM touched`,
+      );
+      signal.throwIfAborted();
       return;
     }
-    // The flag rides on the same single-row UPDATE; `archived` is not indexed.
-    // A concurrent re-archive between the read and this write loses, which is
-    // acceptable for a best-effort sidebar state.
-    const unarchive = options.unarchive === true && thread.archived;
-    const previousThread = alias(chatThreads, "previous_chat_thread");
-    const timestampWrite = await runReportedSideEffect(
-      "last_message_at",
-      threadId,
-      set(writeDb$)
-        .update(chatThreads)
-        .set(chatThreadTouchSetValues(touchedAt, options, unarchive))
-        .from(previousThread)
-        .where(
-          and(
-            eq(chatThreads.id, threadId),
-            eq(previousThread.id, chatThreads.id),
-          ),
-        )
-        .returning({
-          archived: chatThreads.archived,
-          lastReadAt: chatThreads.lastReadAt,
-          prevLastReadAt: previousThread.lastReadAt,
-          prevLastMessageAt: previousThread.lastMessageAt,
-        }),
-      signal,
+    const [thread] = parseRawRows(
+      touchedThread,
+      await set(writeDb$).execute(sql`WITH ${mutation.sql}
+      SELECT user_id AS "userId",org_id AS "orgId",hidden,had_unread AS "hadUnread",last_read_at::text AS "lastReadAt" FROM touched`),
     );
-    const updatedRow = timestampWrite.ok ? timestampWrite.value[0] : undefined;
-    const hadUnread =
-      updatedRow !== undefined &&
-      (updatedRow.prevLastReadAt === null ||
-        updatedRow.prevLastReadAt.getTime() <
-          updatedRow.prevLastMessageAt.getTime());
-    if (
-      options.markRead &&
-      !thread.hidden &&
-      orgId &&
-      updatedRow?.lastReadAt &&
-      hadUnread
-    ) {
+    signal.throwIfAborted();
+    if (thread && !thread.hidden && thread.lastReadAt && thread.hadUnread) {
       await publishChatThreadReadCursorUpdatedSafely(
-        { userId: thread.userId, orgId },
-        { threadId, lastReadAt: updatedRow.lastReadAt.toISOString() },
+        { userId: thread.userId, orgId: thread.orgId },
+        { threadId, lastReadAt: thread.lastReadAt.toISOString() },
       );
       signal.throwIfAborted();
     }
-    await set(
-      appendThreadSortTouch$,
-      thread,
-      { orgId, chatThreadId: threadId, eventId, createdAt: touchedAt },
-      signal,
-    );
-    if (!unarchive || updatedRow?.archived !== false) {
-      return;
-    }
-    await runReportedSideEffect(
-      "unarchived",
-      threadId,
-      set(
-        appendThreadTouchEvent$,
-        {
-          kind: "unarchived",
-          userId: thread.userId,
-          orgId,
-          chatThreadId: threadId,
-        },
-        signal,
-      ),
-      signal,
-    );
-  },
-);
-
-/**
- * A direct send's sidebar touch, run after the pick. The send already
- * authorized the thread and knows its identity, so this does not re-read the
- * thread; unlike a run's terminal touch, it never unarchives it.
- */
-export const touchSentChatThreadSort$ = command(
-  async (
-    { set },
-    args: {
-      readonly threadId: string;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly touchedAt: Date;
-      readonly eventId: string | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    await runReportedSideEffect(
-      "last_message_at",
-      args.threadId,
-      set(writeDb$)
-        .update(chatThreads)
-        .set({
-          lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${args.touchedAt.toISOString()}::timestamp)`,
-        })
-        .where(eq(chatThreads.id, args.threadId)),
-      signal,
-    );
-    await set(
-      appendThreadSortTouch$,
-      { userId: args.userId, hidden: false },
-      {
-        orgId: args.orgId,
-        chatThreadId: args.threadId,
-        eventId: args.eventId,
-        createdAt: args.touchedAt,
-      },
-      signal,
-    );
   },
 );
 

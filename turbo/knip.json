@@ -3,6 +3,7 @@
   "entry": ["scripts/check-db-transactions.mts"],
   "workspaces": {
     ".": {
+      "ignoreBinaries": ["caddy"],
       "entry": [
         "scripts/benchmark-client-contracts/vitest.config.ts",
         "scripts/benchmark-client-contracts/evaluate.d.mts"

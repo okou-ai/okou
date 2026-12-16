@@ -17,7 +17,7 @@ import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.parser.block.ParserState
 
-internal enum class SafeHtmlKind {
+enum class SafeHtmlKind {
     Bold,
     Italic,
     Strikethrough,
@@ -26,9 +26,9 @@ internal enum class SafeHtmlKind {
     Keyboard,
 }
 
-internal class SafeHtmlSpanNode(val kind: SafeHtmlKind) : CustomNode()
+class SafeHtmlSpanNode(val kind: SafeHtmlKind) : CustomNode()
 
-internal class MarkdownTimeNode(val epochMillis: Long?) : CustomNode()
+class MarkdownTimeNode(val epochMillis: Long?) : CustomNode()
 
 private val safeStyles =
     mapOf(

@@ -16,27 +16,25 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 
-internal const val ConversationColorAnnotation = "conversation-color"
+const val ConversationColorAnnotation = "conversation-color"
 
 private val hexRgbColor = Regex("#[0-9A-Fa-f]{6}")
 
 private fun Char.isColorTokenCharacter() =
     this in '0'..'9' || this in 'A'..'Z' || this in 'a'..'z' || this == '_'
 
-internal fun findHexRgbColors(text: String): Sequence<MatchResult> =
+fun findHexRgbColors(text: String): Sequence<MatchResult> =
     hexRgbColor.findAll(text).filter { match ->
         text.getOrNull(match.range.first - 1)?.isColorTokenCharacter() != true &&
             text.getOrNull(match.range.last + 1)?.isColorTokenCharacter() != true
     }
 
-internal fun isExactHexRgbColor(text: String): Boolean =
-    text.length == 7 && hexRgbColor.matches(text)
+fun isExactHexRgbColor(text: String): Boolean = text.length == 7 && hexRgbColor.matches(text)
 
 private val SwatchShape = RoundedCornerShape(3.dp)
-internal val MarkdownSwatchPlaceholder =
-    Placeholder(1.175.em, 0.875.em, PlaceholderVerticalAlign.TextCenter)
+val MarkdownSwatchPlaceholder = Placeholder(1.175.em, 0.875.em, PlaceholderVerticalAlign.TextCenter)
 
-internal fun markdownColorSwatch(hex: String, border: Color): InlineTextContent {
+fun markdownColorSwatch(hex: String, border: Color): InlineTextContent {
     val color = Color(0xFF000000.toInt() or hex.substring(1).toInt(16))
     return InlineTextContent(MarkdownSwatchPlaceholder) {
         // These decorative boxes expose no additional accessibility label.

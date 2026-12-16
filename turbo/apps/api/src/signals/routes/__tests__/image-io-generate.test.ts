@@ -523,6 +523,7 @@ describe("POST /api/image-io/generate", () => {
   it("edits Nano Banana 3 references with a binary mask and transparent PNG output", async () => {
     const admin = await setupNanoBanana3();
     installStorageTracker();
+    mockEnv("FAL_WEBHOOK_BASE_URL", "https://tunnel.example.test");
     const imageUrls = Array.from({ length: 14 }, (_, index) => {
       return `https://images.example.test/reference-${index}.png`;
     });
@@ -545,6 +546,9 @@ describe("POST /api/image-io/generate", () => {
         },
       }),
       [202],
+    );
+    expect(fal.requests[0]?.webhookUrl).toContain(
+      `https://tunnel.example.test/api/webhooks/built-in-generations/fal/${response.body.generationId}?`,
     );
     expect(fal.requests[0]?.body).toStrictEqual({
       prompt: "Replace the white masked area with a blue vase",
@@ -769,6 +773,9 @@ describe("POST /api/image-io/generate", () => {
 
     expect(fal.requests).toHaveLength(1);
     expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
+    expect(fal.requests[0]?.webhookUrl).toContain(
+      `http://localhost:3000/api/webhooks/built-in-generations/fal/${accepted.body.generationId}?`,
+    );
     expect(fal.requests[0]?.body).toStrictEqual({
       prompt: "a late image",
       image_size: { width: 1024, height: 1024 },
