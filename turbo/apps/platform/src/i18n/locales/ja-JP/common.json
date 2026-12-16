@@ -5112,6 +5112,8 @@
     "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
+    "approvalReason": "アクセスの理由",
+    "approvalReasonFull": "全文",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",

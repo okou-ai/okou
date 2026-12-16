@@ -5143,6 +5143,8 @@
     "allowOneHour": "Für 1 Stunde erlauben",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
+    "approvalReason": "Grund für den Zugriff",
+    "approvalReasonFull": "Volltext",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",
