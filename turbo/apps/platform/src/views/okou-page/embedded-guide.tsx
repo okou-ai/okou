@@ -1,6 +1,7 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Check } from "lucide-react";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   embeddedGuide$,
@@ -9,7 +10,6 @@ import {
   guideBadge$,
   setGuideOpen$,
 } from "../../signals/okou-page/embedded-guide.ts";
-import trophy from "./guide-trophy.svg";
 
 export function EmbeddedGuide() {
   const session = useGet(authenticatedSessionKey$);
@@ -37,7 +37,13 @@ export function EmbeddedGuide() {
           />
         }
       >
-        <img src={trophy} alt="" className="size-[30px] shrink-0" />
+        <img
+          src={platformStaticAssetUrl(
+            "views/okou-page/assets/guide-trophy-b67fca711323.svg",
+          )}
+          alt=""
+          className="size-[30px] shrink-0"
+        />
         {badge?.complete ? (
           <span className="absolute right-0 bottom-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground [&_svg]:size-2.5">
             <Check aria-hidden="true" />
