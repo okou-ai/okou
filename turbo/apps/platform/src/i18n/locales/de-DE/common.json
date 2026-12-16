@@ -5004,6 +5004,84 @@
       }
     }
   },
+  "people": {
+    "form": {
+      "addTag": "Add",
+      "addTagPlaceholder": "Type and press Enter",
+      "badge": "Criteria Form",
+      "dismiss": "Skip",
+      "dismissed": "Skipped",
+      "required": "Required",
+      "submitDefault": "Continue",
+      "submitted": "Submitted",
+      "submitting": "Submitting…",
+      "unavailable": "This criteria form is unavailable."
+    },
+    "list": {
+      "actions": {
+        "deselectAll": "Clear selection",
+        "draftOutreach_one": "Draft outreach ({{count}})",
+        "draftOutreach_other": "Draft outreach ({{count}})",
+        "refine": "Refine with feedback",
+        "selectAll": "Select all visible",
+        "selectedSummary_one": "{{count}} selected",
+        "selectedSummary_other": "{{count}} selected",
+        "selectHint": "Select rows to draft outreach or export"
+      },
+      "badge": "People List",
+      "columns": {
+        "email": "Email",
+        "feedback": "Fit",
+        "person": "Person"
+      },
+      "counts": "{{total}} people · {{liked}} liked · {{selected}} selected",
+      "detail": {
+        "evidence": "Sources & evidence",
+        "no": "No",
+        "notes": "Your notes",
+        "notesPlaceholder": "Add private notes about this person…",
+        "saved": "Saved",
+        "saveNotes": "Save notes",
+        "whyMatch": "Why match",
+        "whyNow": "Why now",
+        "yes": "Yes"
+      },
+      "emailStatus": {
+        "accept_all": "Accept-all",
+        "invalid": "Invalid",
+        "unverified": "Unverified",
+        "valid": "Valid"
+      },
+      "empty": "No people match the current filter.",
+      "exportCsv": "Export CSV",
+      "feedback": {
+        "dislike": "Dislike match",
+        "like": "Like match",
+        "reasonPrompt": "Why not a fit?",
+        "reasons": {
+          "irrelevant": "Not relevant",
+          "wrongIndustry": "Wrong industry",
+          "wrongSeniority": "Wrong seniority",
+          "wrongSize": "Wrong size"
+        }
+      },
+      "refresh": "Refresh",
+      "searchPlaceholder": "Search people, companies, signals…",
+      "tabs": {
+        "all_one": "All ({{count}})",
+        "all_other": "All ({{count}})",
+        "disliked_one": "Disliked ({{count}})",
+        "disliked_other": "Disliked ({{count}})",
+        "liked_one": "Liked ({{count}})",
+        "liked_other": "Liked ({{count}})",
+        "selected_one": "Selected ({{count}})",
+        "selected_other": "Selected ({{count}})"
+      },
+      "unavailable": "This people list is unavailable.",
+      "verifiedCount_one": "{{count}} verified",
+      "verifiedCount_other": "{{count}} verified"
+    }
+  },
   "projects": {
     "back": "Back",
     "clearLocalFolder": "Ordner entfernen",

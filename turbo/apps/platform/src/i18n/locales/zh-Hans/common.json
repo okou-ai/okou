@@ -4975,6 +4975,77 @@
       }
     }
   },
+  "people": {
+    "form": {
+      "addTag": "添加",
+      "addTagPlaceholder": "输入后按回车添加",
+      "badge": "筛选条件",
+      "dismiss": "跳过",
+      "dismissed": "已跳过",
+      "required": "必填",
+      "submitDefault": "确认并继续",
+      "submitted": "已提交",
+      "submitting": "提交中…",
+      "unavailable": "该条件表单不可用。"
+    },
+    "list": {
+      "actions": {
+        "deselectAll": "取消全选",
+        "draftOutreach_other": "起草外联 ({{count}})",
+        "refine": "根据反馈优化",
+        "selectAll": "全选当前可见",
+        "selectedSummary_other": "已选 {{count}} 人",
+        "selectHint": "勾选行以起草外联邮件或导出"
+      },
+      "badge": "人脉列表",
+      "columns": {
+        "email": "邮箱",
+        "feedback": "匹配度",
+        "person": "人物"
+      },
+      "counts": "{{total}} 人 · {{liked}} 已赞 · {{selected}} 已选",
+      "detail": {
+        "evidence": "来源与依据",
+        "no": "否",
+        "notes": "个人备注",
+        "notesPlaceholder": "记录关于此人的备注…",
+        "saved": "已保存",
+        "saveNotes": "保存备注",
+        "whyMatch": "匹配原因",
+        "whyNow": "当下时机",
+        "yes": "是"
+      },
+      "emailStatus": {
+        "accept_all": "泛收",
+        "invalid": "无效",
+        "unverified": "未验证",
+        "valid": "有效"
+      },
+      "empty": "当前筛选条件下暂无结果。",
+      "exportCsv": "导出 CSV",
+      "feedback": {
+        "dislike": "不符合条件",
+        "like": "符合条件",
+        "reasonPrompt": "为什么不合适？",
+        "reasons": {
+          "irrelevant": "不相关",
+          "wrongIndustry": "行业不符",
+          "wrongSeniority": "职级不符",
+          "wrongSize": "规模不符"
+        }
+      },
+      "refresh": "刷新",
+      "searchPlaceholder": "搜索姓名、公司、信号…",
+      "tabs": {
+        "all_other": "全部 ({{count}})",
+        "disliked_other": "已踩 ({{count}})",
+        "liked_other": "已赞 ({{count}})",
+        "selected_other": "已选 ({{count}})"
+      },
+      "unavailable": "该列表不可用。",
+      "verifiedCount_other": "{{count}} 邮箱已验证"
+    }
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",

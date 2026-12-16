@@ -3,6 +3,8 @@ import type { BrowserSessionSignals } from "./browser-session-block.ts";
 import type { BrowserAuthorizationSignals } from "./browser-authorization-block.ts";
 import type { BrowserUserActionSignals } from "./browser-user-action-block.ts";
 import type { ElicitationActionSignals } from "./elicitation-action-block.ts";
+import type { PeopleFormSignals } from "./people-form-block.ts";
+import type { PeopleListSignals } from "./people-list-block.ts";
 import type { BankingSignals } from "./banking-action-block.ts";
 import type { ConnectorSignals } from "./connector-action-block.ts";
 import type { ConnectorAccountActionSignals } from "./connector-account-action-block.ts";
@@ -76,6 +78,14 @@ export type MarkdownCardRef =
   | {
       readonly kind: "elicitation-action";
       readonly signals: ElicitationActionSignals;
+    }
+  | {
+      readonly kind: "people-form";
+      readonly signals: PeopleFormSignals;
+    }
+  | {
+      readonly kind: "people-list";
+      readonly signals: PeopleListSignals;
     };
 
 declare module "hast" {

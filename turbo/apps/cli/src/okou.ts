@@ -55,6 +55,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   mcp: "connector:read",
   run: null,
   mail: "connector:read",
+  people: null,
   email: "email:write",
   notify: "notify:write",
   doctor: null,
@@ -222,6 +223,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Review and send mail through Gmail or Outlook Mail",
     load: async () => {
       return (await import("./commands/mail")).mailCommand;
+    },
+  },
+  {
+    name: "people",
+    description:
+      "Manage dynamic people-search criteria forms and persistent people lists",
+    load: async () => {
+      return (await import("./commands/people")).peopleCommand;
     },
   },
   {

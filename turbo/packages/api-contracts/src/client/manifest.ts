@@ -613,6 +613,10 @@ export const clientDescriptorManifest = [
     contracts: ["paidToolsContract"],
   },
   {
+    module: "people",
+    contracts: ["peopleContract"],
+  },
+  {
     module: "personal-model-providers",
     contracts: [
       "personalModelProviderAccountsByIdContract",

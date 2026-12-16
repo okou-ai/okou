@@ -8,6 +8,7 @@ import {
 } from "./chat-thread-pane-state.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
+import type { PeopleListSignals } from "./people-list-block.ts";
 import type {
   MailDraftBatchLinkSignals,
   MailDraftBatchSignals,
@@ -526,6 +527,21 @@ export const openThreadBrowserSession$ = command(
   },
 );
 
+export const openThreadPeopleList$ = command(
+  ({ get, set }, signals: PeopleListSignals) => {
+    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+      (candidate) => {
+        return candidate?.threadId === signals.threadId;
+      },
+    );
+    if (!thread) {
+      return;
+    }
+    set(signals.refresh$);
+    set(openOnThread$, thread, { type: "people-list", signals }, get(pageSignal$));
+  },
+);
+
 /**
  * Promote a message attachment into the sidebar of its viewing Chat.
  */
@@ -582,4 +598,11 @@ export const activeSidebarMailDraftBatch$ = computed(
 export const activeSidebarBrowserThreadId$ = computed((get): string | null => {
   const active = get(activeThreadSidebar$);
   return active?.target.type === "browser" ? active.thread.threadId : null;
+});
+
+export const activeSidebarPeopleListId$ = computed((get): string | null => {
+  const active = get(activeThreadSidebar$);
+  return active?.target.type === "people-list"
+    ? active.target.signals.listId
+    : null;
 });

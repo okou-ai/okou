@@ -117,6 +117,8 @@ import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
+import { createPeopleFormCardSignalsRegistry } from "./people-form-block.ts";
+import { createPeopleListCardSignalsRegistry } from "./people-list-block.ts";
 import type { CardInputReceipts, CardReceipt } from "./action-callback.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
@@ -837,6 +839,12 @@ interface EventTreeRegistries {
   readonly elicitationActionCardSignals: ReturnType<
     typeof createElicitationActionCardSignalsRegistry
   >;
+  readonly peopleFormCardSignals: ReturnType<
+    typeof createPeopleFormCardSignalsRegistry
+  >;
+  readonly peopleListCardSignals: ReturnType<
+    typeof createPeopleListCardSignalsRegistry
+  >;
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
   >;
@@ -958,13 +966,13 @@ function createCardRefRegistrar(
           };
         }
         case "elicitation-action": {
-          return {
-            kind,
-            signals: set(
-              cards.elicitationActionCardSignals.register$,
-              descriptor,
-            ),
-          };
+          return { kind, signals: set(cards.elicitationActionCardSignals.register$, descriptor) };
+        }
+        case "people-form": {
+          return { kind, signals: set(cards.peopleFormCardSignals.register$, descriptor) };
+        }
+        case "people-list": {
+          return { kind, signals: set(cards.peopleListCardSignals.register$, descriptor) };
         }
       }
     },
@@ -1422,6 +1430,8 @@ function createPagedEventResources({
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
     createElicitationActionCardSignalsRegistry(receipts$);
+  const peopleFormCardSignals = createPeopleFormCardSignalsRegistry();
+  const peopleListCardSignals = createPeopleListCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
@@ -1443,6 +1453,8 @@ function createPagedEventResources({
       walletCardSignals,
       browserUserActionCardSignals,
       elicitationActionCardSignals,
+      peopleFormCardSignals,
+      peopleListCardSignals,
       browserAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,

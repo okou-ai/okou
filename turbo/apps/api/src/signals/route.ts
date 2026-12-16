@@ -164,6 +164,7 @@ import { integrationsTelegramMessageRoutes } from "./routes/integrations-telegra
 import { integrationsTelegramUploadCompleteRoutes } from "./routes/integrations-telegram-upload-complete";
 import { integrationsTelegramUploadInitRoutes } from "./routes/integrations-telegram-upload-init";
 import { mailRoutes } from "./routes/mail";
+import { peopleRoutes } from "./routes/people";
 import { mcpConnectorsRoutes } from "./routes/mcp-connectors";
 import { mcpOAuthClientMetadataRoutes } from "./routes/mcp-oauth-client-metadata";
 import { mcpServerRoutes } from "./routes/mcp-server";
@@ -403,6 +404,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...builtInGenerationRoutes,
   ...imageIoGenerateRoutes,
   ...mailRoutes,
+  ...peopleRoutes,
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
   ...mcpServerRoutes,

@@ -52,6 +52,7 @@ import type {
   MailDraftBatchSignals,
 } from "./mail-draft-batch.ts";
 import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
+import type { PeopleListSignals } from "./people-list-block.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
@@ -266,6 +267,7 @@ export type ThreadSidebarTarget =
       readonly fromMailBatch?: MailDraftBatchDescriptor;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
+  | { readonly type: "people-list"; readonly signals: PeopleListSignals }
   | { readonly type: "connectors" }
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }

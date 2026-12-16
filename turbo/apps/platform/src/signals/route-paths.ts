@@ -7,6 +7,10 @@ import {
   HOSTED_SITE_AUTHORIZATION_PATH,
   HOSTED_SITE_ACCESS_PATH,
 } from "@okouai/api-contracts/contracts/hosted-site-access";
+import {
+  PEOPLE_FORM_PATH,
+  PEOPLE_LIST_PATH,
+} from "@okouai/core/people-workspace";
 
 export const ROUTES = {
   home: "/",
@@ -29,6 +33,8 @@ export const ROUTES = {
   browser: "/browsers/:browserThreadId",
   mailDraftBatch: "/mail/drafts/batch",
   mailDraft: "/mail/drafts/:mailDraftId",
+  peopleForm: PEOPLE_FORM_PATH,
+  peopleList: PEOPLE_LIST_PATH,
   subscriptionReset: "/subscriptions/:subscriptionId/reset",
   browserUserAction: "/browser/actions/:browserActionToken",
   browserAuthorize: "/browser/authorize/:requestToken",

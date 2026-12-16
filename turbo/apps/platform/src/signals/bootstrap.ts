@@ -78,6 +78,8 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
+import { setupPeopleFormPage$ } from "./people/people-form-page-setup.ts";
+import { setupPeopleListPage$ } from "./people/people-list-page-setup.ts";
 import { THREAD_MAIL_SEARCH_PARAMS } from "./chat-page/thread-mail-location.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
@@ -260,6 +262,14 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.mailDraft,
     setup: setupAuthPageWrapper(setupMailDraftPage$),
+  },
+  {
+    path: ROUTES.peopleForm,
+    setup: setupAuthPageWrapper(setupPeopleFormPage$),
+  },
+  {
+    path: ROUTES.peopleList,
+    setup: setupAuthPageWrapper(setupPeopleListPage$),
   },
   {
     path: ROUTES.subscriptionReset,

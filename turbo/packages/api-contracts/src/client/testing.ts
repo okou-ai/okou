@@ -572,6 +572,8 @@ import {
 import { orgContract, orgDeleteContract, orgLeaveContract } from "./org-routes";
 import { paidToolsContract as OriginalPaidToolsContract } from "../contracts/paid-tools";
 import { paidToolsContract } from "./paid-tools";
+import { peopleContract as OriginalPeopleContract } from "../contracts/people";
+import { peopleContract } from "./people";
 import {
   personalModelProviderAccountsByIdContract as OriginalPersonalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract as OriginalPersonalModelProvidersByTypeContract,
@@ -1247,6 +1249,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [orgDeleteContract, OriginalOrgDeleteContract],
   [orgLeaveContract, OriginalOrgLeaveContract],
   [paidToolsContract, OriginalPaidToolsContract],
+  [peopleContract, OriginalPeopleContract],
   [
     personalModelProviderAccountsByIdContract,
     OriginalPersonalModelProviderAccountsByIdContract,

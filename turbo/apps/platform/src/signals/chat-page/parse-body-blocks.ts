@@ -79,6 +79,14 @@ import {
   parseElicitationActionUrl,
   type ElicitationActionDescriptor,
 } from "./elicitation-action-block.ts";
+import {
+  parsePeopleFormUrl,
+  type PeopleFormDescriptor,
+} from "./people-form-block.ts";
+import {
+  parsePeopleListUrl,
+  type PeopleListDescriptor,
+} from "./people-list-block.ts";
 
 import {
   resolveHostedSiteDomains,
@@ -151,6 +159,14 @@ export type CardDescriptorBlock =
   | {
       type: "elicitation-action";
       descriptor: ElicitationActionDescriptor;
+    }
+  | {
+      type: "people-form";
+      descriptor: PeopleFormDescriptor;
+    }
+  | {
+      type: "people-list";
+      descriptor: PeopleListDescriptor;
     };
 
 export { classifyChatAttachment };
@@ -193,7 +209,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers|people)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -605,6 +621,14 @@ function platformCard(
   const mail = parseMailDraftUrl(link);
   if (mail) {
     return { type: "mail-draft", descriptor: mail };
+  }
+  const peopleForm = parsePeopleFormUrl(link);
+  if (peopleForm) {
+    return { type: "people-form", descriptor: peopleForm };
+  }
+  const peopleList = parsePeopleListUrl(link);
+  if (peopleList) {
+    return { type: "people-list", descriptor: peopleList };
   }
   const session = parseBrowserSessionUrl(link);
   if (session && session.threadId === context?.threadId) {

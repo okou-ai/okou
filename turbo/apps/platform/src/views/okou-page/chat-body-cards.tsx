@@ -75,6 +75,8 @@ import { RemoteDeviceApprovalCard } from "./remote-device-approval-card.tsx";
 import { SubscriptionResetCard } from "./subscription-reset-card.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
+import { PeopleFormCard } from "./people-form-card.tsx";
+import { PeopleListCard } from "./people-list-card.tsx";
 import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 
 type ChatImagePreviewLinkProps = {
@@ -369,6 +371,12 @@ function renderMarkdownActionCard(
     }
     case "elicitation-action": {
       return <ElicitationActionCard signals={card.signals} />;
+    }
+    case "people-form": {
+      return <PeopleFormCard signals={card.signals} />;
+    }
+    case "people-list": {
+      return <PeopleListCard signals={card.signals} />;
     }
     case "browser-authorization": {
       return <BrowserAuthorizationCard signals={card.signals} />;

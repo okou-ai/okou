@@ -1419,6 +1419,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "people",
+    contracts: ["peopleContract"],
+    bindings: [],
+  },
+  {
     module: "personal-model-providers",
     contracts: [
       "personalModelProviderAccountsByIdContract",

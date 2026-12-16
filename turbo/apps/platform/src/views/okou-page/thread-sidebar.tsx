@@ -40,6 +40,7 @@ import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
 import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
 import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
+import { PeopleListPanel } from "./people-list-panel.tsx";
 import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
 import type { MailDraftBatchDescriptor } from "../../signals/chat-page/mail-draft-batch-url.ts";
 import { ThreadMailLink } from "./thread-mail.tsx";
@@ -538,6 +539,29 @@ function ThreadMailBatchPanel({
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
+function ThreadPeopleListPanel({
+  thread,
+  signals,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly signals: Extract<
+    ThreadSidebarTarget,
+    { readonly type: "people-list" }
+  >["signals"];
+}) {
+  const close = useSet(thread.sidebar.close$);
+  const fullscreen = useGet(thread.sidebar.fullscreen$);
+  const toggleFullscreen = useSet(thread.sidebar.toggleFullscreen$);
+  return (
+    <PeopleListPanel
+      signals={signals}
+      onClose={close}
+      fullscreen={fullscreen}
+      onToggleFullscreen={toggleFullscreen}
+    />
+  );
+}
+
 function ThreadRemotePanel({
   thread,
   target,
@@ -667,6 +691,15 @@ export function ThreadSidebarSlot({
       return (
         <ThreadMailBatchPanel
           key={target.signals.batchId}
+          thread={thread}
+          signals={target.signals}
+        />
+      );
+    }
+    case "people-list": {
+      return (
+        <ThreadPeopleListPanel
+          key={target.signals.listId}
           thread={thread}
           signals={target.signals}
         />
