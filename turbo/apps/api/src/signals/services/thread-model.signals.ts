@@ -28,6 +28,7 @@ import {
 } from "../../lib/error";
 import { now } from "../../lib/time";
 import { safeSync, settle } from "../utils";
+import { hasSpendableCredits } from "./execution-credit-balance.service";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
@@ -355,9 +356,7 @@ function createProviderAdmission(
     const balance = await get(bootstrap.credits$);
     return {
       error: balance ? undefined : insufficientCredits(),
-      hasSpendableCredits:
-        balance !== null &&
-        (balance.usagePackCredits > 0 || balance.spendableCredits > 0),
+      hasSpendableCredits: hasSpendableCredits(balance),
     };
   });
   return providerAdmission$;
