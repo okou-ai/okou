@@ -195,7 +195,7 @@ private class OkouDecoratedScene<T : Any>(
                         layerState.previewSceneKey == sceneKey &&
                         !layerState.previewFadeOnly))
         if (shouldCommitFade != commitFadeLatched) {
-            commitFadeLatched = shouldCommitFade
+            SideEffect { commitFadeLatched = shouldCommitFade }
         }
         val commitAlpha by
             animateFloatAsState(
@@ -611,6 +611,8 @@ internal fun <T : Any> OkouNavDisplay(
         if (layerState.dragProgress > 0f) {
             layerState.previewTargetSceneKey = previousSceneKey
             layerState.dragReleaseProgress = layerState.dragProgress
+        } else if (layerState.previewTargetSceneKey == previousSceneKey) {
+            layerState.dragReleaseProgress = 0f
         }
     }
 

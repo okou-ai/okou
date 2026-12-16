@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -254,9 +256,13 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 1f,
             )
 
-            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            compose
+                .onNodeWithTag("workflow_tab_automations")
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Add automation").performClick()
+            compose
+                .onNodeWithText("Add automation")
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true

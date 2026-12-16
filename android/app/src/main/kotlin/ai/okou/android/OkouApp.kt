@@ -3607,6 +3607,8 @@ internal fun OkouApp(
     val expandedCodeVisit = codeVisit?.takeIf { expandedCode }
     val lastExpandedCodeVisit = retainLivePageContent(expandedCodeVisit != null, expandedCodeVisit)
     val retainedCodeVisit = expandedCodeVisit ?: lastExpandedCodeVisit
+    val latestExpandedCode = rememberUpdatedState(expandedCode)
+    val latestPaneCodeVisit = rememberUpdatedState(paneCodeVisit)
     val fullCodeReader =
         rememberConversationFullCode(::closeCodeReader, codeReading::toggleExpanded)
     fun workspaceContent(): @Composable () -> Unit = {
@@ -3642,7 +3644,11 @@ internal fun OkouApp(
                 animateNavigation = animateNavigation,
                 predictiveBack = panePredictiveBack,
                 expandedCodeContent = { modifier ->
-                    if (retainedCodeVisit != null && paneCodeVisit == null && listOwner != null) {
+                    if (
+                        retainedCodeVisit != null &&
+                            latestPaneCodeVisit.value == null &&
+                            listOwner != null
+                    ) {
                         Box(modifier) {
                             fullCodeReader(
                                 listOwner.history,
@@ -4386,12 +4392,14 @@ internal fun OkouApp(
                             return@detailPane
                         }
                         if (page is WorkspaceDetailPage.FullCode) {
-                            fullCodeReader(
-                                checkNotNull(listOwner).history,
-                                runPresentation()?.presentation,
-                                page.visit,
-                                listWidth != null,
-                            )
+                            if (!latestExpandedCode.value) {
+                                fullCodeReader(
+                                    checkNotNull(listOwner).history,
+                                    runPresentation()?.presentation,
+                                    page.visit,
+                                    listWidth != null,
+                                )
+                            }
                             return@detailPane
                         }
                         if (page is WorkspaceDetailPage.InlineArtifact) {

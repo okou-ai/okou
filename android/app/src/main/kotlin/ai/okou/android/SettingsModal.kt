@@ -107,7 +107,7 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            rememberSettingsModalBack(onBack, dismissible, confirmDismiss)
+            SettingsModalBackHandler(onBack, dismissible, confirmDismiss)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             if (fullScreen) {
                 val lightSystemBars = !LocalOkouDarkMode.current
@@ -210,7 +210,7 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            rememberSettingsModalBack(
+            SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,
                 confirmDismiss,
@@ -226,7 +226,7 @@ internal fun SettingsModal(
 }
 
 @Composable
-internal fun rememberSettingsModalBack(
+private fun SettingsModalBackHandler(
     onBack: (() -> Unit)?,
     dismissible: Boolean,
     confirmDismiss: (() -> Boolean)?,

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.rememberTransition
@@ -139,24 +140,31 @@ private fun settingsSheetShouldAnimate(
 @Composable
 private fun <P : Any> rememberSettingsSheetPageTransition(
     sheetPage: SettingsSheetPage<P>,
+    key: (SettingsSheetPage<P>) -> Any,
     animate: Boolean,
     label: String,
-    shouldAnimate: (from: SettingsSheetPage<P>, to: SettingsSheetPage<P>) -> Boolean,
 ): Transition<SettingsSheetPage<P>> {
     val state = remember { SeekableTransitionState(sheetPage) }
     val transition = rememberTransition(state, label = label)
-    LaunchedEffect(sheetPage, animate) {
+    val latestPage by rememberUpdatedState(sheetPage)
+    val pageKey = key(sheetPage)
+    LaunchedEffect(pageKey, sheetPage.scrollHeader, sheetPage.viewport, animate) {
+        val target = latestPage
         val current = state.targetState
-        if (current == sheetPage) {
-            if (!animate && state.currentState != sheetPage) {
-                state.snapTo(sheetPage)
+        if (key(current) == pageKey) {
+            if (
+                (!animate ||
+                    current.scrollHeader != target.scrollHeader ||
+                    current.viewport != target.viewport) && state.currentState != target
+            ) {
+                state.snapTo(target)
             }
             return@LaunchedEffect
         }
-        if (animate && shouldAnimate(current, sheetPage)) {
-            state.animateTo(sheetPage)
+        if (animate && settingsSheetShouldAnimate(current, target)) {
+            state.animateTo(target, animationSpec = tween(OkouMotion.Short4, easing = LinearEasing))
         } else {
-            state.snapTo(sheetPage)
+            state.snapTo(target)
         }
     }
     return transition
@@ -695,11 +703,10 @@ private fun <P : Any> PagedSettingsSheetHeader(
     val rowTransition =
         rememberSettingsSheetPageTransition(
             sheetPage = sheetPage,
+            key = { it.hasBack },
             animate = animate,
             label = "Settings sheet header row",
-        ) { from, to ->
-            from.hasBack != to.hasBack && settingsSheetShouldAnimate(from, to)
-        }
+        )
     val rowAnimating =
         rowTransition.currentState.hasBack != rowTransition.targetState.hasBack ||
             rowTransition.isRunning
@@ -720,7 +727,8 @@ private fun <P : Any> PagedSettingsSheetHeader(
     ) { rowEntry ->
         val currentPage = latestSheetPage
         val rowActive = rowEntry.hasBack == currentPage.hasBack
-        val displayedRow = if (rowActive) currentPage else rowEntry
+        val retainedRowTitle =
+            retainLivePageContent(rowActive, if (rowActive) currentPage.title else rowEntry.title)
         if (!rowActive) {
             Row(
                 rowModifier.clearAndSetSemantics { hideFromAccessibility() },
@@ -731,21 +739,20 @@ private fun <P : Any> PagedSettingsSheetHeader(
                         Icon(painterResource(R.drawable.ic_arrow_back), null)
                     }
                 }
-                SettingsSheetHeading(rowEntry.title, Modifier.weight(1f), latestTitleMaxLines)
+                SettingsSheetHeading(retainedRowTitle, Modifier.weight(1f), latestTitleMaxLines)
             }
         } else {
             Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
-                if (displayedRow.hasBack) {
+                if (currentPage.hasBack) {
                     SettingsSheetBackButton(latestOnBack, latestBackEnabled, latestBackFocus)
                 }
                 val titleTransition =
                     rememberSettingsSheetPageTransition(
-                        sheetPage = displayedRow,
+                        sheetPage = currentPage,
+                        key = { it.pageId },
                         animate = LocalDestinationInteractive.current && !rememberReducedMotion(),
                         label = "Settings sheet header title",
-                    ) { from, to ->
-                        from.pageId != to.pageId && settingsSheetShouldAnimate(from, to)
-                    }
+                    )
                 val titleAnimating =
                     titleTransition.currentState.pageId != titleTransition.targetState.pageId ||
                         titleTransition.isRunning
@@ -765,15 +772,20 @@ private fun <P : Any> PagedSettingsSheetHeader(
                 ) { titleEntry ->
                     val currentTitlePage = latestSheetPage
                     val titleActive = titleEntry.pageId == currentTitlePage.pageId
+                    val displayedTitle =
+                        retainLivePageContent(
+                            titleActive,
+                            if (titleActive) currentTitlePage.title else titleEntry.title,
+                        )
                     if (titleActive) {
                         SettingsSheetHeading(
-                            currentTitlePage.title,
+                            displayedTitle,
                             Modifier.fillMaxWidth().settingsSheetHeading(latestTitleFocus),
                             latestTitleMaxLines,
                         )
                     } else {
                         SettingsSheetHeading(
-                            titleEntry.title,
+                            displayedTitle,
                             Modifier.fillMaxWidth().clearAndSetSemantics {
                                 hideFromAccessibility()
                             },
@@ -925,11 +937,10 @@ private fun <P : Any> SettingsSheetBodyViewport(
     val transition =
         rememberSettingsSheetPageTransition(
             sheetPage = sheetPage,
+            key = { it.pageId },
             animate = animate,
             label = "Settings sheet page",
-        ) { from, to ->
-            from.pageId != to.pageId && settingsSheetShouldAnimate(from, to)
-        }
+        )
     val animating =
         transition.currentState.pageId != transition.targetState.pageId || transition.isRunning
     transition.AnimatedContent(
@@ -946,7 +957,7 @@ private fun <P : Any> SettingsSheetBodyViewport(
     ) { entry ->
         val currentPage = latestSheetPage
         val active = entry.pageId == currentPage.pageId
-        val displayed = if (active) currentPage.page else entry.page
+        val displayed = retainLivePageContent(active, if (active) currentPage.page else entry.page)
         LiveTransitionLayer(
             active = active,
             maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
