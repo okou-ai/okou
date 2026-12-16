@@ -570,7 +570,7 @@ test("shows the folder and its access status in a local project thread", async (
   });
 });
 
-test("a local folder opens the bound terminal and desktop and grants two hours of Mac access without changing the chat", async () => {
+test("a local folder opens the bound terminal and desktop and grants an hour of Mac access without changing the chat", async () => {
   const localProject = {
     ...project("Build"),
     connectionId: CONNECTION_ID,
@@ -617,9 +617,9 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
         params.deviceId === DEVICE_ID &&
         body.service === "control" &&
         body.action === "allow" &&
-        body.expiresIn === "2h"
+        body.expiresIn === "1h"
       ) {
-        expiresAt = new Date(now() + 7_200_000).toISOString();
+        expiresAt = new Date(now() + 3_600_000).toISOString();
       }
       return respond(204);
     },
@@ -643,11 +643,12 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   click(await findFastControl("button", "gfw"));
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Build Mac")).toBeInTheDocument();
-  click(await menu.findByText("Agent access"));
-  click(await menu.findByText("Control"));
-  click(await menu.findByText("Allow 2h"));
-  await menu.findByText("2 hours");
-  click(await menu.findByText("Terminal"));
+  click(await menu.findByText("Allow for 1h"));
+  await waitFor(() => {
+    expect(expiresAt).not.toBeNull();
+  });
+  click(await findFastControl("button", "gfw"));
+  click(await screen.findByText("Terminal"));
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
@@ -860,7 +861,7 @@ test("the project menu manages this user's permissions on the bound shared compu
     ({ body, params, respond }) => {
       if (
         params.deviceId === DEVICE_ID &&
-        body.service === "fs" &&
+        body.service === "control" &&
         body.action === "allow" &&
         body.expiresIn === "1h"
       ) {
@@ -877,16 +878,10 @@ test("the project menu manages this user's permissions on the bound shared compu
   await user.keyboard("{ArrowDown}");
   expect(permissions).toHaveFocus();
   await user.keyboard("{Enter}");
-  const dialog = await screen.findByRole("dialog", {
-    name: "Ethan's MacBook Pro",
+  await user.click(await findFastControl("menuitem", "Allow for 1h"));
+  await waitFor(() => {
+    expect(fileAccess.expiresAt).not.toBeNull();
   });
-  await user.click(await findFastControl("button", "Control", dialog));
-  const group = await within(dialog).findByRole("group", {
-    name: "Access files",
-  });
-  await user.click(await findFastControl("button", "Allow", group));
-  await within(group).findByText("1 hour");
-  await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(trigger).toHaveFocus();
   });

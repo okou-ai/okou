@@ -496,11 +496,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
     panel,
   );
   await userEvent.click(permissions);
-  const dialog = await screen.findByRole("dialog", { name: "Home" });
-  await userEvent.click(await findFastControl("button", "Control", dialog));
-  expect(
-    within(dialog).getByRole("group", { name: "Run commands" }),
-  ).toBeVisible();
+  await findFastControl("menuitem", "Allow for 1h");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(permissions).toHaveFocus();
