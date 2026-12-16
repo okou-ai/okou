@@ -73,7 +73,7 @@ private fun ReadProgressIndicator(
 }
 
 @Composable
-internal fun OkouLinearProgressIndicator(
+fun OkouLinearProgressIndicator(
     modifier: Modifier,
     reducedMotion: Boolean = rememberReducedMotion(),
 ) {

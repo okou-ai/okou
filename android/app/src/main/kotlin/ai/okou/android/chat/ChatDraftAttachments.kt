@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -309,7 +310,7 @@ internal fun ChatDraftAttachmentSummary(
             )
         }
         Spacer(Modifier.weight(1f))
-        Icon(painterResource(R.drawable.ic_expand_more), null, tint = foreground)
+        Icon(painterResource(UiR.drawable.ic_expand_more), null, tint = foreground)
     }
 }
 
