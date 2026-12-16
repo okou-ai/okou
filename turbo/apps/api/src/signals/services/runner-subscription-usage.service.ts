@@ -49,7 +49,20 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
-  WebhookSubscriptionUsageRequest["providerType"];
+  "codex-oauth-token" | "antigravity" | "claude-code-oauth-token";
+
+const ENDPOINT_PROVIDER_TYPES: Readonly<
+  Record<
+    WebhookSubscriptionUsageRequest["endpoint"],
+    SupportedWebhookProviderType
+  >
+> = {
+  codex_usage: "codex-oauth-token",
+  antigravity_load_code_assist: "antigravity",
+  antigravity_quota_summary: "antigravity",
+  claude_code_usage: "claude-code-oauth-token",
+};
+
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
 
 interface EligibleRunScope {
@@ -212,21 +225,22 @@ function parseUsageWebhookPayload(
   effectiveObservedAtMs: number,
   nowMs: number,
 ): ParsedUsageObservation | null {
-  switch (body.providerType) {
-    case "codex-oauth-token": {
+  switch (body.endpoint) {
+    case "codex_usage": {
       return parseCodexUsageWebhook(body, effectiveObservedAtMs, nowMs);
     }
-    case "claude-code-oauth-token": {
-      return parseClaudeUsageWebhook(body, effectiveObservedAtMs, nowMs);
+    case "antigravity_load_code_assist": {
+      return parseAntigravityLoadCodeAssistWebhook(body, effectiveObservedAtMs);
     }
-    case "antigravity": {
-      return body.endpoint === "load_code_assist"
-        ? parseAntigravityLoadCodeAssistWebhook(body, effectiveObservedAtMs)
-        : parseAntigravityQuotaSummaryWebhook(
-            body,
-            effectiveObservedAtMs,
-            nowMs,
-          );
+    case "antigravity_quota_summary": {
+      return parseAntigravityQuotaSummaryWebhook(
+        body,
+        effectiveObservedAtMs,
+        nowMs,
+      );
+    }
+    case "claude_code_usage": {
+      return parseClaudeUsageWebhook(body, effectiveObservedAtMs, nowMs);
     }
   }
 }
@@ -586,12 +600,13 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
+    const providerType = ENDPOINT_PROVIDER_TYPES[args.body.endpoint];
     const [eligible, featureSwitchContext] = await Promise.all([
       set(
         loadEligibleRunAccount$,
         {
           firewallAuth: args.auth,
-          providerType: args.body.providerType,
+          providerType,
           accountId: args.body.accountId,
         },
         signal,

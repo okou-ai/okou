@@ -2,7 +2,6 @@ import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   array,
   boolean,
-  discriminatedUnion,
   literal,
   number,
   object,
@@ -1135,33 +1134,21 @@ export const webhookMemoryArchiveContract = c.router({
 
 const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
 
-const webhookSubscriptionUsageBaseFields = {
+const webhookSubscriptionUsageBodySchema = object({
   accountId: uuid(),
+  endpoint: zEnum([
+    "codex_usage",
+    "antigravity_load_code_assist",
+    "antigravity_quota_summary",
+    "claude_code_usage",
+  ]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
   responseBody: string()
     .min(1)
     .max(WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES)
     .optional(),
-};
-
-const webhookSubscriptionUsageBodySchema = discriminatedUnion("providerType", [
-  object({
-    ...webhookSubscriptionUsageBaseFields,
-    providerType: literal("codex-oauth-token"),
-    endpoint: literal("usage"),
-  }).strict(),
-  object({
-    ...webhookSubscriptionUsageBaseFields,
-    providerType: literal("antigravity"),
-    endpoint: zEnum(["load_code_assist", "quota_summary"]),
-  }).strict(),
-  object({
-    ...webhookSubscriptionUsageBaseFields,
-    providerType: literal("claude-code-oauth-token"),
-    endpoint: literal("usage"),
-  }).strict(),
-]);
+}).strict();
 
 const webhookSubscriptionUsageResponseSchema = object({
   status: zEnum(["published", "auth_rejected", "ignored"]),
