@@ -5,6 +5,7 @@ export const PRESENTATION_EMBED_ASSET_BASE =
   "https://static.vm0.io/vm0/artifact-templates/presentation";
 
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
+  chalkboard: "93d89127-26c6-5705-858d-6078de49cbbb/chalkboard.html",
   "precision-minimal":
     "17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
   "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",

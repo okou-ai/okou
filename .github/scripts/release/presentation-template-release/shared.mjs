@@ -59,6 +59,16 @@ export function isWebsiteRelease(release) {
   return release.resourceId === `template:${release.slug}`;
 }
 
+export function isPresentationLiteRelease(release) {
+  return release.packageKind === "presentation-lite";
+}
+
+export function resolveTemplateSourceDir(sourceDir, release) {
+  return release.sourcePath
+    ? path.resolve(sourceDir, release.sourcePath)
+    : path.join(sourceDir, release.slug);
+}
+
 export function assertSha256(value, label) {
   if (!SHA256_PATTERN.test(value)) {
     throw new Error(`${label} must be a lowercase SHA-256 digest`);
@@ -101,6 +111,15 @@ function validateRelease(release, outputFormat) {
       : /^template:html-ppt-[a-z0-9]+(?:-[a-z0-9]+)*-runbook$/.test(
           release.resourceId,
         );
+  const optionalMetaValid =
+    (release.sourcePath === undefined ||
+      (outputFormat === "html" &&
+        typeof release.sourcePath === "string" &&
+        release.sourcePath.length > 0 &&
+        !path.isAbsolute(release.sourcePath) &&
+        !release.sourcePath.includes("\0"))) &&
+    (release.packageKind === undefined ||
+      (outputFormat === "html" && release.packageKind === "presentation-lite"));
   const valid =
     typeof release.slug === "string" &&
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(release.slug) &&
@@ -109,7 +128,8 @@ function validateRelease(release, outputFormat) {
     typeof release.defaultColorSystem === "string" &&
     /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(release.defaultColorSystem) &&
     typeof release.storageId === "string" &&
-    /^[0-9a-f-]{36}$/.test(release.storageId);
+    /^[0-9a-f-]{36}$/.test(release.storageId) &&
+    optionalMetaValid;
 
   if (!valid) {
     throw new Error(`${release.slug ?? "unknown"}: invalid release metadata`);
@@ -180,8 +200,11 @@ export async function listFiles(rootDir, relativeDir = "") {
   return files;
 }
 
-export async function buildFileManifest(sourceDir, slug) {
-  const templateDir = path.join(sourceDir, slug);
+export async function buildFileManifest(
+  sourceDir,
+  slug,
+  templateDir = path.join(sourceDir, slug),
+) {
   const relativePaths = await listFiles(templateDir);
   return await Promise.all(
     relativePaths.map(async (relativePath) => {

@@ -247,6 +247,7 @@ internal object OfficialArtifactPreviews {
 
     val websiteUrls: Set<String> =
         setOf(
+            "https://static.vm0.io/vm0/artifact-templates/presentation/93d89127-26c6-5705-858d-6078de49cbbb/chalkboard.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",

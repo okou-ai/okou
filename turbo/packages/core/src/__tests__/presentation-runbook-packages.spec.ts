@@ -239,6 +239,50 @@ describe("presentation runbook packages", () => {
     },
   );
 
+  it("exposes chalkboard as an HTML-only fixed-theme presentation runbook package", () => {
+    const htmlPkg = findPresentationRunbookPackage(
+      "template:html-ppt-chalkboard",
+      "html",
+    );
+    const pptxPkg = findPresentationRunbookPackage(
+      "template:html-ppt-chalkboard",
+      "pptx",
+    );
+    expect(htmlPkg).toMatchObject({
+      templateId: "template:html-ppt-chalkboard",
+      resourceId: "template:html-ppt-chalkboard-runbook",
+      slug: "chalkboard",
+      authoringFormat: "html",
+      outputFormat: "html",
+      supportedFormats: ["html"],
+      defaultColorSystem: "chalkboard",
+      fixedColorSystem: true,
+    });
+    expect(
+      listPresentationRunbookPackages("pptx").some((pkg) => {
+        return pkg.templateId === "template:html-ppt-chalkboard";
+      }),
+    ).toBe(false);
+    expect(pptxPkg).toEqual({ ...htmlPkg, outputFormat: "pptx" });
+    expect(resolvePresentationRunbookColorToken(htmlPkg!, undefined)).toEqual({
+      token: "chalkboard",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(htmlPkg!, "color-system:prism"),
+    ).toEqual({
+      token: "chalkboard",
+    });
+    const instructions = buildPresentationRunbookInstructionLines({
+      runbookPackage: htmlPkg!,
+      colorSystemToken: "chalkboard",
+      imageGenerationEnabled: false,
+    }).join("\n");
+    expect(instructions).toContain(
+      "okou resource pull template:html-ppt-chalkboard-runbook --dir ./generated/resources",
+    );
+    expect(instructions).toContain("./generated/resources/chalkboard/SKILL.md");
+  });
+
   it("locks fixed-theme mediterranean packages to their built-in riviera palette", () => {
     const htmlPkg = findPresentationRunbookPackage(
       "template:html-ppt-mediterranean",

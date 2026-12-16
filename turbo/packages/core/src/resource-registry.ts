@@ -3179,6 +3179,8 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
     "b4824cc2e220af95203b0041d959d3be53253878e760a2502b79e2d8503319cf",
   "business-data":
     "1f35bf0411a528948e94e8fdccb530aea3f2ee81681277bf720161937c2c47c2",
+  chalkboard:
+    "3b322e386913f2e0c281d403a81afcb814f21c7cbcb6c7539f59dc7864043eac",
   crayon: "24547aae70248b373e13b32bfcba39a53bb4d0ddc8b5ded502e9e0f4d967629a",
   "creative-agency":
     "98d4308b77075181a9bc25c97eb5aab63d406f08fbbdc11240b5242c18695ba0",
@@ -3372,6 +3374,16 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
     name: "Lumina Presentation",
     description:
       "Expressive, eclectic and art-directed. Suits creative studios, campaigns and events for visually adventurous audiences. Mixed brush-letter accents, sticker labels, asterisks, photographic cut-ins and thin framing rules.",
+  },
+  {
+    templateId: "template:html-ppt-chalkboard",
+    slug: "chalkboard",
+    supportedFormats: ["html"],
+    defaultColorSystem: "chalkboard",
+    fixedColorSystem: true,
+    name: "Chalkboard Presentation",
+    description:
+      "Hand-drawn colored chalk on a deep forest blackboard with freeform compositions, custom chalk illustrations, and step-by-step click reveals for classes, science explainers, and interactive talks.",
   },
   {
     templateId: "template:html-ppt-mediterranean",
