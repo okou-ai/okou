@@ -402,8 +402,9 @@ Recoverable read errors follow ongoing retry while the scope is needed.
 Above the first loaded message request one earlier batch if available,
 keeping the current message and viewport offset through the prepend.
 The [shared history bar](../shared/state-and-feedback.md#refresh-priority)
-appears below the app bar and reserves no transcript height. Confirmed
-access loss uses the appropriate access state.
+appears below the app bar and reserves no transcript height. On confirmed
+access loss, replace the transcript and any waiting header with the access
+message, even if an accepted input is still waiting for history.
 
 Follow new content when already at the end before it arrives. Keep the
 anchor and focus while the user can scroll down, is selecting, or is

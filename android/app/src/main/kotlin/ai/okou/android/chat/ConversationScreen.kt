@@ -234,10 +234,12 @@ internal fun ConversationRoute(
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
             val transcript = state.transcript.takeIf { thread != null && !missing }
             val presentation =
-                controls?.presentation
-                    ?: rememberConversationContent(transcript, output, threadId, localMessages)
-            val content = presentation.messages.takeUnless { missing }.orEmpty()
-            val queue = presentation.queue.takeUnless { missing }.orEmpty()
+                if (missing) null
+                else
+                    controls?.presentation
+                        ?: rememberConversationContent(transcript, output, threadId, localMessages)
+            val content = presentation?.messages.orEmpty()
+            val queue = presentation?.queue.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
@@ -257,7 +259,7 @@ internal fun ConversationRoute(
                 when {
                     transcript?.execution == HistoryExecution.Running && activeRun != null ->
                         HistoryExecution.Running
-                    presentation.waitingToStart -> HistoryExecution.Queued
+                    presentation?.waitingToStart == true -> HistoryExecution.Queued
                     else -> null
                 }
             val activeMessage =
@@ -275,7 +277,6 @@ internal fun ConversationRoute(
             val replying = activeMessage?.message?.isOutputReply() == true
             val animateCurrentTurn =
                 interactive &&
-                    !missing &&
                     (execution == HistoryExecution.Queued ||
                         execution == HistoryExecution.Running && controls?.canStop != false)
             val animatedReplyId =
@@ -296,9 +297,7 @@ internal fun ConversationRoute(
                     HistoryExecution.Queued -> R.string.conversation_run_queued
                     else -> null
                 }
-            val summarizeRun = activeRun.takeIf {
-                execution == HistoryExecution.Running && !missing
-            }
+            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
             LaunchedWhenInteractive(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
             val activityText =
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -316,7 +315,7 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
-            val completion = presentation.completion.takeIf { !missing && activity == null }
+            val completion = presentation?.completion?.takeIf { activity == null }
             // Request a follow-up only where it can be inserted, and show it only for the current
             // key.
             val followupKey =

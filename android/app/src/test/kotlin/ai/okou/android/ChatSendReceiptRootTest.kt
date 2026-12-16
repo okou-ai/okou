@@ -50,6 +50,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -269,12 +270,17 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, claimed = true)
 
     @Test
+    fun firstSendReplacesTheWaitingHeaderWithTheAccessMessageWhenHistoryIsDenied() =
+        assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, historyDenied = true)
+
+    @Test
     fun existingChatKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = false)
 
     private fun assertAcknowledgedSendStaysVisibleBeforeHistory(
         newChat: Boolean,
         claimed: Boolean = false,
+        historyDenied: Boolean = false,
     ) {
         val app = compose.activity.application as ComposerRootApplication
         app.fixture.inputDisposition = if (claimed) "consumed" else "queued"
@@ -304,6 +310,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 return@response originalResponse(request)
             historyRequested.countDown()
             releaseHistory.await()
+            if (historyDenied) return@response MockResponse().setResponseCode(403)
             val payload = """{"userMessage":${input.getValue("userMessage")}}"""
             val delivered =
                 historyEventWire(
@@ -414,6 +421,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
 
             releaseHistory.countDown()
+            if (historyDenied) {
+                awaitConversation { history.uiState.value.phase == HistoryPhase.Missing }
+                compose.onNodeWithText(app.getString(R.string.history_missing)).assertIsDisplayed()
+                messageText(eventId, prompt).assertDoesNotExist()
+                compose.onNodeWithText("Waiting to start").assertDoesNotExist()
+                avatar.assertDoesNotExist()
+                return
+            }
             compose.waitUntilExactlyOneExists(hasTestTag("message_$deliveredId"), 10_000)
             messageText(deliveredId, prompt).assertIsDisplayed()
             messageText(eventId, prompt).assertDoesNotExist()
