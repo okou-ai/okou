@@ -602,20 +602,23 @@ the pane during the fade. Window or pane resizing reflows directly in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
 `NavDisplay` drives a `SeekableTransitionState` `predictivePopTransitionSpec`
-over the stationary live `STARTED` source: scale the current page from 100% to
-88% and shift it 4% away from the physical swipe edge (or toward the logical end
-when no swipe edge is supplied) with standard easing while keeping the dragged
-page opaque, and fade the exiting page out with accelerating easing over the
-final 75ms of completion so it dissolves smoothly instead of vanishing abruptly.
-Finish the predictive exit transform from the current progress on completion. Keep the page and source
-inside the same viewport, and skip drawing the underlay at zero gesture progress
-until dragged. When a Back gesture starts while a previous page transition is
-still settling, skip the preview drag and complete Back directly on release. On
-cancel, reverse to the original position. Workspace Search uses its
-fade-through and toolbar geometry along the gesture, revealing live Home
-content. In-conversation Find results stay at a fixed horizontal position at
-100% scale, fading linearly as the gesture progresses, cancelling back to 100%
-opacity, and finishing from the current opacity on release.
+over the stationary live `STARTED` source: slide the current page horizontally at
+100% scale by 12% away from the physical swipe edge (or toward the logical end
+when no swipe edge is supplied, mirrored in RTL) with standard easing while
+keeping the dragged page opaque, and fade the exiting page out with accelerating
+easing over the final 75ms of completion so it dissolves smoothly instead of
+vanishing abruptly. Finish the predictive exit transform from the current
+progress on completion. Clip the page and source inside the owning viewport, and
+skip drawing the underlay at zero gesture progress until dragged. Short non-drag
+Back taps (such as 3-button Back without gesture progress) skip predictive seek
+and run the standard 250ms horizontal shared-axis pop instead. When a Back
+gesture starts while a previous page transition is still settling, skip the
+preview drag and complete Back directly on release. On cancel, reverse to the
+original position. Workspace Search uses its fade-through and toolbar geometry
+along the gesture, revealing live Home content. In-conversation Find results
+stay at a fixed horizontal position at 100% scale, fading linearly as the gesture
+progresses, cancelling back to 100% opacity, and finishing from the current
+opacity on release.
 
 ### In-place motion
 

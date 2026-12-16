@@ -1651,7 +1651,6 @@ test("an offline node opens last seen information and its history stays scoped t
     path: "/connectors?scope=remote-control&keywords=Build",
     featureSwitches: {
       [FeatureSwitchKey.Computers]: true,
-      [FeatureSwitchKey.AuditEvents]: true,
     },
   });
   await findFastControl("link", /Build Mac.*Online/);

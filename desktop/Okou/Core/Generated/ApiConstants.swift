@@ -30,6 +30,9 @@ public enum ApiConstants {
   /// Ably host channel event notifying Desktop that workspace bindings changed.
   public static let computerUseWorkspacesChangedEvent = "workspacesChanged"
 
+  /// Owner request to check for and install an official update.
+  public static let computerUseUpdateRequestedEvent = "updateRequested"
+
   /// Ably host channel event notifying Desktop that remote device access changed.
   public static let computerUseAccessChangedEvent = "accessChanged"
 

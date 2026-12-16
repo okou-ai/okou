@@ -203,6 +203,7 @@ impl Routes {
             }
             "accessRevoked" if event.data == "agents" => Some(Notification::State("agents")),
             "accessRevoked" => Some(Notification::State("revoked")),
+            "updateRequested" => Some(Notification::State("updateRequested")),
             "workspacesChanged" => Some(Notification::State("workspacesChanged")),
             "accessChanged" => Some(Notification::State("accessChanged")),
             _ => None,
@@ -246,5 +247,48 @@ impl Routes {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_lc_rs::aead::AES_256_GCM;
+
+    #[test]
+    fn update_requires_an_authenticated_current_generation_event() {
+        let key = [3; 32];
+        let credentials = Credentials {
+            url: String::new(),
+            key: URL_SAFE_NO_PAD.encode(key),
+        };
+        let seal = |until| {
+            let mut event = json!({"name":"updateRequested","data":null,"until":until})
+                .to_string()
+                .into_bytes();
+            let nonce = [if until == 0 { 1 } else { 2 }; 12];
+            LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).unwrap())
+                .seal_in_place_append_tag(
+                    Nonce::assume_unique_for_key(nonce),
+                    Aad::empty(),
+                    &mut event,
+                )
+                .unwrap();
+            URL_SAFE_NO_PAD.encode([nonce.as_slice(), &event].concat())
+        };
+        let message = seal(now_unix() + 30);
+        let mut routes = Routes::default();
+        assert!(matches!(
+            credentials
+                .open(&message)
+                .and_then(|event| routes.event(event)),
+            Some(Notification::State("updateRequested"))
+        ));
+        let previous = Credentials {
+            url: String::new(),
+            key: URL_SAFE_NO_PAD.encode([4; 32]),
+        };
+        assert!(previous.open(&message).is_none());
+        assert!(credentials.open(&seal(0)).is_none());
     }
 }

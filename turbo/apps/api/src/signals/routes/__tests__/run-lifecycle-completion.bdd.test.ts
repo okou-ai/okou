@@ -9,6 +9,7 @@ import {
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
+import type { runStorageOutputSchema } from "@okouai/api-contracts/contracts/runs";
 import {
   webhookEventsContract,
   webhookHeartbeatContract,
@@ -18,6 +19,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
+import type { infer as zInfer } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -27,6 +29,7 @@ import {
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
 import { runnersRoutes } from "../runners";
@@ -103,6 +106,22 @@ const webhooksAgentStorageCommitApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
 })(webhookStoragesCommitContract);
+
+function memoryCompletion(
+  runId: string,
+  storageOutputs: zInfer<typeof runStorageOutputSchema>[],
+) {
+  return {
+    runId,
+    exitCode: 0,
+    completion: {
+      cliAgentType: "claude-code",
+      cliAgentSessionId: `snapshot-session-${runId}`,
+      cliAgentSessionHistoryDisposition: "native_only" as const,
+      storageOutputs,
+    },
+  };
+}
 
 function installInMemoryStorageObjects(): Map<string, Buffer> {
   const objects = new Map<string, Buffer>();
@@ -755,7 +774,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-008 reports snapshots and telemetry HTTP outcomes through authenticated sandbox webhooks",
+    "run-lifecycle-completion.bdd-008 (1/2) preserves one completion snapshot across storage output replays and late failure",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -774,15 +793,197 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const timestamp = nowDate().toISOString();
 
-      await accept(
-        runnersStartupApi.setStartup({
-          headers,
-          params: { runId: launched.runId },
-          body: { sandboxStartupPath: "home" },
-        }),
-        [204],
+      const files = [
+        storageTextFile("notes/bdd-memory.md", "Snapshot persisted in test\n"),
+      ];
+      const [prepared] = await joinAll([
+        accept(
+          webhooksAgentStoragePrepareApi.prepare({
+            headers,
+            body: {
+              runId: launched.runId,
+              storageId: memory.storageId,
+              files,
+            },
+          }),
+          [200],
+        ),
+        accept(
+          runnersStartupApi.setStartup({
+            headers,
+            params: { runId: launched.runId },
+            body: { sandboxStartupPath: "home" },
+          }),
+          [204],
+        ),
+      ]);
+      if (!prepared.body.uploads) {
+        throw new Error("Expected presigned upload targets for new version");
+      }
+      objects.set(
+        prepared.body.uploads.archive.key,
+        memoryArchive("notes/bdd-memory.md", "Snapshot persisted in test\n"),
+      );
+      objects.set(
+        prepared.body.uploads.manifest.key,
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            files,
+            createdAt: timestamp,
+          }),
+        ),
       );
 
+      const committed = await accept(
+        webhooksAgentStorageCommitApi.commit({
+          headers,
+          body: {
+            runId: launched.runId,
+            storageId: memory.storageId,
+            parentVersionId: memory.versionId,
+            versionId: prepared.body.versionId,
+            files,
+          },
+        }),
+        [200],
+      );
+      expect(committed.body.versionId).toBe(prepared.body.versionId);
+      expect(committed.body.versionId).not.toBe(memory.versionId);
+
+      const output = {
+        name: "memory",
+        version: committed.body.versionId,
+        missingRootPolicy: memory.missingRootPolicy,
+      };
+      const completionBody = memoryCompletion(launched.runId, [output]);
+      const completed = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers,
+          body: completionBody,
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      launched.trackedEntry.done = true;
+      expect(completed.body).toStrictEqual({
+        success: true,
+        status: "completed",
+      });
+
+      const runAfterComplete = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
+      expect(runAfterComplete.status).toBe("completed");
+      expect(launched.execution.cliAgentType).toBe("claude-code");
+
+      const replays = [
+        output,
+        { ...output, version: memory.versionId },
+        { ...output, missingRootPolicy: "fail" as const },
+      ];
+      await joinAll(
+        replays.map(async (replay) => {
+          const replayed = await accept(
+            webhooksAgentCompleteApi.complete({
+              headers,
+              body: memoryCompletion(launched.runId, [replay]),
+            }),
+            [200],
+          );
+          expect(replayed.body).toStrictEqual(completed.body);
+        }),
+      );
+      await expect(
+        setup.readRunOutcome(launched.threadId, launched.runId),
+      ).resolves.toStrictEqual(runAfterComplete);
+
+      const lateFailure = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers,
+          body: {
+            runId: launched.runId,
+            exitCode: 1,
+            error: "Late failure after completion",
+            failureReason: "provider_server_error",
+          },
+        }),
+        [200],
+      );
+      expect(lateFailure.body).toStrictEqual({
+        success: true,
+        status: "completed",
+      });
+      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+        {
+          status: "completed",
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          failureReason: null,
+          framework: "claude-code",
+          triggerSource: "web",
+          modelProvider: "claude-code-oauth-token",
+          modelRuntimeProvider: "claude-code-oauth-token",
+          modelRuntimeModel: CLAUDE_MODEL,
+          selectedModel: CLAUDE_MODEL,
+          runnerHostname: setup.registeredRunner.hostname,
+          runnerId: setup.registeredRunner.runnerId,
+          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
+          sandboxStartupPath: "home",
+          sessionId: completionBody.completion.cliAgentSessionId,
+          startedAt: expect.any(String),
+        },
+      ]);
+      expect(ingest.context(launched.runId)).toStrictEqual([]);
+      const runAfterLateFailure = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
+      expect(runAfterLateFailure.status).toBe("completed");
+      expect(runAfterLateFailure.failureReason).toBeUndefined();
+    },
+  );
+
+  it(
+    "run-lifecycle-completion.bdd-008 (2/2) reports debug dispatch, accepts telemetry and rejects invalid storage outputs on a live run",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+      if (!setup.actor.orgId) {
+        throw new Error("Expected a workspace actor");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: setup.actor.userId,
+          orgId: setup.actor.orgId,
+          orgRole: setup.actor.orgRole,
+        },
+        { [FeatureSwitchKey.OkouDebug]: true },
+      );
+      const ingest = captureRunContextIngest();
+      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
+      const launched = await setup.launchChatRun({
+        prompt: `${promptPreviewExpected}-truncated-tail`,
+        model: CLAUDE_MODEL,
+      });
+      expect(ingest.context(launched.runId)).toContainEqual(
+        expect.objectContaining({
+          recordType: "run-dispatch",
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          triggerSource: "web",
+          framework: "claude-code",
+          modelProvider: "claude-code-oauth-token",
+          selectedModel: CLAUDE_MODEL,
+          promptPreview: promptPreviewExpected,
+          debugRun: true,
+        }),
+      );
+
+      const headers = sandboxHeaders(launched.execution.sandboxToken);
+      const timestamp = nowDate().toISOString();
       const configuredTelemetry = await accept(
         webhooksAgentTelemetryApi.send({
           headers,
@@ -832,87 +1033,23 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(unconfiguredTelemetry.status).toBe(200);
       mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", ingest.token);
 
-      const files = [
-        storageTextFile("notes/bdd-memory.md", "Snapshot persisted in test\n"),
-      ];
-      const prepared = await accept(
-        webhooksAgentStoragePrepareApi.prepare({
-          headers,
-          body: {
-            runId: launched.runId,
-            storageId: memory.storageId,
-            files,
-          },
-        }),
-        [200],
-      );
-      if (!prepared.body.uploads) {
-        throw new Error("Expected presigned upload targets for new version");
+      const memory = launched.execution.startupInputs.memory;
+      if (!memory) {
+        throw new Error("Expected dispatched chat Run to carry a Memory mount");
       }
-      objects.set(
-        prepared.body.uploads.archive.key,
-        memoryArchive("notes/bdd-memory.md", "Snapshot persisted in test\n"),
-      );
-      objects.set(
-        prepared.body.uploads.manifest.key,
-        Buffer.from(
-          JSON.stringify({
-            version: 1,
-            files,
-            createdAt: timestamp,
-          }),
-        ),
-      );
-
-      const committed = await accept(
-        webhooksAgentStorageCommitApi.commit({
-          headers,
-          body: {
-            runId: launched.runId,
-            storageId: memory.storageId,
-            parentVersionId: memory.versionId,
-            versionId: prepared.body.versionId,
-            files,
-          },
-        }),
-        [200],
-      );
-      expect(committed.body.versionId).toBe(prepared.body.versionId);
-      expect(committed.body.versionId).not.toBe(memory.versionId);
-
-      const reportedStorageOutputs = [
-        {
-          name: "memory",
-          version: committed.body.versionId,
-          ...(memory.missingRootPolicy === undefined
-            ? {}
-            : { missingRootPolicy: memory.missingRootPolicy }),
-        },
-      ];
-      const completionBody = {
-        runId: launched.runId,
-        exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code" as const,
-          cliAgentSessionId: `snapshot-session-${launched.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only" as const,
-          storageOutputs: reportedStorageOutputs,
-        },
+      const output = {
+        name: "memory",
+        version: memory.versionId,
+        missingRootPolicy: memory.missingRootPolicy,
       };
-
       for (const storageOutputs of [
-        reportedStorageOutputs.map((output) => {
-          return { ...output, name: "unmounted" };
-        }),
-        [...reportedStorageOutputs, ...reportedStorageOutputs],
+        [{ ...output, name: "unmounted" }],
+        [output, output],
       ]) {
         const rejected = await accept(
           webhooksAgentCompleteApi.complete({
             headers,
-            body: {
-              ...completionBody,
-              completion: { ...completionBody.completion, storageOutputs },
-            },
+            body: memoryCompletion(launched.runId, storageOutputs),
           }),
           [400],
         );
@@ -921,139 +1058,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("running");
-
-      const completed = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: completionBody,
-        }),
-        [200],
-      );
-      await flushWaitUntilForTest();
-      launched.trackedEntry.done = true;
-      expect(completed.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
-
-      const runAfterComplete = await setup.readRunOutcome(
-        launched.threadId,
-        launched.runId,
-      );
-      expect(runAfterComplete.status).toBe("completed");
-      expect(launched.execution.cliAgentType).toBe("claude-code");
-
-      const replayed = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: completionBody,
-        }),
-        [200],
-      );
-      expect(replayed.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
-      for (const storageOutputs of [
-        reportedStorageOutputs.map((output) => {
-          return { ...output, version: memory.versionId };
-        }),
-        reportedStorageOutputs.map((output) => {
-          return { ...output, missingRootPolicy: "fail" as const };
-        }),
-      ]) {
-        const changedReplay = await accept(
-          webhooksAgentCompleteApi.complete({
-            headers,
-            body: {
-              ...completionBody,
-              completion: { ...completionBody.completion, storageOutputs },
-            },
-          }),
-          [200],
-        );
-        expect(changedReplay.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-      }
-      await expect(
-        setup.readRunOutcome(launched.threadId, launched.runId),
-      ).resolves.toStrictEqual(runAfterComplete);
-
-      const lateFailure = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: {
-            runId: launched.runId,
-            exitCode: 1,
-            error: "Late failure after completion",
-            failureReason: "provider_server_error",
-          },
-        }),
-        [200],
-      );
-      expect(lateFailure.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
-      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
-        {
-          status: "completed",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          failureReason: null,
-          framework: "claude-code",
-          triggerSource: "web",
-          modelProvider: "claude-code-oauth-token",
-          modelRuntimeProvider: "claude-code-oauth-token",
-          modelRuntimeModel: CLAUDE_MODEL,
-          selectedModel: CLAUDE_MODEL,
-          runnerHostname: setup.registeredRunner.hostname,
-          runnerId: setup.registeredRunner.runnerId,
-          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
-          sandboxStartupPath: "home",
-          sessionId: completionBody.completion.cliAgentSessionId,
-          startedAt: expect.any(String),
-        },
-      ]);
-      expect(ingest.context(launched.runId)).toStrictEqual([]);
-      const runAfterLateFailure = await setup.readRunOutcome(
-        launched.threadId,
-        launched.runId,
-      );
-      expect(runAfterLateFailure.status).toBe("completed");
-      expect(runAfterLateFailure.failureReason).toBeUndefined();
-
-      if (!setup.actor.orgId) {
-        throw new Error("Expected a workspace actor");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: setup.actor.userId,
-          orgId: setup.actor.orgId,
-          orgRole: setup.actor.orgRole,
-        },
-        { [FeatureSwitchKey.OkouDebug]: true },
-      );
-      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
-      const debugLaunched = await setup.launchChatRun({
-        prompt: `${promptPreviewExpected}-truncated-tail`,
-        model: CLAUDE_MODEL,
-      });
-      expect(ingest.context(debugLaunched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          orgId: setup.actor.orgId,
-          chatThreadId: debugLaunched.threadId,
-          triggerSource: "web",
-          framework: "claude-code",
-          modelProvider: "claude-code-oauth-token",
-          selectedModel: CLAUDE_MODEL,
-          promptPreview: promptPreviewExpected,
-          debugRun: true,
-        }),
+      await expect(ingest.completions(launched.runId)).resolves.toStrictEqual(
+        [],
       );
     },
   );

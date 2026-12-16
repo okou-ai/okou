@@ -3789,9 +3789,22 @@ function createTabPublication(
   context: ControllerContext<
     "assertAvailable$" | "creationOwner$" | "model" | "targetRevision$"
   >,
-  links$: ControllerDependencies<"discovery$" | "selectTab$">,
+  links$: ControllerDependencies<
+    "discovery$" | "discoveryChanged$" | "selectTab$"
+  >,
 ) {
   const { model, creationOwner$, targetRevision$, assertAvailable$ } = context;
+  const assertCurrent$ = command(
+    ({ get, set }, publication: CreatedTabPublication, signal: AbortSignal) => {
+      set(assertAvailable$, signal);
+      if (
+        get(creationOwner$) !== publication.creation ||
+        get(model.intent$).selection !== publication.intent.selection
+      ) {
+        throw cancelled();
+      }
+    },
+  );
   return command(
     async (
       { get, set },
@@ -3799,15 +3812,8 @@ function createTabPublication(
       publication: CreatedTabPublication,
       signal: AbortSignal,
     ): Promise<string> => {
-      const { client, intent, creation } = publication;
-      signal.throwIfAborted();
-      set(assertAvailable$, signal);
-      if (
-        get(creationOwner$) !== creation ||
-        get(model.intent$).selection !== intent.selection
-      ) {
-        throw cancelled();
-      }
+      const { client, creation } = publication;
+      set(assertCurrent$, publication, signal);
       const discovery = get(get(links$).discovery$)!;
       const observation = set(discovery.beginCreation$, createdId);
       const reply = await client.request(
@@ -3817,36 +3823,48 @@ function createTabPublication(
         undefined,
         signal,
       );
-      signal.throwIfAborted();
-      set(assertAvailable$, signal);
-      if (
-        get(creationOwner$) !== creation ||
-        get(model.intent$).selection !== intent.selection
-      ) {
-        throw cancelled();
-      }
+      set(assertCurrent$, publication, signal);
       const created = pageTarget(reply.targetInfo);
       if (
         !created ||
         created.id !== createdId ||
-        reply.targetInfo.url !== "about:blank" ||
-        !set(discovery.created$, created, observation, client.signal)
+        reply.targetInfo.url !== "about:blank"
       ) {
         throw new CdpFault(
           "tab",
           "The new tab is no longer available in this scope.",
         );
       }
+      set(discovery.created$, created, observation, client.signal);
       await set(discovery.refresh$, client.signal);
       signal.throwIfAborted();
-      set(assertAvailable$, signal);
-      if (
-        get(creationOwner$) !== creation ||
-        get(model.intent$).selection !== intent.selection
-      ) {
-        throw cancelled();
+      set(assertCurrent$, publication, signal);
+      let member = set(discovery.creationMembership$, observation);
+      if (member === null) {
+        // Only an inconclusive background lookup warrants a second read.
+        await set(discovery.refreshTarget$, createdId, client.signal);
+        signal.throwIfAborted();
+        set(assertCurrent$, publication, signal);
+        member = set(discovery.creationMembership$, observation);
       }
       set(creationOwner$, null);
+      if (member !== true) {
+        // Discovery deferred restoring the previous page while creation was pending.
+        set(get(links$).discoveryChanged$, client.signal);
+        if (member === "retired") {
+          throw cancelled();
+        }
+        if (member === null) {
+          throw new CdpFault(
+            "scope",
+            "Window membership could not be verified for the new tab.",
+          );
+        }
+        throw new CdpFault(
+          "target-unavailable",
+          "The new tab is no longer available in this scope.",
+        );
+      }
       set(targetRevision$, (value) => {
         return value + 1;
       });
@@ -3912,7 +3930,11 @@ function createTabCreationGraph(
     | "targetRevision$"
   >,
   links$: ControllerDependencies<
-    "canCreate$" | "discovery$" | "restoreSelection$" | "selectTab$"
+    | "canCreate$"
+    | "discovery$"
+    | "discoveryChanged$"
+    | "restoreSelection$"
+    | "selectTab$"
   >,
 ) {
   const {
@@ -3990,7 +4012,11 @@ function createTabCreationGraph(
           throw resumed.reason;
         }
       }
-      if (createdId && !(result.reason instanceof CreatedTabFault)) {
+      if (
+        createdId &&
+        !isAbortError(result.reason) &&
+        !(result.reason instanceof CreatedTabFault)
+      ) {
         throw new CreatedTabFault(createdId, result.reason);
       }
       if (signal.aborted && !(result.reason instanceof CreatedTabFault)) {

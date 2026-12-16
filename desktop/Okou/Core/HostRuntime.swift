@@ -83,6 +83,7 @@ public actor HostRuntime {
   private let notifications: any CommandNotifications
   private let enableWorkspaceIndexing: Bool
   private let enableRemoteAccessSync: Bool
+  private let requestUpdate: (@MainActor @Sendable () -> Void)?
   private let skillScanner = WorkspaceSkillScanner()
   private let installationId: String
   private let hostName: String
@@ -160,6 +161,7 @@ public actor HostRuntime {
     notifications: any CommandNotifications,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
+    requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
   ) {
@@ -168,6 +170,7 @@ public actor HostRuntime {
     self.notifications = notifications
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
+    self.requestUpdate = requestUpdate
     self.installationId = installationId
     self.hostName = hostName
     self.version = version
@@ -188,6 +191,7 @@ public actor HostRuntime {
   }
   private func body() async -> JSONValue {
     var capabilities = await executor.supportedCapabilities()
+    if requestUpdate != nil { capabilities.append("node.update.v1") }
     // Pin the selected transport across child restarts until the next registration.
     if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
     let fields: [String: JSONValue] = [
@@ -624,6 +628,8 @@ public actor HostRuntime {
             requestWorkspaceSync(generation: current, connection: connection)
             requestAccessSync(generation: current, connection: connection)
             await publish()
+          case ApiConstants.computerUseUpdateRequestedEvent:
+            await requestUpdate?()
           case "accessChanged":
             requestAccessSync(generation: current, connection: connection)
           case "workspacesChanged":
@@ -687,6 +693,8 @@ public actor HostRuntime {
           await executor.handlePipeWake(payload)
         case .rtcSignal(let pipeId, let data):
           await executor.node.forwardRtcSignal(pipeId: pipeId, data: data)
+        case .updateRequested:
+          await requestUpdate?()
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .agentAccessRevoked:

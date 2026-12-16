@@ -273,6 +273,13 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn supports_remote_update(config: &Path, exe: &Path) -> bool {
+    home_dir()
+        .and_then(|home| service_file(&home))
+        .and_then(|service| managed(config, &service, exe))
+        .is_ok_and(|state| state.is_some())
+}
+
 fn managed(config: &Path, service: &ServiceFile, exe: &Path) -> io::Result<Option<Status>> {
     if !crate::service::default_config(&home_dir()?, config) {
         return Ok(None);
@@ -432,17 +439,22 @@ async fn activate(
     Ok(())
 }
 
-pub(crate) async fn supervise(exe: PathBuf, config: PathBuf) -> io::Result<()> {
+pub(crate) async fn supervise(
+    exe: PathBuf,
+    config: PathBuf,
+    requests: Arc<tokio::sync::Notify>,
+) -> io::Result<()> {
     let _lock = loop {
         if let Some(lock) = service_lock(&exe)? {
             break lock;
         }
         sleep(POLL_INTERVAL).await;
     };
+    let mut requested = false;
     let mut next = Instant::now();
     loop {
         // Accept requests left by older CLIs during a rolling upgrade.
-        let manual = remove(exe.with_file_name(REQUEST))?;
+        let manual = remove(exe.with_file_name(REQUEST))? || requested;
         if manual || (enabled(&exe) && Instant::now() >= next) {
             let jitter = uuid::Uuid::new_v4().as_u128() % 1800;
             next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
@@ -455,7 +467,10 @@ pub(crate) async fn supervise(exe: PathBuf, config: PathBuf) -> io::Result<()> {
                 tracing::warn!(%error, "Could not schedule service update");
             }
         }
-        sleep(POLL_INTERVAL).await;
+        requested = tokio::select! {
+            () = requests.notified() => true,
+            () = sleep(POLL_INTERVAL) => false,
+        };
     }
 }
 
@@ -469,7 +484,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("okou-node");
         let manual = service_lock(&exe).unwrap().unwrap();
-        let mut supervisor = Box::pin(supervise(exe.clone(), dir.path().join("config")));
+        let mut supervisor = Box::pin(supervise(
+            exe.clone(),
+            dir.path().join("config"),
+            Arc::default(),
+        ));
         assert!(poll!(&mut supervisor).is_pending());
 
         drop(manual);
@@ -486,7 +505,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("okou-node");
         let manual = service_lock(&exe).unwrap().unwrap();
-        let mut supervisor = Box::pin(supervise(exe.clone(), dir.path().join("config")));
+        let mut supervisor = Box::pin(supervise(
+            exe.clone(),
+            dir.path().join("config"),
+            Arc::default(),
+        ));
         assert!(poll!(&mut supervisor).is_pending());
 
         drop(supervisor);

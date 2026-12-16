@@ -463,7 +463,13 @@ private fun HistoryMarkdownBlocks(
                         )
                     }
                     if (block.htmlPreview)
-                        ConversationHtmlPreview(block.source, artifacts, blockModifier, source)
+                        ConversationHtmlPreview(
+                            block.source,
+                            "$messageBlock/$blockPath",
+                            artifacts,
+                            blockModifier,
+                            source,
+                        )
                     else source()
                 }
                 is HistoryMarkdownBlock.Divider ->

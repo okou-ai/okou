@@ -17,7 +17,6 @@ import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -29,7 +28,6 @@ import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi } from "./helpers/api-bdd";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -52,9 +50,7 @@ async function signIn(owner: ReturnType<typeof actor>, tier?: "team" | "pro") {
       tier,
     ).update("active");
   }
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.AuditEvents]: true,
-  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 }
 
 async function addAccount(displayName: string) {
@@ -117,37 +113,14 @@ describe("member audit history", () => {
     },
   );
 
-  it("gates history reads while continuing to collect newly added accounts", async () => {
-    const owner = actor();
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const connected = await accept(
-      setupApp({ context, routes: builtinConnectorsRoutes })(
-        builtinConnectorManualGrantContract,
-      ).connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-rollout-test-key" },
-          account: { intent: "add", displayName: "Rollout account" },
-        },
-      }),
-      [200],
-    );
-    const hidden = await accept(history().list({ headers, query: {} }), [403]);
-    expect(hidden.headers.get("cache-control")).toBe("no-store");
-    await signIn(owner);
+  it("returns newly connected accounts without caching history", async () => {
+    await signIn(actor());
+    const accountId = await addAccount("Work");
     const visible = await accept(history().list({ headers, query: {} }), [200]);
+    expect(visible.headers.get("cache-control")).toBe("no-store");
     expect(visible.body.events).toStrictEqual([
-      expect.objectContaining({
-        action: "account.connected",
-        accountId: connected.body.connectionId,
-      }),
+      expect.objectContaining({ action: "account.connected", accountId }),
     ]);
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.AuditEvents]: false,
-    });
-    await accept(history().list({ headers, query: {} }), [403]);
   });
 
   it("retains new accounts and changed allow grants after disconnect without exposing credentials", async () => {

@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -1111,6 +1112,20 @@ internal fun ConversationRoute(
                     if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
                     else null
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
+                val htmlViewport =
+                    if (htmlPreviewEnabled) {
+                        val context = LocalContext.current
+                        remember(
+                            position,
+                            context,
+                            actionOrgId,
+                            actionUserId,
+                            density,
+                            MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            ConversationHtmlViewport(position) { startChatWebView(context) }
+                        }
+                    } else null
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
                         Modifier.weight(1f).fillMaxWidth(),
@@ -1121,11 +1136,16 @@ internal fun ConversationRoute(
                         CompositionLocalProvider(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
+                            LocalHtmlViewport provides htmlViewport,
                         ) {
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .then(
+                                        if (htmlViewport == null) Modifier
+                                        else Modifier.layoutBounds(htmlViewport.bounds),
+                                    )
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(

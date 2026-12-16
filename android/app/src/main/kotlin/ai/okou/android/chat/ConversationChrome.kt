@@ -49,6 +49,19 @@ import androidx.compose.ui.unit.dp
 internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
 
 @Composable
+internal fun ConversationToolbarActionsButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).then(modifier)) {
+        Icon(
+            painterResource(R.drawable.ic_more_horiz),
+            stringResource(R.string.chat_actions),
+        )
+    }
+}
+
+@Composable
 internal fun ConversationToolbarActions(
     listState: State<ChatListUiState>,
     thread: ConfirmedChat?,
@@ -92,22 +105,16 @@ internal fun ConversationToolbarActions(
             }
 
         Box {
-            IconButton(
+            ConversationToolbarActionsButton(
                 onClick = {
                     restoreFocus = keyboardFocused
                     menu = true
                 },
                 modifier =
-                    Modifier.size(48.dp)
-                        .focusRequester(focus)
+                    Modifier.focusRequester(focus)
                         .onFocusChanged { keyboardFocused = it.isFocused }
                         .workspaceSearchFocusOutline(CircleShape),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_more_horiz),
-                    stringResource(R.string.chat_actions),
-                )
-            }
+            )
             if (menu) {
                 val readingActions =
                     listOfNotNull(

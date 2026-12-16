@@ -9,10 +9,12 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
+import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -23,6 +25,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -33,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -330,6 +336,9 @@ internal class LocalFileViewerTest {
             compose.waitUntilExactlyOneExists(hasText("Release Notes"), 5_000)
             compose.onNodeWithText("Body paragraph text.").assertIsDisplayed()
             compose.onNodeWithText("# Release Notes").assertDoesNotExist()
+            compose
+                .onNodeWithTag("artifact_preview_scope_title")
+                .assertTextEquals(compose.activity.getString(R.string.chat_attachments))
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose.onNodeWithText("Open with").assertDoesNotExist()
             compose.onNodeWithText("val line16 = 16", substring = true).assertExists()
@@ -1033,6 +1042,129 @@ internal class LocalFileViewerTest {
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, jsonLaunch.intent.action)
         assertEquals("application/json", jsonLaunch.intent.type)
         assertEquals("payload.json", jsonLaunch.intent.getStringExtra(Intent.EXTRA_TITLE))
+    }
+
+    @Test
+    fun localMarkdownViewerOpensExternalLinksAndCopiesCodeWithFeedback() {
+        val mdFile =
+            File(temporary.root, "links.md").apply {
+                writeText(
+                    """
+                    [Docs](https://example.com/guide)
+
+                    [Email](mailto:hi@example.com)
+
+                    [Thread](/chats/10000000-1000-4000-8000-000000000001)
+
+                    ```kotlin
+                    val greeting = "hello"
+                    ```
+                    """
+                        .trimIndent(),
+                )
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        item =
+                            LocalFilePreviewItem(
+                                accessKey = "md-links",
+                                kind = LocalFilePreviewKind.Document,
+                                filename = "links.md",
+                                contentType = "text/markdown",
+                                size = mdFile.length(),
+                                file = LocalFileState.Ready(mdFile),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("Docs"), 5_000)
+
+        compose.onNodeWithText("Docs").performFirstLinkClick()
+        val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, webIntent.action)
+        assertEquals("https://example.com/guide", webIntent.dataString)
+
+        compose.onNodeWithText("Email").performFirstLinkClick()
+        val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_SENDTO, mailIntent.action)
+        assertEquals("mailto:hi@example.com", mailIntent.dataString)
+
+        compose.onNodeWithText("Thread", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(compose.activity.getString(R.string.conversation_link_unavailable)),
+            5_000,
+        )
+
+        val copyCode = compose.activity.getString(R.string.conversation_code_copy)
+        compose.onNodeWithContentDescription(copyCode).assertIsDisplayed().performClick()
+        val clipboard =
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.primaryClip != null } }
+        assertEquals(
+            "val greeting = \"hello\"\n",
+            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
+        )
+    }
+
+    @Test
+    fun localFileViewerLocksPagingWhilePdfPasswordDialogIsOpen() {
+        val pdfFile = File(temporary.root, "locked.pdf").apply { writeText("%PDF-locked") }
+        val imageFile = File(temporary.root, "next.png").also(::writeTestPng)
+        val opener = PdfDocumentOpener { _, _, _ -> throw PdfPasswordException("Locked") }
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalPdfDocumentOpener provides opener,
+                LocalPdfPasswordUnlockSupported provides true,
+            ) {
+                OkouTheme {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "locked-pdf",
+                                    kind = LocalFilePreviewKind.Pdf,
+                                    filename = "locked.pdf",
+                                    contentType = "application/pdf",
+                                    size = pdfFile.length(),
+                                    file = LocalFileState.Ready(pdfFile),
+                                ),
+                                LocalFilePreviewItem(
+                                    accessKey = "next-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "next.png",
+                                    contentType = "image/png",
+                                    size = imageFile.length(),
+                                    file = LocalFileState.Ready(imageFile),
+                                ),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(
+            hasText(compose.activity.getString(R.string.artifact_pdf_password_title)),
+            5_000,
+        )
+        compose
+            .onNodeWithTag("image_viewer_pager")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_unlock_button"), 5_000)
+        compose
+            .onNodeWithTag("image_viewer_pager")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
     private fun writeTestPng(target: File) {

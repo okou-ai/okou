@@ -4,7 +4,6 @@ import {
   computerRowRadius,
   computerSectionClassName,
 } from "./computer-section.tsx";
-import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
 import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
@@ -13,6 +12,7 @@ import {
   computerDirectoryPath$,
   computersEnabled$,
 } from "../../signals/computers.ts";
+import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { dashboardConnection$ } from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
@@ -618,32 +618,29 @@ function ShareDeviceMenuItem({
 
 function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
   const { t } = useTranslation();
-  const audit = useLastResolved(auditEventsEnabled$);
   const pageSignal = useGet(pageSignal$);
   const openHistory = useSet(openAuditHistory$);
   return (
-    audit && (
-      <DropdownMenuItem
-        onClick={() => {
-          detach(
-            openHistory(
-              {
-                type: "remote_device",
-                resourceKey: encodeResourceKey("remote_device", device.id),
-              },
-              pageSignal,
-            ),
-            Reason.DomCallback,
-            "open device access history",
-          );
-        }}
-      >
-        <History aria-hidden />
-        {t(($) => {
-          return $.auditHistory.title;
-        })}
-      </DropdownMenuItem>
-    )
+    <DropdownMenuItem
+      onClick={() => {
+        detach(
+          openHistory(
+            {
+              type: "remote_device",
+              resourceKey: encodeResourceKey("remote_device", device.id),
+            },
+            pageSignal,
+          ),
+          Reason.DomCallback,
+          "open device access history",
+        );
+      }}
+    >
+      <History aria-hidden />
+      {t(($) => {
+        return $.auditHistory.title;
+      })}
+    </DropdownMenuItem>
   );
 }
 
@@ -1569,6 +1566,30 @@ function DeviceChatButton({
   ) : null;
 }
 
+function ComputerIdentityWithVersion({
+  children,
+  device,
+  sidebar,
+  host,
+}: {
+  readonly children: ReactNode;
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly sidebar: boolean | undefined;
+  readonly host: ReturnType<typeof useDeviceHost>;
+}) {
+  if (!sidebar || !device.software) {
+    return children;
+  }
+  return (
+    <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
+      {children}
+      <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
+        <ComputerVersion device={device} online={host?.status === "online"} />
+      </div>
+    </div>
+  );
+}
+
 function DeviceCardContent({
   device,
   row,
@@ -1603,26 +1624,32 @@ function DeviceCardContent({
   params.set("sidebar", "1");
   return (
     <>
-      {sidebar && host?.status === "offline" ? (
-        <OfflineNode
-          guidance
-          name={device.displayName}
-          lastSeen={host.lastSeenAt}
-        >
-          {identity}
-        </OfflineNode>
-      ) : sidebar && paired?.kind === "desktop" ? (
-        <Link
-          pathname={directoryPath}
-          options={{ searchParams: params }}
-          aria-current={paired.id === selected ? "true" : undefined}
-          className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {identity}
-        </Link>
-      ) : (
-        identity
-      )}
+      <ComputerIdentityWithVersion
+        device={device}
+        sidebar={sidebar}
+        host={host}
+      >
+        {sidebar && host?.status === "offline" ? (
+          <OfflineNode
+            guidance
+            name={device.displayName}
+            lastSeen={host.lastSeenAt}
+          >
+            {identity}
+          </OfflineNode>
+        ) : sidebar && paired?.kind === "desktop" ? (
+          <Link
+            pathname={directoryPath}
+            options={{ searchParams: params }}
+            aria-current={paired.id === selected ? "true" : undefined}
+            className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {identity}
+          </Link>
+        ) : (
+          identity
+        )}
+      </ComputerIdentityWithVersion>
       <DirectoryActions
         device={device}
         row={row}

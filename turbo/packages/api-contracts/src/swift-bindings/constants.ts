@@ -9,6 +9,7 @@ import {
 import { DESKTOP_UPDATE_LINE_OKOU } from "../contracts/desktop-updates";
 import {
   computerUseAccessChangedEvent,
+  computerUseUpdateRequestedEvent,
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
 } from "../contracts/realtime";
@@ -69,6 +70,11 @@ export const swiftConstantBindings = [
     doc: [
       "Ably host channel event notifying Desktop that workspace bindings changed.",
     ],
+  },
+  {
+    swiftName: "computerUseUpdateRequestedEvent",
+    value: computerUseUpdateRequestedEvent,
+    doc: ["Owner request to check for and install an official update."],
   },
   {
     swiftName: "computerUseAccessChangedEvent",

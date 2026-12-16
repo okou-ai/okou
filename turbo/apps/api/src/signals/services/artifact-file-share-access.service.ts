@@ -6,9 +6,11 @@ import {
   imageArtifacts,
   presentationArtifacts,
 } from "@okouai/db/schema/artifact";
+import { files } from "@okouai/db/schema/file";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
 import {
+  privateArtifactFromRow,
   privateArtifactRecord$,
   type PrivateArtifactRecord,
 } from "./private-artifact-storage.service";
@@ -287,5 +289,105 @@ export const liveArtifactFile$ = command(
   ) => {
     const resolved = await set(resolveLiveArtifactFile$, source, signal);
     return resolved?.file ?? null;
+  },
+);
+
+// Match findActiveArtifactByFileId$: a direct file takes precedence over
+// an image of the same bytes, even when the direct row fails ownership.
+export const readLiveArtifactFiles$ = command(
+  async (
+    { get },
+    originals: readonly PrivateArtifactRecord[],
+    signal: AbortSignal,
+  ) => {
+    const ids = [
+      ...new Set(
+        originals.map((file) => {
+          return file.id;
+        }),
+      ),
+    ];
+    const resolved = new Map<
+      string,
+      {
+        file: PrivateArtifactRecord;
+        artifact: Pick<
+          typeof artifacts.$inferSelect,
+          "visibility" | "thumbnail"
+        > | null;
+      }
+    >();
+    if (!ids.length) {
+      return resolved;
+    }
+    // Keep each side indexable by (kind, entity_id) or image.file_id.
+    const db = get(db$);
+    const columns = {
+      kind: artifacts.kind,
+      orgId: artifacts.orgId,
+      authorUserId: artifacts.authorUserId,
+      visibility: artifacts.visibility,
+      thumbnail: artifacts.thumbnail,
+      currentFileId: artifacts.currentFileId,
+      current: files,
+    };
+    const direct = db
+      .select({ fileId: artifacts.entityId, ...columns })
+      .from(artifacts)
+      .leftJoin(files, eq(files.id, artifacts.currentFileId))
+      .where(
+        and(
+          isNull(artifacts.deletedAt),
+          eq(artifacts.kind, "file"),
+          inArray(artifacts.entityId, ids),
+        ),
+      );
+    const images = db
+      .select({ fileId: imageArtifacts.fileId, ...columns })
+      .from(imageArtifacts)
+      .innerJoin(
+        artifacts,
+        and(
+          eq(artifacts.kind, "image"),
+          eq(artifacts.entityId, imageArtifacts.id),
+        ),
+      )
+      .leftJoin(files, eq(files.id, artifacts.currentFileId))
+      .where(
+        and(isNull(artifacts.deletedAt), inArray(imageArtifacts.fileId, ids)),
+      );
+    const rows = await direct.unionAll(images);
+    signal.throwIfAborted();
+    const byFile = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (row.kind === "file" || !byFile.has(row.fileId)) {
+        byFile.set(row.fileId, row);
+      }
+    }
+    for (const original of originals) {
+      const row = byFile.get(original.id);
+      const artifact =
+        row &&
+        row.orgId === original.orgId &&
+        row.authorUserId === original.userId
+          ? row
+          : null;
+      if (!artifact?.currentFileId) {
+        resolved.set(original.id, { file: original, artifact });
+        continue;
+      }
+      const current = privateArtifactFromRow(artifact.current ?? undefined);
+      if (
+        current?.isReady &&
+        current.orgId === original.orgId &&
+        current.userId === original.userId
+      ) {
+        resolved.set(original.id, {
+          file: { ...current, id: original.id },
+          artifact,
+        });
+      }
+    }
+    return resolved;
   },
 );

@@ -44,13 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.AuditEvents]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Review your connector and remote device audit history in the current workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerImageToggle]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -62,6 +55,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
     enabled: true,
+  },
+  [FeatureSwitchKey.WebsiteMotionPreviews]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Play muted previews of visible website templates in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",

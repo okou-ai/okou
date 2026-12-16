@@ -261,16 +261,10 @@ function sectionMetaFor(
 
 // A section whose feature switch is off is left out of the sidebar, and a link
 // that names it opens Preference instead.
-function switchedOffSections(
-  showDebug: boolean,
-  showAccessHistory: boolean,
-): ReadonlySet<SettingsSection> {
+function switchedOffSections(showDebug: boolean): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
   if (!showDebug) {
     hidden.add("debug");
-  }
-  if (!showAccessHistory) {
-    hidden.add("access-history");
   }
   return hidden;
 }
@@ -494,10 +488,7 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-  const hiddenSections = switchedOffSections(
-    showDebug,
-    features?.[FeatureSwitchKey.AuditEvents] ?? false,
-  );
+  const hiddenSections = switchedOffSections(showDebug);
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
