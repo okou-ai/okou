@@ -374,12 +374,31 @@ test("A burst of 100 fragments shows the full ordered reply before persistence",
   const fragments = Array.from({ length: 99 }, (_, index) => {
     return ` Item ${index + 1}.`;
   });
-  for (const fragment of fragments) {
-    events.chunk(fragment);
+  // Wait for the last fragment without formatting a DOM error on every
+  // partial render while the realtime queue drains.
+  const lastItem = fragments.at(-1)!;
+  const rendered = context.mocks.deferred<void>();
+  const observer = new MutationObserver(() => {
+    if (!rendered.settled() && document.body.textContent.includes(lastItem)) {
+      rendered.resolve();
+    }
+  });
+  observer.observe(document.body, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  try {
+    for (const fragment of fragments) {
+      events.chunk(fragment);
+    }
+    await rendered.promise;
+  } finally {
+    observer.disconnect();
   }
 
   const reply = "Preparing the report." + fragments.join("");
-  await screen.findByText(reply);
+  expect(screen.getByText(reply)).toBeInTheDocument();
   expect(events.subscribed()).toBeTruthy();
 });
 

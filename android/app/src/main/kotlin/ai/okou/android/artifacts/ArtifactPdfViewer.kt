@@ -37,7 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -547,7 +547,7 @@ internal fun PdfViewerPage(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Spacer(Modifier.height(12.dp))
-                        FilledTonalButton(
+                        Button(
                             onClick = { loadState = required.copy(promptOpen = true) },
                             modifier =
                                 Modifier.heightIn(min = 48.dp)

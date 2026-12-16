@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
-      "getPlan": "Dapatkan {{plan}}"
+      "getPlan": "Dapatkan {{plan}}",
+      "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Isi ulang otomatis diperbarui",
@@ -5104,6 +5105,7 @@
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",
+    "confirmUpdate": "Perbarui sekarang",
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",
@@ -5166,6 +5168,13 @@
     "taskHint": "Apa yang perlu saya lakukan di komputer ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
+    "updateDesktopManually": "Di Mac ini, buka Okou dan pilih Okou → Check for Updates…",
+    "updateNodeManually": "Jalankan okou-node update di komputer ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
+    "updateOffline": "Tunggu hingga komputer ini online sebelum memperbarui.",
+    "updateTitle": "Perbarui {{name}}?",
+    "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di komputer.",
+    "updateWarning": "Aplikasi akan dimulai ulang. Koneksi jarak jauh mungkin terputus sebentar.",
+    "updating": "Memperbarui…",
     "usage": {
       "browser": "Browser",
       "computer": "Computer",

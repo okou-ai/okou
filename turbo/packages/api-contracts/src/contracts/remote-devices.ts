@@ -80,6 +80,7 @@ const remoteAudience = discriminatedUnion("scope", [
   }).strict(),
 ]);
 export type RemoteAudience = Infer<typeof remoteAudience>;
+export const REMOTE_UPDATE_CAPABILITY = "node.update.v1";
 const directoryDevice = device.extend({
   connections: array(connection),
   sharing: remoteAudience.optional(),
@@ -92,6 +93,11 @@ const directoryDevice = device.extend({
   batchAccess: boolean().optional(),
   serviceSessions: boolean().optional(),
   services: array(servicePolicy).optional(),
+  software: object({
+    product: zEnum(["desktop", "node"]),
+    version: string(),
+    supportsRemoteUpdate: boolean(),
+  }).optional(),
 });
 // Installed directory readers decode a closed set of service names.
 const wireDevice = directoryDevice.extend({
@@ -134,6 +140,28 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
+  },
+  releases: {
+    method: "GET",
+    path: "/api/remote-devices/releases",
+    headers: authHeadersSchema,
+    responses: {
+      ...errors,
+      200: object({ desktop: string().nullable(), node: string().nullable() }),
+    },
+  },
+  update: {
+    method: "POST",
+    path: "/api/remote-devices/:deviceId/update",
+    pathParams: devicePath,
+    headers: authHeadersSchema,
+    body: object({ currentVersion: string().min(1).max(64) }).strict(),
+    responses: {
+      ...errors,
+      202: c.noBody(),
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
   },
   listForRun: {
     method: "GET",

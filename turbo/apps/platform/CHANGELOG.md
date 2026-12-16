@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1306.0](https://github.com/okou-ai/okou/compare/app-v0.1305.0...app-v0.1306.0) (2026-12-16)
+
+
+### Features
+
+* add a themed sidebar guide and an owner-only workflow picker api ([#56989](https://github.com/okou-ai/okou/issues/56989)) ([7fd9f3d](https://github.com/okou-ai/okou/commit/7fd9f3d2806fadf0b7591dac42a11644f943d9a5))
+* **presentation:** refresh precision-minimal, bold-signal, and editorial-luxury preview assets ([#56999](https://github.com/okou-ai/okou/issues/56999)) ([fba4652](https://github.com/okou-ai/okou/commit/fba465251be24d2ae65a63cdbb0b279b245e2e55))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.55.0
+    * @okouai/core bumped to 8.980.0
+    * @okouai/ui bumped to 1.31.0
+
 ## [0.1305.0](https://github.com/okou-ai/okou/compare/app-v0.1304.1...app-v0.1305.0) (2026-12-16)
 
 

@@ -1090,7 +1090,8 @@
     },
     "sidebar": {
       "description": "Plus de crédits et d’ordinateurs cloud",
-      "getPlan": "Obtenir {{plan}}"
+      "getPlan": "Obtenir {{plan}}",
+      "topUpFrom": "Recharger dès {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Recharge automatique mise à jour",
@@ -5195,6 +5196,7 @@
     "blockAccess": "Bloquer l’accès",
     "blocked": "Accès bloqué",
     "cancel": "Annuler",
+    "confirmUpdate": "Mettre à jour",
     "connections": "Connexions",
     "continuationFailed": "L’accès à l’appareil a été accordé. La tâche n’a pas pu reprendre.",
     "continueTask": "Reprendre la tâche",
@@ -5257,6 +5259,13 @@
     "taskHint": "Que dois-je faire sur cet ordinateur ?",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
+    "updateDesktopManually": "Sur ce Mac, ouvrez Okou et choisissez Okou → Check for Updates…",
+    "updateNodeManually": "Exécutez okou-node update sur cet ordinateur. Si cette commande est indisponible, réinstallez la dernière version.",
+    "updateOffline": "Attendez que cet ordinateur soit en ligne pour le mettre à jour.",
+    "updateTitle": "Mettre à jour {{name}} ?",
+    "updateUnconfirmed": "Mise à jour non confirmée. Vérifiez la version sur l’ordinateur.",
+    "updateWarning": "L’application va redémarrer. Les connexions à distance peuvent être brièvement interrompues.",
+    "updating": "Mise à jour…",
     "usage": {
       "browser": "Navigateur",
       "computer": "Computer",

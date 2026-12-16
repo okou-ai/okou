@@ -53,10 +53,10 @@ const publishPreviewCatalogPointer$ = command(
     signal.throwIfAborted();
     await set(writeDb$)
       .insert(connectorCatalog)
-      .values({ schemaVersion: args.schemaVersion, hash: args.hash })
+      .values({ ...args, pinnedHash: args.hash })
       .onConflictDoUpdate({
         target: connectorCatalog.schemaVersion,
-        set: { hash: args.hash },
+        set: { pinnedHash: args.hash, hash: args.hash },
         setWhere: ne(connectorCatalog.hash, args.hash),
       });
     // The atomic statement has committed; cancellation skips the response,

@@ -193,10 +193,14 @@ const publishCatalogPointer$ = command(
     signal.throwIfAborted();
     const changed = await set(writeDb$)
       .insert(connectorCatalog)
-      .values(args)
+      .values({ ...args, pinnedHash: args.hash })
       .onConflictDoUpdate({
         target: connectorCatalog.schemaVersion,
-        set: { hash: args.hash, catalogVersion: args.catalogVersion },
+        set: {
+          pinnedHash: args.hash,
+          hash: args.hash,
+          catalogVersion: args.catalogVersion,
+        },
         setWhere: ne(connectorCatalog.hash, args.hash),
       });
     // Cancellation after this atomic statement commits cannot undo publication.

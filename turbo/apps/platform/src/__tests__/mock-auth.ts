@@ -124,6 +124,7 @@ export function mockUser(
   user: {
     id: string;
     fullName: string;
+    publicMetadata?: Record<string, unknown>;
     email?: string;
     firstName?: string;
     imageUrl?: string;

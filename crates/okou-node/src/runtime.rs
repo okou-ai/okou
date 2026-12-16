@@ -78,6 +78,11 @@ pub async fn run_node_service(
     });
 
     let mut capabilities = supported_capabilities();
+    if let Some(exe) = &service
+        && crate::update::supports_remote_update(&options.config_path, exe)
+    {
+        capabilities.push("node.update.v1".into());
+    }
     #[cfg(target_os = "linux")]
     if crate::node::screen::greeter_socket().is_some() || crate::doctor::linux::session().is_some()
     {
@@ -201,13 +206,17 @@ pub async fn run_node_service(
         return Ok(());
     }
 
+    // A request lives only as long as this registration. Foreground nodes
+    // have no service manager to restart them and never advertise updates.
+    let update_requested = Arc::new(tokio::sync::Notify::new());
     let updates = service.map(|exe| {
+        let requests = update_requested.clone();
         let config = options.config_path.clone();
         let stop = runtime_cancel.clone();
         tokio::spawn(async move {
             tokio::select! {
                 _ = stop.cancelled() => {}
-                result = crate::update::supervise(exe, config) => if let Err(error) = result {
+                result = crate::update::supervise(exe, config, requests) => if let Err(error) = result {
                     tracing::warn!(%error, "Node updates unavailable");
                 }
             }
@@ -299,6 +308,7 @@ pub async fn run_node_service(
                                     delay = 1;
                                     let _ = running.set_connected(true);
                                 }
+                                "updateRequested" => update_requested.notify_one(),
                                 "disconnected" => {
                                     let _ = running.set_connected(false);
                                     break;
@@ -341,6 +351,8 @@ pub async fn run_node_service(
                                 } else {
                                     node.revoke_all();
                                 }
+                            } else if msg.name.as_deref() == Some("updateRequested") {
+                                update_requested.notify_one();
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 wakes.dispatch(&msg.data, |_, name, sender| {
                                     sub.subscribe_transient(name, sender);

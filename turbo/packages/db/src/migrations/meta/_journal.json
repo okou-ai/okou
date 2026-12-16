@@ -4866,6 +4866,20 @@
       "when": 1797389520120,
       "tag": "1773_custom_connector_access",
       "breakpoints": true
+    },
+    {
+      "idx": 1774,
+      "version": "7",
+      "when": 1797407580112,
+      "tag": "1774_connector_catalog_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 1775,
+      "version": "7",
+      "when": 1797408834793,
+      "tag": "1775_chat_events_autovacuum",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.103.0](https://github.com/okou-ai/okou/compare/ios-v0.102.0...ios-v0.103.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** refresh precision-minimal, bold-signal, and editorial-luxury preview assets ([#56999](https://github.com/okou-ai/okou/issues/56999)) ([fba4652](https://github.com/okou-ai/okou/commit/fba465251be24d2ae65a63cdbb0b279b245e2e55))
+
 ## [0.102.0](https://github.com/okou-ai/okou/compare/ios-v0.101.0...ios-v0.102.0) (2026-12-16)
 
 

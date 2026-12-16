@@ -6,10 +6,10 @@ export const PRESENTATION_EMBED_ASSET_BASE =
 
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
   "precision-minimal":
-    "ef6d3d21-57fd-5e26-b95d-f17ab53dd2da/precision-minimal.html",
-  "bold-signal": "6ae286dc-0af4-5ddc-96ff-3e8aef360f4b/bold-signal.html",
+    "17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
+  "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",
   "editorial-luxury":
-    "27a6eaff-6756-5352-9c5d-770455137983/editorial-luxury.html",
+    "092790d3-0d22-47c3-b2c2-667f4a9cfd8d/editorial-luxury.html",
   "ambient-tide": "d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
   "ambient-soundings":
     "5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html",

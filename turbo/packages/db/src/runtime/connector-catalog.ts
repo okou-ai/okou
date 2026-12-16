@@ -1,12 +1,30 @@
-import { check, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import {
+  check,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { connectorCatalogColumns } from "../columns/connector-catalog";
+
+export const connectorCatalogVersions = pgTable("connector_catalog_versions", {
+  hash: text("hash").primaryKey(),
+  // A legacy, already inactive generation has no known creation time.
+  createdAt: timestamp("created_at").defaultNow(),
+  retiredAt: timestamp("retired_at"),
+});
 
 // One pointer row per artifact schema version. The pointer only moves after
 // every entry of its generation exists; the hash is the generation identity.
 export const connectorCatalog = pgTable("connector_catalog", {
   schemaVersion: integer("schema_version").primaryKey(),
   hash: text("hash").notNull(),
+  // Older deployments still publish only hash. Their writes must remain valid.
+  pinnedHash: text("pin_hash").references(() => {
+    return connectorCatalogVersions.hash;
+  }),
   catalogVersion: text("catalog_version"),
 });
 

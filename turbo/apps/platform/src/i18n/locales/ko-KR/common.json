@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
-      "getPlan": "{{plan}} 받기"
+      "getPlan": "{{plan}} 받기",
+      "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
       "autoRechargeUpdated": "자동 충전이 업데이트되었습니다",
@@ -5104,6 +5105,7 @@
     "blockAccess": "접근 차단",
     "blocked": "차단됨",
     "cancel": "취소",
+    "confirmUpdate": "지금 업데이트",
     "connections": "연결",
     "continuationFailed": "기기 액세스가 허용되었습니다. 작업을 계속할 수 없습니다.",
     "continueTask": "작업 계속",
@@ -5166,6 +5168,13 @@
     "taskHint": "이 컴퓨터에서 무엇을 할까요?",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
+    "updateDesktopManually": "이 Mac에서 Okou를 열고 Okou → Check for Updates…를 선택하세요.",
+    "updateNodeManually": "이 컴퓨터에서 okou-node update를 실행하세요. 명령이 없으면 최신 버전을 다시 설치하세요.",
+    "updateOffline": "이 컴퓨터가 온라인이 되면 업데이트하세요.",
+    "updateTitle": "{{name}}을(를) 업데이트할까요?",
+    "updateUnconfirmed": "업데이트를 확인할 수 없습니다. 컴퓨터에서 버전을 확인하세요.",
+    "updateWarning": "앱이 다시 시작되며 원격 연결이 잠시 끊길 수 있습니다.",
+    "updating": "업데이트 중…",
     "usage": {
       "browser": "브라우저",
       "computer": "Computer",

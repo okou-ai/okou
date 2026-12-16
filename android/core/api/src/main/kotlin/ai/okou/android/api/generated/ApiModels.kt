@@ -18961,6 +18961,19 @@ data class RemoteDeviceDirectoryDevicesItemServicesItem(
 )
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemSoftwareProduct {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("node") NODE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSoftware(
+    val `product`: RemoteDeviceDirectoryDevicesItemSoftwareProduct,
+    val `version`: String,
+    val `supportsRemoteUpdate`: Boolean,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemResourcePolicyAction {
     @SerialName("ask") ASK,
     @SerialName("allow") ALLOW,
@@ -18990,6 +19003,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `batchAccess`: Boolean? = null,
     val `serviceSessions`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
 

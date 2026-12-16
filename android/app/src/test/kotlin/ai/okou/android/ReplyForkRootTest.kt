@@ -86,7 +86,7 @@ class ReplyForkRootTest {
         compose.openChatListSettings()
         val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(settings)
+        back.assertSlides(settings)
         compose.onNode(hasContentDescription("Copy reply"), useUnmergedTree = true).assertExists()
         compose.onNode(fork, useUnmergedTree = true).assertExists()
         compose.onNode(fork).assertDoesNotExist()
@@ -94,7 +94,7 @@ class ReplyForkRootTest {
         compose.onNode(model).assertDoesNotExist()
         back.cancel()
         settings.assertIsDisplayed()
-        back.assertShrinks(settings)
+        back.assertSlides(settings)
         back.commit()
         compose.onNode(model).assertIsDisplayed()
         compose.onNode(fork).assertIsDisplayed().performClick()
@@ -154,5 +154,42 @@ class ReplyForkRootTest {
         compose.onNodeWithText("Native history reply").assertIsDisplayed()
         compose.onNodeWithText("Open").performClick()
         compose.waitUntilExactlyOneExists(hasText("Try another approach"), 10_000)
+    }
+
+    @Test
+    fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
+        app.readDrafts.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val fork = hasContentDescription("Fork from here")
+        val model = hasTestTag("chat-model-selector")
+        val modelSubtitle = hasContentDescription("Model, Okou")
+        val actions = hasContentDescription("Chat actions")
+        compose.waitUntilExactlyOneExists(fork, 10_000)
+        compose.waitUntilExactlyOneExists(model and isEnabled(), 10_000)
+        compose.onNode(modelSubtitle, useUnmergedTree = true).assertExists()
+        compose.onNode(actions).assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNode(hasContentDescription("Back")).performClick()
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            // Keep top-bar chrome and reply fork action visually intact during exit,
+            // while removing them from merged semantics so the exiting page stays inert.
+            compose.onNode(model, useUnmergedTree = true).assertExists()
+            compose.onNode(modelSubtitle, useUnmergedTree = true).assertExists()
+            compose.onNode(actions, useUnmergedTree = true).assertExists()
+            compose.onNode(fork, useUnmergedTree = true).assertExists()
+            compose.onNode(model).assertDoesNotExist()
+            compose.onNode(actions).assertDoesNotExist()
+            compose.onNode(fork).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNode(hasTestTag("chat_list")).assertIsDisplayed()
+        compose.onNode(hasTestTag("conversation"), useUnmergedTree = true).assertDoesNotExist()
     }
 }

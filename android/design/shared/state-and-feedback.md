@@ -136,12 +136,13 @@ Snackbar in the originating pane.
 
 The [image viewer](../features/artifacts-and-sharing.md#image-viewer),
 [video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback),
-and [PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer)
+[PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer),
+and [presentation viewer](../features/artifacts-and-sharing.md#presentation-viewer)
 share the app's only pulsing skeleton exception. At normal motion, the active
 page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
 with standard easing on each half and no visible text. With animations off,
 keep the active placeholder at 100% opacity and center `Loading image…`,
-`Loading video…`, or `Loading PDF…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
+`Loading video…`, `Loading PDF…`, or `Loading preview…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
 Allow wrapping and expand the fitted rectangle only as needed for the label,
 within the viewport and the 260dp width limit.
 

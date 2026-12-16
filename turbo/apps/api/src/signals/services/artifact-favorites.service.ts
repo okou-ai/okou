@@ -23,7 +23,7 @@ import {
   artifactProjectThreadFilter,
   ownedChatThreadJoin,
 } from "./artifact-catalog.service";
-import { readFavoriteArtifactRow$ } from "./artifact-favorite-access.service";
+import { readFavoriteArtifactRows$ } from "./artifact-favorite-access.service";
 import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
 interface CollectionOwner {
@@ -253,23 +253,14 @@ export const listArtifactFavorites$ = command(
       .limit(limit + 1);
     signal.throwIfAborted();
     const page = rows.slice(0, limit);
-    const hydrated = await Promise.all(
-      page.map(async (row) => {
-        const current = row.artifact
-          ? await set(
-              readFavoriteArtifactRow$,
-              {
-                ...args,
-                target: {
-                  artifact: row.artifact,
-                  sourceChatThreadId: row.sourceChatThreadId,
-                },
-              },
-              signal,
-            )
-          : null;
-        return { row, current };
-      }),
+    const hydrated = await set(
+      readFavoriteArtifactRows$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        rows: page,
+      },
+      signal,
     );
     signal.throwIfAborted();
     const references = args.includeChatReferences

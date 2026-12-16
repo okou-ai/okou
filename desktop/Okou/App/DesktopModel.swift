@@ -39,6 +39,7 @@ final class DesktopModel: ObservableObject {
   @Published var compatibilityChecking = false
   var requestRequiredUpdate: (() -> Void)?
   var checkForUpdates: (() -> Void)?
+  var requestRemoteUpdate: (() -> Void)?
   private var compatibilityTask: Task<Void, Never>?
   private var drainTask: Task<Void, Never>?
   private var compatibilityRevision = 0
@@ -144,12 +145,19 @@ final class DesktopModel: ObservableObject {
         appVersion: version))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
+    let remoteUpdate: (@MainActor @Sendable () -> Void)?
+    if Bundle.main.object(forInfoDictionaryKey: "OkouUpdatesEnabled") as? Bool == true {
+      remoteUpdate = { [weak self] in self?.requestRemoteUpdate?() }
+    } else {
+      remoteUpdate = nil
+    }
     host = HostRuntime(
       api: api, executor: executor, installationId: installationId, hostName: deviceName,
       version: version,
       notifications: AblyCommandNotifications(),
       enableWorkspaceIndexing: true,
       enableRemoteAccessSync: true,
+      requestUpdate: remoteUpdate,
       tokenProvider: { [weak self] forceRefresh in
         guard let self else { throw CancellationError() }
         return try await self.sessionToken(forceRefresh: forceRefresh)
@@ -300,7 +308,7 @@ final class DesktopModel: ObservableObject {
     requestRequiredUpdate?()
     didChange?()
   }
-  private func startHostIfSupported() async {
+  func startHostIfSupported() async {
     guard !preparing, wantsOnline, ready, !online else { return }
     await checkCompatibility()
     guard !preparing, wantsOnline, ready, !online else { return }

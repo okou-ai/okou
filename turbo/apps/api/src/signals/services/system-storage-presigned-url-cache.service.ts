@@ -305,7 +305,7 @@ function storagePresignedUrlCacheValues(
     });
 }
 
-function storagePresignedUrlCacheConflictSet() {
+export function storagePresignedUrlCacheConflictSet() {
   return {
     scope: sql`excluded.scope`,
     bucket: sql`excluded.bucket`,

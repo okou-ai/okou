@@ -40,6 +40,7 @@ private actor NotificationBoundary: CommandNotifications {
     if attachedOnStart { continuation?.yield(.ready) }
     return stream.stream
   }
+  func requestUpdate() { continuation?.yield(.updateRequested) }
   func accessChanged() { continuation?.yield(.accessChanged) }
   func agentAccessRevoked() { continuation?.yield(.agentAccessRevoked) }
   func accessRevoked() { continuation?.yield(.accessRevoked) }
@@ -95,6 +96,7 @@ private func notificationTestSession() -> URLSession {
 private func notificationTestRuntime(
   session: URLSession, notifications: NotificationBoundary,
   enableRemoteAccessSync: Bool = false,
+  requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
   now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
   awakeNow: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
   tokenProvider: @escaping @Sendable (Bool) async throws -> String = { _ in "clerk-session" },
@@ -107,7 +109,7 @@ private func notificationTestRuntime(
     executor: CommandExecutor(),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
     notifications: notifications, enableRemoteAccessSync: enableRemoteAccessSync,
-    tokenProvider: tokenProvider, onChange: onChange)
+    requestUpdate: requestUpdate, tokenProvider: tokenProvider, onChange: onChange)
 }
 
 /// Keeps the host lifecycle and `NodeProcessManager` real; only the node child
@@ -1183,6 +1185,31 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       onChange: { state in if state.status == "error" { unavailable.fulfill() } })
     await runtime.start()
     await fulfillment(of: [unavailable], timeout: 1)
+    await runtime.stop()
+  }
+
+  func testRemoteUpdateReachesEnabledDesktopUpdater() async {
+    let connected = expectation(description: "Host subscribed")
+    let requested = expectation(description: "Update requested")
+    let notifications = NotificationBoundary(onStart: { connected.fulfill() })
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      if connection.request.url!.path.hasSuffix("/register") {
+        XCTAssertTrue(connection.body["supportedCapabilities"].array?.contains(.string("node.update.v1")) == true)
+        connection.reply(registeredHostResponse(presence: true))
+      } else if connection.request.url!.path.hasSuffix("/state") {
+        connection.reply(heartbeatResponse(pending: false))
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = notificationTestRuntime(
+      session: session, notifications: notifications, requestUpdate: { requested.fulfill() })
+    await runtime.start()
+    await fulfillment(of: [connected], timeout: 3)
+    await notifications.requestUpdate()
+    await fulfillment(of: [requested], timeout: 3)
     await runtime.stop()
   }
 

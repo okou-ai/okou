@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
@@ -28,10 +29,12 @@ import androidx.compose.runtime.RecomposeScope
 import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.tooling.CompositionObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -66,6 +69,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -453,6 +457,63 @@ class ArtifactPresentationAndAvatarTest {
             .onNodeWithTag("artifact_preview_loading")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun presentationViewerNeighborDefersLoadingAnnouncementUntilDelay() {
+        val active = mutableStateOf(false)
+        val interactive = mutableStateOf(true)
+        val preview =
+            ArtifactPreviewState(
+                id = "slides-neighbor",
+                item = null,
+                readStartedAt = TimeSource.Monotonic.markNow(),
+            )
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                    OkouTheme(false) {
+                        PresentationViewerPage(
+                            preview = preview,
+                            description = "Slides",
+                            modifier = Modifier.fillMaxSize(),
+                            active = active.value,
+                            animationScale = 0f,
+                        )
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val skeleton = compose.onNodeWithTag("artifact_preview_loading")
+            skeleton
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
+            compose.mainClock.advanceTimeByFrame()
+            skeleton
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+            skeleton
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
+            compose.mainClock.advanceTimeByFrame()
+            skeleton
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

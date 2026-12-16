@@ -86,6 +86,44 @@ mod linux {
     }
 
     #[test]
+    fn only_a_restartable_service_advertises_remote_updates() {
+        let home = tempfile::tempdir().unwrap();
+        enrolled(home.path());
+        let api = httpmock::MockServer::start();
+        let remote = api.mock(|when, then| {
+            when.path("/api/computer-use/hosts/register")
+                .body_includes("node.update.v1");
+            then.status(403);
+        });
+        let local = api.mock(|when, then| {
+            when.path("/api/computer-use/hosts/register")
+                .body_excludes("node.update.v1");
+            then.status(403);
+        });
+        let register = |args: &[&str]| {
+            cli(home.path())
+                .args(["run", "--api-url", &api.base_url()])
+                .args(args)
+                .output()
+                .unwrap();
+        };
+        register(&["--service"]);
+        local.assert_calls(1);
+        assert!(
+            cli(home.path())
+                .args(["install", "--no-start"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        register(&[]);
+        local.assert_calls(2);
+        register(&["--service"]);
+        remote.assert_calls(1);
+    }
+
+    #[test]
     fn registration_offers_native_screen_only_for_graphical_sessions() {
         for (key, value, graphical) in [
             ("DISPLAY", ":1", true),

@@ -9,6 +9,7 @@ import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
 import {
   REMOTE_SHARE_CAPABILITY,
+  REMOTE_UPDATE_CAPABILITY,
   type RemoteDevice,
   type RemoteServicePolicy,
   type RemoteDeviceConnectionKind,
@@ -108,6 +109,7 @@ const sharedDevices$ = command(
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
         capabilities: computerUseHosts.supportedCapabilities,
+        appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -147,6 +149,7 @@ const sharedDevices$ = command(
           ...(supportsServiceSessions(host.capabilities)
             ? { serviceSessions: true }
             : {}),
+          ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
@@ -238,12 +241,30 @@ function directoryAccess(
   };
 }
 
+function softwareFields(
+  version: string | undefined,
+  node: boolean | string | null | undefined,
+  supportsRemoteUpdate: boolean,
+): Pick<RemoteDeviceDirectoryItem, "software"> {
+  if (!version || typeof node !== "boolean") {
+    return {};
+  }
+  return {
+    software: {
+      product: node ? "node" : "desktop",
+      version,
+      supportsRemoteUpdate,
+    },
+  };
+}
+
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
     "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
   > & {
     sessionId?: string | null;
+    appVersion?: string;
     capabilities?: readonly string[];
   },
   lastSeenAt: Date,
@@ -282,6 +303,13 @@ function directoryDevice(
       ? { serviceSessions: true }
       : {}),
     ...(!runActive ? features : {}),
+    ...(!runActive
+      ? softwareFields(
+          row.appVersion,
+          node,
+          row.capabilities?.includes(REMOTE_UPDATE_CAPABILITY) === true,
+        )
+      : {}),
     ...(managed ? { managed: true as const } : {}),
     ...(includeSharing && (managed || share)
       ? { sharing: audience(share ?? null) }
@@ -308,6 +336,7 @@ function directoryFields(table: Connection, includeStatus: boolean) {
     ...(table === computerUseHosts
       ? {
           sessionId: table.sessionId,
+          appVersion: table.appVersion,
           capabilities: table.supportedCapabilities,
           ...(includeStatus ? { host: hostAvailabilityFields } : {}),
         }

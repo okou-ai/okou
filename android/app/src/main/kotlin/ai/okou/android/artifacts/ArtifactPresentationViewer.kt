@@ -147,6 +147,7 @@ internal fun PresentationViewerPage(
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
     val interactiveActive = active && LocalDestinationInteractive.current
+    val announceLoading = interactiveActive && waited
     val adjacent = !active
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
 
@@ -188,7 +189,7 @@ internal fun PresentationViewerPage(
                             scrollPosition = scrollPosition,
                             pendingProblem = problem.takeUnless { documentVisible },
                             showLoading = showLoading,
-                            announceLoading = interactiveActive,
+                            announceLoading = announceLoading,
                             skeletonAnimationScale = skeletonAnimationScale,
                             active = active && rememberDestinationResumed(),
                             onVisibilityChanged = { documentVisible = it },
@@ -205,7 +206,7 @@ internal fun PresentationViewerPage(
                     ViewerLoadingSkeleton(
                         ratio = PresentationSkeletonAspectRatio,
                         animationScale = skeletonAnimationScale,
-                        announce = interactiveActive,
+                        announce = announceLoading,
                         loadingLabel = R.string.artifact_preview_loading,
                         tag = "artifact_preview_loading",
                     )
