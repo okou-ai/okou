@@ -21,6 +21,10 @@ const internalBadge$ = state<{
   complete: boolean;
   label: string;
 } | null>(null);
+const mountedFrame$ = state<{
+  frame: HTMLIFrameElement;
+  origin: string;
+} | null>(null);
 const internalOpen$ = state(false);
 export const guideOpen$ = computed((get) => {
   return get(internalOpen$);
@@ -28,7 +32,12 @@ export const guideOpen$ = computed((get) => {
 export const guideBadge$ = computed((get) => {
   return get(internalBadge$);
 });
-export const setGuideOpen$ = command(({ set }, open: boolean) => {
+export const setGuideOpen$ = command(({ get, set }, open: boolean) => {
+  // A hidden guide keeps its draft, but must not keep recording the screen.
+  const mounted = get(mountedFrame$);
+  if (!open && mounted) {
+    mounted.frame.contentWindow?.postMessage("guide.dismissed", mounted.origin);
+  }
   set(internalOpen$, open);
 });
 
@@ -99,6 +108,7 @@ export const guideFrameRef$ = onRef(
         return;
       }
       const origin = new URL(guide.src).origin;
+      set(mountedFrame$, { frame, origin });
       const refresh = () => {
         sendTheme(frame, origin, guide.userId, guide.orgId);
       };
@@ -133,6 +143,7 @@ export const guideFrameRef$ = onRef(
       signal.addEventListener(
         "abort",
         () => {
+          set(mountedFrame$, null);
           set(internalBadge$, null);
           set(setGuideOpen$, false);
         },

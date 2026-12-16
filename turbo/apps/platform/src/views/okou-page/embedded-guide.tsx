@@ -1,6 +1,13 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Check } from "lucide-react";
-import { Button, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+  useMediaQuery,
+} from "@okouai/ui";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
@@ -12,6 +19,7 @@ import {
 } from "../../signals/okou-page/embedded-guide.ts";
 
 export function EmbeddedGuide() {
+  const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const session = useGet(authenticatedSessionKey$);
   const guide = useLastResolved(embeddedGuide$);
   const open = useGet(guideOpen$);
@@ -24,8 +32,8 @@ export function EmbeddedGuide() {
   }
   const label = badge?.label ?? guide.label;
   return (
-    <Popover key={guide.key} open={open} onOpenChange={change}>
-      <PopoverTrigger
+    <Dialog key={guide.key} open={open} onOpenChange={change}>
+      <DialogTrigger
         aria-label={label}
         title={label}
         render={
@@ -53,23 +61,26 @@ export function EmbeddedGuide() {
             {badge?.text}
           </span>
         )}
-      </PopoverTrigger>
-      <PopoverContent
+      </DialogTrigger>
+      <DialogContent
         keepMounted
-        side="right"
-        sideOffset={10}
-        align="end"
+        mode={desktop ? "windowed" : "fullscreen"}
+        maxWidth="5xl"
+        height={688}
+        scrollable={false}
+        showCloseButton={false}
+        contentClassName="flex p-0"
         aria-label={guide.label}
-        className="w-[min(400px,var(--available-width))] overflow-hidden p-0"
       >
         <iframe
           ref={frameRef}
           src={guide.src}
           title={guide.label}
           referrerPolicy="no-referrer"
-          className="block h-[min(660px,var(--available-height))] w-full border-0"
+          allow="display-capture 'src'; clipboard-write 'src'"
+          className="block min-h-0 min-w-0 flex-1 border-0"
         />
-      </PopoverContent>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   );
 }
