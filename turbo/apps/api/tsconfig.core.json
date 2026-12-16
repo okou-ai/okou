@@ -125,6 +125,7 @@
     "src/signals/services/platform-task-thread.service.ts",
     "src/signals/services/platform-paid-run.service.ts",
     "src/signals/services/proactive-run-context.service.ts",
+    "src/signals/services/proactive-reflection.ts",
     "src/signals/services/platform-schedule-activity.service.ts",
     "src/signals/services/org-credit-expiration.ts",
     "src/signals/services/org-plan-entitlement-tier-values.ts",

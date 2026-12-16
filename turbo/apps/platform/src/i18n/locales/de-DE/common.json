@@ -1336,7 +1336,8 @@
       "homeCard": {
         "completeDescription": "Okou bringt das Nächste hierher, sobald etwas deine Zeit wert ist.",
         "completeTitle": "Alles erledigt",
-        "feedback": "Vorschlagsaktionen"
+        "feedback": "Vorschlagsaktionen",
+        "reflection": "So sieht dich Okou"
       },
       "label": "Vorschläge",
       "later": "Später",

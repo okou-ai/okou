@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
@@ -42,6 +43,7 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
+  RemoteComputerUpdates = "remoteComputerUpdates",
   PiDelegation = "piDelegation",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",

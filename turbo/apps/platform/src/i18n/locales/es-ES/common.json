@@ -1348,7 +1348,8 @@
       "homeCard": {
         "completeDescription": "Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.",
         "completeTitle": "Todo al día",
-        "feedback": "Acciones de sugerencia"
+        "feedback": "Acciones de sugerencia",
+        "reflection": "Descubre cómo te ve Okou"
       },
       "label": "Sugerencias",
       "later": "Más tarde",

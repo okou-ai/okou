@@ -1,5 +1,5 @@
 {
-  "id": "02ccfc7e-4908-4e73-82a1-89765b2dfed4",
+  "id": "15e7437e-295c-4017-a137-db0978395ef0",
   "prevId": "864fe6be-925f-4393-adcd-92761fe756ec",
   "version": "7",
   "dialect": "postgresql",
@@ -24667,13 +24667,6 @@
           "notNull": true,
           "default": false
         },
-        "computer_access_limit_allowed": {
-          "name": "computer_access_limit_allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "free_member_limit": {
           "name": "free_member_limit",
           "type": "integer",
@@ -25447,6 +25440,51 @@
       },
       "isRLSEnabled": false
     },
+    "public.member_reflections": {
+      "name": "member_reflections",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_updated_at": {
+          "name": "last_updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "member_reflections_org_id_user_id_pk": {
+          "name": "member_reflections_org_id_user_id_pk",
+          "columns": [
+            "org_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.proactive_dispatch_handoff": {
       "name": "proactive_dispatch_handoff",
       "schema": "",
@@ -25673,7 +25711,7 @@
       "checkConstraints": {
         "chk_proactive_occurrence_task": {
           "name": "chk_proactive_occurrence_task",
-          "value": "\"proactive_occurrences\".\"task\" IN ('morning-brief','suggestions','learning')"
+          "value": "\"proactive_occurrences\".\"task\" IN ('morning-brief','suggestions','learning', 'reflection')"
         }
       },
       "isRLSEnabled": false
@@ -25859,7 +25897,7 @@
       "checkConstraints": {
         "chk_proactive_schedule_task": {
           "name": "chk_proactive_schedule_task",
-          "value": "\"proactive_schedules\".\"task\" IN ('morning-brief', 'suggestions', 'learning')"
+          "value": "\"proactive_schedules\".\"task\" IN ('morning-brief', 'suggestions', 'learning', 'reflection')"
         }
       },
       "isRLSEnabled": false

@@ -10,6 +10,7 @@ import {
   ensurePrivateDir,
 } from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
@@ -631,6 +632,136 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(stdoutChunks.join("")).toBe("ran-from-stdin\n");
   expect(process.exitCode).toBe(0);
 });
+
+it("shows the update command only for Runs with the update capability", () => {
+  for (const enabled of [false, true]) {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(
+        enabled
+          ? ["computer-use:write", "computer-use:update"]
+          : ["computer-use:write"],
+      ),
+    );
+    expect(
+      createRemoteCommand().helpInformation().includes("update [options]"),
+    ).toBe(enabled);
+  }
+});
+
+it("updates an owned computer without a grant and verifies the online version", async () => {
+  vi.stubEnv(
+    "OKOU_TOKEN",
+    capturedRunToken(["computer-use:write", "computer-use:update"]),
+  );
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const root = "http://localhost:3000/api";
+  const requests: unknown[] = [];
+  let version = "1.9.0";
+  server.use(
+    http.get(root + "/run/remote-devices/directory", ({ request }) => {
+      const id = new URL(request.url).searchParams.get("inspect");
+      return HttpResponse.json({
+        chatThreadId,
+        devices:
+          id === desktopConnectionId
+            ? [
+                {
+                  ...devices[0],
+                  status: "online",
+                  software: {
+                    product: "node",
+                    version,
+                    supportsRemoteUpdate: true,
+                  },
+                },
+              ]
+            : [],
+      });
+    }),
+    http.get(root + "/remote-devices/releases", () => {
+      return HttpResponse.json({ desktop: null, node: "1.10.0" });
+    }),
+    http.post(
+      root + "/remote-devices/" + desktopConnectionId + "/update",
+      async ({ request }) => {
+        requests.push(await request.json());
+        version = "1.10.1";
+        return new HttpResponse(null, { status: 202 });
+      },
+    ),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  const args = ["update", desktopConnectionId, "--json"];
+  await remote.parseAsync(args, { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    deviceId: desktopConnectionId,
+    status: "updated",
+    previousVersion: "1.9.0",
+    version: "1.10.1",
+  });
+  await remote.parseAsync(args, { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    deviceId: desktopConnectionId,
+    status: "current",
+    version: "1.10.1",
+  });
+  expect(requests).toEqual([{ currentVersion: "1.9.0" }]);
+});
+
+it.each([
+  [{ sharedWithMe: true }, "Only the owner"],
+  [{ status: "offline" }, "Reconnect"],
+  [
+    {
+      software: {
+        product: "node",
+        version: "1.24.2",
+        supportsRemoteUpdate: false,
+      },
+    },
+    "Update locally",
+  ],
+])(
+  "explains why a computer cannot be updated remotely (%j)",
+  async (fields, reason) => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(["computer-use:write", "computer-use:update"]),
+    );
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              status: "online",
+              software: {
+                product: "desktop",
+                version: "1.27.0",
+                supportsRemoteUpdate: true,
+              },
+              ...fields,
+            },
+          ],
+        });
+      }),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit");
+    });
+    await expect(
+      createRemoteCommand().parseAsync(["update", desktopConnectionId], {
+        from: "user",
+      }),
+    ).rejects.toThrow("exit");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(reason));
+  },
+);
 
 it("shows and manages one Node by its registration ID", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");

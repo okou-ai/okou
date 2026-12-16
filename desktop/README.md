@@ -234,9 +234,10 @@ Unsigned development and CI apps keep production updates disabled.
 
 Stopping, changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
-input is never replayed after a timeout. Background updates also wait until the
-host has been idle for 30 minutes. Required upgrades bypass that grace while
-still waiting for claimed commands, completion reports, and host cleanup.
+input is never replayed after a timeout. Ordinary releases require a local check or an
+explicit remote request from the owner. Remote installs wait for active
+sessions to finish. Required upgrades start automatically and wait for
+claimed commands, completion reports, and host cleanup.
 
 The current admission floor is owned by
 [the API policy](../turbo/apps/api/src/lib/desktop-compatibility.json).

@@ -30,7 +30,6 @@ enum Request {
     Inspect = 0,
     Guide = 1,
     Recheck = 2,
-    ReserveRestart = 3,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -83,16 +82,6 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
         0 => Request::Inspect,
         1 => Request::Guide,
         2 => Request::Recheck,
-        3 if node.kind == crate::node::context::NodeKind::Standalone => {
-            // Keep admission closed only while the same-user updater holds
-            // the socket. EOF or the listener timeout releases the guard.
-            let permit = node.reserve_restart();
-            client.write_u8(u8::from(permit.is_some())).await?;
-            if permit.is_some() {
-                let _ = client.read_u8().await;
-            }
-            return Ok(());
-        }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut report = Report::default();
@@ -158,15 +147,6 @@ pub(crate) fn listen(
             let _ = timeout(Duration::from_secs(20), serve(client, &node)).await;
         }
     }))
-}
-
-pub(crate) async fn reserve_restart(path: &Path) -> io::Result<Option<UnixStream>> {
-    let mut client = UnixStream::connect(path.with_added_extension("doctor")).await?;
-    if client.peer_cred()?.uid() != uid() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    client.write_u8(Request::ReserveRestart as u8).await?;
-    Ok((client.read_u8().await? == 1).then_some(client))
 }
 
 async fn query(path: &Path, request: Request) -> io::Result<Report> {

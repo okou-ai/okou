@@ -4,6 +4,7 @@ export const proactiveTasks = [
   "morning-brief",
   "suggestions",
   "learning",
+  "reflection",
 ] as const;
 export type ProactiveTask = (typeof proactiveTasks)[number];
 

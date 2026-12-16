@@ -12,10 +12,12 @@ python3 scripts/check-auth-manifest.test.py
 python3 scripts/capture.test.py
 python3 scripts/check-saved-state.test.py
 python3 scripts/check-compose-effects.test.py
+python3 scripts/check-module-layers.test.py
 python3 scripts/check-jvm-test-counts.test.py
 python3 scripts/generate-open-source-licenses.test.py
 python3 scripts/check-saved-state.py
 python3 scripts/check-compose-effects.py
+python3 scripts/check-module-layers.py
 python3 ../.github/scripts/checks/android_launcher.py ..
 bash scripts/gradle.sh spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest \
   :core:markdown:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest \

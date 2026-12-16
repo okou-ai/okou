@@ -1,4 +1,8 @@
 import {
+  REFLECTION_INSTRUCTION,
+  reflectionEnabled,
+} from "./proactive-reflection";
+import {
   pgTextDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
@@ -26,6 +30,7 @@ export const proactiveInstructions = Object.freeze({
   "morning-brief": MORNING_BRIEF_INSTRUCTION,
   suggestions: PROACTIVE_SUGGESTIONS_INSTRUCTION,
   learning: PROACTIVE_LEARNING_INSTRUCTION,
+  reflection: REFLECTION_INSTRUCTION,
 } satisfies Record<ProactiveTask, string>);
 const inputSchema = object({
   scheduledAt: date(),
@@ -48,7 +53,7 @@ export function proactiveInputSql(
     readonly cardDeliveryEnabled: boolean;
   },
 ) {
-  const suggestions = sql`coalesce(m.proactive_suggestions_enabled,false)`;
+  const suggestions = sql`(o.task<>'reflection' AND coalesce(m.proactive_suggestions_enabled,false))`;
   return sql`SELECT o.task,o.scheduled_at,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled"
     FROM proactive_occurrences o JOIN proactive_schedules s USING (org_id,user_id,task)
     JOIN chat_threads t ON t.id=o.chat_thread_id AND t.org_id=o.org_id AND t.user_id=o.user_id AND t.hidden
@@ -58,7 +63,8 @@ export function proactiveInputSql(
     WHERE o.id=${identity.id}::uuid AND o.org_id=${identity.orgId} AND o.user_id=${identity.userId}
       AND o.chat_thread_id=${identity.chatThreadId}::uuid AND s.chat_thread_id=o.chat_thread_id
       AND o.settled_at IS NULL AND o.run_id IS NULL AND o.preference_revision=s.preference_revision
-      AND s.enabled AND s.intended_enabled AND (o.task='morning-brief' OR ${suggestions})
+      AND s.enabled AND s.intended_enabled AND (o.task='morning-brief' OR ${suggestions}
+        OR (o.task='reflection' AND ${reflectionEnabled(sql`o.org_id`, sql`o.user_id`)}))
       AND EXISTS (${activePlatformScheduleOwnerQuery(identity, nowDate())})
       ${commit ? sql`AND ${suggestions}=${commit.suggestionsEnabled} AND coalesce(f.suggestions,true)=${commit.cardDeliveryEnabled} FOR UPDATE OF s,o` : sql.empty()}`;
 }

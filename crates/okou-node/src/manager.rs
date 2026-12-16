@@ -226,17 +226,9 @@ fn remove_definition(service: &ServiceFile) -> Result<(), String> {
     }
 }
 
-pub(crate) fn schedule_update(
-    exe: &std::path::Path,
-    generation: u64,
-    automatic: bool,
-) -> std::io::Result<()> {
-    let generation = generation.to_string();
-    let mut args = vec!["apply-update", &generation];
-    if automatic {
-        args.push("--automatic");
-    }
-    platform::schedule(exe, &args).map_err(std::io::Error::other)
+pub(crate) fn schedule_update(exe: &std::path::Path, generation: u64) -> std::io::Result<()> {
+    platform::schedule(exe, &["apply-update", &generation.to_string()])
+        .map_err(std::io::Error::other)
 }
 
 pub use platform::*;

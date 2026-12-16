@@ -586,6 +586,23 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   third-party locales via `androidResources.localeFilters`), and `:app`'s
   `LocalizedResourcesTest` verifies all 12 locales end-to-end.
 
+### Module layering policy
+
+`scripts/check-module-layers.py` (run by `check.sh` and CI's `build` job without requiring an
+Android SDK) enforces Android Gradle module dependency direction and full declared-graph
+acyclicity across all configurations (including `testImplementation`, `androidTestImplementation`,
+and `ksp`):
+
+- `:app` (composition root) may depend only on `:core:*` and `:feature:*`.
+- `:feature:<name>` modules may depend only on `:core:*` (no feature-to-feature dependencies and
+  no dependencies on `:app` or `:checks`).
+- `:core:<name>` modules may depend only on `:core:*` with no direct, transitive, or
+  cross-configuration (main + test) cycles.
+- `:checks` is an isolated verification module with zero project dependencies in either direction.
+- Unclassified module paths in `settings.gradle.kts`, orphan un-included `build.gradle.kts` files,
+  Groovy `.gradle` scripts, and dynamic or unsupported `project(...)` / `include(...)` forms fail
+  closed so layer boundaries cannot be bypassed.
+
 ### Other focused commands
 
 From `android/`:

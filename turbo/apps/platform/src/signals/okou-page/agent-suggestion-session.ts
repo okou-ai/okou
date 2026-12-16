@@ -1,4 +1,6 @@
 import { command, computed, state, type State } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type {
   Suggestion,
@@ -340,6 +342,18 @@ export const suggestionSession$ = computed((get) => {
   get(pageVersion$);
   return createSuggestionSession();
 });
+export const forYouReflection$ = computed(async (get) => {
+  get(suggestionSession$);
+  if (!(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]) {
+    return null;
+  }
+  const client = get(apiClient$)(feedContract);
+  const response = await accept(client.reflection(), [200], undefined, {
+    showErrorToast: false,
+  });
+  return response.body;
+});
+
 export const suggestionDirectionSession$ = computed((get) => {
   return get(suggestionSession$).direction$;
 });

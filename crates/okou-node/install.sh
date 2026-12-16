@@ -110,9 +110,10 @@ case "$OS_RAW" in
     ;;
 esac
 
-AUTO_UPDATE=0
+# Only official unpinned installs may replace themselves when registration requires it.
+REQUIRED_UPDATES=0
 if [ "$EXPLICIT_VERSION" = "0" ] && [ -z "${OKOU_NODE_BASE_URL:-}" ] && [ -z "${OKOU_NODE_MANIFEST_URL:-}" ] && [ -z "${OKOU_NODE_RELEASE_URL_PREFIX:-}" ] && [ -z "${OKOU_NODE_REFS_URL:-}" ]; then
-  AUTO_UPDATE=1
+  REQUIRED_UPDATES=1
 fi
 
 VERSION_FROM_MANIFEST=0
@@ -362,7 +363,7 @@ cp "${TMP_DIR}/${ASSET}" "$STAGED_BIN"
 chmod 755 "$STAGED_BIN"
 mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
 STAGED_BIN=""
-if [ "$AUTO_UPDATE" = 1 ]; then
+if [ "$REQUIRED_UPDATES" = 1 ]; then
   touch "${INSTALL_DIR}/.okou-node-auto-update"
 else
   rm -f "${INSTALL_DIR}/.okou-node-auto-update"
