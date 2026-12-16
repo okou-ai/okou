@@ -5,11 +5,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -174,7 +178,13 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun revokedSourceThreadFailsClosedWithoutPreviewingHiddenUnderlay() {
-        val events = app.fixture.rowEventTail()
+        val readbackStarted = CountDownLatch(1)
+        val releaseReadback = CountDownLatch(1)
+        val events =
+            app.fixture.rowEventTail {
+                readbackStarted.countDown()
+                check(releaseReadback.await(10, TimeUnit.SECONDS))
+            }
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
@@ -202,23 +212,44 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
-        compose.runOnIdle {
-            assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+        val conversation = compose.onNodeWithTag("conversation")
+        val list = compose.onNodeWithTag("chat_list")
+        val source =
+            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
+        fun reportDestination(stage: String) {
+            fun bounds(tag: String) =
+                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().map { it.boundsInRoot }
+            val missing = compose.onNodeWithText(app.getString(R.string.history_missing))
+            println(
+                "Revoked source $stage phase=${ready.chats.uiState.value.listPhase} " +
+                    "conversation=${bounds("conversation")} displayed=${conversation.isDisplayed()} " +
+                    "missing=${missing.isDisplayed()} " +
+                    "list=${bounds("chat_list")} displayed=${list.isDisplayed()}",
+            )
         }
-        waitUntilMainIdle(10_000) {
-            ready.chats.uiState.value.threads.none { it.id == CHAT_PERSONAL && it.hidden != true }
-        }
+        try {
+            compose.runOnIdle {
+                assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+            }
+            // The row is hidden optimistically. Commit Back during the confirmation read.
+            waitUntilMainIdle("Delete readback started", 10_000) { readbackStarted.count == 0L }
 
-        val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
-        val bounds = conversation.getUnclippedBoundsInRoot()
-        val back = PredictiveBackGesture(compose)
-        back.start()
-        assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
-        compose
-            .onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        back.commit()
-        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+            val bounds = conversation.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+            source.assertDoesNotExist()
+            back.commit()
+            source.assertDoesNotExist()
+            reportDestination("after Back")
+        } finally {
+            releaseReadback.countDown()
+        }
+        waitUntilMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
+        list.assertIsDisplayed()
+        conversation.assertDoesNotExist()
+        source.assertDoesNotExist()
+        reportDestination("after readback")
     }
 
     @Test
