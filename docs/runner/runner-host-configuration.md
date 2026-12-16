@@ -153,13 +153,22 @@ Home by itself. The fixed home scope is independent of cwd.
 New build/snapshot identities require a supported Guest/Runner pair.
 
 Exact VM reuse remains preferred. An available compatible blank can also host a
-selected cached Home: the cache lease revokes discovery before handing over the
-image, and the provider fences normal operations through normal unmount, backend
-replacement and validated remount. An incomplete transition makes the VM unusable
+selected cached Home: snapshot-restored blank-pool starts defer `/home/user`
+mount until allocation so Home reuse skips the Guest unmount round-trip when
+the blank was never mounted, while already-mounted or non-snapshot blanks still
+unmount before backend replacement and validated remount, and non-Home Blank
+runs mount `/home/user` on allocation. The cache lease revokes discovery before
+handing over the image, and the provider fences normal operations through the
+replacement and validated mount. An incomplete transition makes the VM unusable
 for execution or pooling. The active image keeps its canonical workspace path,
-with the selected Home's storage fingerprints. Startup path
-`home` covers both fresh allocation and this combination;
-`runner_blank_home_rebind` measures the latter's cache handoff and replacement.
+with the selected Home's storage fingerprints. Startup path `home` covers both
+fresh allocation and this combination; `runner_blank_home_rebind` measures the
+latter's cache handoff and replacement. Pre-spawn idle unpark emits stage
+breakdown rows (`runner_pre_spawn_idle_unpark_guest_rpc_bind`,
+`runner_pre_spawn_idle_unpark_vmm_resume`,
+`runner_pre_spawn_idle_unpark_balloon_deflate`, and
+`runner_pre_spawn_idle_unpark_guest_resume`) alongside
+`runner_pre_spawn_idle_unpark`.
 
 Home captures ordinary tools/framework files, `/home/user/.npm` and user files
 outside cwd. Current captured instructions, skills, memory, storage, account,

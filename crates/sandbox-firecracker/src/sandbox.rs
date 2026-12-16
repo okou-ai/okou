@@ -2778,12 +2778,14 @@ impl FirecrackerSandbox {
                 }
                 unpark_inner_observed(
                     &mut is_parked,
-                    fenced_running,
-                    memory_mb,
-                    park_outcome.as_ref(),
-                    &api_sock,
-                    state_rx,
-                    &id,
+                    UnparkNativeRequest {
+                        fenced_running,
+                        memory_mb,
+                        park_outcome: park_outcome.as_ref(),
+                        api_sock: &api_sock,
+                        state_rx,
+                        log_id: &id,
+                    },
                     &native_stages_producer,
                 )
                 .await
@@ -5000,6 +5002,15 @@ fn record_native_unpark_stage(
         });
 }
 
+struct UnparkNativeRequest<'a> {
+    fenced_running: bool,
+    memory_mb: u32,
+    park_outcome: Option<&'a SandboxParkOutcome>,
+    api_sock: &'a std::path::Path,
+    state_rx: watch::Receiver<SandboxState>,
+    log_id: &'a str,
+}
+
 #[cfg(test)]
 async fn unpark_inner(
     is_parked: &mut bool,
@@ -5012,28 +5023,32 @@ async fn unpark_inner(
     let native_stages = Mutex::new(Vec::new());
     unpark_inner_observed(
         is_parked,
-        false,
-        memory_mb,
-        park_outcome,
-        api_sock,
-        state_rx,
-        log_id,
+        UnparkNativeRequest {
+            fenced_running: false,
+            memory_mb,
+            park_outcome,
+            api_sock,
+            state_rx,
+            log_id,
+        },
         &native_stages,
     )
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn unpark_inner_observed(
     is_parked: &mut bool,
-    fenced_running: bool,
-    memory_mb: u32,
-    park_outcome: Option<&SandboxParkOutcome>,
-    api_sock: &std::path::Path,
-    state_rx: watch::Receiver<SandboxState>,
-    log_id: &str,
+    request: UnparkNativeRequest<'_>,
     native_stages: &Mutex<Vec<unpark_attempt::UnparkStageTiming>>,
 ) -> sandbox::Result<()> {
+    let UnparkNativeRequest {
+        fenced_running,
+        memory_mb,
+        park_outcome,
+        api_sock,
+        state_rx,
+        log_id,
+    } = request;
     // Resume vCPUs before any balloon work — the guest needs running
     // vCPUs to process the deflate PATCH.
     let mut client = None;

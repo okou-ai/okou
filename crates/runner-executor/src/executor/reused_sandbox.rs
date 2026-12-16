@@ -508,7 +508,36 @@ async fn retire_abandoned_reused_registration(
         .await;
 }
 
-/// Join source selection with activation for a Home that is already mounted.
+async fn register_and_restore_reused(
+    run: &ReusedSandboxRun<'_>,
+    context: &ExecutionContext,
+    config: &ExecutorConfig,
+    concurrent_restore: Option<Option<InstructionCheck>>,
+    cancellation: PreparationCancellation<'_>,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<(NetworkLogSession, Option<PreparedGuestRuntime>, Instant)> {
+    let session = register_reused_proxy(config, context, &run.source_ip, telemetry).await?;
+    let registered = Instant::now();
+    let restored = match concurrent_restore {
+        Some(check) => Some(
+            PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
+                run.sandbox.as_ref(),
+                context,
+                true,
+                check,
+                cancellation,
+                telemetry,
+            )
+            .await,
+        ),
+        None => None,
+    };
+    Ok((session, restored, registered))
+}
+
+/// Join source selection with reused-sandbox activation.
+/// For Blank sandboxes whose snapshot-restored `/home/user` mount was deferred,
+/// mounts `/home/user` concurrently with proxy registration and guest-state restore.
 /// Restore follows registration when the Instructions decision is ready.
 /// Optional prefetch and Storage application wait for both owners.
 pub(super) async fn prepare_reused_with_storage(
@@ -525,6 +554,10 @@ pub(super) async fn prepare_reused_with_storage(
 ) -> RunnerResult<(NetworkLogSession, Option<PreparedGuestRuntime>, Instant)> {
     let activation_cancel = controls.cancel.child_token();
     let storage_failed = AtomicBool::new(false);
+    let concurrent_restore = match restore {
+        ReusedStorageRestore::Concurrent(check) if !controls.guest_state_prepared => Some(check),
+        _ => None,
+    };
     let (storage, activation) = {
         let mut phase = telemetry.concurrent_phase();
         let (activation_telemetry, storage_telemetry) = phase.collectors();
@@ -544,6 +577,8 @@ pub(super) async fn prepare_reused_with_storage(
                 if storage_failed.load(Ordering::Relaxed) {
                     return Err(RunnerError::Cancelled);
                 }
+                let cancellation =
+                    PreparationCancellation::new(&activation_cancel, &controls.hard_cancel);
                 if run.kind == IdleSandboxKind::Blank {
                     // Snapshot-restored blanks defer `/home/user` mount until
                     // allocation. `guest-state-restore` without an instruction
@@ -555,38 +590,14 @@ pub(super) async fn prepare_reused_with_storage(
                         let (mount_telemetry, proxy_telemetry) = phase.collectors();
                         tokio::join!(
                             mount_blank_home(run.sandbox.as_ref(), context, mount_telemetry),
-                            async {
-                                let session = register_reused_proxy(
-                                    config,
-                                    context,
-                                    &run.source_ip,
-                                    proxy_telemetry,
-                                )
-                                .await?;
-                                let registered = Instant::now();
-                                let restored = match restore {
-                                    ReusedStorageRestore::Concurrent(check)
-                                        if !controls.guest_state_prepared =>
-                                    {
-                                        Some(
-                                            PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
-                                                run.sandbox.as_ref(),
-                                                context,
-                                                true,
-                                                check,
-                                                PreparationCancellation::new(
-                                                    &activation_cancel,
-                                                    &controls.hard_cancel,
-                                                ),
-                                                proxy_telemetry,
-                                            )
-                                            .await,
-                                        )
-                                    }
-                                    _ => None,
-                                };
-                                Ok::<_, RunnerError>((session, restored, registered))
-                            },
+                            register_and_restore_reused(
+                                run,
+                                context,
+                                config,
+                                concurrent_restore,
+                                cancellation,
+                                proxy_telemetry,
+                            ),
                         )
                     };
                     let mounted = match mount {
@@ -608,34 +619,15 @@ pub(super) async fn prepare_reused_with_storage(
                         (session, restored, registered.max(mounted))
                     })
                 } else {
-                    let session = register_reused_proxy(
-                        config,
+                    register_and_restore_reused(
+                        run,
                         context,
-                        &run.source_ip,
+                        config,
+                        concurrent_restore,
+                        cancellation,
                         activation_telemetry,
                     )
-                    .await?;
-                    let registered = Instant::now();
-                    let restored = match restore {
-                        ReusedStorageRestore::Concurrent(check) if !controls.guest_state_prepared => {
-                            Some(
-                                PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
-                                    run.sandbox.as_ref(),
-                                    context,
-                                    true,
-                                    check,
-                                    PreparationCancellation::new(
-                                        &activation_cancel,
-                                        &controls.hard_cancel,
-                                    ),
-                                    activation_telemetry,
-                                )
-                                .await,
-                            )
-                        }
-                        _ => None,
-                    };
-                    Ok((session, restored, registered))
+                    .await
                 }
             },
         )
