@@ -16,7 +16,8 @@ class ImageUrlVersionTest {
     fun imageVersionIgnoresAwsSignatureQueryParams() {
         val base = "https://cdn.example.test/icons/calendar.svg?v=2".toHttpUrl()
         val first =
-            base.newBuilder()
+            base
+                .newBuilder()
                 .addQueryParameter("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
                 .addQueryParameter("X-Amz-Credential", "cred-1")
                 .addQueryParameter("X-Amz-Date", "20261216T000000Z")
@@ -26,7 +27,8 @@ class ImageUrlVersionTest {
                 .addQueryParameter("X-Amz-SignedHeaders", "host")
                 .build()
         val renewed =
-            base.newBuilder()
+            base
+                .newBuilder()
                 .addQueryParameter("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
                 .addQueryParameter("X-Amz-Credential", "cred-2")
                 .addQueryParameter("X-Amz-Date", "20261216T010000Z")

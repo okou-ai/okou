@@ -92,8 +92,7 @@ internal suspend fun <T : Any> retryConnectorRead(
     publish(ConnectorRead(failure = failure))
 }
 
-fun Exception.connectionFailed(): Boolean =
-    this is ApiFailure.Network && this.connectionFailed
+fun Exception.connectionFailed(): Boolean = this is ApiFailure.Network && this.connectionFailed
 
 internal fun Exception.hasUncertainResponse() =
     this is ApiFailure.Network ||
