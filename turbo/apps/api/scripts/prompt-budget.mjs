@@ -56,7 +56,6 @@ function measure(surface, framework, limited, phone, folder) {
         larkEnabled: true,
         larkOfficialEnabled: true,
         wechatEnabled: true,
-        whatsappEnabled: true,
         artifactThreePointTimingEnabled: true,
         markdownHtmlPreviewEnabled: true,
       },

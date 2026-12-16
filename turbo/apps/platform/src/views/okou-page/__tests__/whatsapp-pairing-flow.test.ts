@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -40,7 +39,6 @@ async function pairing() {
   await setupPage({
     context,
     path: "/works",
-    featureSwitches: { [FeatureSwitchKey.WhatsappIntegration]: true },
   });
   const button = await findFastControl("button", "Connect WhatsApp");
   await waitFor(() => {

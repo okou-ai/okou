@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { integrationsAgentPhoneContract as phoneApi } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { integrationsWhatsappContract as whatsAppApi } from "@okouai/api-contracts/contracts/integrations-whatsapp";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -44,7 +43,6 @@ function open(path: string) {
     context,
     path,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.WhatsappIntegration]: true },
   });
 }
 async function followSettings(label: string) {

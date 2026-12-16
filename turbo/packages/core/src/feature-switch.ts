@@ -292,13 +292,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
   },
-  [FeatureSwitchKey.WhatsappIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect WhatsApp to Okou through the shared AgentPhone number.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.LarkOfficialBot]: {
     maintainer: "yuma@okou.ai",
     description: "Connect to the Okou Official Lark bot.",

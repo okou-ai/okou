@@ -81,10 +81,7 @@ import {
   loadAgentPhoneUserLink$,
   type AgentPhoneUserLink,
 } from "../services/agentphone-shared.service";
-import {
-  isWhatsappSupportedHandle,
-  whatsappEnabled$,
-} from "../services/whatsapp-config";
+import { isWhatsappSupportedHandle } from "../services/whatsapp-config";
 import { safeJsonParse, settle, tapError } from "../utils";
 import { integrationsAgentPhoneGroupRoutes } from "./integrations-agentphone-groups";
 
@@ -1509,30 +1506,6 @@ const loadAgentPhoneSenderLink$ = command(
   },
 );
 
-const acceptsWhatsappSender$ = command(
-  async (
-    { set },
-    event: AgentPhoneMessageEvent,
-    userLink: AgentPhoneUserLink | null,
-    signal: AbortSignal,
-  ) => {
-    if (event.channel !== "whatsapp") {
-      return true;
-    }
-    if (userLink) {
-      return await set(
-        whatsappEnabled$,
-        userLink.orgId,
-        userLink.userId,
-        signal,
-      );
-    }
-    // The authenticated connect page owns the feature check for a new sender.
-    // Ordinary messages and slash commands must reach the connection guide.
-    return true;
-  },
-);
-
 function parseAgentPhoneWebhookBody(rawBody: string) {
   const jsonBody = safeJsonParse(rawBody);
   if (jsonBody === undefined) {
@@ -1610,9 +1583,6 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // A group sender never borrows a participant's or route owner's link.
   const userLink = await set(loadAgentPhoneSenderLink$, event, signal);
-  if (!(await set(acceptsWhatsappSender$, event, userLink, signal))) {
-    return okText();
-  }
 
   const shouldDispatch = await set(
     storeInboundAgentPhoneMessage$,

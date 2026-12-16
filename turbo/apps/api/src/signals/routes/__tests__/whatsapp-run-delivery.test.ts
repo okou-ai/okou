@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -22,7 +21,6 @@ import {
   uniquePhoneHandle,
 } from "./helpers/api-bdd-agentphone";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -30,7 +28,6 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
-import { deleteFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -92,12 +89,6 @@ async function whatsappTask() {
     restoreEnvironment: configure,
     beforeWorkspaceCleanup: async (actor) => {
       await accept(client.unlink({ headers: session(actor) }), [204, 404]);
-      if (actor.orgId) {
-        await deleteFeatureSwitchesForUser(context, {
-          ...actor,
-          orgId: actor.orgId,
-        });
-      }
     },
   });
   server.use(
@@ -128,9 +119,6 @@ async function whatsappTask() {
       });
     }),
   );
-  await createConnectorBddApi(context).updateFeatureSwitches(owner.actor, {
-    [FeatureSwitchKey.WhatsappIntegration]: true,
-  });
   const code = await accept(
     client.createLinkCode({ headers: session(owner.actor) }),
     [200],
