@@ -302,10 +302,14 @@ function limitResponse(response: Response): Response {
 function createMcpFetch(
   connectorId: string,
   deadlineSignal: AbortSignal,
+  confirmationId?: string,
 ): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set(CONNECTOR_INTENT_HEADER, connectorId);
+    if (confirmationId && headers.get("Mcp-Method") === "tools/call") {
+      headers.set("X-Okou-Mcp-Confirmation", confirmationId);
+    }
     const request = new Request(url, {
       ...init,
       headers,
@@ -528,6 +532,7 @@ async function safeMcpError(
 }
 
 interface RunMcpOperationOptions {
+  readonly confirmationId?: string;
   readonly capabilities?: ClientCapabilities;
 }
 
@@ -559,6 +564,7 @@ async function runMcpOperation<T>(
         ? connector.target.connectorSlug
         : connector.target.customConnectorId,
       deadlineController.signal,
+      options?.confirmationId,
     ),
     requestInit: { redirect: "error" },
     reconnectionOptions: {
@@ -887,6 +893,7 @@ export async function callMcpTool(
   toolName: string,
   toolInput: McpToolInput,
   timeoutSeconds: number,
+  confirmationId?: string,
 ): Promise<McpOperationResult<McpToolCallOutcome>> {
   return runMcpOperation(
     connector,
@@ -928,6 +935,6 @@ export async function callMcpTool(
         ? callModernMcpTool(args, deadlineSignal)
         : callLegacyMcpTool(args, deadlineSignal);
     },
-    { capabilities: { elicitation: { form: {} } } },
+    { capabilities: { elicitation: { form: {} } }, confirmationId },
   );
 }

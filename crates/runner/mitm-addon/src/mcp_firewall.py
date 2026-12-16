@@ -1,0 +1,104 @@
+"""Bind tool admission to the exact JSON-RPC message the host will forward."""
+
+import json
+import math
+
+from mitmproxy import http
+
+MAX_REQUEST_BYTES = 256 * 1024
+_PROTOCOL = frozenset(
+    ("initialize", "server/discover", "notifications/initialized", "ping", "tools/list")
+)
+_CONFIRMATION = "X-Okou-Mcp-Confirmation"
+
+
+class InvalidMcpRequestError(ValueError):
+    """The request cannot be unambiguously authorized as a single MCP operation."""
+
+
+def _object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise InvalidMcpRequestError
+    return result
+
+
+def _number(raw: str) -> float:
+    value = float(raw)
+    if not math.isfinite(value):
+        raise InvalidMcpRequestError
+    return value
+
+
+def _message(raw: bytes) -> dict:
+    try:
+        message = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_object,
+            parse_constant=_number,
+            parse_float=_number,
+        )
+    except (ValueError, RecursionError) as error:
+        raise InvalidMcpRequestError from error
+    # A batch could contain several operations with different grants.
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        raise InvalidMcpRequestError
+    return message
+
+
+def firewall_request(flow: http.HTTPFlow, endpoint: str) -> dict:
+    request = flow.request
+    raw = request.raw_content
+    if (
+        request.url != endpoint
+        or request.stream
+        or raw is None
+        or len(raw) > MAX_REQUEST_BYTES
+        or "Content-Encoding" in request.headers
+        or "Transfer-Encoding" in request.headers
+        or "Upgrade" in request.headers
+    ):
+        raise InvalidMcpRequestError
+    confirmation = request.headers.pop(_CONFIRMATION, None)
+    if request.method in ("GET", "DELETE") and not raw:
+        return {"endpoint": endpoint, "method": request.method}
+    if (
+        request.method != "POST"
+        or request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        != "application/json"
+    ):
+        raise InvalidMcpRequestError
+    message = _message(raw)
+    method = message.get("method")
+    params = message.get("params", {})
+    if (
+        not isinstance(method, str)
+        or not isinstance(params, dict)
+        or set(message) - {"jsonrpc", "id", "method", "params"}
+        or request.headers.get("Mcp-Method", method) != method
+    ):
+        raise InvalidMcpRequestError
+    if method in _PROTOCOL:
+        if "Mcp-Name" in request.headers:
+            raise InvalidMcpRequestError
+        return {"endpoint": endpoint, "method": method}
+    name = params.get("name")
+    arguments = params.get("arguments", {})
+    if (
+        method != "tools/call"
+        or "id" not in message
+        or not isinstance(name, str)
+        or not name
+        or request.headers.get("Mcp-Name", name) != name
+        or not isinstance(arguments, dict)
+        or set(params) - {"name", "arguments", "_meta", "inputResponses", "requestState"}
+    ):
+        raise InvalidMcpRequestError
+    call = {"name": name, "arguments": arguments}
+    if "inputResponses" in params or "requestState" in params:
+        if not confirmation or not isinstance(params.get("inputResponses"), dict):
+            raise InvalidMcpRequestError
+        call.update(confirmationId=confirmation, inputResponses=params["inputResponses"])
+        if "requestState" in params:
+            call["requestState"] = params["requestState"]
+    return {"endpoint": endpoint, "method": method, "call": call}

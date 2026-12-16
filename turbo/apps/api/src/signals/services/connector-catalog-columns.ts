@@ -7,7 +7,6 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import {
   catalogHttpFirewallSchema,
-  httpFirewallSchema,
   connectorCatalogArtifactConnectorSchema,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type {
@@ -16,13 +15,7 @@ import type {
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
-import {
-  discriminatedUnion,
-  literal,
-  object,
-  string,
-  type infer as Infer,
-} from "zod";
+import { object, string, type infer as Infer } from "zod";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -34,18 +27,12 @@ const entry = connectorCatalogEntries;
 
 const { slug, authMethods, label } =
   connectorCatalogArtifactConnectorSchema.shape;
-// Runs need the policy kind, never a tool inventory or the API's server map.
-const runFirewall = discriminatedUnion("kind", [
-  ...connectorCatalogArtifactConnectorSchema.shape.firewall.options,
-  httpFirewallSchema.extend({ hasTools: literal(true).optional() }),
-  object({ kind: literal("mcp") }).strict(),
-]);
 export const runCatalogEntrySchema = object({
   slug,
   authMethods,
   mcp: catalogMcpSchema.nullable(),
   label,
-  firewall: runFirewall,
+  firewall: catalogHttpFirewallSchema,
   skillSourceVersionId: string().nullable(),
 });
 
@@ -58,7 +45,6 @@ const httpFirewall = sql`case when ${toolPolicyCondition}
 export const connectorCatalogCompatibilityColumns = Object.freeze({
   slug: entry.slug,
   authMethods: entry.authMethods,
-  // Only direct service descriptors are visible to the Runner.
   mcp: entry.mcp,
 });
 
@@ -102,11 +88,7 @@ export const connectorCatalogRuntimeColumns = Object.freeze({
 export const connectorCatalogExecutionColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
-  firewall: sql`case when ${toolPolicyCondition}
-    then coalesce((${entry.firewall}->'http') || '{"hasTools":true}'::jsonb,
-      '{"kind":"mcp"}'::jsonb) else ${entry.firewall} end`.mapWith(
-    zodDriverValueDecoder(runFirewall),
-  ),
+  firewall: httpFirewall,
   skillSourceVersionId,
 });
 

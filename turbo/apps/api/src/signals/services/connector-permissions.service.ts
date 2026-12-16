@@ -1,3 +1,4 @@
+import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { personalPermissionCondition } from "./connector-tool-policy";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import type {
@@ -207,6 +208,7 @@ const builtinPermissionRules$ = command(
     const [entry] = await db
       .select({
         firewall: connectorCatalogEntries.firewall,
+        mcp: connectorCatalogEntries.mcp,
       })
       .from(connectorCatalog)
       .innerJoin(
@@ -241,8 +243,7 @@ const builtinPermissionRules$ = command(
         return name;
       }),
     );
-    // Direct MCP services also use the Runner's HTTP fallback policy.
-    if (firewall.http) {
+    if (firewall.http && !onlyServiceRoutes(entry.mcp ?? undefined)) {
       names.add(UNKNOWN_PERMISSION_GRANT);
     }
     return {

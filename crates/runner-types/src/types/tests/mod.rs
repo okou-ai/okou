@@ -164,6 +164,29 @@ fn execution_context_rejects_unknown_firewall_kind() {
 }
 
 #[test]
+fn builtin_catalog_keeps_mcp_operation_binding_on_the_matching_api() {
+    let endpoint = "https://mcp.example.org/server?workspace=one";
+    let mut firewall: BuiltinFirewall = serde_json::from_value(json!({
+        "name": "workspace",
+        "apis": [{
+            "base": "https://mcp.example.org/server",
+            "mcpEndpoint": endpoint,
+            "auth": {"headers": {"Authorization": "Bearer {{ token }}"}},
+            "permissions": []
+        }]
+    }))
+    .unwrap();
+    firewall.validate_for_cache().unwrap();
+    assert_eq!(
+        serde_json::to_value(&firewall).unwrap()["apis"][0]["mcpEndpoint"],
+        endpoint
+    );
+
+    firewall.apis[0].base = "https://mcp.example.org/other".into();
+    assert!(firewall.validate_for_cache().is_err());
+}
+
+#[test]
 fn firewall_round_trip() {
     let fw = Firewall {
         name: "github".into(),
@@ -172,6 +195,7 @@ fn firewall_round_trip() {
             "fixture-token-placeholder".into(),
         )])),
         apis: vec![FirewallApi {
+            mcp_endpoint: None,
             network_intent: None,
             id: "api-1".into(),
             base: "https://api.github.com".into(),

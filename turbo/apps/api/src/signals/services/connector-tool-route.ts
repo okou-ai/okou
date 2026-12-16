@@ -35,20 +35,30 @@ export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
-export const httpPolicyCondition = sql`(not (${toolPolicyCondition}) or ${entries.firewall} ? 'http')`;
-
 export interface ToolView {
   policy: ToolPolicy;
   binding: string;
   catalogHash: string;
 }
 
-/** The final credential boundary also sees previously issued Runner manifests. */
-export function runnerCredentialsAllowed(slug: string): SQL {
+/** A stale Runner cannot obtain a credential for a protected endpoint without
+ * identifying the operation. Other routes on the account remain independent. */
+export function runnerCredentialsAllowed(
+  slug: string,
+  base: string | undefined,
+): SQL {
   return sql`not exists (
     select 1 from ${connectorCatalog}
     join ${entries} on ${entries.hash} = ${connectorCatalog.hash}
-    where ${entries.slug} = ${slug} and not ${httpPolicyCondition}
+    where ${entries.slug} = ${slug} and ${toolPolicyCondition}
       and ${servingCatalogCondition()}
+      and not exists (
+        select 1 from jsonb_array_elements(${entries.firewall}->'http'->'config'->'apis') as route
+        where (${base ?? null}::text is null or route->>'base' = ${base ?? null})
+          and not exists (
+            select 1 from jsonb_each(${entries.firewall}->'servers') as server
+            where split_part(server.value->>'endpoint','?',1) = route->>'base'
+          )
+      )
   )`;
 }

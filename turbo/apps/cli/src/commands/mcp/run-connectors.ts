@@ -54,39 +54,9 @@ export async function resolveRunMcpConnectors(
     );
   });
   if (server === undefined) return routes;
-  const direct = routes.find((route) => {
-    return route.transport === "streamable-http" && route.server === server;
+  const selected = routes.find((route) => {
+    return route.server === server;
   });
-  if (direct) return [direct];
-  const mediated = routes.find((route) => {
-    return route.transport === "okou";
-  });
-  if (mediated) return [mediated];
-  throw new Error("Unknown MCP server for this connector");
-}
-
-export async function resolveRunMcpConnector(
-  connectorSlug: string,
-  options: {
-    server?: string;
-    elicitationId?: string;
-    elicitationAction?: string;
-  },
-): Promise<RunMcpConnector> {
-  const routes = await resolveRunMcpConnectors(connectorSlug, options.server);
-  // The API restores the server from the encrypted confirmation. A direct
-  // continuation instead includes --elicitation-action and the saved endpoint.
-  if (options.elicitationId && !options.elicitationAction && !options.server) {
-    const mediated = routes.find((route) => {
-      return route.transport === "okou";
-    });
-    if (mediated) return mediated;
-  }
-  const route = routes[0];
-  if (!route || routes.length !== 1) {
-    throw new Error(
-      "Multiple MCP servers are available. Use --server <id> to select one.",
-    );
-  }
-  return route;
+  if (!selected) throw new Error("Unknown MCP server for this connector");
+  return [selected];
 }

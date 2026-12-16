@@ -89,6 +89,8 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
+import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
+import { admitMcpFirewallRequest$ } from "./connector-mcp-firewall.service";
 import { runnerCredentialsAllowed } from "./connector-tool-route";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
@@ -162,7 +164,8 @@ const FREE_DATA_ROUTER_RUN_CREDIT_LIMIT = 1000;
 const REFRESH_TIMEOUT_ERROR_CODE = "oauth_refresh_timeout";
 const ACTIVE_FIREWALL_AUTH_RUN_STATUSES = ["pending", "running"] as const;
 
-interface FirewallAuthBody {
+export interface FirewallAuthBody {
+  readonly mcpRequest?: FirewallMcpRequest;
   readonly networkIntent?: CustomConnectorNetworkIntent;
   readonly authHeaders: Record<string, string>;
   readonly authBase?: string;
@@ -384,6 +387,7 @@ type FirewallAuthMaterialResolution =
 interface ResolveResult {
   readonly status: 200;
   readonly body: {
+    readonly mcpAdmitted?: true;
     readonly headers: Record<string, string>;
     readonly base?: string;
     readonly query?: Record<string, string>;
@@ -2962,6 +2966,7 @@ export const admitPreparedFirewallAuthResponse$ = command(
     { set },
     args: {
       readonly auth: FirewallAuth;
+      readonly body: FirewallAuthBody;
       readonly response: ResolveFirewallAuthResult;
     },
     signal: AbortSignal,
@@ -2985,9 +2990,30 @@ export const admitPreparedFirewallAuthResponse$ = command(
           .for("update")
           .limit(1);
         signal.throwIfAborted();
-        return run && firewallAuthRunIsActive(run.status)
-          ? response
-          : forbiddenTerminalRun();
+        if (!run || !firewallAuthRunIsActive(run.status)) {
+          return forbiddenTerminalRun();
+        }
+        const { mcpRequest, matchedFirewall } = args.body;
+        if (!mcpRequest) {
+          return response;
+        }
+        const allowed = await set(
+          admitMcpFirewallRequest$,
+          args.auth,
+          matchedFirewall,
+          mcpRequest,
+          signal,
+        );
+        if (!allowed) {
+          return firewallAuthError(403, {
+            code: "FORBIDDEN",
+            message: "MCP operation is not authorized",
+          });
+        }
+        return {
+          status: 200 as const,
+          body: { ...response.body, mcpAdmitted: true as const },
+        };
       })(),
       (result) => {
         return result.status === 200;
@@ -4520,7 +4546,19 @@ const prepareFirewallAuthRequest$ = command(
       body,
       referencedSecretKeys: referenced.secrets,
     });
-    const admitted = and(...sources.map(runnerCredentialsAllowed));
+    const admitted = and(
+      ...sources.map((slug) => {
+        const matched = matchedFirewall?.connectorSlug === slug;
+        // The operation-specific final check runs after credential resolution.
+        if (matched && body.mcpRequest) {
+          return undefined;
+        }
+        return runnerCredentialsAllowed(
+          slug,
+          matched ? matchedFirewall.base : undefined,
+        );
+      }),
+    );
     const [run] = await db
       .select({
         runnerCredentials: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),

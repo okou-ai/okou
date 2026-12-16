@@ -30,7 +30,6 @@ import {
   createMcpElicitation$,
 } from "../services/mcp-elicitation.service";
 
-import { runToolConnectors } from "../services/connector-tool-access.service";
 import { runConnectorTool$ } from "../services/connector-tools.service";
 import {
   answerToolForm$,
@@ -93,7 +92,6 @@ const builtinMcpScope$ = computed(async (get) => {
   };
 });
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
-const toolConnectors$ = runToolConnectors(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
 
 const mcpElicitationAccess$ = computed(async (get) => {
@@ -131,6 +129,7 @@ function canUseElicitationConnector(
   const targetKey = connectorAccountTargetKey(binding.connectorTarget);
   return connectors.some((connector) => {
     return (
+      !connector.toolPermissions &&
       connector.runtimeAvailable &&
       connector.connectionId === binding.connectionId &&
       connector.endpoint === binding.endpoint &&
@@ -179,12 +178,10 @@ const consumeMcpElicitationInner$ = command(
 const listRunMcpConnectorsInner$ = computed(async (get) => {
   get(runMcpAuth$);
   const connectors = await get(runMcpConnectors$);
-  const toolConnectors = await get(toolConnectors$);
   return {
     status: 200 as const,
     body: {
       connectors: [...connectors],
-      ...(toolConnectors.length ? { toolConnectors } : {}),
     },
   };
 });

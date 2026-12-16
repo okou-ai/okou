@@ -2,6 +2,8 @@ import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   array,
   boolean,
+  json,
+  strictObject,
   literal,
   number,
   object,
@@ -391,7 +393,35 @@ const firewallAwsSigv4AuthSchema = object({
   sessionToken: string().min(1).optional(),
 }).strict();
 
+// Derived by the host from the exact buffered request.
+const firewallMcpRequestSchema = union([
+  strictObject({
+    endpoint: string().min(1),
+    method: zEnum([
+      "GET",
+      "DELETE",
+      "initialize",
+      "server/discover",
+      "notifications/initialized",
+      "ping",
+      "tools/list",
+    ]),
+  }),
+  strictObject({
+    endpoint: string().min(1),
+    method: literal("tools/call"),
+    call: strictObject({
+      name: string().min(1).max(128),
+      arguments: record(string(), json()),
+      confirmationId: uuid().optional(),
+      inputResponses: record(string(), json()).optional(),
+      requestState: string().optional(),
+    }),
+  }),
+]);
+export type FirewallMcpRequest = zInfer<typeof firewallMcpRequestSchema>;
 const firewallAuthResponseSchema = object({
+  mcpAdmitted: literal(true).optional(),
   networkAdmission: customConnectorNetworkAdmissionSchema.optional(),
   headers: record(string(), string()),
   base: string().optional(),
@@ -449,6 +479,7 @@ export const webhookFirewallAuthContract = c.router({
       // Stable matched-firewall identity plus exact routing inputs.
       // Inline and model-provider firewalls do not identify a connector.
       matchedFirewall: matchedFirewallAuthContextSchema.optional(),
+      mcpRequest: firewallMcpRequestSchema.optional(),
       // Set by mitm from billableFirewalls. Server uses this only to bound
       // auth cache lifetime by the current credit authorization lease.
       firewallBillable: boolean().optional(),

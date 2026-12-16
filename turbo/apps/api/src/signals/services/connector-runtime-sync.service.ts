@@ -24,7 +24,6 @@ import {
 } from "@okouai/api-contracts/contracts/runners";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { logger } from "../../lib/log";
-import { httpPolicyCondition } from "./connector-tool-route";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
@@ -629,10 +628,7 @@ const loadBuiltinRuntimeCatalog$ = command(
                 .from(connectorCatalog)
                 .leftJoin(
                   connectorCatalogEntries,
-                  and(
-                    connectorCatalogSlugJoin(builtinConnectorSlugs),
-                    httpPolicyCondition,
-                  ),
+                  connectorCatalogSlugJoin(builtinConnectorSlugs),
                 )
                 .where(connectorCatalogCurrentWhere())
             ).map((row) => {

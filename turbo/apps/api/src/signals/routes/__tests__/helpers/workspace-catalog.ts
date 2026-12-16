@@ -115,7 +115,6 @@ function catalogs() {
                     id: "primary",
                     description: config.description,
                     auth: config.apis[0]?.auth,
-                    permissions: "service",
                   },
                 ],
               },
@@ -125,21 +124,25 @@ function catalogs() {
         }
         const servers = services.map((id) => {
           const gmail = id === "gmail";
-          const tools = gmail
-            ? {
-                search_threads: { defaultPolicy: "allow", category: "Mail" },
-                trash_message: { defaultPolicy: "deny" },
-                send_message: { defaultPolicy: "deny" },
-                reply: { defaultPolicy: "deny" },
-                forward: { defaultPolicy: "deny" },
-              }
-            : { ["read_" + id]: { defaultPolicy: "allow" } };
+          const permissions = gmail
+            ? [
+                {
+                  name: "search_threads",
+                  defaultPolicy: "allow",
+                  category: "Mail",
+                },
+                { name: "trash_message", defaultPolicy: "deny" },
+                { name: "send_message", defaultPolicy: "deny" },
+                { name: "reply", defaultPolicy: "deny" },
+                { name: "forward", defaultPolicy: "deny" },
+              ]
+            : [{ name: "read_" + id, defaultPolicy: "allow" }];
           return {
             id,
             transport: "streamable-http",
             endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
             auth: tokenAuth(gmail ? "GMAIL_TOKEN" : "GOOGLE_DRIVE_TOKEN"),
-            permissions: { defaultUnknownPolicy: "deny", tools },
+            permissions,
           };
         });
         return {
@@ -179,7 +182,7 @@ function catalogs() {
                 transport: "streamable-http",
                 endpoint: "https://mcp.notion.com/" + id,
                 auth: tokenAuth("NOTION_TOKEN"),
-                permissions: "service",
+                ...(id === "tasks" ? { permissions: [] } : {}),
               };
             }),
             {
@@ -187,23 +190,17 @@ function catalogs() {
               transport: "streamable-http",
               endpoint: "https://mcp.notion.com/comments",
               auth: tokenAuth("NOTION_TOKEN", "Token"),
-              permissions: {
-                defaultUnknownPolicy: "deny",
-                tools: {
-                  read_comment: { defaultPolicy: "allow" },
-                  read_page: { defaultPolicy: "deny" },
-                },
-              },
+              permissions: [
+                { name: "read_comment", defaultPolicy: "allow" },
+                { name: "read_page", defaultPolicy: "deny" },
+              ],
             },
             {
               id: "pages",
               transport: "streamable-http",
               endpoint: "https://mcp.notion.com/mcp",
               auth: tokenAuth("NOTION_TOKEN"),
-              permissions: {
-                defaultUnknownPolicy: "deny",
-                tools: { read_page: { defaultPolicy: "deny" } },
-              },
+              permissions: [{ name: "read_page", defaultPolicy: "deny" }],
             },
           ],
         },

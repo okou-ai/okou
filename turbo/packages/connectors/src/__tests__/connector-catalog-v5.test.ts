@@ -43,7 +43,6 @@ function catalog() {
               ...mcp,
               description: config.description,
               auth: config.apis[0]?.auth,
-              permissions: "service",
             },
           ],
         },
@@ -52,16 +51,19 @@ function catalog() {
   };
 }
 
-function toolServer(id: string, name: string, defaultPolicy: "allow" | "deny") {
+function server(id: string) {
   return {
     id,
     transport: "streamable-http",
     endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
     auth: { headers: { Authorization: "Bearer ${{ secrets.AHREFS_TOKEN }}" } },
-    permissions: {
-      defaultUnknownPolicy: "deny",
-      tools: { [name]: { defaultPolicy } },
-    },
+  };
+}
+
+function toolServer(id: string, name: string, defaultPolicy: "allow" | "deny") {
+  return {
+    ...server(id),
+    permissions: [{ name, defaultPolicy }],
   };
 }
 
@@ -162,7 +164,6 @@ describe("Catalog v5", () => {
             endpoint,
             description: "Plaud MCP service",
             auth,
-            permissions: "service",
           },
         ],
       },
@@ -199,7 +200,6 @@ describe("Catalog v5", () => {
       auth: {
         headers: { Authorization: "Bearer ${{ secrets.MCP_ACCESS_TOKEN }}" },
       },
-      permissions: "service",
     };
     const other = {
       ...authenticated,
@@ -231,7 +231,7 @@ describe("Catalog v5", () => {
     }).toThrow("relationship-mismatch");
   });
 
-  it("accepts an unauthenticated service only with explicit service access", () => {
+  it("treats omitted and empty permission lists as unrestricted for public servers", () => {
     const entry = catalog().connectors.find((c) => {
       return c.slug === "plaud-mcp";
     });
@@ -259,24 +259,33 @@ describe("Catalog v5", () => {
       endpoint: "https://mcp.plaud.ai/mcp",
       auth: {},
     };
+    const unrestricted = prepare({
+      ...publicService,
+      firewall: { servers: [server] },
+    });
+    expect(unrestricted.permissionSummary.hasPermissions).toBe(false);
     expect(
-      connectorArtifactV5Schema.safeParse({
+      prepare({
         ...publicService,
-        firewall: { servers: [server] },
-      }).success,
-    ).toBe(false);
+        firewall: { servers: [{ ...server, permissions: [] }] },
+      }),
+    ).toStrictEqual(unrestricted);
   });
 
-  it("indexes tools by stable server ID regardless of order and keeps servers off the direct route", () => {
+  it("indexes tools by stable server ID and marks the protected network routes", () => {
     const fixture = toolEntry();
     const stored = prepare(fixture);
-    expect(stored.mcp).toBeNull();
+    expect(stored.mcp).toMatchObject({
+      servers: [
+        { id: "docs", toolPermissions: true },
+        { id: "slides", toolPermissions: true },
+      ],
+    });
     expect(stored.firewall).toMatchObject({
       kind: "mcp",
       servers: {
         docs: {
           endpoint: "https://docsmcp.googleapis.com/mcp/v1",
-          auth: { scheme: "Bearer", environmentName: "AHREFS_TOKEN" },
         },
         slides: { endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
       },
@@ -297,7 +306,7 @@ describe("Catalog v5", () => {
     });
   });
 
-  it("shares a permission across HTTP and MCP and only projects HTTP rules to Runner", () => {
+  it("shares a permission across HTTP and MCP and projects protected endpoints to Runner", () => {
     const entry = toolEntry();
     const api = {
       base: "https://api.ahrefs.com",
@@ -330,10 +339,12 @@ describe("Catalog v5", () => {
       ...stored,
       slug: entry.slug,
     });
-    expect(projected).toMatchObject({
-      apis: [expect.objectContaining({ base: api.base })],
-    });
-    expect(JSON.stringify(projected)).not.toContain("googleapis.com");
+    expect(projected?.apis).toMatchObject([
+      { base: api.base },
+      ...entry.firewall.servers.map(({ endpoint, auth }) => {
+        return { base: endpoint, auth, mcpEndpoint: endpoint };
+      }),
+    ]);
     expect(
       connectorArtifactV5Schema.safeParse({
         ...entry,
@@ -437,15 +448,13 @@ describe("Catalog v5", () => {
           servers: [
             {
               ...docs,
-              permissions: {
-                ...docs.permissions,
-                tools: {
-                  read_doc: {
-                    defaultPolicy: "allow",
-                    description: "Look up " + privateName,
-                  },
+              permissions: [
+                {
+                  name: "read_doc",
+                  defaultPolicy: "allow",
+                  description: "Look up " + privateName,
                 },
-              },
+              ],
             },
           ],
         },
@@ -457,14 +466,8 @@ describe("Catalog v5", () => {
     const entry = toolEntry();
     const docs = toolServer("docs", "read_doc", "allow");
     const slides = toolServer("slides", "read_doc", "allow");
-    const files = {
-      ...toolServer("files", "unused", "deny"),
-      permissions: "service",
-    };
-    const tasks = {
-      ...toolServer("tasks", "unused", "deny"),
-      permissions: "service",
-    };
+    const files = server("files");
+    const tasks = { ...server("tasks"), permissions: [] };
     const firewall = {
       servers: [files, slides, tasks, docs],
       apis: ["https://api.ahrefs.com", "https://api2.ahrefs.com"].map(
@@ -492,7 +495,7 @@ describe("Catalog v5", () => {
       serviceServers(stored.mcp).map(({ id }) => {
         return id;
       }),
-    ).toStrictEqual(["files", "tasks"]);
+    ).toStrictEqual(["docs", "files", "slides", "tasks"]);
     const projected = projectRunnerConnectorFirewall({
       ...stored,
       slug: entry.slug,
@@ -505,8 +508,22 @@ describe("Catalog v5", () => {
       ...firewall.apis.map(({ base }) => {
         return base;
       }),
+      docs.endpoint,
       files.endpoint,
+      slides.endpoint,
       tasks.endpoint,
+    ]);
+    expect(
+      projected?.apis.map((api) => {
+        return api.mcpEndpoint;
+      }),
+    ).toStrictEqual([
+      undefined,
+      undefined,
+      docs.endpoint,
+      undefined,
+      slides.endpoint,
+      undefined,
     ]);
     const policies = {
       [entry.slug]: {
@@ -516,7 +533,7 @@ describe("Catalog v5", () => {
         unknownPolicy: "deny",
       },
     };
-    for (const { endpoint } of [files, tasks]) {
+    for (const { endpoint } of [files, tasks, docs, slides]) {
       expect(
         matchFirewallRequestDecision([projected], "POST", endpoint, policies)
           .kind,
@@ -540,11 +557,11 @@ describe("Catalog v5", () => {
     expect(serviceOnly.permissionSummary.hasPermissions).toBe(false);
   });
 
-  it("rejects duplicate server identities, conflicting defaults and missing policies", () => {
+  it("rejects duplicate server identities, conflicting defaults and malformed permissions", () => {
     const entry = toolEntry();
     const docs = toolServer("docs", "read_doc", "allow");
     const slides = toolServer("slides", "update_slides", "deny");
-    const direct = { ...docs, permissions: "service" };
+    const direct = server("docs");
     const { permissions } = docs;
     for (const servers of [
       [],
@@ -556,28 +573,30 @@ describe("Catalog v5", () => {
       [{ ...docs, id: undefined }],
       [{ ...docs, id: "constructor" }],
       [{ ...docs, endpoint: "http://docs.example.com" }],
-      [{ ...docs, permissions: undefined }],
-      [
-        {
-          ...docs,
-          permissions: { ...permissions, defaultUnknownPolicy: "allow" },
-        },
-      ],
-      [{ ...docs, permissions: { ...permissions, tools: {} } }],
-      ...["*", "__unknown__", "all"].map((name) => {
-        return [toolServer("docs", name, "deny")];
-      }),
+      [{ ...docs, permissions: "service" }],
+      [{ ...docs, permissions: null }],
       [
         {
           ...docs,
           permissions: {
-            ...permissions,
-            tools: {
-              read_doc: { server: "slides", defaultPolicy: "allow" },
-            },
+            defaultUnknownPolicy: "deny",
+            tools: { read_doc: { defaultPolicy: "allow" } },
           },
         },
       ],
+      [{ ...docs, permissions: [...permissions, ...permissions] }],
+      [{ ...docs, permissions: [{ name: "read_doc" }] }],
+      [
+        {
+          ...docs,
+          permissions: [
+            { name: "read_doc", defaultPolicy: "allow", server: "slides" },
+          ],
+        },
+      ],
+      ...["*", "__unknown__", "all"].map((name) => {
+        return [toolServer("docs", name, "deny")];
+      }),
     ]) {
       expect(
         connectorArtifactV5Schema.safeParse({

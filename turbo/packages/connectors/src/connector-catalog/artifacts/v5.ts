@@ -1,12 +1,4 @@
-import {
-  array,
-  literal,
-  object,
-  record,
-  string,
-  union,
-  type infer as Infer,
-} from "zod";
+import { array, literal, object, union, type infer as Infer } from "zod";
 import {
   artifactConnectorFields,
   httpFirewallSchema,
@@ -32,7 +24,7 @@ import {
 import {
   productAllowsTool,
   toolNameSchema,
-  toolAuthorization,
+  toolAccessTokenName,
   toolPresetSchema,
   type ToolPolicy,
 } from "./tool-policy";
@@ -40,27 +32,17 @@ import {
 export const CATALOG_V5 = 5;
 export const CATALOG_V5_ACTIVE_KEY = "connectors/v5/active.json";
 
-const toolPermissions = object({
-  defaultUnknownPolicy: literal("deny"),
-  tools: record(toolNameSchema, toolPresetSchema).refine((tools) => {
-    return Object.keys(tools).length > 0;
-  }),
-}).strict();
-
-const serviceServer = namedServerSchema.extend({
+const serverSchema = namedServerSchema.extend({
   description: httpFirewallSchema.shape.config.shape.description,
   auth: firewallAuthSchema.refine((auth) => {
     return auth.base === undefined;
   }),
-  permissions: literal("service"),
+  permissions: array(
+    toolPresetSchema.extend({ name: toolNameSchema }),
+  ).optional(),
 });
-const toolServer = namedServerSchema.extend({
-  auth: object({
-    headers: object({ Authorization: string() }).strict(),
-  }).strict(),
-  permissions: toolPermissions,
-});
-const servers = array(union([serviceServer, toolServer])).min(1);
+type Server = Infer<typeof serverSchema>;
+const servers = array(serverSchema).min(1);
 const http = httpFirewallSchema
   .omit({ kind: true, config: true })
   .extend(httpFirewallSchema.shape.config.shape);
@@ -144,17 +126,21 @@ function validFirewall({ firewall, authMethods }: Protocol): boolean {
     }
     ids.add(target.id);
     endpoints.add(target.endpoint);
-    if (target.permissions === "service") continue;
-    const auth = toolAuthorization(target.auth.headers.Authorization);
+    if (!target.permissions?.length) continue;
+    const environmentName = toolAccessTokenName(target.auth);
     if (
-      !auth ||
+      !environmentName ||
       !authMethods.every((method) => {
-        return bindsAccessToken(method, auth.environmentName);
+        return bindsAccessToken(method, environmentName);
       })
     ) {
       return false;
     }
-    for (const [name, tool] of Object.entries(target.permissions.tools)) {
+    const names = new Set<string>();
+    for (const tool of target.permissions) {
+      const { name } = tool;
+      if (names.has(name)) return false;
+      names.add(name);
       const existing = defaults.get(name);
       if (existing && existing.defaultPolicy !== tool.defaultPolicy)
         return false;
@@ -232,9 +218,7 @@ function prepareHttp(
   };
 }
 
-type Service = Infer<typeof serviceServer>;
-
-function prepareNetwork(firewall: Protocol["firewall"], services: Service[]) {
+function prepareNetwork(firewall: Protocol["firewall"], services: Server[]) {
   // Only the network matcher strips queries from the service URLs.
   const routes = services.map(({ endpoint, auth }) => {
     return { base: mcpEndpointFirewallBase(endpoint), auth, permissions: [] };
@@ -255,14 +239,19 @@ function prepareNetwork(firewall: Protocol["firewall"], services: Service[]) {
   };
 }
 
-function prepareServices(services: Service[], hasHttp: boolean) {
+function prepareServices(services: Server[], hasHttp: boolean) {
   if (!services.length) return undefined;
   const oauth = services.filter(({ auth }) => {
     return automaticMcpRuntimeFirewallAuthKind(auth) === "oauth";
   });
   return {
-    servers: services.map(({ id, endpoint, transport }) => {
-      return { id, endpoint, transport };
+    servers: services.map(({ id, endpoint, transport, permissions }) => {
+      return {
+        id,
+        endpoint,
+        transport,
+        ...(permissions?.length ? { toolPermissions: true as const } : {}),
+      };
     }),
     hasHttp,
     ...(services.length > 1 && oauth.length === 1 && oauth[0]
@@ -278,13 +267,14 @@ function prepareConnector({
   const targets = [...(firewall.servers ?? [])].sort((a, b) => {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
-  const services = targets.filter((target): target is Service => {
-    return target.permissions === "service";
+  // As with HTTP APIs, omitted and empty permission lists allow the whole server.
+  const restricted = targets.filter((target) => {
+    return target.permissions?.length;
   });
-  const mcp = prepareServices(services, "apis" in firewall);
-  const network = prepareNetwork(firewall, services);
+  const mcp = prepareServices(targets, "apis" in firewall);
+  const network = prepareNetwork(firewall, targets);
   const connector = { ...entry, ...(mcp ? { mcp } : {}) };
-  if (targets.length === services.length) {
+  if (!restricted.length) {
     return { ...connector, firewall: network ?? { kind: "none" } };
   }
   const policy: ToolPolicy = {
@@ -295,13 +285,10 @@ function prepareConnector({
     ),
     ...(network ? { http: network } : {}),
   };
-  for (const target of targets) {
-    if (target.permissions === "service") continue;
+  for (const target of restricted) {
     const { endpoint, transport, id } = target;
-    const auth = toolAuthorization(target.auth.headers.Authorization);
-    if (!auth) throw new Error("Invalid MCP access-token template");
-    policy.servers[id] = { endpoint, transport, auth };
-    for (const [name, tool] of Object.entries(target.permissions.tools)) {
+    policy.servers[id] = { endpoint, transport };
+    for (const { name, ...tool } of target.permissions ?? []) {
       // A blocked tool cannot replace the editable HTTP rule with that name.
       if (policy.permissions[name] && !productAllowsTool(entry.slug, name)) {
         continue;

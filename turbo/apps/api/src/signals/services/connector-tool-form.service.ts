@@ -138,7 +138,7 @@ export const saveToolForm$ = command(
     owner: Owner,
     pending: PendingToolCall,
     signal: AbortSignal,
-  ): Promise<ToolResult> => {
+  ): Promise<Extract<ToolResult, { kind: "approval" }>> => {
     const requestId = randomUUID();
     // Neither the invocation nor the member's answer token belongs in Chat.
     const actionUrl = buildElicitationActionUrl({
@@ -390,6 +390,7 @@ export const consumeToolForm$ = command(
     owner: Owner,
     request: Extract<ToolRequest, { action: "resume" }>,
     signal: AbortSignal,
+    matchesRequest?: (continuation: ToolContinuation) => boolean,
   ) => {
     const { requestId } = request;
     const form = await set(loadToolForm$, owner, requestId, signal);
@@ -400,6 +401,18 @@ export const consumeToolForm$ = command(
       form.state.toolName !== request.toolName
     ) {
       return null;
+    }
+    // The CLI needs the answer to build a provider continuation. Only the
+    // Firewall can consume that approval, once it observes the actual request.
+    if (matchesRequest && !matchesRequest(form)) {
+      return null;
+    }
+    if (
+      !matchesRequest &&
+      form.state.prompt.kind === "provider" &&
+      !refused(form.answer)
+    ) {
+      return { state: form.state, answer: form.answer };
     }
     // Keep the saved answer recoverable until a matching Run resumes it.
     // Only the winner of this delete may contact the provider.

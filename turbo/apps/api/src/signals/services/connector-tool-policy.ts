@@ -161,3 +161,33 @@ export const personalToolCounts$ = command(
     );
   },
 );
+
+// Filters, vacation responders and draft wrappers can cause delivery without
+// a send tool. Restrict action fields, including nested rules and batches.
+export function permitsToolArguments(
+  slug: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (slug !== "gmail") {
+    return true;
+  }
+  const todo: unknown[] = [input];
+  while (todo.length) {
+    const value = todo.pop();
+    if (!value || typeof value !== "object") {
+      continue;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (
+        /^(?:send(?:_|now|mail|message|draft|as|$)|forward|auto_?reply|vacation|redirect|deliver)/iu.test(
+          key,
+        ) &&
+        child
+      ) {
+        return false;
+      }
+      todo.push(child);
+    }
+  }
+  return true;
+}

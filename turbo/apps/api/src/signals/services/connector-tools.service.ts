@@ -1,49 +1,35 @@
-import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import { settleIncludingAbort } from "../utils";
-import type { Client } from "@modelcontextprotocol/client";
+import type { ToolView } from "./connector-tool-route";
 import { command } from "ccstate";
-import { json } from "zod";
-import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import {
+  productAllowsTool,
+  toolNameSchema,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type {
   ToolRequest,
   ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { db$ } from "../external/db";
 import { nowDate } from "../../lib/time";
+import { notFound, conflict, resourceUnavailable } from "../../lib/error";
 import {
-  notFound,
-  conflict,
-  providerUnavailable,
-  resourceUnavailable,
-} from "../../lib/error";
-import {
-  presetServers,
   effectiveToolRule,
+  permitsToolArguments,
+  presetServers,
   toolRulesWhere,
   type StoredToolRule,
 } from "./connector-tool-policy";
-import type { ToolView } from "./connector-tool-route";
-import { connectorToolCredential$ } from "./connector-tool-credential.service";
 import {
   type ToolContinuation,
-  type PendingToolCall,
   consumeToolForm$,
   permissionPrompt,
   refused,
   saveToolForm$,
 } from "./connector-tool-form.service";
 import {
-  currentToolDecision$,
   runningToolAccount$,
   type ToolRun,
 } from "./connector-tool-access.service";
-import {
-  discoverConnectorTools,
-  invokeConnectorTool,
-  selectConnectorTool,
-  permitsToolArguments,
-  type DiscoveredTool,
-} from "./connector-tool-mcp";
 
 function ok(body: ToolResult) {
   return { status: 200 as const, body };
@@ -51,303 +37,118 @@ function ok(body: ToolResult) {
 const unavailable = notFound(
   "Tool or selected account is unavailable for this Run",
 );
-const ambiguous = conflict(
-  "Multiple MCP servers offer this tool. Specify --server <id> to select one.",
-);
 const stale = conflict(
   "Tool access changed or the confirmation is unavailable. Check the outcome before any new call.",
 );
 const noForm = resourceUnavailable(
   "This tool requires an authenticated Chat confirmation",
 );
-const failed = providerUnavailable(
-  "MCP outcome unknown. Do not retry a write. Check the account first.",
-);
 
-function describeTools(
-  slug: string,
-  tools: DiscoveredTool[],
-  view: ToolView,
-  rules: readonly StoredToolRule[],
-) {
-  const at = nowDate();
-  const byName = new Map(
-    rules.map((rule) => {
-      return [rule.permission, rule];
-    }),
-  );
-  return ok({
-    kind: "list",
-    tools: tools.flatMap(({ tool, server }) => {
-      const rule = effectiveToolRule(
-        view,
-        { name: tool.name, server },
-        byName.get(tool.name),
-        at,
-      );
-      if (rule === "unavailable" || !productAllowsTool(slug, tool.name)) {
-        return [];
-      }
-      return [
-        {
-          name: tool.name,
-          server,
-          description: tool.description,
-          inputSchema: json().parse(tool.inputSchema),
+const listToolPermissions$ = command(
+  async (
+    { get },
+    owner: ToolRun,
+    request: Extract<ToolRequest, { action: "list" }>,
+    view: ToolView,
+    signal: AbortSignal,
+  ) => {
+    const { slug } = owner;
+    const { server } = request;
+    if (!Object.hasOwn(view.policy.servers, server)) {
+      return unavailable;
+    }
+    const rules = await get(db$)
+      .select()
+      .from(grants)
+      .where(toolRulesWhere(owner));
+    signal.throwIfAborted();
+    const byName = new Map(
+      rules.map((rule) => {
+        return [rule.permission, rule];
+      }),
+    );
+    const at = nowDate();
+    const tools = request.names
+      .filter((name) => {
+        return (
+          toolNameSchema.safeParse(name).success &&
+          productAllowsTool(slug, name)
+        );
+      })
+      .map((name) => {
+        const rule = effectiveToolRule(
+          view,
+          { name, server },
+          byName.get(name),
+          at,
+        );
+        return {
+          name,
           permission:
             rule === "allow" ? ("allowed" as const) : ("requestable" as const),
-        },
-      ];
-    }),
-  });
-}
-
-type Invocation = Omit<PendingToolCall, "prompt">;
-type ToolCall = Omit<Invocation, "server"> & { server: string | undefined };
-interface ToolContext {
-  owner: ToolRun;
-  previous: ToolContinuation | null;
-  view: ToolView;
-  chat: { orgId: string; userId: string; chatThreadId: string } | null;
-  accountLabel: string;
-}
-
-function requestedView(
+        };
+      });
+    return ok({ kind: "list", tools });
+  },
+);
+function prepareCall(
+  request: Exclude<ToolRequest, { action: "list" }>,
   view: ToolView,
-  request: ToolRequest,
-): ToolView | undefined {
-  if (request.action === "resume" || request.server === undefined) {
-    return view;
-  }
-  const { server } = request;
-  const target = Object.hasOwn(view.policy.servers, server)
-    ? view.policy.servers[server]
-    : undefined;
-  if (!target) {
-    return undefined;
-  }
-  return { ...view, policy: { ...view.policy, servers: { [server]: target } } };
-}
-
-function resumedDecision(previous: ToolContinuation | null, view: ToolView) {
-  if (
-    !previous ||
-    previous.state.binding !== view.binding ||
-    previous.state.catalogHash !== view.catalogHash
-  ) {
-    return stale;
-  }
-  return refused(previous.answer) ? ok({ kind: "refused" }) : undefined;
-}
-
-function resolveServer(
-  view: ToolView,
-  name: string,
-  requested: string | undefined,
   grant: StoredToolRule | null,
+  previous: ToolContinuation | null,
 ) {
-  const declared = presetServers(view.policy, name);
-  if (requested) {
-    // A name on another server does not establish that this server has it.
-    return declared?.includes(requested) ? requested : undefined;
+  const { slug, toolName } = request;
+  if (request.action === "resume") {
+    if (
+      !previous ||
+      previous.state.binding !== view.binding ||
+      previous.state.catalogHash !== view.catalogHash
+    ) {
+      return stale;
+    }
+    if (refused(previous.answer)) {
+      return ok({ kind: "refused" });
+    }
   }
-  if (declared) {
-    return declared.length > 1 ? ambiguous : declared[0];
-  }
-  // A verified personal name can be resolved locally only on a single server.
-  const routes = Object.keys(view.policy.servers);
-  return grant && routes.length === 1 ? routes[0] : undefined;
-}
-
-function resolveCall(
-  { owner, view, previous }: ToolContext,
-  request: ToolRequest,
-  grant: StoredToolRule | null,
-): ToolCall | typeof unavailable | typeof ambiguous | null {
-  if (request.action === "list") {
-    return null;
-  }
-  const { slug, connectionId } = owner;
-  const { toolName } = request;
   const input =
-    request.action === "call" ? request.arguments : previous?.state.arguments;
-  if (
-    !input ||
-    !productAllowsTool(slug, toolName) ||
-    !permitsToolArguments(slug, input)
-  ) {
+    request.action === "resume" ? previous?.state.arguments : request.arguments;
+  if (!input || !permitsToolArguments(slug, input)) {
     return unavailable;
   }
+  const candidates =
+    presetServers(view.policy, toolName) ?? Object.keys(view.policy.servers);
   const server =
-    previous?.state.server ??
-    resolveServer(
-      view,
-      toolName,
-      request.action === "call" ? request.server : undefined,
-      grant,
+    request.action === "resume"
+      ? previous?.state.server
+      : (request.server ??
+        (candidates.length === 1 ? candidates[0] : undefined));
+  if (!server) {
+    return conflict(
+      "Multiple MCP servers are available. Specify --server <id>.",
     );
-  if (typeof server === "object") {
-    return server;
   }
-  return {
-    slug,
-    connectionId,
-    toolName,
-    server,
-    arguments: input,
-    binding: view.binding,
-    catalogHash: view.catalogHash,
-  };
-}
-
-const requestPermission$ = command(
-  async (
-    { set },
-    { chat, previous, accountLabel }: ToolContext,
-    invocation: Invocation,
-    signal: AbortSignal,
-  ) => {
-    if (previous) {
-      return stale;
-    }
-    if (!chat) {
-      return noForm;
-    }
-    const { slug, toolName, arguments: input } = invocation;
-    return ok(
-      await set(
-        saveToolForm$,
-        chat,
-        {
-          ...invocation,
-          prompt: permissionPrompt(
-            slug,
-            toolName,
-            invocation.server,
-            accountLabel,
-            input,
-          ),
-        },
-        signal,
-      ),
-    );
-  },
-);
-
-const executeTool$ = command(
-  async (
-    { get, set },
-    context: ToolContext & {
-      call: ToolCall | null;
-      credential: { stateRevision: string; token: string };
-    },
-    clients: Client[],
-    signal: AbortSignal,
-  ) => {
-    const { owner, view, chat, previous, accountLabel, call, credential } =
-      context;
-    const { slug } = owner;
-    const { token, stateRevision } = credential;
-    if (!call) {
-      const tools = await discoverConnectorTools(view, token, clients, signal);
-      signal.throwIfAborted();
-      const rules = await get(db$)
-        .select()
-        .from(grants)
-        .where(toolRulesWhere(owner));
-      signal.throwIfAborted();
-      return describeTools(slug, tools, view, rules);
-    }
-
-    const { toolName } = call;
-    const selected = await selectConnectorTool(
-      view,
-      call,
-      token,
-      clients,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (selected === "ambiguous") {
-      return ambiguous;
-    }
-    if (!selected) {
-      return unavailable;
-    }
-    const { server, client } = selected;
-    // Refresh, connection negotiation and discovery may outlive an account or grant.
-    const decision = await set(currentToolDecision$, {
-      owner,
-      view,
-      threadId: chat?.chatThreadId ?? null,
-      name: toolName,
-      server,
-      stateRevision,
-    });
-    signal.throwIfAborted();
-    if (!decision) {
-      return stale;
-    }
-    if (decision === "unavailable") {
-      return unavailable;
-    }
-    const invocation = { ...call, server };
-    if (decision === "deny") {
-      return set(requestPermission$, context, invocation, signal);
-    }
-
-    const prompt = previous?.state.prompt;
-    const replay =
-      prompt?.kind === "provider" && previous
-        ? { key: prompt.key, state: prompt.state, answer: previous.answer }
-        : undefined;
-    const outcome = await invokeConnectorTool(
-      client,
-      invocation,
-      signal,
-      replay,
-    );
-    signal.throwIfAborted();
-    if (outcome.kind === "completed") {
-      return ok(outcome);
-    }
-    if (!chat) {
-      return noForm;
-    }
-    return ok(
-      await set(
-        saveToolForm$,
-        chat,
-        {
-          ...invocation,
-          prompt: {
-            ...outcome,
-            payload: {
-              ...outcome.payload,
-              toolContext: [slug, toolName, server, accountLabel].join(" · "),
-            },
-          },
-        },
-        signal,
-      ),
-    );
-  },
-);
-
-// Propagate cancellation only after every API-owned client has closed.
-async function withToolClients<T>(invoke: (clients: Client[]) => Promise<T>) {
-  const clients: Client[] = [];
-  const outcome = await settleIncludingAbort(() => {
-    return invoke(clients);
-  });
-  await Promise.allSettled(
-    clients.map((client) => {
-      return client.close();
-    }),
+  const decision = effectiveToolRule(
+    view,
+    { name: toolName, server },
+    grant,
+    nowDate(),
   );
-  return outcome;
+  if (decision === "unavailable") {
+    return unavailable;
+  }
+  return { input, server, decision };
 }
 
+function providerReplay(previous: ToolContinuation | null) {
+  if (!previous || previous.state.prompt.kind !== "provider") {
+    return undefined;
+  }
+  const { key, state, payload } = previous.state.prompt;
+  return { key, state, payload, answer: previous.answer };
+}
+
+// A preview is useful for the CLI and permission editor. It never authorizes
+// a network request. The host checks the real operation at the Firewall.
 export const runConnectorTool$ = command(
   async (
     { set },
@@ -355,7 +156,7 @@ export const runConnectorTool$ = command(
     request: ToolRequest,
     signal: AbortSignal,
   ) => {
-    const { orgId, userId, connectionId } = owner;
+    const { orgId, userId, slug, connectionId } = owner;
     const run = await set(
       runningToolAccount$,
       owner,
@@ -365,9 +166,15 @@ export const runConnectorTool$ = command(
     if (!run) {
       return unavailable;
     }
-    const { grant, chatThreadId } = run;
-    const view = requestedView(run.view, request);
-    if (!view) {
+    const { view, grant, chatThreadId } = run;
+    if (request.action === "list") {
+      return await set(listToolPermissions$, owner, request, view, signal);
+    }
+    const { toolName } = request;
+    if (
+      !toolNameSchema.safeParse(toolName).success ||
+      !productAllowsTool(slug, toolName)
+    ) {
       return unavailable;
     }
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
@@ -375,63 +182,76 @@ export const runConnectorTool$ = command(
       request.action === "resume" && chat
         ? await set(consumeToolForm$, chat, request, signal)
         : null;
-    signal.throwIfAborted();
-    if (request.action === "resume") {
-      const decision = resumedDecision(previous, view);
-      if (decision) {
-        return decision;
-      }
-    }
-    const context = {
-      owner,
-      view,
-      previous,
-      chat,
-      accountLabel: run.email ?? connectionId,
-    };
-    const call = resolveCall(context, request, grant);
-    if (call && "status" in call) {
+    const call = prepareCall(request, view, grant, previous);
+    if ("status" in call) {
       return call;
     }
-    if (call?.server) {
-      const { server, toolName } = call;
-      const decision = effectiveToolRule(
-        view,
-        { name: toolName, server },
-        grant,
-        nowDate(),
-      );
-      if (decision === "unavailable") {
-        return unavailable;
+    const { input, server, decision } = call;
+    const binding = {
+      slug,
+      connectionId,
+      toolName,
+      server,
+      arguments: input,
+      binding: view.binding,
+      catalogHash: view.catalogHash,
+    };
+    const account = run.email ?? connectionId;
+    if (decision !== "allow") {
+      if (request.action !== "call") {
+        return stale;
       }
-      if (decision === "deny") {
-        return set(requestPermission$, context, { ...call, server }, signal);
+      if (!chat) {
+        return noForm;
       }
-    }
-    const credential = await set(
-      connectorToolCredential$,
-      owner,
-      view.policy.servers,
-      call,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!credential) {
-      return resourceUnavailable(
-        "The selected account cannot authorize this service",
+      const approval = await set(
+        saveToolForm$,
+        chat,
+        {
+          ...binding,
+          prompt: permissionPrompt(slug, toolName, server, account, input),
+        },
+        signal,
+      );
+      // Verify an unlisted name before showing a prompt. This is a CLI
+      // discovery hint only. The host always enforces the member's grant.
+      return ok(
+        presetServers(view.policy, toolName)?.includes(server)
+          ? approval
+          : { ...approval, verifyToolOn: server },
       );
     }
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-    const outcome = await withToolClients((clients) => {
-      return set(
-        executeTool$,
-        { ...context, call, credential },
-        clients,
-        deadline,
+    if (request.action === "confirm") {
+      if (!chat) {
+        return noForm;
+      }
+      const { key, state, payload } = request.prompt;
+      return ok(
+        await set(
+          saveToolForm$,
+          chat,
+          {
+            ...binding,
+            prompt: {
+              kind: "provider",
+              key,
+              state,
+              payload: {
+                ...payload,
+                source: slug,
+                toolContext: [slug, toolName, server, account].join(" · "),
+              },
+            },
+          },
+          signal,
+        ),
       );
+    }
+    return ok({
+      kind: "ready",
+      server,
+      arguments: input,
+      replay: providerReplay(previous),
     });
-    signal.throwIfAborted();
-    // SDK errors may contain credentials or provider response data.
-    return outcome.ok ? outcome.value : failed;
   },
 );

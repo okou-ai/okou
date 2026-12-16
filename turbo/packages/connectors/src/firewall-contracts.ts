@@ -353,6 +353,9 @@ export const firewallConfigSchema = object({
 });
 
 export const runnerBuiltinFirewallSchema = firewallSchema.extend({
+  apis: array(
+    firewallApiSchema.extend({ mcpEndpoint: string().min(1).optional() }),
+  ),
   placeholders: firewallPlaceholdersSchema,
 });
 export type RunnerBuiltinFirewall = zInfer<typeof runnerBuiltinFirewallSchema>;

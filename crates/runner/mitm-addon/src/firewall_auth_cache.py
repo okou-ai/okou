@@ -486,6 +486,17 @@ async def get_firewall_headers(
     failed refetch leaves the expired entry stored for a later retry.
     """
     state = _get_auth_state(cache_key)
+    if request.mcp_request is not None:
+        # A cached header or a concurrent call cannot authorize this operation.
+        # Preserve the endpoint's refresh cooldown but never share its decision.
+        _reserve_firewall_auth_fetch()
+        force_refresh = state.force_refresh_pending
+        if force_refresh:
+            state.force_refresh_pending = False
+            state.last_force_refresh_monotonic_at = time.monotonic()
+        return await _fetch_and_cache_firewall_headers(
+            _FirewallAuthState(), request, force_refresh=force_refresh
+        )
 
     while True:
         # Cache inspection and task selection contain no await, so they are

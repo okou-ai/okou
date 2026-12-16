@@ -132,6 +132,7 @@ function builtinMcpConnectors(
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
           ...(mcp.id ? { server: mcp.id } : {}),
+          ...(mcp.toolPermissions ? { toolPermissions: true } : {}),
           connectionId: row.id,
           slug: row.slug,
           displayName: connector.catalogConnector.label,

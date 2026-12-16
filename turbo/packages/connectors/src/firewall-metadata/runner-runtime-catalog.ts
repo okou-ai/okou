@@ -89,24 +89,22 @@ export function projectRunnerConnectorFirewall(
     return projected;
   }
 
-  // The HTTP unknown-endpoint policy must not deny a declared service.
-  // Compile its exact Streamable HTTP methods only in the Runner projection,
-  // outside the editable permission index and stored grants.
-  if (!onlyServiceRoutes(connector.mcp)) {
-    const bases = new Set(
-      serviceServers(connector.mcp).map(({ endpoint }) => {
-        return mcpEndpointFirewallBase(endpoint);
-      }),
-    );
-    for (const api of projected.apis) {
-      if (bases.has(api.base)) {
-        api.permissions = [
-          {
-            name: "service:" + api.base,
-            rules: ["POST /", "GET /", "DELETE /"],
-          },
-        ];
-      }
+  // Only the host sees the protected endpoint marker. The wire method alone
+  // cannot decide which MCP tool the request invokes.
+  const services = new Map(
+    serviceServers(connector.mcp).map((server) => {
+      return [mcpEndpointFirewallBase(server.endpoint), server] as const;
+    }),
+  );
+  for (const api of projected.apis) {
+    const server = services.get(api.base);
+    if (!server) continue;
+    if (server.toolPermissions) api.mcpEndpoint = server.endpoint;
+    // An HTTP fallback must not preempt MCP protocol admission.
+    if (!onlyServiceRoutes(connector.mcp)) {
+      api.permissions = [
+        { name: "service:" + api.base, rules: ["POST /", "GET /", "DELETE /"] },
+      ];
     }
   }
   const placeholders = { ...projected.placeholders };

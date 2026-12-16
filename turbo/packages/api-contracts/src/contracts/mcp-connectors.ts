@@ -28,6 +28,8 @@ import {
 } from "./connector-schemas";
 import {
   MCP_ELICITATION_MAX_INVOCATION_BYTES,
+  elicitationRequestKeySchema,
+  elicitationRequestStateSchema,
   mcpElicitationConsumedSchema,
   mcpElicitationConsumeSchema,
   mcpElicitationCreateSchema,
@@ -40,6 +42,7 @@ const c = initContract();
 const serverId = string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
 export const mcpConnectorSchema = object({
   server: serverId.optional(),
+  toolPermissions: literal(true).optional(),
   ...connectorAccountFieldMetadataSchema.shape,
   target: connectorAccountTargetSchema,
   connectionId: uuid(),
@@ -53,36 +56,40 @@ export const mcpConnectorSchema = object({
 });
 export type McpConnector = zInfer<typeof mcpConnectorSchema>;
 
-// A mediated tool descriptor has no Runner-accessible endpoint. Older
-// clients ignore this collection and continue using service-level MCP.
-const toolConnectorSchema = mcpConnectorSchema
-  .omit({ endpoint: true, server: true })
-  .extend({ transport: literal("okou") });
-export type ToolConnector = zInfer<typeof toolConnectorSchema>;
 const account = { slug: connectorSlugSchema, connectionId: uuid() };
 const toolName = string().min(1).max(128);
+const toolArguments = record(string(), json()).refine((args) => {
+  return (
+    new TextEncoder().encode(JSON.stringify(args)).byteLength <=
+    MCP_ELICITATION_MAX_INVOCATION_BYTES / 2
+  );
+}, "Tool arguments exceed the 128 KiB confirmation input limit");
+const providerForm = strictObject({
+  key: elicitationRequestKeySchema,
+  state: elicitationRequestStateSchema.optional(),
+  payload: mcpElicitationPayloadSchema,
+});
 export const toolRequestSchema = discriminatedUnion("action", [
   strictObject({
     ...account,
     action: literal("list"),
-    server: serverId.optional(),
+    server: serverId,
+    names: array(toolName).max(2000),
   }),
   strictObject({
     ...account,
     action: literal("call"),
     server: serverId.optional(),
     toolName,
-    // Reserve half of the encrypted invocation for provider state, the
-    // confirmation schema and account binding before dispatching a call.
-    arguments: record(string(), json()).refine(
-      (args) => {
-        return (
-          new TextEncoder().encode(JSON.stringify(args)).byteLength <=
-          MCP_ELICITATION_MAX_INVOCATION_BYTES / 2
-        );
-      },
-      { message: "Tool arguments exceed the 128 KiB confirmation input limit" },
-    ),
+    arguments: toolArguments,
+  }),
+  strictObject({
+    ...account,
+    action: literal("confirm"),
+    server: serverId,
+    toolName,
+    arguments: toolArguments,
+    prompt: providerForm,
   }),
   strictObject({
     ...account,
@@ -123,20 +130,28 @@ export const toolResultSchema = discriminatedUnion("kind", [
     tools: array(
       object({
         name: toolName,
-        server: serverId,
-        description: string().optional(),
-        inputSchema: json(),
         permission: zEnum(["allowed", "requestable"]),
       }),
     ),
   }),
   object({
     kind: literal("approval"),
+    verifyToolOn: serverId.optional(),
     requestId: uuid(),
     actionUrl: url(),
     source: zEnum(["okou", "provider"]),
   }),
-  object({ kind: literal("completed"), result: json() }),
+  object({
+    kind: literal("ready"),
+    server: serverId,
+    arguments: toolArguments,
+    replay: providerForm
+      .extend({
+        payload: toolConfirmationPayloadSchema,
+        answer: mcpElicitationConsumedSchema.shape.answer,
+      })
+      .optional(),
+  }),
   object({ kind: literal("refused") }),
 ]);
 export type ToolResult = zInfer<typeof toolResultSchema>;
@@ -149,7 +164,6 @@ const errors = {
   500: apiErrorSchema,
 } as const;
 export const mcpConnectorListResponseSchema = object({
-  toolConnectors: array(toolConnectorSchema).optional(),
   connectors: array(mcpConnectorSchema),
 });
 
@@ -209,7 +223,7 @@ export const mcpConnectorsContract = c.router({
     headers: authHeadersSchema,
     body: toolRequestSchema,
     responses: { 200: toolResultSchema, ...errors, 503: apiErrorSchema },
-    summary: "Discover, invoke or resume a tool for the selected Run account",
+    summary: "Read MCP tool grants and manage member confirmations",
   },
   toolForm: {
     method: "GET",

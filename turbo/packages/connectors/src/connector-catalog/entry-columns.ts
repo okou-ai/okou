@@ -104,7 +104,7 @@ export function connectorCatalogPermissionSummary({
   };
 }
 
-/** Only direct MCP services populate the public transport column. */
+/** The transport column contains endpoints and no credential material. */
 export function connectorCatalogEntryColumns(connector: CatalogEntry) {
   return {
     label: connector.label,

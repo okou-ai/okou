@@ -167,6 +167,7 @@ fn test_firewalls(connector_slugs: &[&str]) -> Vec<FirewallEntry> {
                 placeholders: None,
                 name: (*connector_slug).to_string(),
                 apis: vec![FirewallApi {
+                    mcp_endpoint: None,
                     network_intent: None,
                     id: format!("{connector_slug}-rest"),
                     base: format!("https://api.{connector_slug}.com"),
@@ -225,6 +226,7 @@ fn custom_runtime_firewall(custom_connector_id: &str, name: &str) -> FirewallEnt
             placeholders: None,
             name: name.to_string(),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: format!("{name}:0"),
                 base: "https://custom.example.test/api/".to_string(),
@@ -1862,6 +1864,7 @@ async fn registry_with_firewalls() {
             placeholders: None,
             name: "gmail".to_string(),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: String::new(),
                 base: "https://gmail.googleapis.com/gmail/v1/users/me".to_string(),
@@ -2044,6 +2047,7 @@ async fn registry_firewall_auth_base_serialized() {
             placeholders: None,
             name: "discord-webhook".to_string(),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: String::new(),
                 base: "https://firewall-placeholder.vm3.ai/discord-webhook/hook".to_string(),
@@ -2091,6 +2095,7 @@ async fn registry_firewall_auth_query_serialized() {
             placeholders: None,
             name: "serpapi".to_string(),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: String::new(),
                 base: "https://serpapi.com".to_string(),

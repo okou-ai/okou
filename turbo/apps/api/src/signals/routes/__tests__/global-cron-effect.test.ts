@@ -34,7 +34,10 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onbo
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
-import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
+import {
+  runnersBuiltinFirewallCatalogContract,
+  runnersConnectorRuntimeSyncContract,
+} from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
@@ -175,10 +178,7 @@ import {
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
 import { workspaceCatalog } from "./helpers/workspace-catalog";
-import {
-  createWorkspaceToolsFixture,
-  googleProvider,
-} from "./helpers/workspace-tools";
+import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
 // Count collected tests so each parameter row uses one slot.
 function enforceGlobalCaseLimit({ task }: TestContext) {
@@ -1415,14 +1415,45 @@ describe("Connector tool catalog promotion", () => {
       schemaVersion: 5,
       catalogDigest: setup.catalogHash,
     });
+    const builtinFirewalls = setupApp({ context, routes: runnersRoutes })(
+      runnersBuiltinFirewallCatalogContract,
+    );
+    const catalogResponse = await accept(
+      builtinFirewalls.get({
+        headers: {
+          authorization: "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+        },
+      }),
+      [200],
+    );
+    const { firewalls } = catalogResponse.body;
+    expect(firewalls.gmail?.apis).toMatchObject([
+      { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+    ]);
+    expect(
+      firewalls.notion?.apis.map(({ mcpEndpoint }) => {
+        return mcpEndpoint;
+      }),
+    ).toStrictEqual([
+      undefined,
+      undefined,
+      "https://mcp.notion.com/comments",
+      undefined,
+      "https://mcp.notion.com/mcp",
+      undefined,
+    ]);
     expect(setup.runSnapshot()).toMatchObject({
       schemaVersion: 5,
       entries: expect.arrayContaining([
         {
           entry: expect.objectContaining({
             slug: "gmail",
-            mcp: null,
-            firewall: { kind: "mcp" },
+            mcp: expect.objectContaining({
+              servers: [
+                expect.objectContaining({ id: "gmail", toolPermissions: true }),
+              ],
+            }),
+            firewall: expect.objectContaining({ kind: "http" }),
           }),
           skillPublication: expect.any(Object),
         },
@@ -1510,7 +1541,9 @@ describe("Connector tool catalog promotion", () => {
       hasCategories: true,
       hasDefaultPolicyOverrides: true,
     });
-    expect(status.body.connector.mcp).toBeUndefined();
+    expect(status.body.connector.mcp?.endpoint).toBe(
+      "https://gmailmcp.googleapis.com/mcp/v1",
+    );
     const listing = await accept(catalog.list({ headers }), [200]);
     const bySlug = new Map(
       listing.body.connectors.map((entry) => {
@@ -1640,7 +1673,6 @@ describe("Connector tool catalog promotion", () => {
     const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
       connectorPermissionsContract,
     );
-    const { calls, methods } = googleProvider();
     const {
       api,
       agent,
@@ -1649,7 +1681,7 @@ describe("Connector tool catalog promotion", () => {
       saveAnswer,
       resume,
       threadId,
-      toolConnectors,
+      connectors,
     } = run;
     const call = {
       ...invoke,
@@ -1678,25 +1710,28 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
-    expect(methods).toStrictEqual([]);
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, toolName: "create_missing" },
-      }),
-      [404],
+    // A host request must be authorized even if the CLI never asked for a preview.
+    await run.firewallGmail({ arguments: call.arguments }, [403]);
+    await run.firewallGmail({ name: "send_message", arguments: {} }, [403]);
+    await run.firewallGmail(
+      { name: "search_threads", arguments: { nested: { forward: true } } },
+      [403],
     );
+    await run.firewallGmail({ name: "create_missing", arguments: {} }, [403]);
     const local = await accept(
       api.tools({ headers: agent, body: call }),
       [200],
     );
-    expect(calls).toHaveLength(0);
-    expect(local.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(local.body).toMatchObject({
+      kind: "approval",
+      source: "okou",
+      verifyToolOn: "gmail",
+    });
     if (local.body.kind !== "approval") {
       throw new Error("Expected member authorization");
     }
     // Changing a v5-only connector must leave the pending Gmail form valid.
-    const notion = toolConnectors?.find((item) => {
+    const notion = connectors.find((item) => {
       return item.slug === "notion";
     });
     if (!notion) {
@@ -1767,31 +1802,33 @@ describe("Connector tool catalog promotion", () => {
     await accept(
       api.tools({
         headers: agent,
-        body: { ...account, connectionId: invoke.connectionId, action: "list" },
+        body: {
+          ...account,
+          connectionId: invoke.connectionId,
+          action: "list",
+          server: "pages",
+          names: ["read_page"],
+        },
       }),
       [404],
     );
     const inventory = await accept(
-      api.tools({ headers: agent, body: { ...account, action: "list" } }),
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "list",
+          server: "comments",
+          names: ["read_page", "read_comment"],
+        },
+      }),
       [200],
     );
     expect(inventory.body).toMatchObject({
-      tools: expect.arrayContaining([
-        expect.objectContaining({
-          name: "read_page",
-          server: "pages",
-          permission: "requestable",
-        }),
-        expect.objectContaining({
-          name: "read_page",
-          server: "comments",
-          permission: "requestable",
-        }),
-        expect.objectContaining({
-          name: "read_comment",
-          permission: "allowed",
-        }),
-      ]),
+      tools: [
+        { name: "read_page", permission: "requestable" },
+        { name: "read_comment", permission: "allowed" },
+      ],
     });
     await accept(
       grants.apply({
@@ -1901,26 +1938,82 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(otherRoute.body).toMatchObject({
-      kind: "completed",
-      result: { content: [{ text: "comments" }] },
+      kind: "ready",
+      server: "comments",
     });
-    // Resuming on pages does not consult comments, even after granting the shared name.
-    server.use(
-      http.post("https://mcp.notion.com/comments", () => {
-        return new HttpResponse(null, { status: 503 });
-      }),
+    const endpoint = "https://mcp.notion.com/comments";
+    const authRequest = {
+      authHeaders: { Authorization: "Token " + secretTemplate("NOTION_TOKEN") },
+      matchedFirewall: {
+        name: notion.slug,
+        connectorSlug: notion.slug,
+        sourceId: notion.connectionId,
+        base: endpoint,
+        apiId: "api-2",
+        routingVariables: {},
+      },
+    };
+    const host = { authorization: "Bearer " + run.execution.firewallToken };
+    const firewall = createFirewallApi(context);
+    await firewall.requestFirewallAuth(host, authRequest, [424]);
+    const admission = await firewall.requestFirewallAuth(
+      host,
+      {
+        ...authRequest,
+        mcpRequest: {
+          endpoint,
+          method: "tools/call",
+          call: { name: "read_page", arguments: {} },
+        },
+      },
+      [200],
     );
+    expect(admission.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Token notion-access-token" },
+    });
+    await firewall.requestFirewallAuth(
+      host,
+      {
+        ...authRequest,
+        mcpRequest: {
+          endpoint,
+          method: "tools/call",
+          call: { name: "read_comment", arguments: {} },
+        },
+      },
+      [403],
+    );
+    await firewall.requestFirewallAuth(
+      host,
+      {
+        ...authRequest,
+        mcpRequest: { endpoint: endpoint + "?redirect", method: "tools/list" },
+      },
+      [403],
+    );
+    const listing = await firewall.requestFirewallAuth(
+      host,
+      { ...authRequest, mcpRequest: { endpoint, method: "tools/list" } },
+      [200],
+    );
+    expect(listing.body).toMatchObject({ mcpAdmitted: true });
     const onlyPages = await accept(
       api.tools({
         headers: agent,
-        body: { ...account, action: "list", server: "pages" },
+        body: {
+          ...account,
+          action: "list",
+          server: "pages",
+          names: ["read_page", "find"],
+        },
       }),
       [200],
     );
     expect(onlyPages.body).toMatchObject({
       tools: [
-        { name: "read_page", server: "pages", permission: "allowed" },
-        { name: "find", server: "pages", permission: "requestable" },
+        { name: "read_page", permission: "allowed" },
+        { name: "find", permission: "requestable" },
       ],
     });
     const page = await accept(
@@ -1936,9 +2029,81 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(page.body).toMatchObject({
-      kind: "completed",
-      result: { content: [{ text: "read_page" }] },
+      kind: "ready",
+      server: "pages",
+      arguments: {},
     });
+
+    // The shared name grants both routes, but a provider answer can resume
+    // only on the server that requested it.
+    const request = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "confirm",
+          server: "pages",
+          toolName: "read_page",
+          arguments: {},
+          prompt: {
+            key: "choice",
+            payload: {
+              v: 1,
+              message: "Read the page?",
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approval_choice: {
+                    type: "string",
+                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  },
+                },
+                required: ["approval_choice"],
+              },
+            },
+          },
+        },
+      }),
+      [200],
+    );
+    if (request.body.kind !== "approval") {
+      throw new Error("Missing provider confirmation");
+    }
+    const confirmationId = request.body.requestId;
+    const approvedContent = { approval_choice: "ALLOW_ONCE" };
+    await saveAnswer(confirmationId, approvedContent);
+    const operation = {
+      method: "tools/call" as const,
+      call: {
+        name: "read_page",
+        arguments: {},
+        confirmationId,
+        inputResponses: {
+          choice: { action: "accept", content: approvedContent },
+        },
+      },
+    };
+    await firewall.requestFirewallAuth(
+      host,
+      { ...authRequest, mcpRequest: { endpoint, ...operation } },
+      [403],
+    );
+    const pages = "https://mcp.notion.com/mcp";
+    await firewall.requestFirewallAuth(
+      host,
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+        },
+        matchedFirewall: {
+          ...authRequest.matchedFirewall,
+          base: pages,
+          apiId: "api-4",
+        },
+        mcpRequest: { endpoint: pages, ...operation },
+      },
+      [200],
+    );
 
     const query = { threadId, requestId: local.body.requestId };
     await accept(api.toolForm({ headers: agent, query }), [403]);
@@ -1971,11 +2136,24 @@ describe("Connector tool catalog promotion", () => {
       }),
       [409],
     );
-    expect(calls).toHaveLength(0);
-    const provider = await accept(
+    const ready = await accept(
       answer(local.body.requestId, { duration: "1h" }),
       [200],
     );
+    expect(ready.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+    });
+    const permitted = await run.firewallGmail(
+      { arguments: call.arguments },
+      [200],
+    );
+    expect(permitted.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer gmail-access-token" },
+    });
+    const provider = await accept(run.confirm(call.arguments), [200]);
     expect(provider.body).toMatchObject({
       kind: "approval",
       source: "provider",
@@ -1993,9 +2171,8 @@ describe("Connector tool catalog promotion", () => {
         )
       ).body.kind,
     ).toBe("refused");
-    expect(calls).toHaveLength(1);
     await accept(resume(provider.body.requestId), [409]);
-    const next = await accept(api.tools({ headers: agent, body: call }), [200]);
+    const next = await accept(run.confirm(call.arguments), [200]);
     if (next.body.kind !== "approval" || next.body.source !== "provider") {
       throw new Error("Expected Google confirmation");
     }
@@ -2015,50 +2192,60 @@ describe("Connector tool catalog promotion", () => {
       }),
       [409],
     );
-    const results = await Promise.all([resume(requestId), resume(requestId)]);
-    expect(results).toContainEqual(
-      expect.objectContaining({
-        status: 200,
-        body: { kind: "completed", result: expect.anything() },
-      }),
-    );
-    expect(results).toContainEqual(expect.objectContaining({ status: 409 }));
+    const resumed = await accept(resume(requestId), [200]);
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+      replay: {
+        key: "decision",
+        state: "provider-state",
+        answer: { action: "accept", content },
+      },
+    });
+    const continuation = {
+      arguments: call.arguments,
+      inputResponses: { decision: { action: "accept", content } },
+      requestState: "provider-state",
+    };
+    await run.firewallGmail(continuation, [403]);
+    // Only one of two identical requests can consume a member's provider answer.
+    const send = () => {
+      return run.firewallGmail(
+        { ...continuation, confirmationId: requestId },
+        [200, 403],
+      );
+    };
+    const results = await Promise.all([send(), send()]);
+    expect(
+      results
+        .map((r) => {
+          return r.status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 403]);
     await accept(
       api.toolForm({ headers, query: { threadId, requestId } }),
       [404],
     );
-    expect(calls).toHaveLength(3);
-    expect(calls[2]).toMatchObject({
-      arguments: call.arguments,
-      inputResponses: { decision: { action: "accept", content } },
-      requestState: "provider-state",
-    });
-
-    const { calls: lostCalls } = googleProvider({
-      onResume: () => {
-        return HttpResponse.error();
+    await accept(resume(requestId), [409]);
+    const another = await accept(run.confirm(call.arguments), [200]);
+    if (another.body.kind !== "approval") {
+      throw new Error("Expected a provider prompt");
+    }
+    await saveAnswer(another.body.requestId, content);
+    await run.firewallGmail(
+      {
+        ...continuation,
+        confirmationId: another.body.requestId,
+        arguments: { id: "changed" },
       },
-    });
-    const uncertain = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...invoke, action: "call", arguments: { id: "lost" } },
-      }),
+      [403],
+    );
+    await run.firewallGmail(
+      { ...continuation, confirmationId: another.body.requestId },
       [200],
     );
-    if (
-      uncertain.body.kind !== "approval" ||
-      uncertain.body.source !== "provider"
-    ) {
-      throw new Error("Expected Google approval");
-    }
-    const lost = await accept(
-      answer(uncertain.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [503],
-    );
-    expect(lost.body.error.message).toContain("outcome unknown");
-    await accept(resume(uncertain.body.requestId), [409]);
-    expect(lostCalls).toHaveLength(2);
 
     const { body } = await accept(
       grants.get({ headers, query: target }),
@@ -2191,13 +2378,15 @@ describe("Connector tool catalog promotion", () => {
     const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
       connectorPermissionsContract,
     );
-    const { calls: first } = googleProvider();
     const { api, agent, invoke, answer, saveAnswer, resume, execution, runId } =
       run;
-    expect(execution.connectorRuntimeTargets).not.toContainEqual(
+    expect(execution.connectorRuntimeTargets).toContainEqual(
       expect.objectContaining(target),
     );
-    expect(execution.networkPolicies?.gmail).toBeUndefined();
+    expect(execution.networkPolicies?.gmail).toMatchObject({
+      unknownPolicy: "allow",
+      deny: [],
+    });
     const sync = setupApp({ context, routes: runnersRoutes })(
       runnersConnectorRuntimeSyncContract,
     );
@@ -2211,7 +2400,7 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    expect(stale.body.results).toMatchObject([{ target, state: "absent" }]);
+    expect(stale.body.results).toMatchObject([{ target, state: "available" }]);
     await createFirewallApi(context).requestFirewallAuth(
       { authorization: "Bearer " + execution.firewallToken },
       {
@@ -2237,6 +2426,8 @@ describe("Connector tool catalog promotion", () => {
           slug: invoke.slug,
           connectionId: invoke.connectionId,
           action: "list",
+          server: "gmail",
+          names: ["create_filter", "trash_message", "send_message"],
         },
       }),
       [200],
@@ -2283,9 +2474,15 @@ describe("Connector tool catalog promotion", () => {
     if (local.body.kind !== "approval") {
       throw new Error("Expected local approval");
     }
-    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
+    expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
     await saveAnswer(local.body.requestId, { duration: "always" });
+    const auth = await run.firewallGmail({ arguments: call.arguments }, [200]);
+    expect(auth.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer gmail-access-token" },
+    });
+    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
     ).toStrictEqual([
@@ -2302,6 +2499,7 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
+    await run.firewallGmail({ arguments: call.arguments }, [403]);
     // Consuming an older approval cannot override a later reset.
     await accept(resume(local.body.requestId), [409]);
     expect(
@@ -2314,35 +2512,19 @@ describe("Connector tool catalog promotion", () => {
     if (fresh.body.kind !== "approval" || fresh.body.source !== "okou") {
       throw new Error("Expected a member approval");
     }
-    expect(first).toHaveLength(0);
-    // The saved server and the existing personal grant both survive a list outage.
-    const { calls } = googleProvider({ listing: false });
-    const provider = await accept(
+    const resumed = await accept(
       answer(fresh.body.requestId, { duration: "always" }),
       [200],
     );
-    if (
-      provider.body.kind !== "approval" ||
-      provider.body.source !== "provider"
-    ) {
-      throw new Error("Expected a Google confirmation");
-    }
-    const resumed = await accept(
-      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [200],
-    );
-    expect(resumed.body.kind).toBe("completed");
-    const next = await accept(api.tools({ headers: agent, body: call }), [200]);
-    expect(next.body).toMatchObject({ kind: "approval", source: "provider" });
-    expect(calls).toHaveLength(3);
-    expect(calls[1]).toMatchObject({
-      name: call.toolName,
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
       arguments: call.arguments,
-      requestState: "provider-state",
     });
+    await run.firewallGmail({ arguments: call.arguments }, [200]);
     expect((await setup.sync()).body.outcome).toBe("unchanged");
     const inventory = await accept(api.list({ headers: agent }), [200]);
-    expect(inventory.body.toolConnectors).toContainEqual(
+    expect(inventory.body.connectors).toContainEqual(
       expect.objectContaining({
         slug: "gmail",
         connectionId: invoke.connectionId,
@@ -2352,7 +2534,6 @@ describe("Connector tool catalog promotion", () => {
 
   async function checkTeamApprovals(run: ToolRun) {
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
-    const { calls: searchCalls } = googleProvider({ question, listing: false });
     const { api, actor, threadId, invoke, agent, answer, resume } = run;
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
@@ -2385,27 +2566,14 @@ describe("Connector tool catalog promotion", () => {
       MCP_ELICITATION_MAX_INVOCATION_BYTES,
     );
     await accept(api.tools({ headers: agent, body: search }), [400]);
-    expect(searchCalls).toHaveLength(0);
-    const invalid = await accept(
-      api.tools({ headers: agent, body: { ...search, arguments: {} } }),
-      [200],
-    );
-    expect(invalid.body).toMatchObject({
-      kind: "completed",
-      result: { isError: true, content: [{ text: "Missing id" }] },
-    });
     const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
     const id = "x".repeat(
       budget - Buffer.byteLength(JSON.stringify({ id: "" })),
     );
     const atLimit = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...search, arguments: { id } },
-      }),
+      run.confirm({ id }, search.toolName, question),
       [200],
     );
-    expect(searchCalls).toHaveLength(2);
     if (
       atLimit.body.kind !== "approval" ||
       atLimit.body.source !== "provider"
@@ -2423,7 +2591,6 @@ describe("Connector tool catalog promotion", () => {
       message: question,
       toolContext: expect.stringContaining("gmail · search_threads · "),
     });
-    const { calls } = googleProvider();
     const result = await accept(
       api.tools({
         headers: agent,
@@ -2512,7 +2679,6 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(resumed.body.kind).toBe("refused");
-    expect(calls).toStrictEqual([]);
 
     // A new request after verification can create a member-only permission.
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
@@ -2594,7 +2760,9 @@ describe("Connector tool catalog promotion", () => {
     const expiresAt = new Date(
       at + (winner === 0 ? 1 : 24) * 3_600_000,
     ).toISOString();
-    const provider = await accept(resume(local.requestId), [200]);
+    const ready = await accept(resume(local.requestId), [200]);
+    expect(ready.body.kind).toBe("ready");
+    const provider = await accept(run.confirm({ id: "review" }), [200]);
     if (
       provider.body.kind !== "approval" ||
       provider.body.source !== "provider"
@@ -2693,7 +2861,6 @@ describe("Connector tool catalog promotion", () => {
       answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
       [409],
     );
-    expect(calls).toHaveLength(1);
   }
 });
 

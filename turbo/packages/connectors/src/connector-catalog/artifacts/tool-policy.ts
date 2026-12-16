@@ -1,5 +1,6 @@
 import { object, string, enum as zEnum, type infer as Infer } from "zod";
 import type { httpFirewallSchema } from "./artifacts";
+import type { firewallAuthSchema } from "./firewall";
 import type { connectorMcpSchema } from "./source";
 
 export const toolNameSchema = string()
@@ -18,28 +19,28 @@ export const toolPresetSchema = object({
   category: string().min(1).max(128).optional(),
 }).strict();
 
-// The API may inject only the selected account's access token. Compile the
-// declared Authorization scheme and runtime alias without reading any secret.
-export function toolAuthorization(template: string) {
+// Validate the selected OAuth access-token binding without resolving credentials.
+export function toolAccessTokenName(auth: Infer<typeof firewallAuthSchema>) {
+  // Tool-scoped requests must use only the selected account access token.
+  if (
+    !auth.headers?.Authorization ||
+    Object.keys(auth).length !== 1 ||
+    Object.keys(auth.headers).length !== 1
+  ) {
+    return null;
+  }
   const match =
-    /^([A-Za-z][A-Za-z0-9._~-]*) \$\{\{ *secrets\.([A-Z][A-Z0-9_]*) *\}\}$/u.exec(
-      template,
+    /^[A-Za-z][A-Za-z0-9._~-]* \$\{\{ *secrets\.([A-Z][A-Z0-9_]*) *\}\}$/u.exec(
+      auth.headers.Authorization,
     );
-  const scheme = match?.[1];
-  const environmentName = match?.[2];
-  return scheme && environmentName ? { scheme, environmentName } : null;
+  return match?.[1] ?? null;
 }
 
 // Only prepared entries contain lookup tables. The published catalog has
 // exactly one declaration for each server, credential binding and tool.
 export interface ToolPolicy {
   kind: "mcp";
-  servers: Record<
-    string,
-    Infer<typeof connectorMcpSchema> & {
-      auth: NonNullable<ReturnType<typeof toolAuthorization>>;
-    }
-  >;
+  servers: Record<string, Infer<typeof connectorMcpSchema>>;
   http?: Infer<typeof httpFirewallSchema>;
   // One permission per name, with independent MCP routes.
   permissions: Record<

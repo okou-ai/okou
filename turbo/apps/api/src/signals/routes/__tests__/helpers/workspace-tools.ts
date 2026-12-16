@@ -1,14 +1,13 @@
-import { isJSONRPCRequest } from "@modelcontextprotocol/client";
+import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
+import { createFirewallApi, secretTemplate } from "./api-bdd-firewall";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
-import { http, HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
-import { server } from "../../../../mocks/server";
 import { connectorPermissionsRoutes } from "../../connector-permissions";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi } from "./api-bdd";
@@ -25,175 +24,6 @@ import {
 } from "./chat-events-fixture";
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
-
-export function googleProvider({
-  listing = true,
-  question = "Allow operation?",
-  onResume,
-}: { listing?: boolean; question?: string; onResume?: () => Response } = {}) {
-  const methods: string[] = [];
-  const calls: unknown[] = [];
-  server.use(
-    http.all("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
-      if (request.method !== "POST") {
-        return new HttpResponse(null, { status: 204 });
-      }
-      if (
-        request.headers.get("Authorization") !== "Bearer gmail-access-token"
-      ) {
-        return new HttpResponse(null, { status: 403 });
-      }
-      const message: unknown = await request.json();
-      if (!isJSONRPCRequest(message)) {
-        return new HttpResponse(null, { status: 204 });
-      }
-      methods.push(message.method);
-      const reply = (result: unknown) => {
-        return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
-      };
-      if (message.method === "server/discover") {
-        return reply({
-          supportedVersions: ["2026-07-28"],
-          capabilities: { tools: {} },
-        });
-      }
-      if (message.method === "tools/list") {
-        if (!listing) {
-          return new HttpResponse(null, { status: 503 });
-        }
-        return reply({
-          resultType: "complete",
-          ttlMs: 0,
-          cacheScope: "private",
-          tools: [
-            "trash_message",
-            "send_message",
-            "create_filter",
-            "search_threads",
-          ].map((name) => {
-            return {
-              name,
-              inputSchema: {
-                type: "object",
-                properties: { id: { type: "string" } },
-                required: ["id"],
-                additionalProperties: false,
-              },
-            };
-          }),
-        });
-      }
-      if (message.method !== "tools/call") {
-        return new HttpResponse(null, { status: 400 });
-      }
-      calls.push(message.params);
-      if (
-        !message.params?.arguments ||
-        !Object.hasOwn(message.params.arguments, "id")
-      ) {
-        return reply({
-          resultType: "complete",
-          isError: true,
-          content: [{ type: "text", text: "Missing id" }],
-        });
-      }
-      if (message.params?.inputResponses) {
-        return onResume
-          ? onResume()
-          : reply({ resultType: "complete", content: [] });
-      }
-      return reply({
-        resultType: "input_required",
-        content: [],
-        requestState: "provider-state",
-        inputRequests: {
-          decision: {
-            method: "elicitation/create",
-            params: {
-              mode: "form",
-              message: question,
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  approval_choice: {
-                    type: "string",
-                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                  },
-                  label: { type: "string" },
-                },
-                required: ["approval_choice"],
-              },
-            },
-          },
-        },
-      });
-    }),
-  );
-  return { calls, methods };
-}
-
-function notionProvider() {
-  server.use(
-    http.post(
-      "https://mcp.notion.com/:service",
-      async ({ request, params }) => {
-        const expected =
-          params.service === "comments"
-            ? "Token notion-access-token"
-            : "Bearer notion-access-token";
-        if (request.headers.get("Authorization") !== expected) {
-          return new HttpResponse(null, { status: 403 });
-        }
-        const message: unknown = await request.json();
-        if (!isJSONRPCRequest(message)) {
-          return new HttpResponse(null, { status: 204 });
-        }
-        const reply = (result: unknown) => {
-          return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
-        };
-        switch (message.method) {
-          case "server/discover": {
-            return reply({
-              supportedVersions: ["2026-07-28"],
-              capabilities: { tools: {} },
-            });
-          }
-          case "tools/list": {
-            return reply({
-              resultType: "complete",
-              ttlMs: 0,
-              cacheScope: "private",
-              tools: [
-                ...(params.service === "comments"
-                  ? [{ name: "read_comment", inputSchema: { type: "object" } }]
-                  : []),
-                { name: "read_page", inputSchema: { type: "object" } },
-                { name: "find", inputSchema: { type: "object" } },
-              ],
-            });
-          }
-          case "tools/call": {
-            return reply({
-              resultType: "complete",
-              content: [
-                {
-                  type: "text",
-                  text:
-                    params.service === "comments"
-                      ? "comments"
-                      : message.params?.name,
-                },
-              ],
-            });
-          }
-          default: {
-            return new HttpResponse(null, { status: 400 });
-          }
-        }
-      },
-    ),
-  );
-}
 
 export function createWorkspaceToolsFixture(context: TestContext) {
   const headers = { authorization: "Bearer clerk-session" } as const;
@@ -278,7 +108,6 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         "google-calendar",
       );
       mockNotionConnectorOAuth();
-      notionProvider();
       await createWorkflowsBddApi(context).connectConnector(actor, "notion");
     }
     const run = await owner.run(() => {
@@ -311,14 +140,80 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       mcpConnectorsContract,
     );
     const list = await accept(api.list({ headers: agent }), [200]);
-    const connection = list.body.toolConnectors?.find((item) => {
+    const connection = list.body.connectors.find((item) => {
       return item.slug === "gmail";
     });
     if (!connection) {
-      throw new Error("Missing mediated account");
+      throw new Error("Missing Gmail MCP server");
     }
     const account = { slug: "gmail", connectionId: connection.connectionId };
     const invoke = { ...account, toolName: "create_filter" };
+    const firewallGmail = (
+      operation: Omit<
+        Extract<FirewallMcpRequest, { method: "tools/call" }>["call"],
+        "name"
+      > & { name?: string },
+      statuses: (200 | 403 | 424)[],
+    ) => {
+      return createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          matchedFirewall: {
+            name: "gmail",
+            connectorSlug: "gmail",
+            sourceId: connection.connectionId,
+            apiId: "gmail:0",
+            base: connection.endpoint,
+            routingVariables: {},
+          },
+          mcpRequest: {
+            endpoint: connection.endpoint,
+            method: "tools/call",
+            call: { name: invoke.toolName, ...operation },
+          },
+        },
+        statuses,
+      );
+    };
+    const confirm = (
+      input: Record<string, string>,
+      toolName = invoke.toolName,
+      message = "Allow operation?",
+    ) => {
+      return api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "confirm",
+          toolName,
+          server: "gmail",
+          arguments: input,
+          prompt: {
+            key: "decision",
+            state: "provider-state",
+            payload: {
+              v: 1,
+              source: "gmail",
+              message,
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approval_choice: {
+                    type: "string",
+                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  },
+                  label: { type: "string" },
+                },
+                required: ["approval_choice"],
+              },
+            },
+          },
+        },
+      });
+    };
     const saveAnswer = async (
       requestId: string,
       content: Record<string, string>,
@@ -358,7 +253,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     };
     return {
       api,
-      toolConnectors: list.body.toolConnectors,
+      connectors: list.body.connectors,
+      firewallGmail,
+      confirm,
       agent,
       invoke,
       answer,

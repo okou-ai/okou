@@ -1,5 +1,6 @@
 """Builtin MCP authentication follows the runner-owned catalog firewall."""
 
+import asyncio
 import json
 
 import pytest
@@ -395,3 +396,124 @@ async def test_builtin_static_headers_follow_catalog_across_mcp_requests_and_pro
         assert (
             endpoint.requests[1].json_body()["authHeaders"] == changed["apis"][0]["auth"]["headers"]
         )
+
+
+async def test_tool_permission_checks_the_actual_message_on_every_request(
+    tmp_path, real_flow, mitm_ctx
+):
+    registry_path = tmp_path / "registry.json"
+    cache_path = tmp_path / "catalog.json"
+    sandbox = {
+        "runId": "protected-catalog-tools",
+        "cliAgentType": "codex",
+        "sandboxToken": "sandbox-token",
+        "firewallToken": "host-firewall-token",
+        "networkLogPath": str(tmp_path / "network.jsonl"),
+        "proxyLogPath": str(tmp_path / "proxy.jsonl"),
+        "billableFirewalls": [],
+        "firewalls": [{"kind": "builtin", "name": _BUILTIN, "sourceId": _SOURCE_ID}],
+        "connectorRuntimeTargets": [{"kind": "builtin", "connectorSlug": _BUILTIN}],
+        "connectorRoutingVariables": {f"builtin:{_BUILTIN}": {}},
+        "networkPolicies": {},
+    }
+    write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+    firewall = _firewall(_BUILTIN, oauth=True)
+    api = firewall["apis"][0]
+    api.pop("id")
+    api["mcpEndpoint"] = _BASE
+    write_catalog_cache(
+        cache_path, digest="sha256:" + "a" * 64, version="protected", firewalls={_BUILTIN: firewall}
+    )
+    endpoint = FakeAuthEndpoint()
+    success = firewall_auth_success_response({"Authorization": "Bearer selected-account"})
+    endpoint.queue_json_response({**success, "mcpAdmitted": True})
+    endpoint.queue_json_response({**success, "mcpAdmitted": True})
+    endpoint.queue_json_response({"error": {"code": "FORBIDDEN", "message": "revoked"}}, status=403)
+    endpoint.queue_json_response(success)
+
+    async def send(body, *, path="/server", headers=None):
+        flow = real_flow(
+            with_response=False,
+            client_ip=_CLIENT_IP,
+            host="shared.example.com",
+            path=path,
+            method="POST",
+        )
+        flow.request.content = body if isinstance(body, bytes) else json.dumps(body).encode()
+        flow.request.headers["Content-Type"] = "application/json"
+        flow.request.headers.update(headers or {})
+        assert mitm_addon.requestheaders(flow) is None
+        assert flow.request.stream is False
+        assert "Authorization" not in flow.request.headers
+        await mitm_addon.request(flow)
+        return flow
+
+    with (
+        endpoint.run(),
+        mitm_ctx(
+            registry_path=str(registry_path),
+            builtin_firewall_catalog_cache_path=str(cache_path),
+            api_url=endpoint.api_url,
+        ),
+    ):
+        listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        call = {
+            **listing,
+            "method": "tools/call",
+            "params": {"name": "search", "arguments": {"limit": 1}},
+        }
+        for msg in (listing, call):
+            allowed = await send(msg)
+            assert allowed.response is None
+            assert allowed.request.headers["Authorization"] == "Bearer selected-account"
+        assert endpoint.requests[1].json_body()["mcpRequest"] == {
+            "endpoint": _BASE,
+            "method": "tools/call",
+            "call": call["params"],
+        }
+        revoked = await send(call)
+        assert revoked.response.status_code == 403
+        assert "Authorization" not in revoked.request.headers
+        old_api = await send(call)
+        assert old_api.response.status_code == 502
+        assert "Authorization" not in old_api.request.headers
+        for invalid in (
+            await send([listing, call]),
+            await send(b'{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"tools/call"}'),
+            await send({**call, "params": {"name": "search", "inputResponses": {}}}),
+            await send({**listing, "method": "resources/read"}),
+            await send(call, headers={"Mcp-Name": "elsewhere"}),
+            await send(call, path="/server?changed=1"),
+            await send(call, headers={"Content-Encoding": "gzip"}),
+        ):
+            assert invalid.response.status_code == 403
+            assert "Authorization" not in invalid.request.headers
+        assert endpoint.request_count == 4
+
+        # Check concurrent calls separately, even for identical provider answers.
+        confirmation = "12345678-abcd-4000-8000-123456789abc"
+        continuation = {
+            **call["params"],
+            "arguments": {"text": "a" * 70000},
+            "inputResponses": {"prompt": {"action": "accept", "content": {}}},
+            "requestState": "saved",
+        }
+        for _ in range(2):
+            endpoint.queue_json_response({**success, "mcpAdmitted": True})
+        accepted = await asyncio.gather(
+            *(
+                send(
+                    {**call, "params": continuation},
+                    headers={"X-Okou-Mcp-Confirmation": confirmation, "Mcp-Method": "tools/call"},
+                )
+                for _ in range(2)
+            )
+        )
+        assert endpoint.request_count == 6
+        for forwarded, auth in zip(accepted, endpoint.requests[-2:], strict=True):
+            assert forwarded.response is None
+            assert "X-Okou-Mcp-Confirmation" not in forwarded.request.headers
+            assert auth.json_body()["mcpRequest"]["call"] == {
+                **continuation,
+                "confirmationId": confirmation,
+            }
