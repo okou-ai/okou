@@ -170,9 +170,9 @@ pub struct CliFailureDiagnostic {
 pub struct CliExecutionResult {
     /// Terminal outcome code for the configured CLI backend.
     ///
-    /// For Claude Code execution, this is the CLI process exit code. On Unix,
-    /// signal termination is mapped to `128 + signal`, matching shell
-    /// convention, so SIGKILL is reported as `137`.
+    /// For Claude Code, a failed user command maps a clean process exit to
+    /// `1`. Nonzero process exits are preserved, including Unix signals mapped
+    /// to `128 + signal`. The raw exit remains in `cli_observed_exit`.
     ///
     /// For Pi RPC execution, this starts with the mapped CLI process exit code.
     /// A terminal JSONL `Error` result overrides it to `1`, even when the child
@@ -2185,8 +2185,9 @@ async fn execute_cli_inner(
         );
     }
     let (mut exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
-    if pi_execution && jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error)
-    {
+    let result_failed =
+        jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error);
+    if pi_execution && result_failed {
         exit_code = 1;
     }
 
@@ -2226,6 +2227,11 @@ async fn execute_cli_inner(
         return Err(err);
     }
 
+    // A successful task notification can make Claude exit zero after a
+    // failed user command. Keep the observed process exit in diagnostics.
+    if exit_code == 0 && result_failed && control_error.is_none() {
+        exit_code = 1;
+    }
     Ok(CliExecutionResult {
         exit_code,
         cli_observed_exit,
