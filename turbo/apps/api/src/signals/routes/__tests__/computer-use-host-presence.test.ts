@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
@@ -187,6 +188,7 @@ test("computer-use-host-presence-001 keeps an idle present host online and follo
 
 test("a replaced connection cannot borrow another listed host's presence", async () => {
   const first = await presentAdminHost({ presenceOnly: true });
+  await publicPlanLifecycle(context, first.actor).update("active");
   const second = await registerPresenceHost(first.actor, {
     presenceOnly: true,
   });

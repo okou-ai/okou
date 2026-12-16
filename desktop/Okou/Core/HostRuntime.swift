@@ -57,7 +57,7 @@ private final class SkillDirectoryWatcher: @unchecked Sendable {
 }
 
 public enum HostAuthorityFailure: Sendable {
-  case authentication, permissionDenied, connectionInvalid
+  case authentication, permissionDenied, connectionInvalid, computerLimitReached
 }
 
 public struct RuntimeState: Sendable {
@@ -275,6 +275,15 @@ public actor HostRuntime {
       if response.status == 426 { recordUpgradeRequirement(response) }
       if [401, 403, 404, 409, 426].contains(response.status) {
         running = false
+        if response.status == 403, let rejection = try? response.decode(ApiError.self),
+          rejection.error.code == "COMPUTER_LIMIT_REACHED"
+        {
+          state.status = "error"
+          state.authorityFailure = .computerLimitReached
+          state.lastError = rejection.error.message
+          await publish()
+          return
+        }
         state.status = response.status == 403 ? "disabled" : "error"
         state.authorityFailure =
           response.status == 401

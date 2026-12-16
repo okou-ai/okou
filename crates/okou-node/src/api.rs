@@ -559,9 +559,6 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
     if status == StatusCode::UNAUTHORIZED {
         return ApiError::Unauthorized;
     }
-    if status == StatusCode::FORBIDDEN {
-        return ApiError::Forbidden;
-    }
     if status == StatusCode::UPGRADE_REQUIRED {
         let version = serde_json::from_slice::<UpgradeRequiredBody>(body)
             .ok()
@@ -576,6 +573,9 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
         .as_ref()
         .and_then(|env| env.error.as_ref())
         .and_then(|err| err.code.as_deref());
+    if status == StatusCode::FORBIDDEN && code != Some("COMPUTER_LIMIT_REACHED") {
+        return ApiError::Forbidden;
+    }
     let message = envelope
         .as_ref()
         .and_then(|env| env.error.as_ref())

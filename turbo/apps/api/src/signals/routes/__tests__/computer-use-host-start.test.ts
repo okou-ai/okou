@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
@@ -15,6 +16,58 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 const context = testContext();
 
 describe("Computer Use host START", () => {
+  it("allows only one of two new computers racing for a free member's slot", async () => {
+    const bdd = createBddApi(context);
+    const owner = bdd.user();
+    await bdd.provisionWorkspace(owner);
+    const api = createComputerUseBddApi(context);
+    const results = await Promise.all([
+      api.requestStartComputerUseHost(owner, [200, 403]),
+      api.requestStartComputerUseHost(owner, [200, 403]),
+    ]);
+    expect(
+      results
+        .map((result) => {
+          return result.status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 403]);
+    expect((await api.listComputerUseHosts(owner)).hosts).toHaveLength(1);
+    await api.startComputerUseHost(bdd.user({ orgId: owner.orgId }));
+    await api.startComputerUseHost(bdd.user({ userId: owner.userId }));
+  });
+
+  it.each([
+    ["pro", 5],
+    ["team", 10],
+  ] as const)(
+    "limits each %s member to %i computers, including offline ones",
+    async (tier, limit) => {
+      const owner = createBddApi(context).user();
+      const api = createComputerUseBddApi(context);
+      const plan = publicPlanLifecycle(context, owner, tier);
+      await plan.update("active");
+      const installationId = randomUUID();
+      const first = await api.startComputerUseHost(owner, { installationId });
+      await api.stopComputerUseHost(first.connection);
+      for (let i = 1; i < limit; i++) {
+        await api.startComputerUseHost(owner);
+      }
+      const denied = await api.requestStartComputerUseHost(owner, [403]);
+      expect(denied.body).toMatchObject({
+        error: {
+          code: "COMPUTER_LIMIT_REACHED",
+          message: expect.stringContaining(String(limit)),
+        },
+      });
+      await plan.update("canceled");
+      const restart = await api.startComputerUseHost(owner, { installationId });
+      expect(restart.hostId).toBe(first.hostId);
+      await api.requestStartComputerUseHost(owner, [403]);
+      expect((await api.listComputerUseHosts(owner)).hosts).toHaveLength(limit);
+    },
+  );
+
   it("computer-use-host-start-002 (1/2) preserves identity on restart, updates metadata and notification, and retains identity after stop", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
@@ -113,6 +166,7 @@ describe("Computer Use host START", () => {
     const foreign = bdd.user({ orgRole: "org:member" });
     const installationId = randomUUID();
 
+    await publicPlanLifecycle(context, owner).update("active");
     const ownerHost = await api.startComputerUseHost(owner, { installationId });
     const peerHost = await api.startComputerUseHost(peer, { installationId });
     const foreignHost = await api.startComputerUseHost(foreign, {
