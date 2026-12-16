@@ -93,6 +93,7 @@ type QueuedModelContext =
   | ThreadModelError
   | {
       readonly pin: ModelFirstPin;
+      readonly creditSteerThreshold: number | undefined;
       readonly admissionError: ThreadModelError | undefined;
       readonly runCodexServiceTier: "fast" | "ultrafast" | undefined;
       readonly reasoningEffort: ReasoningEffort | undefined;
@@ -101,6 +102,7 @@ type QueuedModelContext =
 
 /** The selected model facts shared by prompt preparation and Run persistence. */
 export interface ThreadModelSelection {
+  readonly creditSteerThreshold: number | undefined;
   readonly owner: { readonly userId: string; readonly orgId: string };
   readonly pin: ModelFirstPin;
   readonly pricedBuiltInRoute: PricedBuiltInRoute | undefined;
@@ -257,6 +259,7 @@ function createQueuedModel(
         : undefined;
     return {
       pin,
+      creditSteerThreshold: admission.creditSteerThreshold,
       admissionError:
         admission.error ??
         unpriced ??
@@ -351,12 +354,19 @@ function createProviderAdmission(
       return {
         error,
         hasSpendableCredits: true,
+        creditSteerThreshold: undefined,
       };
     }
     const balance = await get(bootstrap.credits$);
+    // Capture the admission balance once. Later charges must not move the threshold.
+    const available = balance
+      ? balance.usagePackCredits + Math.max(0, balance.spendableCredits)
+      : 0;
     return {
       error: balance ? undefined : insufficientCredits(),
       hasSpendableCredits: hasSpendableCredits(balance),
+      creditSteerThreshold:
+        available > 1 ? Math.min(500, Math.floor(available / 2)) : undefined,
     };
   });
   return providerAdmission$;
@@ -404,6 +414,7 @@ function createModelSelection(
       return {
         owner: { userId: bootstrap.userId, orgId: bootstrap.orgId },
         pin: model.pin,
+        creditSteerThreshold: model.creditSteerThreshold,
         pricedBuiltInRoute,
         codexServiceTier: model.runCodexServiceTier,
         reasoningEffort: resolveRouteReasoningEffort({

@@ -12,6 +12,7 @@ import {
   cronCleanupSandboxesContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronProcessUsageEventsContract,
   cronProactiveContract,
   cronProjectChatEventSearchContract,
   cronPruneMemoryVersionsContract,
@@ -83,6 +84,7 @@ import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
@@ -3303,4 +3305,139 @@ describe("Morning Brief dispatch", () => {
       });
     },
   );
+});
+
+describe("Run credit budget", () => {
+  const context = testContext();
+  const fixture = createChatEventsFixture(context);
+
+  async function prepare(
+    plan: "Free" | "Pro" | "Team",
+    settle: () => Promise<void>,
+  ) {
+    const actor = fixture.bdd.user();
+    if (!actor.orgId) {
+      throw new Error("Expected the actor's workspace");
+    }
+    fixture.chatCallbacks.acceptChatObjectStorage();
+    fixture.api.acceptStorageDownloads();
+    fixture.api.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+    fixture.mockPiObjectStore();
+    await fixture.api.configureRunnerGroup();
+    let balance = 1000;
+    if (plan !== "Free") {
+      const entitlement = await fixture.api.grantProEntitlement(actor, {
+        tier: plan === "Team" ? "team" : "pro",
+        stripeTransport: "http",
+      });
+      balance = entitlement.credits;
+    } else {
+      await createBddApi(context).bootstrapLimitedFreeOnboarding(actor);
+    }
+
+    async function start(prompt: string) {
+      const run = await fixture.sendChatRun(actor, { prompt, model: null });
+      const { execution, sandboxHeaders } = await fixture.runExecution(
+        run.runId,
+      );
+      async function spend(credits: number) {
+        await fixture.webhooks.requestAgentUsageEvent(
+          {
+            runId: run.runId,
+            events: [
+              {
+                idempotencyKey: randomUUID(),
+                kind: "model",
+                provider: "gpt-6-astra",
+                category: "tokens.output",
+                quantity: credits * 1000,
+              },
+            ],
+          },
+          sandboxHeaders,
+          [200],
+        );
+        await settle();
+        await flushWaitUntilForTest();
+        const { input } = await fixture.api.nextSteerableInput(
+          execution.sandboxToken,
+          run.runId,
+        );
+        return input;
+      }
+      return { run, execution, sandboxHeaders, spend };
+    }
+
+    return { start, balance };
+  }
+
+  it.each(["Pro", "Team"] as const)(
+    "steers %s runs at 500 credits even when half the starting balance is higher",
+    async (plan) => {
+      // The settlement cron can charge pending usage in any workspace.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronProcessUsageEventsRoutes,
+          isolatePg: true,
+        })
+      )(cronProcessUsageEventsContract);
+      const { start, balance } = await prepare(plan, async () => {
+        await accept(
+          cron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      });
+      const run = await start("Review a report");
+      await expect(run.spend(balance - 501)).resolves.toBeNull();
+      const warning = await run.spend(1);
+      expect(warning?.prompt).toContain("Available credits are running low");
+    },
+  );
+
+  it("steers once at half the starting balance and recalculates on the next run", async () => {
+    const cron = (
+      await setupApp({
+        context,
+        routes: cronProcessUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronProcessUsageEventsContract);
+    const { start } = await prepare("Free", async () => {
+      await accept(
+        cron.process({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+    });
+    const first = await start("Research a portfolio");
+    await expect(first.spend(499)).resolves.toBeNull();
+    const warning = await first.spend(1);
+    expect(warning?.prompt).toContain("Available credits are running low");
+    if (!warning) {
+      throw new Error("Expected a budget warning");
+    }
+    await fixture.api.declareSteeredInput(
+      first.execution.sandboxToken,
+      first.run.runId,
+      warning.eventId,
+    );
+    await expect(first.spend(100)).resolves.toBeNull();
+    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders, {
+      cliAgentType: "pi",
+      cliAgentSessionId: first.run.threadId,
+    });
+
+    // 400 credits remain. The new threshold is 200, even on the same account.
+    const second = await start("Write a summary");
+    await expect(second.spend(199)).resolves.toBeNull();
+    expect((await second.spend(1))?.prompt).toContain(
+      "Available credits are running low",
+    );
+  });
 });

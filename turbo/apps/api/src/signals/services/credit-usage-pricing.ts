@@ -25,6 +25,7 @@ export interface SettledUsageThreadTarget {
 }
 
 export interface ProcessOrgUsageEventsResult {
+  readonly chargedRunIds: readonly string[];
   readonly sharedCreditsCharged: number;
   readonly threadTargets: readonly SettledUsageThreadTarget[];
   readonly lowBalanceAlert: CreditLowBalanceAlertArgs | null;
