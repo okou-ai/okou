@@ -174,7 +174,9 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        animationsDisabled = true
+        animationsDisabled =
+            screenshotScenarioDir == null ||
+                providers.gradleProperty("okou.recordVideo").orNull != "true"
         managedDevices {
             localDevices.create("pixel2Api35") {
                 device = "Pixel 2"

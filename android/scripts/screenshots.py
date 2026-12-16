@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one committed recipe; collect its declared Test Storage PNGs before publication.
+"""Run one committed recipe and collect its declared Test Storage PNGs and MP4s.
 
 Run from the repository root. Outputs replace android/build/screenshots only.
 The recipe inherits OKOU_SCREENSHOT_RUN and uses capture-screenshot-scenario.sh.
@@ -27,7 +27,7 @@ RECIPES = ROOT / "android/screenshots"
 OUTPUT = ROOT / "android/build/screenshots"
 RAW = ROOT / "android/app/build/outputs/managed_device_android_test_additional_output"
 SHA = re.compile(r"[0-9a-f]{40}")
-IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.png")
+CAPTURE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(png|mp4)")
 
 
 def confined(path, parent):
@@ -37,14 +37,14 @@ def confined(path, parent):
     return resolved
 
 
-def image_names(names):
-    if not names or len(names) != len(set(names)) or any(not IMAGE.fullmatch(n) for n in names):
-        raise ValueError("Declare distinct required PNG basenames")
+def capture_names(names):
+    if not names or len(names) != len(set(names)) or any(not CAPTURE.fullmatch(n) for n in names):
+        raise ValueError("Declare distinct required PNG or MP4 basenames")
     return names
 
 
 def scenario_directory(value, names):
-    image_names(names)
+    capture_names(names)
     directory = confined(Path(value), RECIPES)
     source = confined(directory / "src", directory)
     if not source.is_dir():
@@ -105,12 +105,34 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def checked_digest(path, device, run_id):
+    if device.get("runId") != run_id:
+        raise ValueError("Capture device metadata differs from this run")
+    if path.suffix == ".png":
+        if (device.get("width"), device.get("height")) != png_size(path):
+            raise ValueError(f"Capture dimensions disagree: {path.name}")
+    else:
+        # Android decodes the finalized MP4 before export. Bind that check to these exact bytes.
+        for key in ("width", "height", "durationMs", "frames"):
+            if type(device.get(key)) is not int or device[key] < (2 if key == "frames" else 1):
+                raise ValueError(f"Invalid video {key}: {path.name}")
+        with path.open("rb") as video:
+            if video.read(8)[4:] != b"ftyp":
+                raise ValueError(f"Invalid MP4: {path.name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if path.suffix == ".mp4" and device.get("sha256") != digest.hexdigest():
+        raise ValueError(f"Recording differs from device output: {path.name}")
+    return digest.hexdigest()
+
+
 def collect(names):
-    names = image_names(names)
+    names = capture_names(names)
     run_id = os.environ["OKOU_SCREENSHOT_RUN"]
-    images = []
-    destination = OUTPUT / "images"
-    destination.mkdir(parents=True, exist_ok=True)
+    bundle = {"runId": run_id, "images": []}
+    cards = []
     for name in names:
         matches = []
         for path in RAW.rglob(name):
@@ -122,34 +144,33 @@ def collect(names):
         if len(matches) != 1:
             raise ValueError(f"Expected exactly one current capture: {name}; found {len(matches)}")
         path, metadata = matches[0]
-        width, height = png_size(path)
-        if (metadata.get("width"), metadata.get("height")) != (width, height):
-            raise ValueError(f"Capture dimensions disagree: {name}")
-        shutil.copyfile(path, destination / name)
-        images.append({"file": "images/" + name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                       "device": metadata})
-    write_json(OUTPUT / "screenshots.json", {"runId": run_id, "images": images})
-    cards = "\n".join(f'<figure><a href="{i["file"]}"><img src="{i["file"]}" '
-                      f'style="max-width:360px"></a><figcaption>{html.escape(Path(i["file"]).name)}'
-                      '</figcaption></figure>' for i in images)
+        digest = checked_digest(path, metadata, run_id)
+        group = "videos" if name.endswith(".mp4") else "images"
+        relative = f"{group}/{name}"
+        (OUTPUT / group).mkdir(exist_ok=True)
+        shutil.copyfile(path, OUTPUT / relative)
+        bundle.setdefault(group, []).append({"file": relative, "sha256": digest, "device": metadata})
+        media = (f'<video controls preload="metadata" src="{relative}"></video>' if group == "videos"
+                 else f'<a href="{relative}"><img src="{relative}"></a>')
+        cards.append(f'<figure>{media}<figcaption><a href="{relative}">{html.escape(name)}</a>'
+                     '</figcaption></figure>')
+    write_json(OUTPUT / "screenshots.json", bundle)
     (OUTPUT / "index.html").write_text(
-        '<!doctype html><meta charset="utf-8"><title>Android screenshots</title>'
-        '<h1>Android screenshots</h1><p>Source and execution: <a href="run.json">run.json</a>; '
-        '<a href="screenshots.json">device metadata</a></p>' + cards, encoding="utf-8")
+        '<!doctype html><meta charset="utf-8"><title>Android captures</title>'
+        '<style>img,video{max-width:min(100%,420px);max-height:80vh}</style>'
+        '<h1>Android captures</h1><p><a href="run.json">Source and execution</a> · '
+        '<a href="screenshots.json">Device metadata</a></p>' + "\n".join(cards), encoding="utf-8")
 
 
 def verify_bundle(run_id):
     bundle = json.loads((OUTPUT / "screenshots.json").read_text(encoding="utf-8"))
-    if bundle.get("runId") != run_id or not bundle.get("images"):
-        raise ValueError("Recipe produced no current screenshot bundle")
-    for image in bundle["images"]:
-        path = confined(OUTPUT / image["file"], OUTPUT / "images")
-        width, height = png_size(path)
-        device = image["device"]
-        if device.get("runId") != run_id or (device.get("width"), device.get("height")) != (width, height):
-            raise ValueError("Screenshot device metadata differs from this capture")
-        if hashlib.sha256(path.read_bytes()).hexdigest() != image["sha256"]:
-            raise ValueError("Screenshot changed after collection")
+    if bundle.get("runId") != run_id or not (bundle.get("images") or bundle.get("videos")):
+        raise ValueError("Recipe produced no current capture bundle")
+    for group, suffix in (("images", ".png"), ("videos", ".mp4")):
+        for capture in bundle.get(group, []):
+            path = confined(OUTPUT / capture["file"], OUTPUT / group)
+            if path.suffix != suffix or checked_digest(path, capture["device"], run_id) != capture["sha256"]:
+                raise ValueError(f"Capture changed after collection: {path.name}")
 
 
 def execute(args):
@@ -238,17 +259,17 @@ def main():
         run.add_argument("--" + name, required=True)
     validate = commands.add_parser("validate")
     validate.add_argument("directory")
-    validate.add_argument("images", nargs="+")
+    validate.add_argument("captures", nargs="+")
     gather = commands.add_parser("collect")
-    gather.add_argument("images", nargs="+")
+    gather.add_argument("captures", nargs="+")
     args = parser.parse_args()
     try:
         if args.command == "run":
             return execute(args)
         if args.command == "validate":
-            print(scenario_directory(args.directory, args.images))
+            print(scenario_directory(args.directory, args.captures))
         else:
-            collect(args.images)
+            collect(args.captures)
         return 0
     except (ValueError, OSError, KeyError, zlib.error) as error:
         print(f"Screenshot capture failed: {error}", file=sys.stderr)

@@ -2,6 +2,7 @@
 """Exercise the public capture command with real Git/files/processes and fixture device output."""
 
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import zlib
 
 
 COMMAND = Path(__file__).with_name("screenshots.py")
+VIDEO = COMMAND.parents[1] / "app/src/androidTest/assets/media/landscape.mp4"
 
 
 def pixel_png():
@@ -59,18 +61,68 @@ class ScreenshotCommandTest(unittest.TestCase):
                                "--commit", commit, "--driver", commit, "--script", script],
                               cwd=self.root, text=True, capture_output=True, timeout=10)
 
-    def capture_recipe(self, payload=None, run_expression="os.environ['OKOU_SCREENSHOT_RUN']"):
-        encoded = base64.b64encode(payload if payload is not None else pixel_png()).decode()
+    def device_output(self, name, payload, metadata, run_expression="os.environ['OKOU_SCREENSHOT_RUN']"):
+        encoded = base64.b64encode(payload).decode()
         return f"""python3 - <<'PY'
 import base64,json,os
 from pathlib import Path
-p=Path('android/app/build/outputs/managed_device_android_test_additional_output/device/shot.png')
+p=Path('android/app/build/outputs/managed_device_android_test_additional_output/device/{name}')
 p.parent.mkdir(parents=True,exist_ok=True)
 p.write_bytes(base64.b64decode('{encoded}'))
-p.with_name('shot.png.json').write_text(json.dumps({{'runId':{run_expression},'width':1,'height':1,'api':35}}))
+p.with_name(p.name+'.json').write_text(json.dumps({{'runId':{run_expression},'api':35,**{metadata!r}}}))
 PY
-python3 android/scripts/screenshots.py collect shot.png
 """
+
+    def capture_recipe(self, payload=None, run_expression="os.environ['OKOU_SCREENSHOT_RUN']"):
+        image = self.device_output("shot.png", payload if payload is not None else pixel_png(),
+                                   {"width": 1, "height": 1}, run_expression)
+        return image + "python3 android/scripts/screenshots.py collect shot.png\n"
+
+    def test_video_only_and_mixed_bundles_publish_the_device_clip_and_player(self):
+        video = VIDEO.read_bytes()
+        metadata = {"width": 320, "height": 180, "frames": 30, "durationMs": 3000,
+                    "sha256": hashlib.sha256(video).hexdigest()}
+        for mixed in (False, True):
+            recipe = self.device_output("flow.mp4", video, metadata)
+            if mixed:
+                recipe += self.device_output("shot.png", pixel_png(), {"width": 1, "height": 1})
+            names = "flow.mp4 shot.png" if mixed else "flow.mp4"
+            result = self.invoke(self.commit(recipe + f"python3 android/scripts/screenshots.py collect {names}\n"))
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            output = self.root / "android/build/screenshots"
+            bundle = json.loads((output / "screenshots.json").read_text())
+            self.assertEqual(int(mixed), len(bundle["images"]))
+            clip, = bundle["videos"]
+            self.assertEqual("videos/flow.mp4", clip["file"])
+            self.assertEqual(video, (output / clip["file"]).read_bytes())
+            self.assertEqual(metadata["sha256"], clip["sha256"])
+            self.assertEqual(3000, clip["device"]["durationMs"])
+            self.assertIn('<video controls', (output / "index.html").read_text())
+            self.assertIn('src="videos/flow.mp4"', (output / "index.html").read_text())
+
+    def test_rejects_stale_incomplete_and_modified_recordings(self):
+        video = VIDEO.read_bytes()
+        metadata = {"width": 320, "height": 180, "frames": 30, "durationMs": 3000,
+                    "sha256": hashlib.sha256(video).hexdigest()}
+        collect = "python3 android/scripts/screenshots.py collect flow.mp4\n"
+        for recipe, message in (
+            (self.device_output("flow.mp4", video, metadata, "'old'") + collect, "current capture"),
+            (self.device_output("flow.mp4", video[:-8], metadata) + collect, "device output"),
+            (self.device_output("flow.mp4", video, {**metadata, "frames": 0}) + collect, "frames"),
+            (self.device_output("flow.mp4", video, metadata) + collect +
+             "echo changed >> android/build/screenshots/videos/flow.mp4\n", "device output"),
+            (self.capture_recipe().replace("collect shot.png", "collect shot.png missing.mp4"), "missing.mp4"),
+        ):
+            with self.subTest(message=message):
+                result = self.invoke(self.commit(recipe))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(message, result.stdout + result.stderr)
+
+    def test_video_declarations_must_be_distinct_safe_basenames(self):
+        for names in ("../flow.mp4", "clip.mov", "flow.mp4 flow.mp4"):
+            result = self.invoke(self.commit(f"python3 android/scripts/screenshots.py collect {names}\n"))
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("basenames", result.stdout)
 
     def test_collects_declared_current_images_with_exact_source_and_index(self):
         commit = self.commit(self.capture_recipe())
