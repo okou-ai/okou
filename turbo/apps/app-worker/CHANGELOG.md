@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.15.138](https://github.com/okou-ai/okou/compare/app-worker-v1.15.137...app-worker-v1.15.138) (2026-12-16)
+
+
+### Performance Improvements
+
+* **app:** reduce worker startup prefetches from eight to four ([#56842](https://github.com/okou-ai/okou/issues/56842)) ([2283abb](https://github.com/okou-ai/okou/commit/2283abb34ef610a9f0e30ee1809c3b86df9a4bd6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.2
+    * @okouai/core bumped to 8.975.2
+
 ## [1.15.137](https://github.com/okou-ai/okou/compare/app-worker-v1.15.136...app-worker-v1.15.137) (2026-12-16)
 
 

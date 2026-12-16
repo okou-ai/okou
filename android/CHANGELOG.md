@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.151.7](https://github.com/okou-ai/okou/compare/android-v0.151.6...android-v0.151.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* **android:** keep the reply avatar visible through the first send ([#56809](https://github.com/okou-ai/okou/issues/56809)) ([468f0e9](https://github.com/okou-ai/okou/commit/468f0e901af084e68c020a7abb9b50f66910318e))
+
+
+### Refactoring
+
+* **android:** simplify conversation card failure handling, overlays, and connector stores ([#56747](https://github.com/okou-ai/okou/issues/56747)) ([f09f01a](https://github.com/okou-ai/okou/commit/f09f01a6c9a6cf291bc3a19c1cf76900e4a68ab6))
+
 ## [0.151.6](https://github.com/okou-ai/okou/compare/android-v0.151.5...android-v0.151.6) (2026-12-16)
 
 
