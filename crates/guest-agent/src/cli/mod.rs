@@ -672,7 +672,7 @@ struct CliEventIngestor<'a> {
     api_start_time: String,
     last_read_event_at: Option<Instant>,
     first_event_seen: bool,
-    session_metadata_capture: events::SessionMetadataCapture,
+    session_metadata: SessionMetadataStore,
     failure_diagnostic: Option<CliFailureDiagnostic>,
     startup: CliStartupTiming<'a>,
 }
@@ -690,10 +690,7 @@ impl<'a> CliEventIngestor<'a> {
             api_start_time: runtime.api_start_time.to_string(),
             last_read_event_at: None,
             first_event_seen: false,
-            session_metadata_capture: events::SessionMetadataCapture::new(
-                runtime.framework,
-                session_metadata,
-            ),
+            session_metadata,
             failure_diagnostic: None,
             startup,
         }
@@ -733,7 +730,9 @@ impl<'a> CliEventIngestor<'a> {
             timing::record_e2e_from_api_start("api_to_cli_init", &self.api_start_time);
             self.first_event_seen = true;
         }
-        self.session_metadata_capture.capture_event(event);
+        if matches!(framework, env::Framework::ClaudeCode) {
+            events::capture_claude_session(&self.session_metadata, event);
+        }
 
         if matches!(framework, env::Framework::Codex)
             && let Some(diagnostic) = events::codex_failure_diagnostic(event)

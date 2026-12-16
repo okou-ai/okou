@@ -318,11 +318,7 @@ async function completePiRunOnce(args: {
         runId: args.runId,
         exitCode: 0,
         lastEventSequence: 2,
-        completion: {
-          cliAgentType: "pi",
-          cliAgentSessionId: args.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
     }),
     [200],
@@ -490,11 +486,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
           body: {
             runId: firstRunId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `bdd-cli-${firstRunId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -700,11 +692,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
           body: {
             runId: firstRunId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `claude-session-${firstRunId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1359,11 +1347,7 @@ describe("connector failure isolation in dispatched Runs", () => {
           body: {
             runId: firstRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `bdd-cli-${firstRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1416,11 +1400,7 @@ describe("connector failure isolation in dispatched Runs", () => {
           body: {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `bdd-cli-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

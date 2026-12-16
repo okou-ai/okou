@@ -459,11 +459,7 @@ async function setupProMember(options?: {
               body: {
                 runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType: run.cliAgentType,
-                  cliAgentSessionId: run.threadId,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200, 404],
@@ -547,11 +543,7 @@ async function setupProMember(options?: {
         body: {
           runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: run.cliAgentType,
-            cliAgentSessionId: run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

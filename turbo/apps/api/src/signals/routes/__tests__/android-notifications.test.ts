@@ -82,11 +82,7 @@ async function setupReadState() {
             {
               runId: sent.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: execution.cliAgentType ?? "claude-code",
-                cliAgentSessionId: execution.piSessionId ?? sent.threadId,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],

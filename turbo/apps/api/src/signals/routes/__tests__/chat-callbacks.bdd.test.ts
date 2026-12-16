@@ -697,7 +697,7 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
   );
 
   it(
-    "chat-callbacks.bdd-034 records recovery when completion with native history follows cancellation",
+    "chat-callbacks.bdd-034 records recovery when Guest completion follows cancellation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const queued = "Continue after the cancelled run";
@@ -707,11 +707,7 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
         {
           runId: run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `bdd-cli-${run.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         run.headers,
         [200],

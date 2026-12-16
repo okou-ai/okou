@@ -457,11 +457,7 @@ describe("Sandbox transient session output", () => {
 });
 
 describe("Run completion metadata", () => {
-  const completion = {
-    cliAgentType: "codex",
-    cliAgentSessionId: "native-session",
-    cliAgentSessionHistoryDisposition: "native_only",
-  };
+  const completion = {};
   const body = { runId: "run", exitCode: 0 };
   it("accepts native Guest finalization and metadata-free Runner fallback", () => {
     for (const metadata of [{ completion }, {}]) {
@@ -483,26 +479,11 @@ describe("Run completion metadata", () => {
     ]) {
       const request = {
         ...body,
-        completion: { ...completion, storageOutputs: outputs },
+        completion: { storageOutputs: outputs },
       };
       expect(
         webhookCompleteContract.complete.body.parse(request),
       ).toStrictEqual(request);
-    }
-  });
-  it("requires complete native identity metadata", () => {
-    for (const invalid of [
-      { ...completion, cliAgentSessionId: "" },
-      { ...completion, cliAgentType: "" },
-      { ...completion, cliAgentSessionHistoryDisposition: undefined },
-      { ...completion, cliAgentSessionHistoryDisposition: "unknown" },
-    ]) {
-      expect(
-        webhookCompleteContract.complete.body.safeParse({
-          ...body,
-          completion: invalid,
-        }).success,
-      ).toBe(false);
     }
   });
 });

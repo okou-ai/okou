@@ -4,7 +4,7 @@ use super::super::support::api_artifact;
 use super::*;
 use crate::executor::JobParams;
 use crate::home_image_cache::{HomeCacheTerminalStatus, HomeImageCache};
-use api_contracts::generated::constants::runners::paths::CANONICAL_CLAUDE_MEMORY_MOUNT_PATH;
+use api_contracts::generated::constants::runners::paths::MEMBER_MEMORY_DIR;
 use flate2::read::GzDecoder;
 use runner_host::paths::RunnerPaths;
 use runner_types::ids::RunId;
@@ -38,7 +38,7 @@ async fn retiring_a_split_bundle_replaces_only_its_mount_across_home_generations
     };
     let mount = "/home/user/.agents/skills/example";
     let session = "bundle-retirement";
-    let memory = CANONICAL_CLAUDE_MEMORY_MOUNT_PATH;
+    let memory = MEMBER_MEMORY_DIR;
     let request = |bytes: &[u8]| {
         let digest = hex::encode(Sha256::digest(bytes));
         let mut current = context(&digest, bytes.len() as u64, mount, &digest);

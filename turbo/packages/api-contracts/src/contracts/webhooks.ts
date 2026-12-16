@@ -317,9 +317,6 @@ export const webhookBuiltInGenerationFalContract = c.router({
 const storageOutputsSchema = array(runStorageOutputSchema);
 
 export const runCompletionMetadataSchema = object({
-  cliAgentType: string().min(1, "cliAgentType is required"),
-  cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
-  cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
   // Versions of the run's authorized writeback mounts after publication.
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();

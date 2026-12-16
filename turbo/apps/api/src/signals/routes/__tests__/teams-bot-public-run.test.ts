@@ -140,11 +140,7 @@ async function complete(execution: RunnerExecutionInput) {
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `teams-native-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
@@ -1588,10 +1584,7 @@ test(
       "claude-opus-5-5",
     );
     expect(followup.runId).not.toBe(initial.runId);
-    expect(followup.nativeContinuation).toMatchObject({
-      sessionId: null,
-      generationRunId: null,
-    });
+    expect(followup.continueSession).toBeFalsy();
     await complete(followup);
   },
 );
@@ -1641,10 +1634,7 @@ test(
     expect(second.runId).not.toBe(first.runId);
     expect(threadOf(second)).toBe(threadOf(first));
     expect(second.prompt).toContain(prompt);
-    expect(second.nativeContinuation).toMatchObject({
-      sessionId: null,
-      generationRunId: null,
-    });
+    expect(second.continueSession).toBeTruthy();
     await complete(second);
   },
 );

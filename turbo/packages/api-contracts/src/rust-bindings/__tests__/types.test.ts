@@ -401,9 +401,6 @@ describe("Rust type bindings", () => {
     expect(firstRender).toMatch(
       /pub missing_root_policy:\s+Option<RequestCompletionStorageOutputMissingRootPolicy>,/,
     );
-    expect(firstRender).toMatch(
-      /pub cli_agent_session_history_disposition:\s+RequestCompletionCliAgentSessionHistoryDisposition,/,
-    );
     expect(firstRender).toContain("pub struct RequestCompletion {");
     expect(firstRender).toContain("pub exit_code: i32,");
     expect(firstRender).toContain("pub enum RequestFailureReason {");

@@ -1250,11 +1250,9 @@ describe("run lifecycle and context", () => {
           metadata: metadataFromUploadHeaders(prepared.uploadHeaders),
         });
 
-        await chatFixture.completeChatRunOk(
-          launched.runId,
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          { cliAgentType: "pi", cliAgentSessionId: launched.threadId },
-        );
+        await chatFixture.completeChatRunOk(launched.runId, {
+          authorization: `Bearer ${execution.sandboxToken}`,
+        });
         await flushWaitUntilForTest();
 
         const completed = await chat.completeUploadWithBearer(

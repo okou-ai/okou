@@ -694,13 +694,6 @@ export const rustTypeBindings = [
         rustTypeName: "RequestCompletion",
         rustDoc: ["Final Run output metadata included with completion."],
         fields: {
-          cliAgentType: ["CLI agent implementation that produced the session."],
-          cliAgentSessionId: [
-            "Native CLI session identifier retained for continuation.",
-          ],
-          cliAgentSessionHistoryDisposition: [
-            "Native history is retained only in the disposable sandbox/home.",
-          ],
           storageOutputs: ["Writeback Storage versions published by this Run."],
         },
       },
@@ -724,17 +717,6 @@ export const rustTypeBindings = [
           fail: ["Treat a missing Storage root as an error."],
           preserveParentVersion: [
             "Preserve the parent Storage version when the root is missing.",
-          ],
-        },
-      },
-      {
-        rustTypeName: "RequestCompletionCliAgentSessionHistoryDisposition",
-        rustDoc: [
-          "Reason a final Run output intentionally omits resumable CLI agent session history.",
-        ],
-        variants: {
-          native_only: [
-            "Native history is retained only in the disposable sandbox/home.",
           ],
         },
       },

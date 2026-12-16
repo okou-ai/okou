@@ -50,6 +50,7 @@ use super::{
 pub const SEED: &[u8] = b"";
 
 pub struct Prepared {
+    pub thread: uuid::Uuid,
     pub sandbox: Box<dyn Sandbox>,
     pub home: HomeImageLease,
     pub history: Vec<u8>,
@@ -98,10 +99,6 @@ pub struct Saving<'a> {
 }
 
 impl Fixture {
-    pub(super) fn session(&self) -> TestResult<(String, String)> {
-        self.api.session(None)
-    }
-
     pub async fn new(
         paths: &RunnerPaths,
         cache: HomeImageCache,
@@ -231,7 +228,7 @@ impl Fixture {
                 "2026-06-04T07:18:08.000Z".into(),
             ),
         ]));
-        context.continue_session = Some(continued);
+        context.continue_session = continued;
         context.storage_manifest = Some(StorageManifest {
             storages: Vec::new(),
             artifacts: self.workspace_artifact.iter().cloned().collect(),
@@ -336,7 +333,7 @@ impl Fixture {
                     sandbox_prepared: None, active_input_source: None, pre_spawn_timing: None,
                 },
             ).await };
-            let checked: TestResult<Vec<u8>> = async {
+            let checked: TestResult<(Vec<u8>, uuid::Uuid)> = async {
                 let expected_exit = if !continued && this.nonzero {1} else {0};
                 if outcome.exit_code()!=expected_exit || !outcome.sandbox_reuse_disposition.is_eligible() {
                     return Err(io::Error::other(format!("native Executor did not positively finish: {:?} {:?}", outcome.failure, outcome.sandbox_reuse_disposition)).into());
@@ -351,22 +348,23 @@ impl Fixture {
                         Err(error) => return Err(error.into()),
                     }
                 }
-                let (thread,_) = this.api.session(Some(&run.to_string()))?;
+                this.api.verify_completion(&run.to_string(), expected_exit)?;
+                let probe_path = format!("/home/user/native-continuation-{run}.json");
+                let probe = fixture::exec(&**sandbox, &format!("cat {}", quote_shell_arg(&probe_path))).await?;
+                let probe: Value = serde_json::from_slice(&probe)?;
+                let thread = uuid::Uuid::parse_str(probe["thread"].as_str().ok_or_else(|| io::Error::other("missing native thread"))?)?;
                 let command = format!("python3 -I -c {}", quote_shell_arg(&format!("import pathlib,subprocess,sys; files=list(pathlib.Path('/home/user/.codex/sessions/2026/06/04').glob('*{thread}.jsonl*')); assert len(files)==1; p=files[0]; sys.stdout.buffer.write(p.read_bytes() if p.suffix!='.zst' else subprocess.check_output(['zstd','-d','--stdout',str(p)]))")));
                 let complete = fixture::exec(&**sandbox, &command).await?;
                 if !complete.starts_with(&history) {
                     return Err(io::Error::other("native continuation lost complete original history bytes").into());
                 }
-                let probe_path = format!("/home/user/native-continuation-{run}.json");
-                let probe = fixture::exec(&**sandbox, &format!("cat {}", quote_shell_arg(&probe_path))).await?;
-                let probe: Value = serde_json::from_slice(&probe)?;
                 let home = fixture::home_payload(original);
-                if probe != json!({"thread":thread,"prefix_sha256":digest(&history),"prefix_bytes":history.len(),"home_sha256":digest(&home)}) {
+                if probe != json!({"thread":thread.to_string(),"prefix_sha256":digest(&history),"prefix_bytes":history.len(),"home_sha256":digest(&home)}) {
                     return Err(io::Error::other("native process did not observe original full prepared data").into());
                 }
-                Ok(complete)
+                Ok((complete,thread))
             }.await;
-            let history = match checked {
+            let (history, thread) = match checked {
                 Ok(value) => value,
                 Err(error) => { this.case.retain(outcome); this.case.retain(factory); this.case.retain(this.clone()); return Err(error); }
             };
@@ -394,7 +392,7 @@ impl Fixture {
                 this.case.retain(sandbox); this.case.retain(home);
                 return Err(io::Error::other("native reused continuation did not acquire its active entry lease").into());
             }
-            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Prepared { sandbox, home, history, storage, exit_code, preparation })
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Prepared { sandbox, home, history, thread, storage, exit_code, preparation })
           };
           async move {
             match connection_scope {
@@ -408,7 +406,7 @@ impl Fixture {
 
     pub fn record_original(&self, run: RunId, prepared: &Prepared) -> TestResult<()> {
         self.case.continuation_witness("original_executor_completed", json!({
-            "original_run_id":run.to_string(),"thread_id":self.api.session(None)?.0,
+            "original_run_id":run.to_string(),"thread_id":prepared.thread.to_string(),
             "seed_history_sha256":digest(SEED),"seed_history_bytes":SEED.len(),
             "original_history_sha256":digest(&prepared.history),"original_history_bytes":prepared.history.len(),
             "original_home_sha256":digest(&fixture::home_payload(run)),"original_home_bytes":fixture::PAYLOAD_BYTES,
@@ -457,7 +455,7 @@ impl Fixture {
                 if generation == 0 {
                     self.case.continuation_witness("continued_executor_completed", json!({
                         "continued_run_id":run.to_string(),"continued_sandbox_id":id.to_string(),
-                        "thread_id":self.api.session(None)?.0,"restored_history_sha256":digest(&history),"restored_history_bytes":history.len(),
+                        "thread_id":prepared.thread.to_string(),"restored_history_sha256":digest(&history),"restored_history_bytes":history.len(),
                         "continued_history_sha256":digest(&prepared.history),"continued_history_bytes":prepared.history.len(),
                         "original_home_sha256":digest(&fixture::home_payload(request.original)),"original_home_bytes":fixture::PAYLOAD_BYTES,
                         "exit_code":prepared.exit_code,"history_read":true,"full_original_prefix_verified":true,

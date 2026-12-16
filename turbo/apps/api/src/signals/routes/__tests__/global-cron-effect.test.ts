@@ -239,21 +239,12 @@ describe("usage compaction", () => {
         );
       };
 
-      const finishRun = (
-        runId: string,
-        sandboxToken: string,
-        framework: string,
-        sessionId: string,
-      ) => {
+      const finishRun = (runId: string, sandboxToken: string) => {
         return callbacks.requestAgentComplete(
           {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: framework,
-              cliAgentSessionId: sessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${sandboxToken}` },
           [200],
@@ -262,12 +253,7 @@ describe("usage compaction", () => {
 
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
-      await finishRun(
-        turn1.runId,
-        exec1.sandboxToken,
-        exec1.cliAgentType,
-        exec1.piSessionId ?? `s-${turn1.runId}`,
-      );
+      await finishRun(turn1.runId, exec1.sandboxToken);
       await flushWaitUntilForTest();
 
       // Verify per-turn hot usage before compaction
@@ -387,11 +373,7 @@ describe("usage compaction", () => {
           {
             runId: turn.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: execution.cliAgentType,
-              cliAgentSessionId: execution.piSessionId ?? `s-${turn.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${execution.sandboxToken}` },
           [200],
@@ -621,10 +603,7 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
       mockNow(midnight);
-      await fixture.completeChatRunOk(run.runId, sandboxHeaders, {
-        cliAgentType: "pi",
-        cliAgentSessionId: execution.piSessionId,
-      });
+      await fixture.completeChatRunOk(run.runId, sandboxHeaders);
       await flushWaitUntilForTest();
       expect(
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
@@ -819,14 +798,6 @@ describe("connector catalog v4 preparation", () => {
             runId: execution.runId,
             exitCode: 0,
             completion: {
-              cliAgentType:
-                execution.cliAgentType === "pi"
-                  ? "pi"
-                  : execution.cliAgentType === "codex"
-                    ? "codex"
-                    : "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? sent.body.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },
@@ -1164,14 +1135,6 @@ describe("connector catalog v4 preparation", () => {
             runId: launched.runId,
             exitCode: 0,
             completion: {
-              cliAgentType:
-                execution.cliAgentType === "pi"
-                  ? "pi"
-                  : execution.cliAgentType === "codex"
-                    ? "codex"
-                    : "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? launched.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },
@@ -2923,11 +2886,7 @@ describe("proactive billing", () => {
         {
           runId: activityRun.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: activityRun.cliAgentType,
-            cliAgentSessionId: `activity-${activityRun.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${activityRun.sandboxToken}` },
         [200],
@@ -3042,12 +3001,7 @@ describe("proactive billing", () => {
         {
           runId: claimed.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: claimed.cliAgentType,
-            cliAgentSessionId:
-              claimed.piSessionId ?? `proactive-${claimed.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${claimed.sandboxToken}` },
         [200],
@@ -3281,7 +3235,7 @@ describe("Morning Brief dispatch", () => {
       [visible, visibleThreadId],
       [brief, hidden.chatThreadId],
     ] as const) {
-      const { runId, sandboxToken, cliAgentType } = run;
+      const { runId, sandboxToken } = run;
       const auth = { authorization: `Bearer ${sandboxToken}` };
       await accept(
         session.send({
@@ -3318,11 +3272,7 @@ describe("Morning Brief dispatch", () => {
           body: {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType,
-              cliAgentSessionId: run.piSessionId ?? threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -3514,10 +3464,7 @@ describe("Run credit budget", () => {
       warning.eventId,
     );
     await expect(first.spend(100)).resolves.toBeNull();
-    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders, {
-      cliAgentType: "pi",
-      cliAgentSessionId: first.run.threadId,
-    });
+    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders);
 
     // 400 credits remain. The new threshold is 200, even on the same account.
     const second = await start("Write a summary");

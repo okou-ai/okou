@@ -39,9 +39,7 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
     let run_id = RunId::new_v4();
     let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
-    supplied["executionContext"]["nativeContinuation"] = json!({
-        "sessionId": RunId::new_v4(), "generationRunId": source, "recoveryPrompt": null
-    });
+    supplied["executionContext"]["continueSession"] = json!(true);
     let body = supplied.to_string();
     env.handle.block_completions();
     tokio::select! {
@@ -128,10 +126,7 @@ async fn cancelled_finalizing_handoff_flushes_outcome_without_executor() {
     let run_id = RunId::new_v4();
     let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
-    supplied["executionContext"]["nativeContinuation"] = json!({
-        "sessionId": RunId::new_v4(), "generationRunId": predecessor_run_id,
-        "recoveryPrompt": null
-    });
+    supplied["executionContext"]["continueSession"] = json!(true);
     assert_eq!(
         client(&socket, identity, run_id, &supplied.to_string())
             .await
@@ -244,10 +239,7 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     let run_id = RunId::new_v4();
     let mut supplied = envelope(&env, identity, run_id);
     supplied["executionContext"]["reuseKey"] = json!(reuse_key);
-    supplied["executionContext"]["nativeContinuation"] = json!({
-        "sessionId": RunId::new_v4(), "generationRunId": predecessor_run_id,
-        "recoveryPrompt": null
-    });
+    supplied["executionContext"]["continueSession"] = json!(true);
     assert_eq!(
         client(&socket, identity, run_id, &supplied.to_string())
             .await

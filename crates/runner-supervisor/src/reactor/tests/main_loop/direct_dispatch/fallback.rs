@@ -363,9 +363,7 @@ async fn assert_fallback(available: Available) {
     let run_id = RunId::new_v4();
     let mut body = envelope(&env, identity, run_id);
     body["executionContext"]["reuseKey"] = json!(key);
-    body["executionContext"]["nativeContinuation"] = json!({
-        "sessionId": RunId::new_v4(), "generationRunId": source, "recoveryPrompt": null
-    });
+    body["executionContext"]["continueSession"] = json!(true);
     if different_preferred_home_source {
         body["preferredHomeCheckout"] = json!({
             "predecessorRunId": RunId::new_v4(),

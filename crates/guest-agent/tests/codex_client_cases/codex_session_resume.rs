@@ -116,9 +116,7 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(format!(
-                r#"{{"exitCode":1,"completion":{{"cliAgentSessionId":"{thread_id}"}}}}"#
-            ));
+            .json_body_includes(r#"{"exitCode":1,"completion":{}}"#);
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "failed"}));
@@ -133,14 +131,10 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
         workload_containment: None,
         process_control_endpoint: None,
     };
-    let session_metadata =
-        guest_agent::session_metadata::CapturedSessionMetadata::for_test(thread_id);
     runtime.block_on(async {
-        let finalization = guest_agent::finalization::prepare_recovery_finalization_for_runtime(
-            &guest_runtime,
-            &session_metadata,
-        )
-        .await?;
+        let finalization =
+            guest_agent::finalization::prepare_recovery_finalization_for_runtime(&guest_runtime)
+                .await?;
         guest_agent::complete::report_finalization_for_run(
             &guest_runtime,
             1,

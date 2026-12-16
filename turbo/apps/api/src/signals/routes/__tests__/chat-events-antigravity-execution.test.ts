@@ -391,9 +391,6 @@ describe("Antigravity execution", () => {
               runId: run.runId,
               exitCode: 0,
               completion: {
-                cliAgentType: "antigravity",
-                cliAgentSessionId: `antigravity-memory-${run.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
                 storageOutputs: [
                   {
                     name: "memory",
@@ -1222,11 +1219,7 @@ describe("Antigravity execution", () => {
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-retained-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${secondExec.sandboxToken}` },
           [200],
@@ -1862,11 +1855,7 @@ describe("Antigravity execution", () => {
           {
             runId: firstRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-${firstRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           firstSandboxHeaders,
           [200],
@@ -1894,11 +1883,7 @@ describe("Antigravity execution", () => {
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-reenabled-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           secondSandboxHeaders,
           [200],
@@ -1953,11 +1938,7 @@ describe("Antigravity execution", () => {
           {
             runId: initial.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-disconnect-${initial.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           sandboxHeaders,
           [200],

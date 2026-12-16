@@ -544,9 +544,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
                     runId,
                     exitCode: 0,
                     completion: {
-                      cliAgentType: "claude-code",
-                      cliAgentSessionId: `cleanup-${runId}`,
-                      cliAgentSessionHistoryDisposition: "native_only",
                       storageOutputs: [],
                     },
                   },

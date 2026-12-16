@@ -33,8 +33,6 @@ async function launch(owner: Owner, prompt: string) {
   return {
     actor: owner.actor,
     run,
-    framework: execution.cliAgentType,
-    nativeSessionId: execution.piSessionId ?? `x-usage-${run.runId}`,
     headers: { authorization: `Bearer ${execution.sandboxToken}` },
   };
 }
@@ -77,11 +75,7 @@ async function complete(scene: Scene) {
       {
         runId: scene.run.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: scene.framework,
-          cliAgentSessionId: scene.nativeSessionId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       scene.headers,
       [200],

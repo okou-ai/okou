@@ -451,9 +451,6 @@ describe("Google Workspace Events subscription lifecycle", () => {
             runId,
             exitCode: 0,
             completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `complete-${runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },

@@ -181,14 +181,7 @@ describe("chat thread read cursor", () => {
             {
               runId: sent.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: execution.cliAgentType ?? "claude-code",
-                cliAgentSessionId:
-                  execution.cliAgentType === "pi"
-                    ? sent.threadId
-                    : `read-cursor-${sent.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
@@ -277,14 +270,7 @@ describe("chat thread read cursor", () => {
             {
               runId: sent.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: execution.cliAgentType ?? "claude-code",
-                cliAgentSessionId:
-                  execution.cliAgentType === "pi"
-                    ? sent.threadId
-                    : `read-cursor-${sent.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],

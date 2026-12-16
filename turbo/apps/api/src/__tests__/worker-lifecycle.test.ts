@@ -460,11 +460,7 @@ test(
       body: JSON.stringify({
         runId: sent.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: execution.cliAgentType ?? "claude-code",
-          cliAgentSessionId: execution.piSessionId ?? sent.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       }),
     });
     expect(completeRes.status).toBe(200);

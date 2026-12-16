@@ -441,9 +441,6 @@ describe("webhooks-callbacks.bdd", () => {
                     runId: entry.runId,
                     exitCode: 0,
                     completion: {
-                      cliAgentType: "claude-code",
-                      cliAgentSessionId: `cleanup-${entry.runId}`,
-                      cliAgentSessionHistoryDisposition: "native_only",
                       storageOutputs: [],
                     },
                   },
@@ -2878,9 +2875,6 @@ describe("webhooks-callbacks.bdd", () => {
               runId: firstRun.runId,
               exitCode: 0,
               completion: {
-                cliAgentType: "claude-code",
-                cliAgentSessionId: `cross-session-${firstRun.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
                 storageOutputs: [],
               },
             },

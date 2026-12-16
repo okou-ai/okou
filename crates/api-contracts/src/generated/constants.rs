@@ -223,9 +223,6 @@ pub mod runners {
 
     /// Runner and guest filesystem path constants shared across Rust and TypeScript.
     pub mod paths {
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH: &str = "/home/user/.gemini/memory";
-
         /// Canonical directory for Okou-managed Antigravity Skills inside runner guests.
         pub const CANONICAL_ANTIGRAVITY_SKILLS_DIR: &str = "/home/user/.gemini/skills";
 
@@ -233,19 +230,12 @@ pub mod runners {
         /// Guest launch, session capture, runner restore, and API-managed mounts use this shared path independently of the user HOME environment.
         pub const CANONICAL_CLAUDE_CONFIG_DIR: &str = "/home/user/.claude";
 
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH: &str =
-            "/home/user/.claude/projects/-home-user-workspace/memory";
-
         /// Canonical directory for Okou-managed Claude Code Skills inside runner guests.
         pub const CANONICAL_CLAUDE_SKILLS_DIR: &str = "/home/user/.claude/skills";
 
         /// Canonical directory for Okou-managed Codex state inside runner guests.
         /// Guest auth, runtime configuration, session capture, and runner restore use this shared path independently of the user HOME environment.
         pub const CANONICAL_CODEX_HOME_DIR: &str = "/home/user/.codex";
-
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_CODEX_MEMORY_MOUNT_PATH: &str = "/home/user/.codex/memories";
 
         /// Canonical directory for Codex session histories inside runner guests.
         pub const CANONICAL_CODEX_SESSIONS_DIR: &str = "/home/user/.codex/sessions";
@@ -257,9 +247,6 @@ pub mod runners {
         /// Rust and TypeScript components use this shared contract value when building runner guest paths.
         pub const CANONICAL_GUEST_HOME_DIR: &str = "/home/user";
 
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_PI_MEMORY_MOUNT_PATH: &str = "/home/user/.pi/agent/memory";
-
         /// Official Pi JSONL session directory for the canonical guest workspace.
         /// Guest finalization validates Pi session files under this directory and runner restore materializes resume history here.
         pub const CANONICAL_PI_SESSION_DIR: &str =
@@ -269,7 +256,7 @@ pub mod runners {
         /// Rust and TypeScript components use this shared contract value when building runner commands and paths.
         pub const CANONICAL_WORKING_DIR: &str = "/home/user/workspace";
 
-        /// Canonical member Memory mount for this Guest framework.
+        /// Shared member Memory mount and writeback root.
         pub const MEMBER_MEMORY_DIR: &str = "/home/user/.agents/memory";
 
         /// Canonical Pi agent directory containing instructions, skills and native state.
@@ -277,9 +264,6 @@ pub mod runners {
 
         /// Canonical directory for Okou-managed Pi Skills inside runner guests.
         pub const PI_SKILLS_ROOT: &str = "/home/user/.pi/agent/skills";
-
-        /// Canonical member Memory mount for this Guest framework.
-        pub const USER_PROFILE_PATH: &str = "notes/user-profile.md";
     }
 }
 

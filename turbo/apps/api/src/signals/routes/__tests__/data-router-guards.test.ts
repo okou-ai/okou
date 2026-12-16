@@ -219,13 +219,7 @@ test(
       {
         runId: ordinaryExecution.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: ordinaryExecution.cliAgentType,
-          cliAgentSessionId:
-            ordinaryExecution.piSessionId ??
-            `ordinary-${ordinaryExecution.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       bearer(ordinaryExecution.sandboxToken),
       [200],
@@ -509,12 +503,7 @@ async function completeTestRun(execution: {
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: execution.cliAgentType,
-        cliAgentSessionId:
-          execution.piSessionId ?? `data-guard-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     bearer(execution.sandboxToken),
     [200],

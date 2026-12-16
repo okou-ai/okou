@@ -2,7 +2,7 @@ import type { TestContext } from "../../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 
-/** Complete the actual Claude Code identity through the Sandbox protocol. */
+/** Report Claude Code events and completion through the Sandbox protocol. */
 export async function completePublicClaudeRun(
   context: TestContext,
   run: { readonly runId: string; readonly threadId: string },
@@ -36,11 +36,7 @@ export async function completePublicClaudeRun(
       runId: run.runId,
       exitCode: 0,
       lastEventSequence: 2,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: run.threadId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     headers,
     [200],

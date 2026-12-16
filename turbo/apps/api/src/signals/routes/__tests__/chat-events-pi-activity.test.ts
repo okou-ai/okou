@@ -165,10 +165,6 @@ describe("chat-events-pi-activity", () => {
       expect(exec3.execution.piSessionId).toBe(run1.threadId);
       expect(exec3.execution.continueSession).toBeTruthy();
 
-      expect(exec3.execution.nativeContinuation.recoveryPrompt).toContain(
-        CHAT_RECOVERY_COMMAND_SNIPPET,
-      );
-
       const history = await fixture.chat.listThreadEvents(actor, run1.threadId);
       const promptTexts = userMessages(history.events)
         .filter((event) => {
@@ -212,11 +208,7 @@ describe("chat-events-pi-activity", () => {
 
       expect(execution.cliAgentType).toBe("pi");
       expect(execution.piSessionId).toBe(run.threadId);
-      expect(execution.nativeContinuation).toStrictEqual({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: null,
-      });
+      expect(execution.continueSession).toBeFalsy();
       expect(execution.piLaunchConfig).toStrictEqual({ schemaVersion: 2 });
       expect(execution.piModelConfig).toMatchObject({
         provider: "openrouter",
@@ -364,11 +356,7 @@ describe("chat-events-pi-activity", () => {
             runId: run.runId,
             exitCode: 0,
             lastEventSequence: 5,
-            completion: {
-              cliAgentType: "pi",
-              cliAgentSessionId: run.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           sandboxHeaders,
           [200],
@@ -398,7 +386,7 @@ describe("chat-events-pi-activity", () => {
   );
 
   it(
-    "chat-events-pi-activity-001 (2/5) replays Pi completion and outputs idempotently and settles conflicting late writes",
+    "chat-events-pi-activity-001 (2/5) accepts a replayed Pi completion without changing the terminal status",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createAutoPiChatActor(context);
@@ -428,11 +416,7 @@ describe("chat-events-pi-activity", () => {
         );
       });
 
-      const completion = {
-        cliAgentType: "pi" as const,
-        cliAgentSessionId: run.threadId,
-        cliAgentSessionHistoryDisposition: "native_only" as const,
-      };
+      const completion = {};
       const completed = await chatActor.run(() => {
         return fixture.webhooks.requestAgentComplete(
           {
@@ -451,13 +435,6 @@ describe("chat-events-pi-activity", () => {
       });
       await flushWaitUntilForTest();
 
-      const outputReplay = await chatActor.run(() => {
-        return fixture.webhooks.requestAgentRunOutputs(
-          { runId: run.runId, ...completion },
-          sandboxHeaders,
-          [200],
-        );
-      });
       const completionReplay = await chatActor.run(() => {
         return fixture.webhooks.requestAgentComplete(
           {
@@ -471,58 +448,11 @@ describe("chat-events-pi-activity", () => {
         );
       });
 
-      expect(outputReplay.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
       expect(completionReplay.body).toStrictEqual({
         success: true,
         status: "completed",
       });
 
-      // The released Run is settled; late conflicting writes change nothing.
-      const conflictingSession = await chatActor.run(() => {
-        return fixture.webhooks.requestAgentRunOutputs(
-          {
-            runId: run.runId,
-            cliAgentType: "pi",
-            cliAgentSessionId: randomUUID(),
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
-          sandboxHeaders,
-          [200],
-        );
-      });
-      const conflictingFramework = await chatActor.run(() => {
-        return fixture.webhooks.requestAgentRunOutputs(
-          {
-            runId: run.runId,
-            cliAgentType: "claude-code",
-            cliAgentSessionId: run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
-          sandboxHeaders,
-          [200],
-        );
-      });
-      for (const settled of [conflictingSession, conflictingFramework]) {
-        expect(settled.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-      }
-
-      const stillAccepted = await chatActor.run(() => {
-        return fixture.webhooks.requestAgentRunOutputs(
-          { runId: run.runId, ...completion },
-          sandboxHeaders,
-          [200],
-        );
-      });
-      expect(stillAccepted.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
       await expect(
         fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
       ).resolves.toMatchObject({ status: "completed" });
@@ -564,11 +494,7 @@ describe("chat-events-pi-activity", () => {
         exitCode: 1,
         error: "Pi turn failed after session init",
         failureReason: "provider_server_error" as const,
-        completion: {
-          cliAgentType: "pi" as const,
-          cliAgentSessionId: run1.threadId,
-          cliAgentSessionHistoryDisposition: "native_only" as const,
-        },
+        completion: {},
       };
       const firstFailure = await chatActor.run(() => {
         return fixture.webhooks.requestAgentComplete(
@@ -604,10 +530,6 @@ describe("chat-events-pi-activity", () => {
       expect(exec2.execution.cliAgentType).toBe("pi");
       expect(exec2.execution.piSessionId).toBe(run1.threadId);
       expect(exec2.execution.continueSession).toBeTruthy();
-
-      expect(exec2.execution.nativeContinuation.recoveryPrompt).toContain(
-        CHAT_RECOVERY_COMMAND_SNIPPET,
-      );
     },
   );
 
@@ -643,10 +565,7 @@ describe("chat-events-pi-activity", () => {
         );
       });
       await chatActor.run(() => {
-        return fixture.completeChatRunOk(piRun.runId, piExec.sandboxHeaders, {
-          cliAgentType: "pi",
-          cliAgentSessionId: piRun.threadId,
-        });
+        return fixture.completeChatRunOk(piRun.runId, piExec.sandboxHeaders);
       });
       await fixture.waitForRunStatus(actor, piRun.runId, "completed");
 

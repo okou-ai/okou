@@ -38,16 +38,11 @@ describe("CHAT-02: run-level model overrides", () => {
   function trackForCleanup(
     runId: string,
     sandboxHeaders: { readonly authorization: string },
-    cliAgentType: "claude-code" | "codex" | "pi" = "claude-code",
-    cliAgentSessionId?: string,
   ) {
     let settled = false;
     onTestFinished(async () => {
       if (!settled) {
-        await fixture.completeChatRunOk(runId, sandboxHeaders, {
-          cliAgentType,
-          ...(cliAgentSessionId === undefined ? {} : { cliAgentSessionId }),
-        });
+        await fixture.completeChatRunOk(runId, sandboxHeaders);
         await flushWaitUntilForTest();
       }
     });
@@ -160,9 +155,6 @@ describe("CHAT-02: run-level model overrides", () => {
 
       expect(secondExec.execution.continueSession).toBeTruthy();
 
-      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
       expect(executionEnvironment(secondExec.execution).ANTHROPIC_MODEL).toBe(
         "claude-sonnet-5-5",
       );
@@ -193,11 +185,7 @@ describe("CHAT-02: run-level model overrides", () => {
         model: "gpt-6-astra",
       });
       const firstExec = await fixture.runExecution(first.runId);
-      const firstDone = trackForCleanup(
-        first.runId,
-        firstExec.sandboxHeaders,
-        "codex",
-      );
+      const firstDone = trackForCleanup(first.runId, firstExec.sandboxHeaders);
 
       await fixture.authDeviceSupport.activatePersonalModelProviderAccount(
         actor,
@@ -217,9 +205,7 @@ describe("CHAT-02: run-level model overrides", () => {
         "chat-codex-account-a",
       );
 
-      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentType: "codex",
-      });
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
       firstDone();
       await flushWaitUntilForTest();
 
@@ -231,7 +217,6 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondDone = trackForCleanup(
         second.runId,
         secondExec.sandboxHeaders,
-        "codex",
       );
 
       expect(secondExec.execution.continueSession).toBeTruthy();
@@ -251,9 +236,7 @@ describe("CHAT-02: run-level model overrides", () => {
         firstAuthHeaders.Authorization,
       );
 
-      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
-        cliAgentType: "codex",
-      });
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       secondDone();
       await flushWaitUntilForTest();
 
@@ -262,7 +245,7 @@ describe("CHAT-02: run-level model overrides", () => {
         prompt: "Third Codex turn",
       });
       const thirdExec = await fixture.runExecution(third.runId);
-      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders);
 
       expect(thirdExec.execution.continueSession).toBeTruthy();
       expect(
@@ -289,15 +272,9 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(executionEnvironment(firstExec.execution).OPENAI_MODEL).toBe(
         "gpt-6-luna",
       );
-      expect(firstExec.execution.nativeContinuation).toStrictEqual({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: null,
-      });
+      expect(firstExec.execution.continueSession).toBeFalsy();
 
-      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentType: "codex",
-      });
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
       await fixture.chat.updateThreadModelSelection(
@@ -319,10 +296,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
       expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
 
-      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
-        cliAgentType: "pi",
-        cliAgentSessionId: first.threadId,
-      });
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
       const third = await fixture.sendChatRun(actor, {
@@ -331,7 +305,7 @@ describe("CHAT-02: run-level model overrides", () => {
         model: "gpt-6-luna",
       });
       const thirdExec = await fixture.runExecution(third.runId);
-      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders);
 
       expect(thirdExec.execution.cliAgentType).toBe("codex");
       expect(thirdExec.execution.continueSession).toBeFalsy();
@@ -387,74 +361,6 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
-    "chat-events-session-continuity-022 accepts legacy Runner identities without affecting same-family continuation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor } = await fixture.entitledNativeChatActor();
-      const first = await fixture.sendChatRun(actor, {
-        prompt: "Runner reports more than one native session",
-        model: "claude-fable-5-1",
-      });
-      const firstExec = await fixture.runExecution(first.runId);
-      const suffix = randomUUID().slice(0, 8);
-
-      for (const [sequenceNumber, sessionId] of [
-        `init-a-${suffix}`,
-        `init-b-${suffix}`,
-      ].entries()) {
-        await webhooks.requestAgentEvents(
-          {
-            runId: first.runId,
-            events: [
-              {
-                type: "system",
-                subtype: "init",
-                session_id: sessionId,
-                sequenceNumber,
-              },
-            ],
-          },
-          firstExec.sandboxHeaders,
-          [200],
-        );
-      }
-      const completedSessionId = `completed-${suffix}`;
-      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentSessionId: completedSessionId,
-      });
-      await flushWaitUntilForTest();
-      expect(
-        (
-          await fixture.api.readThreadRunOutcome(
-            actor,
-            first.threadId,
-            first.runId,
-          )
-        ).status,
-      ).toBe("completed");
-
-      const second = await fixture.sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "Resume after the identity change",
-      });
-      const secondExec = await fixture.runExecution(second.runId);
-      trackForCleanup(second.runId, secondExec.sandboxHeaders);
-
-      expect(secondExec.execution).toMatchObject({
-        continueSession: true,
-        nativeContinuation: {
-          sessionId: null,
-          generationRunId: null,
-          recoveryPrompt: expect.stringContaining(RECOVERY_PROMPT_SNIPPET),
-        },
-      });
-      expect(secondExec.execution.prompt).toBe(
-        "Resume after the identity change",
-      );
-    },
-  );
-
-  it(
     "chat-events-session-continuity-014 uses the previous Run's resource and recovers native context across claude-fable-5-1 -> gpt-6-astra -> claude-fable-5-1",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -473,9 +379,7 @@ describe("CHAT-02: run-level model overrides", () => {
       const firstExec = await fixture.runExecution(first.runId);
       const firstDispatch = runsApi.dispatchedRun(first.runId);
       expect(firstExec.execution.cliAgentType).toBe("claude-code");
-      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentType: "claude-code",
-      });
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
       await runsApi.requestHeartbeatRunner(true, [200], {
@@ -507,9 +411,7 @@ describe("CHAT-02: run-level model overrides", () => {
       );
       expect(secondExec.execution.continueSession).toBeFalsy();
       expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
-      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
-        cliAgentType: "codex",
-      });
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
       const reuseKey = `thread:${first.threadId}`;
@@ -564,7 +466,7 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       const thirdExec = await fixture.runExecution(third.runId);
       const thirdDispatch = runsApi.dispatchedRun(third.runId);
-      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "claude-code");
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders);
 
       expect(thirdDispatch.runnerId).toBe(secondRunner.runnerId);
       expect(thirdExec.execution.reuseKey).toBe(reuseKey);
@@ -639,7 +541,7 @@ describe("CHAT-02: run-level model overrides", () => {
         prompt: "Switch to Codex now",
       });
       const secondExec = await fixture.runExecution(second.runId);
-      trackForCleanup(second.runId, secondExec.sandboxHeaders, "codex");
+      trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
       expect(secondExec.execution.continueSession).toBeFalsy();
 
@@ -661,11 +563,7 @@ describe("CHAT-02: run-level model overrides", () => {
         model: "claude-fable-5-1",
       });
       const firstExec = await fixture.runExecution(first.runId);
-      expect(firstExec.execution.nativeContinuation).toStrictEqual({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: null,
-      });
+      expect(firstExec.execution.continueSession).toBeFalsy();
 
       await fixture.failChatRun(
         first.runId,
@@ -693,10 +591,6 @@ describe("CHAT-02: run-level model overrides", () => {
         firstExec.execution.cliAgentType,
       );
       expect(secondExec.execution.continueSession).toBeTruthy();
-
-      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
     },
   );
 
@@ -726,9 +620,7 @@ describe("CHAT-02: run-level model overrides", () => {
         firstExec.sandboxHeaders,
         [200],
       );
-      const validSessionId = `discarded-cli-${first.runId}`;
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentSessionId: validSessionId,
         lastEventSequence: 2,
       });
       await fixture.waitForRunStatus(actor, first.runId, "completed");

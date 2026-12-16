@@ -151,11 +151,7 @@ async function completeDiscordRun(
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `discord-context-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
@@ -444,11 +440,7 @@ async function completeInLockedThread(moderator: boolean) {
       runId: execution.runId,
       exitCode: 0,
       lastEventSequence: 1,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `discord-native-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     headers,
     [200],
@@ -807,11 +799,7 @@ async function modelDefaultInbox() {
         runId: execution.runId,
         exitCode: 0,
         lastEventSequence: 1,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discord-model-${execution.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       headers,
       [200],
@@ -980,11 +968,7 @@ test(
       {
         runId: next.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "codex",
-          cliAgentSessionId: `discord-codex-${next.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
@@ -1097,11 +1081,7 @@ test(
       {
         runId: next.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "codex",
-          cliAgentSessionId: `discord-codex-${next.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
@@ -1177,11 +1157,7 @@ test(
         runId: firstRun.runId,
         exitCode: 0,
         lastEventSequence: 1,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discord-moved-dm-${firstRun.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       firstHeaders,
       [200],
@@ -1227,11 +1203,7 @@ test(
       runId: secondRun.runId,
       exitCode: 0,
       lastEventSequence: 1,
-      completion: {
-        cliAgentType: "claude-code" as const,
-        cliAgentSessionId: `discord-moved-dm-${secondRun.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only" as const,
-      },
+      completion: {},
     };
     await callbacks.requestAgentComplete(completionBody, secondHeaders, [200]);
     await flushWaitUntilForTest();

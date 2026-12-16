@@ -192,11 +192,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
         runId,
         exitCode: args.exitCode ?? 0,
         ...(args.output === undefined ? {} : { lastEventSequence: 1 }),
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `public-automation-run-${runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       sandboxHeaders,
       [200],

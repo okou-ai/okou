@@ -90,11 +90,7 @@ describe("Auto native routing", () => {
             runId: args.runId,
             exitCode: 0,
             lastEventSequence: 2,
-            completion: {
-              cliAgentType: "pi",
-              cliAgentSessionId: args.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           args.sandboxHeaders,
           [200],

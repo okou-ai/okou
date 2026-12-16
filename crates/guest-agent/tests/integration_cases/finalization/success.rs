@@ -44,13 +44,10 @@ async fn other_artifact_and_memory_prepare_conflicts_still_fail_finalization() {
                 "error": {"code": "CONFLICT", "message": "Artifact conflict"},
             }));
         });
-        let metadata =
-            guest_agent::session_metadata::CapturedSessionMetadata::for_test("conflict-session");
-        let error =
-            guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-                .await
-                .err()
-                .expect("preparation and ordinary artifact conflicts must fail finalization");
+        let error = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+            .await
+            .err()
+            .expect("preparation and ordinary artifact conflicts must fail finalization");
         assert!(matches!(
             error,
             guest_agent::error::AgentError::HttpStatus { status: 409, .. }
@@ -66,7 +63,6 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
     let mut runtime = finalization_runtime().unwrap();
     runtime.config.framework = guest_agent::env::Framework::Pi;
     let _files_guard = SessionFinalizationFilesGuard::new();
-    let session_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
     let complete = server.mock(|when, then| {
         when.method(POST)
@@ -77,11 +73,7 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
                     "exitCode": 0,
                     "lastEventSequence": 42,
                     "sandboxId": "00000000-0000-4000-8000-000000000abc",
-                    "completion": {
-                        "cliAgentType": "pi",
-                        "cliAgentSessionId": session_id,
-                        "cliAgentSessionHistoryDisposition": "native_only"
-                    }
+                    "completion":{}
                 })
                 .to_string(),
             );
@@ -90,12 +82,9 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
             .json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let session_metadata =
-        guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
-    let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &session_metadata)
-            .await
-            .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     guest_agent::complete::report_finalization_for_run(
         &runtime,
         0,
@@ -117,23 +106,18 @@ async fn combined_finalization_accepts_terminal_acknowledgement_without_finaliza
     let mut runtime = finalization_runtime().unwrap();
     runtime.config.framework = guest_agent::env::Framework::Codex;
     let _files_guard = SessionFinalizationFilesGuard::new();
-    let session_id = "acacacac-acac-4cac-8cac-acacacacacac";
     let home = tempfile::tempdir().unwrap();
     use_test_codex_home(&mut runtime, home.path());
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(
-                r#"{"completion":{"cliAgentSessionHistoryDisposition":"native_only"}}"#,
-            );
+            .json_body_includes(r#"{"completion":{}}"#);
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "completed"}));
     });
 
-    create_native_finalization(&runtime, session_id)
-        .await
-        .unwrap();
+    create_native_finalization(&runtime).await.unwrap();
     complete_mock.assert_calls_async(1).await;
 }
 
@@ -209,18 +193,13 @@ async fn explicit_runtime_with_conflicting_process_env_child() {
         when.method(POST)
             .path("/api/webhooks/run/complete")
             .json_body_includes(r#"{"runId":"captured-run"}"#)
-            .json_body_includes(r#"{"completion":{"cliAgentType":"claude-code"}}"#)
-            .json_body_includes(r#"{"completion":{"cliAgentSessionId":"captured-session"}}"#);
+            .json_body_includes(r#"{"completion":{}}"#);
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let result = guest_agent::finalization::prepare_finalization_for_runtime(
-        &runtime,
-        &guest_agent::session_metadata::CapturedSessionMetadata::for_test("captured-session"),
-    )
-    .await;
+    let result = guest_agent::finalization::prepare_finalization_for_runtime(&runtime).await;
 
     let finalization = result.unwrap();
     report_prepared_finalization(&runtime, 0, finalization)

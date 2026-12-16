@@ -175,11 +175,7 @@ describe("chat event source annotations", () => {
           runId: execution.runId,
           exitCode: 0,
           lastEventSequence: 1,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         headers,
         [200],

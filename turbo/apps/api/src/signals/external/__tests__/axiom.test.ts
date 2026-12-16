@@ -490,7 +490,6 @@ async function setupNativeRunMember(
     options: { readonly flush?: boolean } = {},
   ) {
     const headers = bearerHeaders(launched.execution.sandboxToken);
-    const sessionId = `axiom-session-${launched.runId}`;
     await accept(
       webhooksAgentEventsApi.send({
         headers,
@@ -513,11 +512,7 @@ async function setupNativeRunMember(
         body: {
           runId: launched.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

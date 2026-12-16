@@ -1,4 +1,3 @@
-import { USER_PROFILE_PATH } from "../contracts/memory-reader";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../contracts/model-provider-env-placeholders";
 import {
   ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
@@ -35,17 +34,13 @@ import {
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
   MEMBER_MEMORY_DIR,
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_HOME_DIR,
-  CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_SESSIONS_DIR,
   CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_GUEST_HOME_DIR,
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
   CANONICAL_PI_SESSION_DIR,
   PI_AGENT_DIR,
   PI_SKILLS_ROOT,
@@ -648,29 +643,12 @@ export const rustConstantBindings = [
       "Canonical Pi agent directory containing instructions, skills and native state.",
     ],
   },
-  ...(
-    [
-      [
-        "CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH",
-        CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-      ],
-      [
-        "CANONICAL_CLAUDE_MEMORY_MOUNT_PATH",
-        CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-      ],
-      ["MEMBER_MEMORY_DIR", MEMBER_MEMORY_DIR],
-      ["USER_PROFILE_PATH", USER_PROFILE_PATH],
-      ["CANONICAL_CODEX_MEMORY_MOUNT_PATH", CANONICAL_CODEX_MEMORY_MOUNT_PATH],
-      ["CANONICAL_PI_MEMORY_MOUNT_PATH", CANONICAL_PI_MEMORY_MOUNT_PATH],
-    ] as const
-  ).map(([rustConstName, mountPath]) => {
-    return {
-      rustModulePath: runnerPathsModule,
-      rustConstName,
-      value: rustString(mountPath),
-      rustDoc: ["Canonical member Memory mount for this Guest framework."],
-    };
-  }),
+  {
+    rustModulePath: runnerPathsModule,
+    rustConstName: "MEMBER_MEMORY_DIR",
+    value: rustString(MEMBER_MEMORY_DIR),
+    rustDoc: ["Shared member Memory mount and writeback root."],
+  },
   {
     rustModulePath: runnerPathsModule,
     rustConstName: "CANONICAL_PI_SESSION_DIR",

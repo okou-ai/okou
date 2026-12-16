@@ -113,11 +113,7 @@ async function completeResponseRun(
         runId: run.runId,
         exitCode: 0,
         lastEventSequence: 3,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: run.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       sandboxHeaders,
       [200],

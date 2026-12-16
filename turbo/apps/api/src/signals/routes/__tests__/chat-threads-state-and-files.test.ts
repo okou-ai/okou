@@ -428,11 +428,7 @@ describe("conversation history deletion", () => {
       const completionBody = {
         runId: launched.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code" as const,
-          cliAgentSessionId: `claude-session-${launched.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only" as const,
-        },
+        completion: {},
       };
       await accept(
         webhookCompleteClient.complete({
@@ -986,11 +982,7 @@ describe("chat indicator realtime signal", () => {
             runId: launched.runId,
             exitCode: 0,
             lastEventSequence: 2,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: sessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

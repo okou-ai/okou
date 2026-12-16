@@ -6,7 +6,6 @@ use crate::env;
 use crate::error::AgentError;
 use crate::http::HttpClient;
 use crate::run_context::GuestRuntime;
-use crate::session_metadata::CapturedSessionMetadata;
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use api_contracts::generated::types::webhooks::agent::complete;
 use guest_telemetry::log_info;
@@ -39,21 +38,14 @@ impl FinalizationMode {
 
 struct FinalizationInputs<'a> {
     run_id: &'a str,
-    framework: env::Framework,
     artifact_entries: &'a [env::ArtifactEnv],
-    session_metadata: &'a CapturedSessionMetadata,
 }
 
 impl<'a> FinalizationInputs<'a> {
-    fn from_runtime(
-        runtime: &'a GuestRuntime,
-        session_metadata: &'a CapturedSessionMetadata,
-    ) -> Self {
+    fn from_runtime(runtime: &'a GuestRuntime) -> Self {
         Self {
             run_id: &runtime.config.run_id,
-            framework: runtime.config.framework,
             artifact_entries: &runtime.config.artifacts,
-            session_metadata,
         }
     }
 }
@@ -102,18 +94,16 @@ impl PreparedFinalization {
 /// Prepare finalization after a successful run using the explicit runtime snapshot.
 pub async fn prepare_finalization_for_runtime(
     runtime: &GuestRuntime,
-    session_metadata: &CapturedSessionMetadata,
 ) -> Result<PreparedFinalization, AgentError> {
-    let inputs = FinalizationInputs::from_runtime(runtime, session_metadata);
+    let inputs = FinalizationInputs::from_runtime(runtime);
     prepare_finalization_with_inputs(&runtime.http, &inputs).await
 }
 
 /// Prepare best-effort recovery finalization using the explicit runtime snapshot.
 pub async fn prepare_recovery_finalization_for_runtime(
     runtime: &GuestRuntime,
-    session_metadata: &CapturedSessionMetadata,
 ) -> Result<PreparedFinalization, AgentError> {
-    let inputs = FinalizationInputs::from_runtime(runtime, session_metadata);
+    let inputs = FinalizationInputs::from_runtime(runtime);
     prepare_recovery_finalization_with_inputs(&runtime.http, &inputs).await
 }
 
@@ -177,13 +167,7 @@ async fn prepare_finalization_impl(
     let storage_outputs =
         artifact::snapshot_artifact_entries(http, inputs.run_id, inputs.artifact_entries).await?;
 
-    let cli_agent_type = inputs.framework.agent_type();
-    let cli_agent_session_id = inputs.session_metadata.cli_agent_session_id().to_string();
     let request = complete::RequestCompletion {
-        cli_agent_type: cli_agent_type.to_string(),
-        cli_agent_session_id,
-        cli_agent_session_history_disposition:
-            complete::RequestCompletionCliAgentSessionHistoryDisposition::NativeOnly,
         storage_outputs: storage_outputs.outputs,
     };
     Ok(PreparedFinalizationParts {

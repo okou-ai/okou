@@ -808,27 +808,8 @@ pub(super) fn prepare_run_payload_for_run(
     let payload = guest_contracts::env::RunPayload {
         prompt: context.prompt.clone(),
         voice: context.voice.clone(),
-        append_system_prompt: {
-            let mut prompt = context.append_system_prompt.clone().unwrap_or_default();
-            // Only the old API delegates cross-family recovery to the Runner.
-            // Remove both legacy branches after old API publications drain
-            // and rollback can no longer produce them.
-            if context.continue_session.is_none()
-                && let Some(native) = context.native_continuation.as_ref()
-                && native.session_id.is_none()
-                && let Some(recovery) = &native.recovery_prompt
-            {
-                prompt.push_str("\n\n");
-                prompt.push_str(recovery);
-            }
-            prompt
-        },
-        continue_session: context.continue_session.unwrap_or_else(|| {
-            context
-                .native_continuation
-                .as_ref()
-                .is_some_and(|native| native.session_id.is_some())
-        }),
+        append_system_prompt: context.append_system_prompt.clone().unwrap_or_default(),
+        continue_session: context.continue_session,
         disallowed_tools,
         artifacts: serialize_artifacts_payload(context)?,
         feature_flags: serialize_feature_flags_payload(context)?,

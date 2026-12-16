@@ -56,7 +56,7 @@ async fn oversized_codex_input_writes_actionable_structured_failure()
             .body_excludes(UPSTREAM_ERROR_SENTINEL)
             .body_excludes("execution: Codex input is too large")
             .json_body_includes(
-                r#"{"runId":"codex-input-too-large","exitCode":1,"failureReason":"input_too_large","completion":{"cliAgentSessionHistoryDisposition":"native_only"}}"#,
+                r#"{"runId":"codex-input-too-large","exitCode":1,"failureReason":"input_too_large","completion":{}}"#,
             );
         then.status(200)
             .header("Content-Type", "application/json")

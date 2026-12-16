@@ -50,13 +50,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         "test-region"
     );
     assert_eq!(context.storage_manifest.as_ref().unwrap().storages.len(), 2);
-    let native = context
-        .native_continuation
-        .as_ref()
-        .expect("complete API publications include native continuation intent");
-    assert!(native.session_id.is_none());
-    assert!(native.generation_run_id.is_none());
-    assert!(native.recovery_prompt.is_none());
+    assert!(!context.continue_session);
     assert_eq!(
         context.environment.as_ref().unwrap()["FIXTURE_MODEL"],
         "fixture-model"
@@ -222,18 +216,9 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
     use std::path::Path;
 
     let mut previous = None;
-    let claude_memory = "/home/user/.claude/projects/-home-user-workspace/memory";
-    for (framework, memory_path) in [
-        ("claude-code", claude_memory),
-        ("codex", "/home/user/.codex/memories"),
-        ("pi", "/home/user/.pi/agent/memory"),
-        ("antigravity", "/home/user/.gemini/memory"),
-    ] {
+    for framework in ["claude-code", "codex", "pi", "antigravity"] {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         body["cliAgentType"] = serde_json::json!(framework);
-        body["appendSystemPrompt"] = serde_json::json!(format!(
-            "Consult {memory_path}/notes/user-profile.md before replying.\nExample: /home/user/.gemini/memory/archive"
-        ));
         let bundles = &mut body["startupInputs"]["contentBundles"];
         bundles["templates"] =
             serde_json::json!([template("user-template"), template("presentation-template")]);
@@ -259,12 +244,6 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
             panic!("expected one Member Memory writeback input for {framework}");
         };
         assert_eq!(memory.mount_path, "/home/user/.agents/memory");
-        assert_eq!(
-            context.append_system_prompt.as_deref(),
-            Some(
-                "Consult /home/user/.agents/memory/notes/user-profile.md before replying.\nExample: /home/user/.gemini/memory/archive"
-            )
-        );
         let fingerprints =
             runner_types::storage_fingerprints::StorageFingerprints::from_manifest(&manifest)
                 .artifacts;
@@ -350,26 +329,16 @@ fn malformed_publication_diagnostics_do_not_expose_dynamic_keys_or_secret_values
 }
 
 #[test]
-fn publication_preserves_continue_intent_across_api_versions() {
+fn publication_requires_explicit_continuation_intent() {
     let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
-    body["nativeContinuation"] = serde_json::json!({
-        "sessionId": null, "generationRunId": null, "recoveryPrompt": "read history"
-    });
-    for intent in [Some(true), Some(false), None] {
-        if let Some(value) = intent {
-            body["continueSession"] = Value::Bool(value);
-        } else {
-            body.as_object_mut().unwrap().remove("continueSession");
-        }
+    for intent in [true, false] {
+        body["continueSession"] = Value::Bool(intent);
         let decoded = decode_execution_publication(body.to_string().as_bytes()).unwrap();
         assert_eq!(decoded.continue_session, intent);
-        assert_eq!(
-            decoded
-                .native_continuation
-                .unwrap()
-                .recovery_prompt
-                .as_deref(),
-            Some("read history")
-        );
     }
+    body.as_object_mut().unwrap().remove("continueSession");
+    assert_eq!(
+        decode_execution_publication(body.to_string().as_bytes()).unwrap_err(),
+        "Invalid execution context"
+    );
 }
