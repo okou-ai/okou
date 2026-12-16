@@ -272,7 +272,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
         }
         evictMatching(previews, evictedRecords) { id, record ->
-            id in evictedRecords || shouldEvictPreviewForChat(record, threadId)
+            id !in activePreviews &&
+                (id in evictedRecords || shouldEvictPreviewForChat(record, threadId))
         }
 
         if (evictedRecords.isNotEmpty()) {
@@ -899,9 +900,10 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
+            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             val freshUrl = access.url ?: return null
             val mediaContent = service.fileContent(resource, access) as? ArtifactContent.Media
-            if (id !in activePreviews) return null
+            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             if (mediaContent != null) {
                 updatePreview(id) {
                     copy(

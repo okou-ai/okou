@@ -1739,6 +1739,31 @@ class ArtifactCatalogKeyedObservationTest {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
 
+                    // Moving a cached shared preview into a healthy chat must not let an unrelated
+                    // chat's eviction invalidate its active preview or document overlay via the
+                    // stale `previews` LRU entry.
+                    model.select(null)
+                    model.pause()
+                    model.select("art-shared", sourceChatId = CHAT_IN_PROJECT)
+                    val overlayVisit =
+                        ArtifactPreviewVisit(
+                            artifactDocumentImageScope("art-shared"),
+                            listOf(ArtifactPreviewEntry("doc-img", "Doc Image")),
+                            0,
+                        )
+                    assertTrue(
+                        model.previewStore.openDocumentVisit("art-shared", "doc-img", overlayVisit),
+                    )
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertNotNull(model.previewStore.documentOverlay)
+                    assertTrue(
+                        model.observePreview("art-shared").value?.content is ArtifactContent.Text,
+                    )
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.resume()
+
                     // 2. A point-in-time 404 catalog eviction evicts inactive previews to null and
                     // does not mask a subsequent direct preview selection in that chat.
                     val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
