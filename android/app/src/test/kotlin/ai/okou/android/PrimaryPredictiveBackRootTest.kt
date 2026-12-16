@@ -273,9 +273,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         resources.assertIsDisplayed()
 
-        val initial = resources.fetchSemanticsNode().boundsInRoot
+        val initial = resources.getUnclippedBoundsInRoot()
         drag(input)
-        assertTrue(resources.fetchSemanticsNode().boundsInRoot.width < initial.width)
+        val dragged = resources.getUnclippedBoundsInRoot()
+        assertTrue(dragged.left > initial.left)
+        assertEquals(initial.width.value, dragged.width.value, 0.5f)
         compose.runOnIdle { input.backCompleted() }
         assertBackFromMatchReturnsToResults(input)
     }

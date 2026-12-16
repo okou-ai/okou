@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -70,8 +71,6 @@ internal const val WorkspacePageExitMillis = 90
 private const val SharedAxisTravelFraction = 0.12f
 private const val SharedAxisExitTravelFraction = 0.08f
 private const val ImageViewerScale = 0.98f
-private const val PredictivePopScale = 0.88f
-private const val PredictivePopShiftFraction = 0.04f
 private const val PredictivePopCommitFadeMillis = 75
 
 internal enum class WorkspacePageMotion {
@@ -382,22 +381,18 @@ private fun <T : Any> resolvePredictivePopContentTransform(
             fadeOut(animationSpec = tween(durationMillis, easing = LinearEasing))
     }
     return EnterTransition.None togetherWith
-        (scaleOut(
+        slideOutHorizontally(
             animationSpec = tween(durationMillis, easing = OkouMotion.Standard),
-            targetScale = PredictivePopScale,
-        ) +
-            slideOutHorizontally(
-                animationSpec = tween(durationMillis, easing = OkouMotion.Standard),
-            ) { fullWidth ->
-                val activeEdge = if (layerState.dragging) layerState.swipeEdge else swipeEdge
-                val sign =
-                    when (activeEdge) {
-                        NavigationEvent.EDGE_LEFT -> 1
-                        NavigationEvent.EDGE_RIGHT -> -1
-                        else -> if (layerState.layoutDirection == LayoutDirection.Rtl) -1 else 1
-                    }
-                (fullWidth * PredictivePopShiftFraction * sign).roundToInt()
-            })
+        ) { fullWidth ->
+            val activeEdge = if (layerState.dragging) layerState.swipeEdge else swipeEdge
+            val sign =
+                when (activeEdge) {
+                    NavigationEvent.EDGE_LEFT -> 1
+                    NavigationEvent.EDGE_RIGHT -> -1
+                    else -> if (layerState.layoutDirection == LayoutDirection.Rtl) -1 else 1
+                }
+            (fullWidth * SharedAxisTravelFraction * sign).roundToInt()
+        }
 }
 
 @Composable
@@ -551,7 +546,12 @@ internal fun <T : Any> OkouNavDisplay(
             allowPreviewDrag && layerState.settledSceneKey == currentSceneKey
     }
     val seekPreview = allowPreviewDrag && layerState.canSeekGesture
-    val backEvent = if (seekPreview) rawBackEvent else null
+    // 3-button Back taps emit EDGE_NONE at 0f before completing; wait for real progress before
+    // seeking NavDisplay so taps run standard Shared Axis Pop instead of predictive pop.
+    val seekBackEvent = rawBackEvent?.takeIf {
+        it.swipeEdge != NavigationEvent.EDGE_NONE || it.progress > 0f || layerState.dragging
+    }
+    val backEvent = if (seekPreview) seekBackEvent else null
     fun currentPopIsFadeThrough(): Boolean {
         val cur =
             layerState.currentSceneKey?.let { layerState.routesBySceneKey[it] } ?: return false
@@ -583,7 +583,14 @@ internal fun <T : Any> OkouNavDisplay(
                     } else {
                         null
                     }
-                if (releaseEvent != null && releaseEvent.progress > 0f) {
+                val alreadyPreviewing =
+                    layerState.previewSceneKey == layerState.currentSceneKey &&
+                        layerState.previewTargetSceneKey == layerState.previousSceneKey
+                if (
+                    releaseEvent != null &&
+                        releaseEvent.progress > 0f &&
+                        (alreadyPreviewing || releaseEvent.swipeEdge != NavigationEvent.EDGE_NONE)
+                ) {
                     layerState.previewSceneKey = layerState.currentSceneKey
                     layerState.previewTargetSceneKey = layerState.previousSceneKey
                     layerState.swipeEdge = releaseEvent.swipeEdge
@@ -604,15 +611,11 @@ internal fun <T : Any> OkouNavDisplay(
     if (backEvent != null) {
         layerState.previewCommitted = false
         layerState.previewSceneKey = currentSceneKey
+        layerState.previewTargetSceneKey = previousSceneKey
         layerState.swipeEdge = backEvent.swipeEdge
+        layerState.dragReleaseProgress = layerState.dragProgress
         if (!wasDragging) {
             layerState.previewFadeOnly = currentPopIsFadeThrough()
-        }
-        if (layerState.dragProgress > 0f) {
-            layerState.previewTargetSceneKey = previousSceneKey
-            layerState.dragReleaseProgress = layerState.dragProgress
-        } else if (layerState.previewTargetSceneKey == previousSceneKey) {
-            layerState.dragReleaseProgress = 0f
         }
     }
 
@@ -653,8 +656,8 @@ internal fun <T : Any> OkouNavDisplay(
     NavDisplay(
         sceneState = sceneState,
         navigationEventState =
-            if (seekPreview) rawNavigationEventState else idleNavigationEventState,
-        modifier = modifier,
+            if (backEvent != null) rawNavigationEventState else idleNavigationEventState,
+        modifier = modifier.clipToBounds(),
         contentAlignment = Alignment.Center,
         transitionSpec = resolveTransition,
         popTransitionSpec = resolveTransition,

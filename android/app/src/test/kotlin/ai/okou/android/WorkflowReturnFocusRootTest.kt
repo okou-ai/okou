@@ -369,7 +369,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         workflowTitle.assertIsDisplayed().assertTextContains(sharedTitle)
 
         val gesture = PredictiveBackGesture(compose)
-        gesture.assertShrinks(workflowTitle)
+        gesture.assertSlides(workflowTitle)
         compose.onNodeWithTag("chat_artifact_resources", useUnmergedTree = true).assertExists()
         gesture.commit()
         waitForTag("chat_artifact_resources")
