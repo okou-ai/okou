@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::time::Instant;
 
 /// Runner feature flag that loads TodoWrite into Claude Code.
-pub(super) const LIVE_PROGRESS_FEATURE_FLAG: &str = "codexLiveProgress";
+pub(super) const LIVE_PROGRESS_FEATURE_FLAG: &str = "agentLiveProgress";
 const MAX_AGENTS: usize = 32;
 
 pub(super) struct ClaudeLiveProgress {

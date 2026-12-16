@@ -112,8 +112,8 @@ export function buildExecutionContext(args: {
     ...(sandboxSubscriptionUsage
       ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
       : {}),
-    ...(preparedFeatureFlags[FeatureSwitchKey.CodexLiveProgress]
-      ? { [FeatureSwitchKey.CodexLiveProgress]: true }
+    ...(preparedFeatureFlags[FeatureSwitchKey.AgentLiveProgress]
+      ? { [FeatureSwitchKey.AgentLiveProgress]: true }
       : {}),
   };
   return {
