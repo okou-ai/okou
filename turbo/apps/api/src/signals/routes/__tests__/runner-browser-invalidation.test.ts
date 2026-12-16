@@ -37,16 +37,13 @@ beforeEach(() => {
 
 async function launchControlRun(actor: ApiTestUser) {
   const owner = publicRunOwner(context, actor);
-  const { model } = await runs.ensurePersonalSubscriptionModel(actor, {
-    model: "claude-sonnet-5-5",
+  await owner.run(async () => {
+    const { runId } = await chats.sendAndLaunch(actor, {
+      model: null,
+      prompt: "Prepare an unrelated Run",
+    });
+    await owner.executionInput(runId);
   });
-  const { runId } = await chats.sendAndLaunch(actor, {
-    model,
-    prompt: "Prepare an unrelated Run",
-  });
-  const execution = await runs.executionInput(runId);
-  owner.rememberExecution(runId, execution.sandboxToken);
-  return runId;
 }
 
 test(
@@ -221,7 +218,7 @@ test(
       {
         prompt: "Stay pending before Runner dispatch",
         clientEventId,
-        model: owned.model,
+        model: null,
       },
       [201],
     );
