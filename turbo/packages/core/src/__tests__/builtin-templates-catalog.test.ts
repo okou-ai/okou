@@ -24,7 +24,7 @@ describe("builtin templates catalog", () => {
     expect(parsed.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
-    expect(parsed.posters).toHaveLength(6);
+    expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");
