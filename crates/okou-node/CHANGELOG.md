@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.1](https://github.com/okou-ai/okou/compare/okou-node-v1.24.0...okou-node-v1.24.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wake displays and prevent idle sleep during macos and linux remote desktop sessions ([#56821](https://github.com/okou-ai/okou/issues/56821)) ([a253369](https://github.com/okou-ai/okou/commit/a2533693d1b81d2e5ccb672f2191ca9091feadaf))
+
 ## [1.24.0](https://github.com/okou-ai/okou/compare/okou-node-v1.23.1...okou-node-v1.24.0) (2026-12-16)
 
 

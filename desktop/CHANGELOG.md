@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.26.1](https://github.com/okou-ai/okou/compare/desktop-v1.26.0...desktop-v1.26.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wake displays and prevent idle sleep during macos and linux remote desktop sessions ([#56821](https://github.com/okou-ai/okou/issues/56821)) ([a253369](https://github.com/okou-ai/okou/commit/a2533693d1b81d2e5ccb672f2191ca9091feadaf))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.26.0](https://github.com/okou-ai/okou/compare/desktop-v1.25.1...desktop-v1.26.0) (2026-12-16)
 
 

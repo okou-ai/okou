@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1301.1](https://github.com/okou-ai/okou/compare/app-v0.1301.0...app-v0.1301.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* scope computer sessions to the sidebar and use shared controls ([#56830](https://github.com/okou-ai/okou/issues/56830)) ([6407815](https://github.com/okou-ai/okou/commit/6407815d9b29a6e5ffc502dd3be093f00f2bd57f))
+
+
+### Refactoring
+
+* eliminate forwarding adapters and single-caller wrappers across api, platform, cli, and connectors ([#56829](https://github.com/okou-ai/okou/issues/56829)) ([437fa43](https://github.com/okou-ai/okou/commit/437fa43dc14d9d4fc7be9f3bb643615c27a21999))
+* retire five released computer and workspace feature switches ([#56825](https://github.com/okou-ai/okou/issues/56825)) ([3277263](https://github.com/okou-ai/okou/commit/3277263857da0384e04aa86f14194eab1a378b2b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.1
+    * @okouai/connectors bumped to 3.32.9
+    * @okouai/core bumped to 8.975.1
+    * @okouai/ui bumped to 1.30.6
+
 ## [0.1301.0](https://github.com/okou-ai/okou/compare/app-v0.1300.2...app-v0.1301.0) (2026-12-16)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.151.6](https://github.com/okou-ai/okou/compare/android-v0.151.5...android-v0.151.6) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** simplify android preview architecture ([#56750](https://github.com/okou-ai/okou/issues/56750)) ([699cf2f](https://github.com/okou-ai/okou/commit/699cf2fc73e0b2d2de88c1a8138d57caa31f8ad0))
+
+
+### Performance Improvements
+
+* **android:** reuse a clean emulator snapshot for release smoke ([#56808](https://github.com/okou-ai/okou/issues/56808)) ([dcab3eb](https://github.com/okou-ai/okou/commit/dcab3eb24cde961d5b2010602b8d2153311233f3))
+
 ## [0.151.5](https://github.com/okou-ai/okou/compare/android-v0.151.4...android-v0.151.5) (2026-12-15)
 
 
