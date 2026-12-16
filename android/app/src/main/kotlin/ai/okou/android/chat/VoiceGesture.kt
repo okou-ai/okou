@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledIconButton
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -348,12 +350,25 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
 @Composable
 internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
     val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val style =
+        (if (large) typography.displaySmall else typography.titleMedium).copy(
+            fontFeatureSettings = "tnum",
+        )
+    val sample = stringResource(R.string.voice_time, 0, VoiceSeconds)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val width =
+        remember(measurer, density, style, sample) {
+            with(density) { measurer.measure(sample, style, softWrap = false).size.width.toDp() }
+        }
     Text(
         stringResource(R.string.voice_time, seconds, VoiceSeconds),
+        modifier = Modifier.width(width),
         color = if (seconds >= VoiceSeconds - 10) colors.error else colors.onSurface,
-        style =
-            if (large) MaterialTheme.typography.displaySmall
-            else MaterialTheme.typography.titleMedium,
+        style = style,
+        textAlign = TextAlign.Center,
+        softWrap = false,
         maxLines = 1,
     )
 }

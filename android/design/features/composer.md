@@ -88,7 +88,9 @@ inline recording. Stop keeps a draft and To text inserts an editable
 transcript. After granting permission for a hold, require a fresh press.
 Show a link to app settings after denial. Both modes use a foreground-only
 60-second limit. Show elapsed and maximum seconds together (08 / 60 s),
-with the error color in the final ten seconds. Use actual microphone levels.
+with the error color in the final ten seconds. Use tabular digits and reserve
+the localized timer width in both modes so the waveform and controls stay
+in place as seconds change. Use actual microphone levels.
 
 A system long press opens a full-window recording surface. Keep the mic at
 the touch origin. Place two large circular targets within a thumb sweep,
