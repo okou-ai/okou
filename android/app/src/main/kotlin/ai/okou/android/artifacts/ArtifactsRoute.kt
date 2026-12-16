@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactImageViewerState
@@ -566,7 +567,7 @@ internal fun rememberArtifactExportControls(
                 if (notice.isError) reportFailure(notice.message)
                 else copyResult = FeedbackReceipt(notice.message)
             },
-            onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
+            onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
                 scope.coroutineContext.cancelChildren()

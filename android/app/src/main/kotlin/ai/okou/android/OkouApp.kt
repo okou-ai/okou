@@ -897,7 +897,7 @@ internal fun OkouApp(
     }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
-    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
 
     fun retireLinkPages(links: List<ConversationLinkReturn>) {
@@ -3222,7 +3222,7 @@ internal fun OkouApp(
                     } else null,
                 backLabel =
                     stringResource(
-                        if (sharing) R.string.updates_close
+                        if (sharing) UiR.string.updates_close
                         else if (
                             (artifactSource != null || linkedFrom?.fromPreview == true) &&
                                 findVisit?.target == null

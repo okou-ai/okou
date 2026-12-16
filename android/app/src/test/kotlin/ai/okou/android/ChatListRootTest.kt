@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
@@ -1392,7 +1393,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 .onNodeWithContentDescription(app.getString(R.string.chat_loading))
                 .assertIsDisplayed()
             compose
-                .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+                .onNodeWithText(app.getString(UiR.string.chat_list_first_load_failed))
                 .assertDoesNotExist()
             compose.onNodeWithTag("chat_search").assertExists()
             shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
@@ -3017,7 +3018,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         compose.onNodeWithTag("chat_search_query").performTextInput("history")
 
         val results = hasAnyAncestor(hasTestTag("chat_search_results"))
-        val unavailable = hasText(app.getString(R.string.chat_list_first_load_failed)) and results
+        val unavailable = hasText(app.getString(UiR.string.chat_list_first_load_failed)) and results
         compose.waitUntilExactlyOneExists(unavailable, 5_000)
         compose.onNodeWithText("No matching messages").assertDoesNotExist()
 
@@ -5170,7 +5171,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             assertEquals(2, operationId.variant())
             assertTrue(issuedAt in beforeSave..System.currentTimeMillis())
             editor.assertTextContains("  Field notes  ")
-            val saving = compose.onNodeWithText(app.getString(R.string.settings_saving))
+            val saving = compose.onNodeWithText(app.getString(UiR.string.settings_saving))
             assertEquals(saveBounds, saving.assertIsNotEnabled().getUnclippedBoundsInRoot())
             compose.onNodeWithText("Cancel").assertIsNotEnabled()
             assertEquals("Research", currentList()?.projects?.single()?.name)

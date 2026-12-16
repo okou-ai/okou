@@ -14,7 +14,9 @@ import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.historyEventWire
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore

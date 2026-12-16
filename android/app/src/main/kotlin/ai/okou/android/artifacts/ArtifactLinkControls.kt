@@ -262,7 +262,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            else -> R.string.settings_saving
+            else -> UiR.string.settings_saving
         }
     return buildList {
         if (openWebsiteLink != null)
@@ -298,13 +298,13 @@ private fun ArtifactLinkPanel(
     val manage = panel == LinkPanel.Manage
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
-        if (manage) R.string.instructions_save
+        if (manage) UiR.string.instructions_save
         else if (privateLink) R.string.artifact_copy_link else R.string.artifact_share_link
     val action =
         when (state.phase) {
             ArtifactLinkPhase.Unavailable -> null
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
-            ArtifactLinkPhase.Saving -> R.string.settings_saving
+            ArtifactLinkPhase.Saving -> UiR.string.settings_saving
             else -> normalAction
         }
     val shareTitle = usable?.accessLabel()
@@ -375,7 +375,7 @@ private fun ArtifactLinkPanel(
                 action = action,
                 actionLabels =
                     listOf(R.string.artifact_link_loading) +
-                        if (manage) listOf(R.string.instructions_save, R.string.settings_saving)
+                        if (manage) listOf(UiR.string.instructions_save, UiR.string.settings_saving)
                         else listOf(R.string.artifact_copy_link, R.string.artifact_share_link),
                 enabled = if (manage) state.canSave else usable != null && !copying,
                 pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,

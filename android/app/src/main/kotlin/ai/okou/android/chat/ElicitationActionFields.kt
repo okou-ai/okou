@@ -4,6 +4,7 @@ import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.animateContentSize
@@ -52,7 +53,7 @@ internal fun ElicitationActionField(
 ) {
     val title = field.title ?: key
     val label =
-        if (required) stringResource(R.string.browser_input_required_label, title) else title
+        if (required) stringResource(UiR.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
     val kind = field.kind
     val outlinedChoice =

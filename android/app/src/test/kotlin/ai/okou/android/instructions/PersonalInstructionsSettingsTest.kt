@@ -6,6 +6,7 @@ import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openChatListSettings
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
@@ -318,7 +319,7 @@ class PersonalInstructionsSettingsTest {
         val readCount = app.fixture.requests.count { it.method == "GET" }
         try {
             save.performClick()
-            val pending = compose.onNodeWithText(app.getString(R.string.settings_saving))
+            val pending = compose.onNodeWithText(app.getString(UiR.string.settings_saving))
             pending.assertIsDisplayed().assertIsNotEnabled()
             assertEquals(idleSaveBounds, pending.getUnclippedBoundsInRoot())
             assertEquals(idleCancelBounds, cancel.getUnclippedBoundsInRoot())
@@ -517,7 +518,7 @@ class PersonalInstructionsSettingsTest {
         app.fixture.beforeSave = { permitSave.await() }
         try {
             save.performClick()
-            compose.onNodeWithText(app.getString(R.string.settings_saving)).assertExists()
+            compose.onNodeWithText(app.getString(UiR.string.settings_saving)).assertExists()
         } finally {
             permitSave.countDown()
         }

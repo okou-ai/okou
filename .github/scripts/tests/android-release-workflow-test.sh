@@ -757,9 +757,9 @@ fi
         'scripts/generate-open-source-licenses.test.py',
         ':app:lintDebug', 'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:assembleDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug', ':app:assembleDebug',
         '--no-daemon', '--parallel',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
@@ -775,9 +775,10 @@ fi
     assert local[3:] == [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug',
+        ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

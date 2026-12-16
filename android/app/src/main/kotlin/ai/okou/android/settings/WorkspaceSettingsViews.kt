@@ -24,6 +24,7 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -405,7 +406,7 @@ internal fun settingsWebClick(section: String, snackbar: SnackbarHostState): () 
 internal fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
         if (!openWebLink(context, url)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
@@ -432,7 +433,7 @@ internal fun SettingsReadError(
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Section,
 ) {
     ContentReadFailure(
-        R.string.chat_list_first_load_failed,
+        UiR.string.chat_list_first_load_failed,
         Modifier.fillMaxWidth(),
         failureLayout,
     )

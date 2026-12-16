@@ -307,7 +307,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 listOf(
                         R.string.chat_attachment_save,
                         R.string.chat_attachment_open,
-                        R.string.updates_close,
+                        UiR.string.updates_close,
                     )
                     .map { compose.onNodeWithText(app.getString(it)).assertIsDisplayed() }
             val buttonBounds = buttons.map { it.screenBounds() }

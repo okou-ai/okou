@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
@@ -10,7 +11,6 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep
-import ai.okou.android.connectors.CustomConnectorIconTest
 import ai.okou.android.historyEventWire
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -1190,6 +1190,6 @@ class CustomConnectorConversationModelTest {
         )
 
     companion object {
-        private const val VALID_ICON = CustomConnectorIconTest.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+        private const val VALID_ICON = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
     }
 }

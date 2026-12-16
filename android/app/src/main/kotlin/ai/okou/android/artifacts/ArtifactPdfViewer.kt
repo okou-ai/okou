@@ -9,6 +9,7 @@ import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.parseMailtoUri
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
@@ -648,7 +649,7 @@ internal fun PdfViewerPage(
                 if (!linkLauncher.launch(context, link)) {
                     reportLinkError(
                         when (link) {
-                            is PdfExternalLink.Web -> R.string.browser_unavailable
+                            is PdfExternalLink.Web -> UiR.string.browser_unavailable
                             is PdfExternalLink.Mail -> R.string.mail_app_unavailable
                         },
                     )

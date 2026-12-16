@@ -16,6 +16,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity

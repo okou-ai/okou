@@ -7,6 +7,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.connectors.PermissionDuration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock

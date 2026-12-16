@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">ワークスペースを作成</string>
     <string name="auth_create_workspace_pending">ワークスペースを作成中</string>
     <string name="auth_create_workspace_failed">ワークスペースを作成できませんでした。</string>
-    <string name="browser_unavailable">ブラウザを開けませんでした</string>
     <string name="mail_app_unavailable">メールアプリを開けませんでした</string>
     <string name="preference_color_theme">カラーテーマ</string>
     <string name="preference_language">言語</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">ローカルの下書きを消去できませんでした。</string>
     <string name="instructions_save_rejected">保存できませんでした。変更内容は保持されています。</string>
     <string name="instructions_invalid">テキストに未対応の文字が含まれています。</string>
-    <string name="instructions_save">保存</string>
     <string name="instructions_discard">変更を破棄</string>
     <string name="composer_new">新しいチャット</string>
     <string name="composer_new_project">このプロジェクトで新しいチャット</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">確認中…</string>
     <string name="updates_version">新しいバージョン %1$s</string>
     <string name="updates_open_settings">設定を開く</string>
-    <string name="updates_close">閉じる</string>
     <string name="updates_error_check">更新を確認できません。</string>
     <string name="updates_error_download">ダウンロードが完了しませんでした。</string>
     <string name="updates_error_integrity">パッケージを検証できませんでした。</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">適切な更新がまだありません。</string>
     <string name="updates_android_unsupported">Android を新しいバージョンに更新してから、もう一度確認してください。</string>
     <string name="settings_account">アカウント</string>
-    <string name="settings_saving">保存中…</string>
     <string name="settings_sign_out_title">ログアウトしますか？</string>
     <string name="settings_sign_out_body">この端末で Okou を使用するには、再度ログインしてください。下書きはこのアカウントに保持されます。</string>
     <string name="updates_waiting_to_install">インストール待ち</string>
@@ -164,7 +160,6 @@
     <string name="chat_followup_rejected">フォローアップが拒否されました</string>
     <string name="chat_followup_revoked">フォローアップが取り消されました</string>
     <string name="conversation_action_cancelled">リクエストをキャンセルしました</string>
-    <string name="access_expired">アクセス期限切れ</string>
     <string name="conversation_browser_session_title">クラウドブラウザ</string>
     <string name="conversation_browser_session_live">実行中</string>
     <string name="conversation_browser_session_stopped">停止中</string>
@@ -221,7 +216,6 @@
     <string name="browser_input_preflight_failed">ウェブサイトを確認できませんでした。もう一度お試しください。</string>
     <string name="browser_input_files_failed">これらのファイルを使用できませんでした。ファイルの上限を確認するか、選び直してください。</string>
     <string name="browser_input_fields_changed">ウェブサイトの一部の項目が変更されました。反映する前に入力内容を見直してください。</string>
-    <string name="browser_input_required_label">%1$s（必須）</string>
     <string name="browser_input_field_invalid">ウェブサイトの条件を満たす値を入力してください。</string>
     <string name="browser_input_show_password">パスワードを表示</string>
     <string name="browser_input_hide_password">パスワードを非表示</string>

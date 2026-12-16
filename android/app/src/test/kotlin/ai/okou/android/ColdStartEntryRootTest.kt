@@ -12,6 +12,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.ConfirmedSetting
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -265,7 +266,7 @@ class ColdStartEntryRootTest {
             .assertIsEnabled()
             .performClick()
         compose.onNodeWithTag("personal_instructions").assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.instructions_save)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(UiR.string.instructions_save)).assertIsNotEnabled()
         compose.runOnIdle {
             app.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated())
         }
@@ -299,7 +300,7 @@ class ColdStartEntryRootTest {
                 ApiFailure.Http(400, "BAD_REQUEST", null, null),
             )
         }
-        val failure = app.getString(R.string.chat_list_first_load_failed)
+        val failure = app.getString(UiR.string.chat_list_first_load_failed)
         compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         compose.onNodeWithText(failure).assertIsDisplayed()
     }
@@ -320,7 +321,7 @@ class ColdStartEntryRootTest {
                 ApiFailure.Http(400, "BAD_REQUEST", null, null),
             )
         }
-        val failure = app.getString(R.string.chat_list_first_load_failed)
+        val failure = app.getString(UiR.string.chat_list_first_load_failed)
         compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         compose.onNodeWithText(failure).assertIsDisplayed()
         compose
@@ -347,7 +348,7 @@ class ColdStartEntryRootTest {
         }
 
         compose.onNodeWithContentDescription("Settings").performClick()
-        val failure = app.getString(R.string.chat_list_first_load_failed)
+        val failure = app.getString(UiR.string.chat_list_first_load_failed)
         val workspaceStatus = app.getString(R.string.auth_unavailable)
         compose.onNodeWithText(workspaceStatus).performScrollTo().assertIsDisplayed()
 
@@ -394,7 +395,7 @@ class ColdStartEntryRootTest {
         compose.onNodeWithContentDescription(searching).assertDoesNotExist()
         compose.onNodeWithContentDescription(loadingChats).assertDoesNotExist()
         compose
-            .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+            .onNodeWithText(app.getString(UiR.string.chat_list_first_load_failed))
             .assertIsDisplayed()
 
         compose

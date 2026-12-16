@@ -525,7 +525,7 @@ private fun BucketDetailStrip(
                     ) {
                         Icon(
                             painterResource(UiR.drawable.okou_ic_close),
-                            contentDescription = stringResource(R.string.updates_close),
+                            contentDescription = stringResource(UiR.string.updates_close),
                             tint = colors.onSurfaceVariant,
                         )
                     }

@@ -7,7 +7,6 @@
     <string name="chat_undo">Rückgängig</string>
     <string name="chat_action_connection_failed">Verbindung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="chat_undo_failed">Die Änderung konnte nicht rückgängig gemacht werden.</string>
-    <string name="chat_list_first_load_failed">Vorübergehend nicht verfügbar</string>
     <string name="chat_list_title">Chats</string>
     <string name="chat_loading">Chats werden geladen…</string>
     <string name="chat_refresh_failed">Der Ungelesen-Status konnte nicht aktualisiert werden.</string>
@@ -17,7 +16,6 @@
     <string name="chat_mark_all_read_failed">Chats konnten nicht als gelesen markiert werden.</string>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Zurück zum Posteingang</string>
-    <string name="chat_more_actions">Weitere Aktionen</string>
     <string name="chat_unread">Ungelesen</string>
     <string name="chat_has_draft">Entwurf vorhanden</string>
     <string name="chat_archived">Archiviert</string>
@@ -82,7 +80,6 @@
     <string name="chat_project_delete_rejected">Das Projekt konnte nicht gelöscht werden.</string>
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
-    <string name="chat_rename_save_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>
     <string name="chat_rename_required">Gib einen Namen ein.</string>
     <string name="inline_image_loading">Bild wird geladen…</string>
     <string name="inline_image_loading_short">Wird geladen</string>
@@ -93,4 +90,9 @@
     <string name="inline_image_view_original">Original ansehen</string>
     <string name="inline_image_open_link">Link öffnen</string>
     <string name="chat_list_sync_failed">Chats konnten nicht synchronisiert werden.</string>
+    <string name="chat_options_title">Chatoptionen</string>
+    <string name="chat_options_settings">Unterhaltungseinstellungen</string>
+    <string name="chat_options_model">Modell</string>
+    <string name="chat_connector_manage">Konnektoren verwalten</string>
+    <string name="chat_connector_policies_failed">Zugriffsrichtlinien konnten nicht geladen werden.</string>
 </resources>

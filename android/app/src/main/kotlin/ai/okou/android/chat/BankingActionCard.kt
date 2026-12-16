@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import android.text.format.DateUtils
 import androidx.compose.material3.Button
@@ -163,7 +164,7 @@ internal fun BankingStatusNote(
                         state.status?.session?.status ==
                             BankingWorkspaceStatusSessionStatus.FAILED ->
                             ActionStatusNote(R.string.banking_connect_failed, error = true)
-                        state.grantExpired -> ActionStatusNote(R.string.access_expired)
+                        state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
                         state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
                             ActionStatusNote(R.string.banking_repair_needed, error = true)
                         else -> null

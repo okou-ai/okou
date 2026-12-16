@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">워크스페이스 만들기</string>
     <string name="auth_create_workspace_pending">워크스페이스 만드는 중</string>
     <string name="auth_create_workspace_failed">워크스페이스를 만들 수 없습니다.</string>
-    <string name="browser_unavailable">브라우저를 열지 못했습니다</string>
     <string name="mail_app_unavailable">이메일 앱을 열지 못했습니다</string>
     <string name="preference_color_theme">컬러 테마</string>
     <string name="preference_language">언어</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">로컬 초안을 지우지 못했습니다.</string>
     <string name="instructions_save_rejected">저장하지 못했습니다. 변경 사항은 유지됩니다.</string>
     <string name="instructions_invalid">지원하지 않는 문자가 포함되어 있습니다.</string>
-    <string name="instructions_save">저장</string>
     <string name="instructions_discard">변경 취소</string>
     <string name="composer_new">새 대화</string>
     <string name="composer_new_project">이 프로젝트에서 새 대화</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">확인 중…</string>
     <string name="updates_version">새 버전: %1$s</string>
     <string name="updates_open_settings">설정 열기</string>
-    <string name="updates_close">닫기</string>
     <string name="updates_error_check">업데이트를 확인할 수 없습니다.</string>
     <string name="updates_error_download">다운로드를 완료하지 못했습니다.</string>
     <string name="updates_error_integrity">설치 파일을 확인할 수 없습니다.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">적합한 업데이트가 아직 없습니다.</string>
     <string name="updates_android_unsupported">Android를 최신 버전으로 업데이트한 후 다시 확인하세요.</string>
     <string name="settings_account">계정</string>
-    <string name="settings_saving">저장 중…</string>
     <string name="settings_sign_out_title">로그아웃할까요?</string>
     <string name="settings_sign_out_body">이 기기에서 Okou를 다시 사용하려면 로그인하세요. 초안은 이 계정에 보관됩니다.</string>
     <string name="updates_waiting_to_install">설치 대기 중</string>
@@ -164,7 +160,6 @@
     <string name="chat_followup_rejected">후속 메시지가 거부되었습니다</string>
     <string name="chat_followup_revoked">후속 메시지가 철회되었습니다</string>
     <string name="conversation_action_cancelled">요청이 취소되었습니다</string>
-    <string name="access_expired">접근 권한 만료</string>
     <string name="conversation_browser_session_title">클라우드 브라우저</string>
     <string name="conversation_browser_session_live">실행 중</string>
     <string name="conversation_browser_session_stopped">중지됨</string>
@@ -221,7 +216,6 @@
     <string name="browser_input_preflight_failed">웹사이트를 확인하지 못했습니다. 다시 시도하세요.</string>
     <string name="browser_input_files_failed">이 파일을 사용할 수 없습니다. 파일 제한을 확인하거나 다시 선택하세요.</string>
     <string name="browser_input_fields_changed">웹사이트의 일부 입력 항목이 변경되었습니다. 적용하기 전에 입력 내용을 검토하세요.</string>
-    <string name="browser_input_required_label">%1$s(필수)</string>
     <string name="browser_input_field_invalid">웹사이트 요구사항에 맞는 값을 입력하세요.</string>
     <string name="browser_input_show_password">비밀번호 표시</string>
     <string name="browser_input_hide_password">비밀번호 숨기기</string>

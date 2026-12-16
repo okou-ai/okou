@@ -11,6 +11,7 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.api.generated.UserModelsModelsItemProvider
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.foundation.background
@@ -89,7 +90,7 @@ internal fun DefaultModelSetting(
     if (options == null || record == null) {
         val status =
             when {
-                state.catalogUnavailable -> stringResource(R.string.chat_list_first_load_failed)
+                state.catalogUnavailable -> stringResource(UiR.string.chat_list_first_load_failed)
                 else -> null
             }
         val value = record?.let {
@@ -267,7 +268,7 @@ internal fun ModelPickerContent(
     }
     if (catalogUnavailable)
         Text(
-            stringResource(R.string.chat_list_first_load_failed),
+            stringResource(UiR.string.chat_list_first_load_failed),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

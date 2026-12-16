@@ -613,7 +613,7 @@ internal fun MailReviewPanel(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val cannotOpenBrowser = stringResource(R.string.browser_unavailable)
+    val cannotOpenBrowser = stringResource(UiR.string.browser_unavailable)
     val cannotOpenMail = stringResource(R.string.mail_app_unavailable)
     val cannotOpenDialer = stringResource(R.string.mail_review_dialer_unavailable)
     val openLink: (String) -> Unit = { url ->

@@ -652,7 +652,7 @@ private fun rememberLocalMarkdownActions(
                         when (link) {
                             is ConversationLink.Web ->
                                 if (!openWebLink(context, link.url)) {
-                                    reportError(R.string.browser_unavailable)
+                                    reportError(UiR.string.browser_unavailable)
                                 }
                             is ConversationLink.Mail ->
                                 if (!openMailLink(context, link.uri)) {

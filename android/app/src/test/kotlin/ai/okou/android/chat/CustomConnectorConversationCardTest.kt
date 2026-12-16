@@ -4,12 +4,13 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
-import ai.okou.android.connectors.CustomConnectorIconTest
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
@@ -449,7 +450,7 @@ class CustomConnectorConversationCardTest {
 
     @Test
     fun connectorFieldConfiguredIsLocalizedAcrossAllSupportedLocales() {
-        val english = localizedString("en-US", R.string.connector_field_configured)
+        val english = localizedString("en-US", ConnectorsR.string.connector_field_configured)
         assertEquals("Configured", english)
         val otherLocales =
             listOf(
@@ -466,7 +467,7 @@ class CustomConnectorConversationCardTest {
                 "hi-IN",
             )
         for (tag in otherLocales) {
-            val translated = localizedString(tag, R.string.connector_field_configured)
+            val translated = localizedString(tag, ConnectorsR.string.connector_field_configured)
             assertTrue("Blank translation for $tag", translated.isNotBlank())
             assertNotEquals("Missing localization for $tag", english, translated)
         }
@@ -656,6 +657,6 @@ class CustomConnectorConversationCardTest {
     }
 
     companion object {
-        private const val VALID_ICON = CustomConnectorIconTest.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+        private const val VALID_ICON = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
     }
 }
