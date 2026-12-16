@@ -166,13 +166,15 @@ class ConversationHtmlPreviewTest {
     @Test
     @Config(shadows = [MissingWebViewProvider::class])
     fun missingSystemProviderKeepsTheReplyReadableAsCode() {
+        val enabled = mutableStateOf(true)
         compose.setContent {
             OkouTheme(dark = false) {
                 val context = LocalContext.current
                 val viewport = remember {
                     ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
                 }
-                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                val active = viewport.takeIf { enabled.value }
+                CompositionLocalProvider(LocalHtmlViewport provides active) {
                     Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
                         HistoryMarkdown(
                             source = "```html-preview\n<p>Sales</p>\n```",
@@ -187,10 +189,16 @@ class ConversationHtmlPreviewTest {
                 }
             }
         }
+        fun assertSourceOnly() {
+            compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
+            compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+        }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
-        compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
-        compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
-        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+        assertSourceOnly()
+        // Withdraw the viewport while the previous enabled Markdown layout is still on screen.
+        compose.runOnIdle { enabled.value = false }
+        assertSourceOnly()
     }
 
     @Test

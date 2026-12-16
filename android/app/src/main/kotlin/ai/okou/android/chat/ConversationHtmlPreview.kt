@@ -71,14 +71,13 @@ internal class HtmlCard(initialHeight: Int) {
     var visible by mutableStateOf(false)
     var coordinates: LayoutCoordinates? = null
 
-    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport?) {
+    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport) {
         if (visible == inside) return
         visible = inside
-        viewport?.forget(this)
+        viewport.forget(this)
         val current = page ?: return
         if (!inside) {
-            if (viewport != null && current.shown && !current.managedImages) viewport.retain(this)
-            else page = null
+            if (current.shown && !current.managedImages) viewport.retain(this) else page = null
         }
     }
 
@@ -97,11 +96,12 @@ internal fun ConversationHtmlPreview(
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
+    // A switch update can remove the viewport before the previous Markdown layout is replaced.
+    val viewport = LocalHtmlViewport.current ?: return fallback()
     if (!source.closed) {
         HtmlPlaceholder(modifier.height(96.dp))
         return
     }
-    val viewport = LocalHtmlViewport.current
     val density = LocalDensity.current
     val ink = MaterialTheme.colorScheme.onSurface.toArgb()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -118,7 +118,7 @@ internal fun ConversationHtmlPreview(
         ) {
             val sizeKey = remember { HtmlSizeKey(blockId, source.text.hashCode(), width) }
             val card = remember {
-                HtmlCard(viewport?.heights?.get(sizeKey) ?: with(density) { 96.dp.roundToPx() })
+                HtmlCard(viewport.heights.get(sizeKey) ?: with(density) { 96.dp.roundToPx() })
             }
 
             HtmlSlot(card, viewport, sizeKey, source.text, ink, artifacts, modifier, fallback)
@@ -129,7 +129,7 @@ internal fun ConversationHtmlPreview(
 @Composable
 private fun HtmlSlot(
     card: HtmlCard,
-    viewport: ConversationHtmlViewport?,
+    viewport: ConversationHtmlViewport,
     sizeKey: HtmlSizeKey,
     source: String,
     ink: Int,
@@ -137,7 +137,7 @@ private fun HtmlSlot(
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
-    DisposableEffect(card) { onDispose { viewport?.forget(card) } }
+    DisposableEffect(card) { onDispose { viewport.forget(card) } }
     val resumed = card.visible && rememberDestinationResumed()
     val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
     val page = card.page
@@ -148,9 +148,8 @@ private fun HtmlSlot(
     }
     if (resumed && page == null) {
         LaunchedEffect(card) {
-            val prepared =
-                if (viewport?.prepare() == false) null else prepareHtmlPage(source, ink, artifacts)
-            viewport?.awaitIdleFrame()
+            val prepared = if (viewport.prepare()) prepareHtmlPage(source, ink, artifacts) else null
+            viewport.awaitIdleFrame()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
                 if (card.keepTop()) beforeResize?.invoke()
@@ -165,7 +164,7 @@ private fun HtmlSlot(
             .height(height)
             .clipToBounds()
             .onPlaced { card.coordinates = it }
-            .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport?.bounds) {
+            .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) {
                 card.visibility(it, viewport)
             },
     ) {
@@ -176,18 +175,18 @@ private fun HtmlSlot(
     val measured = page.measured
     if (page.failed) {
         LaunchedEffect(page) {
-            viewport?.awaitIdleFrame()
+            viewport.awaitIdleFrame()
             if (card.keepTop()) beforeResize?.invoke()
             failed = true
         }
     } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
         LaunchedEffect(page, measured) {
-            viewport?.awaitIdleFrame()
+            viewport.awaitIdleFrame()
             if (card.page !== page || !card.visible || page.failed || measured != page.measured)
                 return@LaunchedEffect
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
             card.height = measured
-            viewport?.heights?.put(sizeKey, measured)
+            viewport.heights.put(sizeKey, measured)
             page.shown = true
         }
     }
