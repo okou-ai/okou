@@ -10,8 +10,25 @@ import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { findWebsiteTemplateItem } from "../../turbo/packages/core/src/website-template-items.ts";
 
-const fps = 24;
-const frames = 5 * fps;
+const standard = {
+  captureWidth: 576,
+  fps: 24,
+  duration: 5,
+  fade: 0.375,
+  crf: 23,
+};
+// Fine serif strokes and fast tumbling labels need more spatial and temporal detail.
+const serifStack = {
+  captureWidth: 1920,
+  fps: 60,
+  duration: 2.25,
+  fade: 0.15,
+  crf: 16,
+  // Advance one physics frame per sample on the Playwright clock.
+  step: 16,
+  // Prefilter thin strokes before the browser scales the video down to a card.
+  filter: "scale=1280:-2:flags=lanczos,gblur=sigma=0.75:steps=2,eq=gamma=0.9",
+};
 const viewport = { width: 1440, height: 810 };
 
 function ease(t) {
@@ -28,9 +45,9 @@ async function interact(page, slug, seconds) {
     const travel = ease((seconds - 0.25) / 2) - ease((seconds - 2.5) / 2);
     await page.mouse.move(1220 - 1000 * travel, 590 - 180 * travel);
     if (seconds === 4.75) await page.mouse.up();
-  } else if (slug === "serif-stack" && seconds >= 2) {
+  } else if (slug === "serif-stack" && seconds >= 0.6) {
     // Brush across the settled tags so they scatter under the pointer.
-    await page.mouse.move(40 + 1360 * ease((seconds - 2) / 2.4), 780);
+    await page.mouse.move(40 + 1360 * ease((seconds - 0.6) / 1.25), 805);
   } else if (slug === "restaurant-roundel") {
     const angle = 2 * Math.PI * ease((seconds - 0.2) / 4.3);
     await page.mouse.move(
@@ -56,7 +73,9 @@ async function interact(page, slug, seconds) {
   }
 }
 
-async function record(page, item, dir) {
+async function record(page, item, dir, format) {
+  const { fps, duration, fade, crf, step = 1000 / fps } = format;
+  const frames = duration * fps;
   await page.clock.install();
   const response = await page.goto(item.previewUrl);
   if (!response?.ok()) throw new Error(`Cannot load ${item.previewUrl}`);
@@ -65,13 +84,11 @@ async function record(page, item, dir) {
   await page.clock.pauseAt(
     new Date(await page.evaluate(() => Date.now() + 250)),
   );
-  // Serif Stack restarts its falling tags on resize. Replay the entrance
-  // after fonts load and slow it down for the small card.
+  // Restart the gravity animation after fonts load, then cut in mid-drop.
   if (item.slug === "serif-stack") {
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
-    await page.clock.runFor(650);
+    await page.clock.runFor(640);
   }
-  const step = item.slug === "serif-stack" ? 32 : 1000 / fps;
   for (let i = 0; i < frames; i++) {
     await interact(page, item.slug, i / fps);
     await page.clock.runFor(Math.round((i + 1) * step) - Math.round(i * step));
@@ -80,6 +97,7 @@ async function record(page, item, dir) {
     });
   }
   // Dissolve back to the opening frame so even a slideshow can loop.
+  const dissolve = `[0][1]xfade=transition=fade:duration=${fade}:offset=${duration - fade}`;
   const file = join(dir, "preview.mp4");
   execFileSync("ffmpeg", [
     "-v",
@@ -95,14 +113,14 @@ async function record(page, item, dir) {
     "-i",
     join(dir, "000.png"),
     "-filter_complex",
-    "[0][1]xfade=transition=fade:duration=0.375:offset=4.625",
+    format.filter ? `${dissolve},${format.filter}` : dissolve,
     "-frames:v",
     String(frames),
     "-an",
     "-c:v",
     "libx264",
     "-crf",
-    "23",
+    String(crf),
     "-pix_fmt",
     "yuv420p",
     "-movflags",
@@ -123,10 +141,14 @@ try {
   for (const slug of slugs) {
     const item = findWebsiteTemplateItem(slug);
     if (!item) throw new Error(`Unknown website template: ${slug}`);
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 0.4 });
+    const format = slug === "serif-stack" ? serifStack : standard;
+    const page = await browser.newPage({
+      viewport,
+      deviceScaleFactor: format.captureWidth / viewport.width,
+    });
     const dir = await mkdtemp(join(tmpdir(), "website-preview-"));
     try {
-      const video = await record(page, item, dir);
+      const video = await record(page, item, dir, format);
       const hash = createHash("sha256")
         .update(video)
         .digest("hex")
