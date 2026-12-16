@@ -1,17 +1,17 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.fixtures.CanonicalApi as FixtureApi
-import ai.okou.android.api.fixtures.CanonicalEmptyArray
-import ai.okou.android.api.fixtures.ChatArchive
-import ai.okou.android.api.fixtures.ChatEvents
-import ai.okou.android.api.fixtures.ChatEventsEventsItemVariant1
-import ai.okou.android.api.fixtures.ChatEventsEventsItemVariant2
-import ai.okou.android.api.fixtures.ChatSnapshot
-import ai.okou.android.api.fixtures.ChatSnapshotVariant1
-import ai.okou.android.api.fixtures.ChatSnapshotVariant2
-import ai.okou.android.api.fixtures.IndicatorMap
-import ai.okou.android.api.fixtures.Indicators
-import ai.okou.android.api.fixtures.Projects
+import ai.okou.android.api.generated.CanonicalApi as FixtureApi
+import ai.okou.android.api.generated.CanonicalEmptyArray
+import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
+import ai.okou.android.api.generated.ChatEventsEventsItemVariant2
+import ai.okou.android.api.generated.ChatSnapshot
+import ai.okou.android.api.generated.ChatSnapshotVariant1
+import ai.okou.android.api.generated.ChatSnapshotVariant2
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.ProjectArchive
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -114,13 +114,14 @@ class ChatReadBindingsTest {
             json.encodeToJsonElement(indicators.threads.values.single()),
         )
         val map =
-            json.decodeFromJsonElement<IndicatorMap>(
+            json.decodeFromJsonElement<Map<String, IndicatorsThreadsValue>>(
                 wire("indicators").jsonObject.getValue("threads"),
             )
         assertEquals(indicators.threads.keys, map.keys)
 
-        val projects = json.decodeFromJsonElement<Projects>(wire("projects"))
-        assertEquals("A project", projects.projects.single().name)
+        val projectArchive = json.decodeFromJsonElement<ProjectArchive>(wire("projectArchive"))
+        assertEquals("A project", projectArchive.projects.single().name)
+        assertEquals(17L, projectArchive.latestSeqId)
 
         val thread = json.decodeFromJsonElement<ChatArchive>(wire("archive")).chatThreads.single()
         assertNull(thread.selectedModel)

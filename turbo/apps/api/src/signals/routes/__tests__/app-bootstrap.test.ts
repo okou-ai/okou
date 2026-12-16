@@ -127,18 +127,21 @@ test("bootstrap reflects the Team security settings saved by an admin", async ()
     requireReverification: false,
     computerAccessLimit: "always",
   });
-  const change = () => {
-    return org.setComputerAccessLimit({ headers, body: { limit: "30d" } });
-  };
-  await accept(change(), [403]);
+  await accept(
+    org.setComputerAccessLimit({ headers, body: { limit: "30d" } }),
+    [204],
+  );
   await accept(
     app(featureSwitchesContract).update({
       headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: false } },
     }),
     [200],
   );
-  await accept(change(), [204]);
+  await accept(
+    org.setComputerAccessLimit({ headers, body: { limit: "always" } }),
+    [403],
+  );
   await accept(
     org.setReverification({ headers, body: { enabled: true } }),
     [200],

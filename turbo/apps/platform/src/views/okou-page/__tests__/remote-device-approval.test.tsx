@@ -1968,7 +1968,7 @@ test("a failed Control approval can be retried in the expanded dialog without gr
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  click(await findFastControl("button", "Remote device access", card));
+  click(await findFastControl("button", /Allow access to Build Mac\?/, card));
   const dialog = await screen.findByRole("dialog", { name: /Control/ });
   await within(dialog).findByText(/Run commands/);
   click(await findFastControl("button", "Allow for 1 hour", dialog));

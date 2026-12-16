@@ -1,16 +1,16 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.commandfixtures.AcceptedInput
-import ai.okou.android.api.commandfixtures.CanonicalApi as CommandApi
-import ai.okou.android.api.commandfixtures.CanonicalInteger1
-import ai.okou.android.api.commandfixtures.CanonicalOptional
-import ai.okou.android.api.commandfixtures.CreateThreadRequest
-import ai.okou.android.api.commandfixtures.CreatedThread
-import ai.okou.android.api.commandfixtures.SendRequest
-import ai.okou.android.api.commandfixtures.SendRequestVariant1
-import ai.okou.android.api.commandfixtures.SendRequestVariant2
-import ai.okou.android.api.commandfixtures.SendRequestVariant3
-import ai.okou.android.api.commandfixtures.SendRequestVariant4
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.CanonicalApi as CommandApi
+import ai.okou.android.api.generated.CanonicalInteger1
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.api.generated.CreatedThread
+import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant2
+import ai.okou.android.api.generated.SendRequestVariant3
+import ai.okou.android.api.generated.SendRequestVariant4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -177,7 +177,7 @@ class ChatCommandBindingsTest {
                         MockResponse().setResponseCode(201).setBody(wire("accepted").toString()),
                     )
                     val input = json.decodeFromJsonElement<SendRequest>(wire(name))
-                    val accepted = api.send("Bearer fixture", input)
+                    val accepted = api.sendInput("Bearer fixture", input)
                     assertEquals(201, accepted.code())
                     assertEquals(
                         checkNotNull(created.body()).id,
@@ -195,7 +195,7 @@ class ChatCommandBindingsTest {
                         .setBody("""{"error":{"code":"UNAVAILABLE","message":"retry later"}}"""),
                 )
                 val unavailable =
-                    api.send(
+                    api.sendInput(
                         "Bearer fixture",
                         json.decodeFromJsonElement<SendRequest>(wire("existingInput")),
                     )

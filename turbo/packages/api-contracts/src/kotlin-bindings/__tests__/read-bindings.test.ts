@@ -31,29 +31,34 @@ describe("selected Kotlin chat readers", () => {
     ).toEqual([]);
   });
 
-  it("renders actual canonical schemas as typed test readers outside main consumption", () => {
+  it("renders canonical chat readers in production and retains only typed raw-row and wire fixtures in tests", () => {
     const files = renderKotlinTestFiles();
-    expect(
-      [...files.keys()].every((path) => {
-        return (
-          path.startsWith("android/core/api/src/test/") ||
-          path ===
-            "android/app/src/test/resources/api-bindings/chat-history-semantics.json"
-        );
-      }),
-    ).toBe(true);
-    const models = files.get(
-      "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+    expect([...files.keys()]).toEqual([
+      "android/core/api/src/test/resources/api-bindings/chat-list.json",
+      "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
+      "android/core/api/src/test/resources/api-bindings/chat-history.json",
+      "android/app/src/test/resources/api-bindings/chat-history-semantics.json",
+      "android/core/api/src/test/resources/api-bindings/chat-commands.json",
+    ]);
+    const productionModels = renderKotlinProductionFiles().get(
+      "android/core/api/src/main/kotlin/ai/okou/android/api/generated/ApiModels.kt",
     )!;
-    expect(models).toContain("sealed interface ChatSnapshot");
-    expect(models).toContain("sealed interface ChatEventsEventsItem");
-    expect(models).toContain(
+    expect(productionModels).toContain("sealed interface ChatSnapshot");
+    expect(productionModels).toContain("sealed interface ChatEventsEventsItem");
+    expect(productionModels).toContain("CanonicalEmptyArray");
+    expect(productionModels).toContain('SerialName("ultrafast")');
+    expect(productionModels).toContain('SerialName("ultracode")');
+    const indicatorMap = renderKotlinTypes([
+      {
+        name: "IndicatorMap",
+        schema: chatThreadsContract.indicators.responses[200].shape.threads,
+        direction: "output",
+      },
+    ]);
+    expect(indicatorMap).toContain(
       "typealias IndicatorMap = Map<String, IndicatorMapValue>",
     );
-    expect(models).not.toMatch(/\bJsonElement\b/u);
-    expect(models).toContain("CanonicalEmptyArray");
-    expect(models).toContain('SerialName("ultrafast")');
-    expect(models).toContain('SerialName("ultracode")');
+    expect(indicatorMap).not.toMatch(/\bJsonElement\b/u);
     const wire = object({
       events: chatThreadsContract.events.responses[200],
     }).parse(
@@ -242,13 +247,13 @@ describe("selected Kotlin chat readers", () => {
       );
       const path = join(
         root,
-        "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+        "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
       );
       await writeFile(
         path,
         (await readFile(path, "utf8")).replace(
-          "sealed interface ChatSnapshot",
-          "sealed interface ChangedSnapshot",
+          "sealed interface RawHistoryRow",
+          "sealed interface ChangedHistoryRow",
         ),
       );
       expect(await checkGeneratedKotlin(root)).toEqual([]);
@@ -258,7 +263,7 @@ describe("selected Kotlin chat readers", () => {
       await writeFile(
         path,
         files.get(
-          "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+          "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
         )!,
       );
       await writeFile(

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.132.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.3...guest-agent-v0.132.4) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.132.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.2...guest-agent-v0.132.3) (2026-12-16)
 
 

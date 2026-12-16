@@ -5149,7 +5149,6 @@
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
-    "approvalReasonFull": "全文",
     "approvalTitle": "允许访问 {{device}} 吗？",
     "approved": "已授权",
     "ask": "每次先问我",

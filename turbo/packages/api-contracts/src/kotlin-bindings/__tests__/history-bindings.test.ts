@@ -14,6 +14,7 @@ import {
 import { initContract } from "../../contracts/trpc-contract";
 import {
   renderKotlinFiles,
+  renderKotlinProductionFiles,
   renderKotlinTestFiles,
   renderKotlinTypes,
 } from "../generate";
@@ -21,19 +22,31 @@ import { kotlinRouteBindings } from "../bindings";
 
 describe("canonical Kotlin history protocol proof", () => {
   it("proves canonical history routes and registers their installed consumers", () => {
-    const files = renderKotlinTestFiles();
-    const api = files.get(
-      "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/CanonicalApi.kt",
+    const production = renderKotlinProductionFiles();
+    const api = production.get(
+      "android/core/api/src/main/kotlin/ai/okou/android/api/generated/CanonicalApi.kt",
     )!;
     expect(api).toContain(
       '@GET("/api/chat-threads/{threadId}/event-snapshot")',
     );
     expect(api).toContain('@Path("threadId") `pathThreadId`: String');
-    expect(api).toContain("query: RowsQuery");
+    expect(api).toContain("query: HistoryRowsQuery");
     expect(api).toContain("query.toQueryParameters()");
-    expect(api).toContain("Invalid RowsQuery");
+    expect(api).toContain("Invalid HistoryRowsQuery");
     expect(api).toContain('@POST("/api/chat-threads/{id}/mark-read")');
-    expect(api).not.toContain("@Body");
+    const markReadStart = api.indexOf(
+      '@POST("/api/chat-threads/{id}/mark-read")',
+    );
+    const markReadEnd = api.indexOf(": Response<ReadState>", markReadStart);
+    expect(markReadStart).toBeGreaterThanOrEqual(0);
+    expect(markReadEnd).toBeGreaterThan(markReadStart);
+    expect(api.slice(markReadStart, markReadEnd)).not.toContain("@Body");
+    const files = renderKotlinTestFiles();
+    const historyModels = files.get(
+      "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
+    )!;
+    expect(historyModels).toContain("sealed interface RawHistoryRow");
+    expect(historyModels).toContain("CanonicalOptionalJson");
     const wire = JSON.parse(
       files.get(
         "android/core/api/src/test/resources/api-bindings/chat-history.json",
