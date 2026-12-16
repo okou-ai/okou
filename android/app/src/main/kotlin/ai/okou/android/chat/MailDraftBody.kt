@@ -474,7 +474,8 @@ private fun MailInlineImageUnavailable() {
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier.fillMaxWidth()
-            .heightIn(min = 120.dp)
+            .heightIn(min = MailInlineImagePlaceholderHeight)
+            .testTag("mail_inline_image_unavailable")
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)

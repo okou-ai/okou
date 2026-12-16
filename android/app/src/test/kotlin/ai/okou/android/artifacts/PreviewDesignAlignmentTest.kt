@@ -154,6 +154,15 @@ class PreviewDesignAlignmentTest {
                         LiveRegionMode.Polite,
                     ),
                 )
+            val bufferingNode =
+                compose.onNodeWithTag("artifact_audio_buffering").fetchSemanticsNode()
+            val pauseNode = pauseButton.fetchSemanticsNode()
+            val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
+            assertTrue(
+                "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
+                slotSiblings.indexOf(bufferingNode.id) in
+                    0 until slotSiblings.indexOf(pauseNode.id),
+            )
             pauseButton.assertIsDisplayed().assertIsFocused()
             compose.onNodeWithContentDescription(sliderLabel).assertIsDisplayed()
             val boundsDuring =

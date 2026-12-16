@@ -381,7 +381,6 @@ internal fun MediaPlaybackControlBar(
     @Composable
     fun playPauseSlot(content: @Composable () -> Unit) {
         Box(contentAlignment = Alignment.Center) {
-            content()
             if (showBuffering) {
                 OkouCircularProgressIndicator(
                     modifier =
@@ -395,6 +394,7 @@ internal fun MediaPlaybackControlBar(
                     reducedMotion = reducedMotion,
                 )
             }
+            content()
         }
     }
 

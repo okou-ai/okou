@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.unit.height
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
@@ -226,22 +228,32 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
 
             compose.mainClock.advanceTimeBy(150L)
             compose.waitForIdle()
-            compose
-                .onNodeWithTag("mail_inline_image_loading")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .assert(hasContentDescription(loadingLabel))
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+            val skeletonNode =
+                compose
+                    .onNodeWithTag("mail_inline_image_loading")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .assert(hasContentDescription(loadingLabel))
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.LiveRegion,
+                            LiveRegionMode.Polite,
+                        ),
+                    )
+            val skeletonHeight = skeletonNode.getUnclippedBoundsInRoot().height
             compose.onNodeWithText(loadingLabel).assertDoesNotExist()
 
             compose.mainClock.autoAdvance = true
             pendingPart.completeExceptionally(IOException("part unavailable"))
             compose.waitUntilAtLeastOneExists(hasText(unavailableLabel), 10_000)
+            val unavailableHeight =
+                compose
+                    .onNodeWithTag("mail_inline_image_unavailable")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+                    .height
+            assertEquals(skeletonHeight, unavailableHeight)
             compose
                 .onNodeWithText(unavailableLabel)
                 .performScrollTo()
