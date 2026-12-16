@@ -85,8 +85,8 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
 
             model.edit(target, "See @Chat!", mentions)
             advanceUntilIdle()
-            val saved = plainDraftDocument("See @Chat!", attachments, mentions = mentions)
-            assertEquals(saved, service.drafts[remote])
+            val saved = service.drafts.getValue(remote)
+            assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
             model.send(target)
             advanceUntilIdle()
             assertEquals(
