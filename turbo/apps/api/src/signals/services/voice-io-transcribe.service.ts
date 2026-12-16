@@ -21,7 +21,6 @@ import {
   OpenRouterVoiceError,
 } from "../external/openrouter-voice";
 import type { VoiceAudio } from "../external/voice-completion-types";
-import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import { VoiceResponseError } from "../external/voice-response-error";
 
 const L = logger("VoiceSegment");
@@ -42,14 +41,6 @@ interface VoiceTranscriptionAttempt {
   /** Whether the failed stage called the voice model. */
   modelCall: boolean;
   transcriptCharacters?: number;
-}
-
-function hasExistingVoiceFailureOwner(error: unknown): boolean {
-  return (
-    (error instanceof OpenRouterVoiceError &&
-      error.diagnosticOwner === "provider") ||
-    error instanceof VoiceProviderUnavailableError
-  );
 }
 
 function voiceFailureReason(error: unknown): string {
@@ -73,7 +64,10 @@ async function emitVoiceFailure(
   result?: VoiceIoTranscribeSegmentResponse,
 ): Promise<void> {
   // These boundaries already own the terminal record for their error.
-  if (hasExistingVoiceFailureOwner(error)) {
+  if (
+    error instanceof OpenRouterVoiceError &&
+    error.diagnosticOwner === "provider"
+  ) {
     return;
   }
   const span = trace.getActiveSpan()?.spanContext();
@@ -119,18 +113,13 @@ function transcriptionError<Status extends number>(
 }
 
 function providerError(error: unknown) {
-  if (error instanceof VoiceProviderUnavailableError) {
-    return transcriptionError(
-      503,
-      "PROVIDER_UNAVAILABLE",
-      "Speech recognition is temporarily busy. Please retry in a moment.",
-    );
-  }
   if (error instanceof OpenRouterVoiceError && error.temporary) {
     return transcriptionError(
       503,
       "PROVIDER_UNAVAILABLE",
-      "Voice draft transcription is temporarily unavailable",
+      error.reason === "http"
+        ? "Speech recognition is temporarily busy. Please retry in a moment."
+        : "Voice draft transcription is temporarily unavailable",
     );
   }
   return transcriptionError(

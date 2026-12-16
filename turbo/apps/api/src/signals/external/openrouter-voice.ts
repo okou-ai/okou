@@ -1,3 +1,4 @@
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { logger } from "../../lib/log";
 import {
   onRejection,
@@ -11,7 +12,6 @@ import {
   type ProviderTransportReason,
 } from "./provider-transport";
 import type { VoiceCompletionRequest } from "./voice-completion-types";
-import { requestVoiceProvider } from "./voice-provider-request";
 import {
   openRouterChat,
   mediaPart,
@@ -59,7 +59,12 @@ export class OpenRouterVoiceError extends Error {
   }
 
   get temporary(): boolean {
-    return this.reason === "network" || this.reason === "upstream_timeout";
+    return (
+      this.reason === "network" ||
+      this.reason === "upstream_timeout" ||
+      (this.reason === "http" &&
+        [429, 500, 502, 503, 504].includes(this.status))
+    );
   }
 }
 
@@ -99,6 +104,12 @@ async function openRouterIo<T>(
 ): Promise<T> {
   return await onRejection(pending, (error) => {
     signal.throwIfAborted();
+    if (error instanceof HttpStatusError) {
+      if (error.response.body) {
+        startUntrackedBestEffortCleanup(error.response.body.cancel());
+      }
+      throw new OpenRouterVoiceError(error.status, "http");
+    }
     const reason = providerTransportReason(error);
     if (reason) {
       throw new OpenRouterVoiceError(503, reason);
@@ -178,12 +189,12 @@ export async function generateOpenRouterVoice<T>(
     readonly model: AuxiliaryModel;
     /** Bounds generation time as well as size; a looping model runs to this cap. */
     readonly maxOutputTokens: number;
-    readonly singleAttempt?: boolean;
     readonly diagnosticOwner?: OpenRouterVoiceDiagnosticOwner;
   },
   parseResponse: (content: string, usage: unknown) => T,
   signal: AbortSignal,
 ): Promise<T> {
+  signal.throwIfAborted();
   const content =
     typeof args.content === "string"
       ? args.content
@@ -198,6 +209,7 @@ export async function generateOpenRouterVoice<T>(
   const schema = args.jsonSchema;
   const body = JSON.stringify({
     model: args.model,
+    provider: { allow_fallbacks: false },
     messages: [
       { role: "system", content: args.systemPrompt },
       { role: "user", content },
@@ -229,41 +241,26 @@ export async function generateOpenRouterVoice<T>(
     }),
   });
   return await onRejection(
-    requestVoiceProvider(
-      (requestSignal) => {
-        return openRouterIo(
-          openRouterChat(key, body, requestSignal),
-          requestSignal,
-        );
-      },
-      async (response) => {
-        signal.throwIfAborted();
-        if (!response.ok) {
-          if (response.body) {
-            startUntrackedBestEffortCleanup(response.body.cancel());
-          }
-          throw new OpenRouterVoiceError(response.status, "http");
-        }
-        const body = await openRouterIo(
-          readBoundedResponseText(
-            response,
-            args.jsonSchema ? 1024 * 1024 : 2 * 1024 * 1024,
-          ),
+    (async () => {
+      const response = await openRouterIo(
+        accept(openRouterChat(key, body, signal), [200]),
+        signal,
+      );
+      signal.throwIfAborted();
+      const result = await openRouterIo(
+        readBoundedResponseText(
+          response,
+          args.jsonSchema ? 1024 * 1024 : 2 * 1024 * 1024,
           signal,
-        );
-        signal.throwIfAborted();
-        if (body.kind !== "text") {
-          throw new OpenRouterVoiceError(502, "response_too_large");
-        }
-        return parseVoiceResponse(body.text, parseResponse);
-      },
-      {
-        model: args.model,
-        responseSchema: args.jsonSchema?.name,
-        singleAttempt: args.singleAttempt,
-      },
-      signal,
-    ),
+        ),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (result.kind !== "text") {
+        throw new OpenRouterVoiceError(502, "response_too_large");
+      }
+      return parseVoiceResponse(result.text, parseResponse);
+    })(),
     (error) => {
       signal.throwIfAborted();
       if (error instanceof OpenRouterVoiceError) {

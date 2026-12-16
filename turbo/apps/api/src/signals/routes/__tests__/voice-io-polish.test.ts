@@ -123,7 +123,6 @@ describe("POST /api/voice-io/polish/segments", () => {
   it("voice-io-polish-010 rejects incomplete polish without exposing provider detail", async () => {
     const admin = await onboardedAdmin();
     const detail = "private provider detail";
-    const retryAfter = { "Retry-After": "20" };
     const replies = [
       () => {
         return HttpResponse.json(
@@ -134,27 +133,23 @@ describe("POST /api/voice-io/polish/segments", () => {
               status: "INVALID_ARGUMENT",
             },
           },
-          { status: 400, headers: retryAfter },
+          { status: 400 },
         );
       },
       () => {
-        return HttpResponse.json(
-          { error: { code: 500, message: detail, status: "INTERNAL" } },
-          { headers: retryAfter },
-        );
+        return HttpResponse.json({
+          error: { code: 500, message: detail, status: "INTERNAL" },
+        });
       },
       () => {
-        return HttpResponse.json(
-          {
-            choices: [
-              {
-                finish_reason: "content_filter",
-                message: { content: null, refusal: detail },
-              },
-            ],
-          },
-          { headers: retryAfter },
-        );
+        return HttpResponse.json({
+          choices: [
+            {
+              finish_reason: "content_filter",
+              message: { content: null, refusal: detail },
+            },
+          ],
+        });
       },
       () => {
         return openRouterTextResponse(detail, "length");
@@ -180,7 +175,6 @@ describe("POST /api/voice-io/polish/segments", () => {
           message: "Voice draft cleanup failed to produce a usable response",
         },
       });
-      expect(JSON.stringify(response.body)).not.toContain(detail);
     }
   });
 

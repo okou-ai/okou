@@ -13,7 +13,6 @@ import {
   OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
   OpenRouterVoiceError,
 } from "../external/openrouter-voice";
-import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import { settle } from "../utils";
 
 const VOICE_IO_POLISH_SYSTEM_PROMPT = [
@@ -36,10 +35,7 @@ function polishError<Status extends number>(
 }
 
 function providerError(error: unknown) {
-  if (
-    error instanceof VoiceProviderUnavailableError ||
-    (error instanceof OpenRouterVoiceError && error.temporary)
-  ) {
+  if (error instanceof OpenRouterVoiceError && error.temporary) {
     return polishError(
       503,
       "PROVIDER_UNAVAILABLE",

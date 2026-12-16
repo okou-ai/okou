@@ -16,11 +16,11 @@ import {
 import { nowDate } from "../../lib/time";
 import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
-import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import type { VoiceContentPart } from "../external/voice-completion-types";
 import { writeDb$ } from "../external/db";
 import {
   generateOpenRouterVoice,
+  OpenRouterVoiceError,
   OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
 } from "../external/openrouter-voice";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
@@ -130,7 +130,6 @@ const completeVoiceTranscription$ = command(
             required: ["transcript"],
           },
           maxOutputTokens: OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
-          singleAttempt: true,
         },
         (text, usage) => {
           return {
@@ -144,7 +143,8 @@ const completeVoiceTranscription$ = command(
     );
     if (!generated.ok) {
       if (
-        generated.error instanceof VoiceProviderUnavailableError &&
+        generated.error instanceof OpenRouterVoiceError &&
+        generated.error.reason === "http" &&
         generated.error.status === 429
       ) {
         // OpenRouter rejected this attempt before generation. A retry can claim it.

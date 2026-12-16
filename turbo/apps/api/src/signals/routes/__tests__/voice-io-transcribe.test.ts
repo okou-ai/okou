@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { stubTestVercelRuntimeToken } from "../../../__tests__/env-stub";
+import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
@@ -127,9 +126,6 @@ function setupOpenRouterVoice(
     readonly callNumber: number;
   }) => Promise<Response> | Response,
 ) {
-  onTestFinished(() => {
-    stubTestVercelRuntimeToken(undefined);
-  });
   let calls = 0;
   server.use(
     http.post(OPENROUTER_URL, async ({ request }) => {
@@ -137,11 +133,6 @@ function setupOpenRouterVoice(
       return await handler({ request, callNumber: calls });
     }),
   );
-  return {
-    get calls() {
-      return calls;
-    },
-  };
 }
 
 function openRouterTranscriptJson(
@@ -274,9 +265,9 @@ describe("voice input routing and reference context", () => {
     expect(response.status).toBe(400);
   });
 
-  it("voice-io-transcribe-003 rejects unusable completions without retry", async () => {
+  it("voice-io-transcribe-003 reports blocked speech as a transcription failure", async () => {
     await setupProAdmin();
-    const openRouter = setupOpenRouterVoice(() => {
+    setupOpenRouterVoice(() => {
       return HttpResponse.json({
         choices: [
           { finish_reason: "content_filter", message: { content: null } },
@@ -292,8 +283,7 @@ describe("voice input routing and reference context", () => {
       [502],
     );
 
-    expect(response.status).toBe(502);
-    expect(openRouter.calls).toBe(1);
+    expect(response.body.error.code).toBe("VOICE_TRANSCRIPTION_FAILED");
   });
 
   it("voice-io-transcribe-006 ignores reasoning and rejects an oversized response", async () => {
@@ -605,7 +595,7 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-031 returns provider-unavailability for a connection failure", async () => {
     await setupProAdmin();
-    const openRouter = setupOpenRouterVoice(() => {
+    setupOpenRouterVoice(() => {
       return HttpResponse.error();
     });
 
@@ -618,6 +608,5 @@ describe("voice input routing and reference context", () => {
     );
 
     expect(response.body.error.code).toBe("PROVIDER_UNAVAILABLE");
-    expect(openRouter.calls).toBe(1);
   });
 });
