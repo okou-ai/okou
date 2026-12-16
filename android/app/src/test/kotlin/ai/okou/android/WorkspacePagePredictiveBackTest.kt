@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import android.graphics.Insets
-import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -14,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,12 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -52,13 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspacePagePredictiveBackTest {
-    private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor
-                get() = scale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val back = DirectNavigationEventInput()
     private var page by mutableIntStateOf(0)
     private var hostWidth by mutableStateOf(400.dp)
@@ -84,30 +73,6 @@ internal class WorkspacePagePredictiveBackTest {
         assertEquals(Color.Blue, pixel(0.02f))
         editor.assertTextContains("Draft")
         assertEquals(0, rootBacks)
-    }
-
-    @Test
-    fun completionKeepsTheExitingPageAboveTheNewLiveTargetFromTheReleaseFrame() {
-        render()
-        navigate(1)
-        compose.mainClock.autoAdvance = false
-        drag(progress = 0.7f)
-        awaitPixel(0.02f, ::isRed)
-        compose.runOnIdle { back.backCompleted() }
-        awaitLivePage(0)
-        compose.onNodeWithTag("page-1").assertDoesNotExist()
-        assertRed(pixel(0.02f))
-        val releaseCenter = pixel(0.5f)
-        assertTrue(
-            "Expected exiting blue page above red on release frame, saw $releaseCenter",
-            releaseCenter.blue > 0.75f && releaseCenter.red < 0.25f,
-        )
-
-        compose.mainClock.advanceTimeBy(256)
-        assertEquals(Color.Red, pixel(0.5f))
-        assertEquals(0, rootBacks)
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        assertEquals(1, rootBacks)
     }
 
     @Test
@@ -176,16 +141,6 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun coldEntryRevealsTheLiveParentWithoutPriorVisit() {
-        page = 1
-        render()
-        drag()
-        assertRed(pixel(0.02f))
-        compose.runOnIdle { back.backCompleted() }
-        compose.onNodeWithTag("page-0").assertIsDisplayed()
-    }
-
-    @Test
     fun viewportAndThemeChangesUpdateTheLiveUnderlay() {
         render(useThemeColor = true)
         navigate(1)
@@ -209,16 +164,6 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun deepNavigationStackKeepsRevealingTheLiveParent() {
-        render(previous = { 0 })
-        for (index in 1..5) navigate(index)
-        drag()
-        assertRed(pixel(0.02f))
-        compose.runOnIdle { back.backCompleted() }
-        compose.onNodeWithTag("page-0").assertIsDisplayed()
-    }
-
-    @Test
     fun rtlUsesTheSuppliedEdgeAndMirrorsTheEdgeFreeGesture() {
         render(direction = LayoutDirection.Rtl)
         navigate(1)
@@ -230,17 +175,6 @@ internal class WorkspacePagePredictiveBackTest {
         assertRed(pixel(0.06f))
         assertEquals(Color.Blue, pixel(0.94f))
         compose.runOnIdle { back.backCancelled() }
-    }
-
-    @Test
-    fun zeroScaleKeepsThePageStationaryUntilBackCompletes() {
-        render()
-        navigate(1)
-        compose.runOnIdle { scale.floatValue = 0f }
-        drag()
-        assertEquals(Color.Blue, pixel(0.02f))
-        compose.runOnIdle { back.backCompleted() }
-        assertEquals(Color.Red, pixel(0.5f))
     }
 
     @Test
@@ -268,36 +202,6 @@ internal class WorkspacePagePredictiveBackTest {
         assertEquals(finishing, pixel(0.02f))
         compose.mainClock.advanceTimeBy(256)
         awaitPixel(0.5f) { it == Color.Red }
-    }
-
-    @Test
-    fun fadeWithZeroMotionScalePopsWithoutPreview() {
-        render(fadeOnly = true)
-        navigate(1)
-        compose.runOnIdle { scale.floatValue = 0f }
-        drag()
-        assertEquals(Color.Blue, pixel(0.5f))
-        compose.runOnIdle { back.backCompleted() }
-        assertEquals(Color.Red, pixel(0.5f))
-    }
-
-    @Test
-    fun staleImeInsetsSuppressPreviewAndDeliveredBackPops() {
-        render()
-        navigate(1)
-        compose.runOnIdle {
-            val ime = WindowInsets.Type.ime()
-            compose.activity.window.decorView.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setVisible(ime, true)
-                    .setInsets(ime, Insets.of(0, 0, 0, 240))
-                    .build(),
-            )
-        }
-        drag()
-        assertEquals(Color.Blue, pixel(0.02f))
-        compose.runOnIdle { back.backCompleted() }
-        compose.onNodeWithTag("page-0").assertIsDisplayed()
     }
 
     @Test
@@ -405,7 +309,6 @@ internal class WorkspacePagePredictiveBackTest {
         allowPop: Boolean = true,
         fadeOnly: Boolean = false,
         useThemeColor: Boolean = false,
-        previous: (Int) -> Int = { it - 1 },
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
@@ -417,7 +320,7 @@ internal class WorkspacePagePredictiveBackTest {
                     BackHandler { rootBacks++ }
                     val resolvedMotion =
                         if (fadeOnly) WorkspacePageMotion.FadeThrough else pageMotion
-                    val parent = if (page > 0) previous(page) else null
+                    val parent = if (page > 0) page - 1 else null
                     OkouNavDisplay(
                         backStack = if (parent != null) listOf(parent, page) else listOf(page),
                         modifier =

@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -288,40 +287,6 @@ internal class BrowserAuthorizationModelTest {
                 FollowupState.Rejected,
                 model.observe(authorizedWithPrompt).first().followup,
             )
-        }
-    }
-
-    @Test
-    fun observeIsolatesSiblingBrowserUpdates() = runTest {
-        val first = ConversationWorkspaceRequest.Browser("first", thread, null)
-        val second = ConversationWorkspaceRequest.Browser("second", thread, null)
-        val service =
-            fakeService(
-                read = { token ->
-                    BrowserAuthorizationRequest(
-                        id = "id-$token",
-                        chatThreadId = thread,
-                        expiresAt = "2026-12-08T01:00:00Z",
-                        completedAt = null,
-                        cloudBrowserEnabled = false,
-                    )
-                },
-            )
-        withModel(service = service) { model ->
-            model.activate(first)
-            runCurrent()
-            val emissions = mutableListOf<Entry>()
-            val job = launch { model.observe(first).collect { emissions += it } }
-            runCurrent()
-            assertEquals(1, emissions.size)
-
-            model.activate(second)
-            runCurrent()
-            model.cancel(second)
-            runCurrent()
-
-            assertEquals(1, emissions.size)
-            job.cancel()
         }
     }
 

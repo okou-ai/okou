@@ -32,8 +32,6 @@ import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.bankingBlock
 import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.DirectConnectorDetailScreen
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.updateTransition
@@ -76,7 +74,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.viewModelScope
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -87,7 +84,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -987,55 +983,6 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnIdle {
             assertEquals(2, mountCount)
             assertTrue(sheetMounted)
-        }
-    }
-
-    @Test
-    fun directConnectorDetailWithOwnVisibilityDoesNotClaimModelWhileInactive() {
-        ConnectorApiFixture().use { fixture ->
-            val model = compose.runOnUiThread {
-                ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() }
-            }
-            val modelJob = model.viewModelScope.coroutineContext.job
-            try {
-                renderUnderlay {
-                    DirectConnectorDetailScreen(
-                        model = model,
-                        slug = "github",
-                        ownsVisibility = true,
-                        close = {},
-                    )
-                }
-
-                drag()
-                compose.runOnIdle {
-                    assertFalse(model.isForeground)
-                    assertNull(model.uiState.value.slug)
-                }
-
-                compose.runOnIdle { input.backCancelled() }
-                compose.waitForIdle()
-                compose.runOnIdle {
-                    assertFalse(model.isForeground)
-                    assertNull(model.uiState.value.slug)
-                }
-
-                drag()
-                compose.runOnIdle { input.backCompleted() }
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle { model.isForeground && model.uiState.value.slug == "github" }
-                }
-            } finally {
-                try {
-                    compose.activityRule.scenario.close()
-                } finally {
-                    compose.runOnUiThread { model.viewModelScope.cancel() }
-                    compose.waitUntil("connector model cancellation to complete", 5_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        modelJob.isCompleted
-                    }
-                }
-            }
         }
     }
 

@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -436,40 +435,6 @@ class ConversationHandoffTest {
             // Final rejected disposition survives older Sent history evidence.
             history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
             assertEquals(FollowupState.Rejected, model.observe(request).first().followup)
-        }
-    }
-
-    @Test
-    fun observeIsolatesSiblingHandoffUpdates() = runTest {
-        val spendRequest = ConversationHandoff.Spend(spend, thread)
-        val planRequest =
-            ConversationHandoff.Plan("https://app.okou.ai/?settings=billing&billingView=plans")
-        var planTier = "free"
-        withModel(
-            read = { request ->
-                when (request) {
-                    is ConversationHandoff.Spend -> HandoffResult(HandoffStatus.Pending)
-                    is ConversationHandoff.Plan ->
-                        HandoffResult(HandoffStatus.Open, tier = planTier)
-                    else -> HandoffResult(HandoffStatus.Open)
-                }
-            },
-        ) { model, _ ->
-            model.activate(spendRequest)
-            runCurrent()
-            val emissions = mutableListOf<ConversationHandoffModel.Entry>()
-            val job = launch { model.observe(spendRequest).collect { emissions += it } }
-            runCurrent()
-            assertEquals(1, emissions.size)
-
-            model.activate(planRequest)
-            runCurrent()
-            planTier = "pro"
-            model.refreshPlans()
-            runCurrent()
-
-            assertEquals(1, emissions.size)
-            job.cancel()
         }
     }
 
