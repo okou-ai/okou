@@ -119,7 +119,6 @@ private fun HtmlSlot(
             viewport.awaitLoad()
             if (!card.visible) return@LaunchedEffect
             val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
-            android.util.Log.i("HtmlTiming", "prepared ${sizeKey.sourceHash} ${prepared?.html?.hashCode()}")
             if (prepared == null) viewport.awaitResize() else viewport.awaitMount()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
@@ -137,7 +136,6 @@ private fun HtmlSlot(
             .onPlaced { card.coordinates = it }
             .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) {
                 card.visibility(it, viewport)
-                android.util.Log.i("HtmlTiming", "visible ${sizeKey.sourceHash} $it ${card.page?.shown}")
             },
     ) {
         if (page != null && !page.failed) StaticChatDocument(page)
@@ -156,7 +154,6 @@ private fun HtmlSlot(
         LaunchedEffect(page, measured, holdHeight) {
             if (holdHeight) {
                 // Reveal inside the clipped slot. Revisit the natural height when scrolling stops.
-                android.util.Log.i("HtmlTiming", "reveal ${sizeKey.sourceHash} ${card.height} $measured")
                 page.shown = true
                 return@LaunchedEffect
             }
@@ -166,7 +163,6 @@ private fun HtmlSlot(
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
             card.height = measured
             viewport.heights.put(sizeKey, measured)
-            android.util.Log.i("HtmlTiming", "shown ${sizeKey.sourceHash} $measured")
             page.shown = true
         }
     }
@@ -232,7 +228,6 @@ private fun StaticChatDocument(page: HtmlPage) {
                     .drawWithContent { if (page.shown) drawContent() }
                     .testTag("conversation_html_preview"),
             factory = { context ->
-                android.util.Log.i("HtmlTiming", "mount ${page.html.hashCode()}")
                 val preview =
                     object : WebView(context) {
                         // A drag starting on a static card belongs to the conversation.
@@ -289,7 +284,6 @@ private fun StaticChatDocument(page: HtmlPage) {
                                             // This page may already have left composition.
                                             // Never access the released WebView here.
                                             page.drawable = true
-                                            android.util.Log.i("HtmlTiming", "drawable ${page.html.hashCode()}")
                                         }
                                     },
                                 )
