@@ -825,14 +825,14 @@ internal class OkouNavDisplayTest {
                     "saw $bottomCenter",
                 bottomCenter.blue > 0.7f && bottomCenter.red < 0.5f && bottomCenter.green < 0.5f,
             )
-
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
-            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        compose.waitForIdle()
+        compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(Lifecycle.State.RESUMED, lifecycles[0])
     }
 
     private fun pageBounds(tag: String) =
