@@ -38,19 +38,12 @@ enum Command {
     #[command(hide = true)]
     Worker,
     #[command(hide = true)]
-    ApplyUpdate {
-        generation: u64,
-        #[arg(long)]
-        automatic: bool,
-    },
-    /// Install the latest verified release or manage background service updates
+    ApplyUpdate { generation: u64 },
+    /// Install the latest verified release
     Update {
-        #[arg(long, conflicts_with_all=["enable","disable"])]
-        check: bool,
-        #[arg(long, conflicts_with = "disable")]
-        enable: bool,
+        /// Show installed and latest versions without updating
         #[arg(long)]
-        disable: bool,
+        check: bool,
     },
     /// Forward a local port to one authorized target. Reads the delegation JWT from stdin.
     Pipe {
@@ -210,17 +203,10 @@ fn init_tracing() {
 
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
-        Command::ApplyUpdate {
-            generation,
-            automatic,
-        } => okou_node::update::apply(Some(generation), automatic)
+        Command::ApplyUpdate { generation } => okou_node::update::apply(Some(generation))
             .await
             .map_err(|e| e.to_string()),
-        Command::Update {
-            check,
-            enable,
-            disable,
-        } => okou_node::update::command(check, enable, disable)
+        Command::Update { check } => okou_node::update::command(check)
             .await
             .map_err(|e| e.to_string()),
         #[cfg(all(target_os = "macos", bundled_node_app))]
@@ -610,8 +596,10 @@ fn run_status() -> Result<(), String> {
 
     println!("Version:         {NODE_VERSION}");
     println!(
-        "Auto update:     {}",
-        okou_node::update::enabled(&std::env::current_exe().map_err(|e| e.to_string())?)
+        "Required updates: {}",
+        okou_node::update::allows_required_updates(
+            &std::env::current_exe().map_err(|e| e.to_string())?
+        )
     );
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);

@@ -56,13 +56,17 @@ does not
 prove that an installed updater can start the native app. Preserve the real
 production feed and installation while using the isolated updater harness.
 
-Exercise native automatic updates with complete signed/notarized apps, an
+Exercise native updates with complete signed/notarized apps, an
 isolated bundle/profile, and an HTTPS appcast using an already trusted
 certificate. Pinned Sparkle's code-signing-only validation rejects HTTP feeds.
-Use a higher candidate version and verify background checking, download,
-idle installation, replacement, and automatic relaunch. Validate the installed
-app's signature, Gatekeeper acceptance, version, and executable against the
-candidate; a successful feed response or download alone is insufficient.
+With a higher optional release and automatic checks previously enabled,
+verify the app stays on the installed version with no scheduled checks.
+Exercise a local check and a remote request separately. Verify the remote
+install waits for active sessions. With a minimum version above the installed
+version, verify automatic download, replacement, and relaunch after draining
+work. Validate the installed app's signature, Gatekeeper acceptance, version,
+and executable against the candidate. A successful feed response or download
+alone is insufficient.
 
 ## Release Workflow Contracts
 

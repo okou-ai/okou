@@ -21,14 +21,15 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::time::{Instant, sleep};
+use tokio::time::sleep;
 
 const MANIFEST: &str =
     "https://raw.githubusercontent.com/okou-ai/okou/main/.release-please-manifest.json";
 const RELEASES: &str = "https://github.com/okou-ai/okou/releases/download";
 const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
-const AUTO: &str = ".okou-node-auto-update";
+// Keep the installer marker used by existing official, unpinned installations.
+const REQUIRED_UPDATES: &str = ".okou-node-auto-update";
 const REQUEST: &str = ".okou-node-update-request";
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const METADATA_LIMIT: usize = 1024 * 1024;
@@ -127,16 +128,8 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
     .await?
 }
 
-pub fn enabled(exe: &Path) -> bool {
-    exe.with_file_name(AUTO).is_file()
-}
-
-fn touch(path: PathBuf) -> io::Result<()> {
-    match File::create_new(path) {
-        Ok(_) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(err) => Err(err),
-    }
+pub fn allows_required_updates(exe: &Path) -> bool {
+    exe.with_file_name(REQUIRED_UPDATES).is_file()
 }
 
 fn remove(path: PathBuf) -> io::Result<bool> {
@@ -197,7 +190,7 @@ fn service_lock(exe: &Path) -> io::Result<Option<File>> {
 }
 
 // Serialize the actual cutover with install/uninstall, never with the
-// lifetime of the service or a potentially unbounded wait for idle.
+// lifetime of the service or the download.
 pub fn lifecycle_lock(config: &Path) -> io::Result<File> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new()
@@ -208,37 +201,29 @@ pub fn lifecycle_lock(config: &Path) -> io::Result<File> {
         .ok_or_else(|| io::Error::other("Another service change is in progress"))
 }
 
-pub async fn command(check: bool, enable: bool, disable: bool) -> io::Result<()> {
-    let exe = std::env::current_exe()?;
-    if enable || disable {
-        let marker = exe.with_file_name(AUTO);
-        if enable {
-            touch(marker)?;
-        } else {
-            remove(marker)?;
-        }
-        println!("Automatic service updates: {}", enabled(&exe));
-    } else if check {
+pub async fn command(check: bool) -> io::Result<()> {
+    if check {
         println!("Installed: {NODE_VERSION}, latest: {}", latest().await?);
     } else {
         // A command launched through this node shares its systemd cgroup.
         // Hand off before restart so the manager cannot kill the updater.
         #[cfg(target_os = "linux")]
         {
+            let exe = std::env::current_exe()?;
             let service = service_file(&home_dir()?)?;
             if fs::read_to_string("/proc/self/cgroup").is_ok_and(|text| {
                 text.lines()
                     .any(|line| line.split('/').any(|part| part == service.name))
             }) && let Some(state) = managed(&config_path()?, &service, &exe)?
             {
-                crate::manager::schedule_update(&exe, state.generation, false)?;
+                crate::manager::schedule_update(&exe, state.generation)?;
                 println!(
                     "Update started outside this session. Check okou-node status after reconnecting."
                 );
                 return Ok(());
             }
         }
-        apply(None, false).await?;
+        apply(None).await?;
     }
     Ok(())
 }
@@ -252,7 +237,7 @@ async fn candidate(exe: &Path, version: &Version) -> io::Result<(tempfile::TempP
 // Registration was refused before any work could start. The service
 // manager already restarts the node when registration exits.
 pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
-    if enabled(exe)
+    if allows_required_updates(exe)
         && let Some(_lock) = service_lock(exe)?
     {
         let version = latest().await?;
@@ -265,7 +250,7 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
             let inode = exe.metadata()?.ino();
             let (staged, _worker) = candidate(exe, &version).await?;
             let _change = lifecycle_lock(&config_path()?)?;
-            if enabled(exe) && exe.metadata()?.ino() == inode {
+            if allows_required_updates(exe) && exe.metadata()?.ino() == inode {
                 staged.persist(exe).map_err(|e| e.error)?;
             }
         }
@@ -291,46 +276,16 @@ fn managed(config: &Path, service: &ServiceFile, exe: &Path) -> io::Result<Optio
     Ok(current)
 }
 
-async fn wait_idle(
-    config: &Path,
-    exe: &Path,
-    generation: u64,
-) -> io::Result<tokio::net::UnixStream> {
-    loop {
-        if !enabled(exe) || !instance::status(config)?.is_some_and(|s| s.generation == generation) {
-            return Err(io::Error::other("Automatic update cancelled"));
-        }
-        if let Some(permit) = tokio::time::timeout(
-            Duration::from_secs(25),
-            crate::doctor::reserve_restart(config),
-        )
-        .await??
-        {
-            return Ok(permit);
-        }
-        sleep(POLL_INTERVAL).await;
-    }
-}
-
-pub async fn apply(generation: Option<u64>, automatic: bool) -> io::Result<()> {
+pub async fn apply(generation: Option<u64>) -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let inode = exe.metadata()?.ino();
     let config = config_path()?;
     let service = service_file(&home_dir()?)?;
     let previous = managed(&config, &service, &exe)?;
     let original = previous.as_ref().map(|s| s.generation);
-    if (generation.is_some() && generation != original) || (automatic && !enabled(&exe)) {
+    if generation.is_some() && generation != original {
         return Ok(());
     }
-    let _auto_lock = if automatic {
-        // A busy host can stay online across multiple polling intervals.
-        let Some(lock) = try_lock(&config.with_added_extension("automatic.lock"))? else {
-            return Ok(());
-        };
-        Some(lock)
-    } else {
-        None
-    };
     let version = latest().await?;
     let newer = version > stable(NODE_VERSION)?;
     let target = if newer {
@@ -351,28 +306,11 @@ pub async fn apply(generation: Option<u64>, automatic: bool) -> io::Result<()> {
     } else {
         None
     };
-    let _permit = if automatic {
-        let generation = generation.ok_or(io::ErrorKind::InvalidInput)?;
-        let idle = wait_idle(&config, &exe, generation);
-        Some(match &candidate {
-            Some((_, worker)) => worker
-                .while_alive(idle)
-                .await
-                .ok_or_else(|| io::Error::other("Candidate exited while waiting for idle"))??,
-            None => idle.await?,
-        })
-    } else {
-        None
-    };
-
     let _change = lifecycle_lock(&config)?;
     if exe.metadata()?.ino() != inode
         || managed(&config, &service, &exe)?.map(|s| s.generation) != original
     {
         return Err(io::Error::other("Node installation changed during update"));
-    }
-    if automatic && !enabled(&exe) {
-        return Ok(());
     }
     let staged = candidate.map(|(file, _)| file);
     let Some(previous) = previous else {
@@ -451,18 +389,14 @@ pub(crate) async fn supervise(
         sleep(POLL_INTERVAL).await;
     };
     let mut requested = false;
-    let mut next = Instant::now();
     loop {
         // Accept requests left by older CLIs during a rolling upgrade.
-        let manual = remove(exe.with_file_name(REQUEST))? || requested;
-        if manual || (enabled(&exe) && Instant::now() >= next) {
-            let jitter = uuid::Uuid::new_v4().as_u128() % 1800;
-            next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
+        if remove(exe.with_file_name(REQUEST))? || requested {
             // During a rollback the previous service starts under the same
             // lifecycle lock. Avoid immediately retrying the failed release.
             if let Ok(_change) = lifecycle_lock(&config)
                 && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
-                && let Err(error) = crate::manager::schedule_update(&exe, state.generation, !manual)
+                && let Err(error) = crate::manager::schedule_update(&exe, state.generation)
             {
                 tracing::warn!(%error, "Could not schedule service update");
             }
@@ -494,7 +428,6 @@ mod tests {
         drop(manual);
         sleep(POLL_INTERVAL).await;
         assert!(poll!(&mut supervisor).is_pending());
-        // Even with automatic updates disabled, the service owns live requests.
         assert!(service_lock(&exe).unwrap().is_none());
         drop(supervisor);
         assert!(service_lock(&exe).unwrap().is_some());

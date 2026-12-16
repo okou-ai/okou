@@ -1140,7 +1140,7 @@ describe("Native Computer Use session authentication", () => {
   });
 
   it(
-    "inspects a node's audience and live status without granting access to the Run",
+    "inspects and updates an owned Node without granting the Run access",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owner, oauthHeaders } = standaloneOwner();
@@ -1208,6 +1208,20 @@ describe("Native Computer Use session authentication", () => {
         sharing,
         accessAllowed: false,
       });
+      await expect(read(id)).resolves.toMatchObject({
+        software: {
+          product: "node",
+          version: "1.12.0",
+          supportsRemoteUpdate: true,
+        },
+      });
+      const update = {
+        headers,
+        params: { deviceId: id },
+        body: { currentVersion: "1.12.0" },
+      };
+      await accept(devices.update(update), [202]);
+      await expect(read(id)).resolves.toMatchObject({ accessAllowed: false });
       context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
       await expect(read(id)).resolves.toMatchObject({
         id,
@@ -1221,6 +1235,7 @@ describe("Native Computer Use session authentication", () => {
       const unavailable = await read(id);
       expect(unavailable).toMatchObject({ sharing, accessAllowed: false });
       expect(unavailable?.status).toBeUndefined();
+      await accept(devices.update(update), [503]);
       const plain = await read();
       expect(plain?.sharing).toBeUndefined();
       expect(plain?.status).toBeUndefined();

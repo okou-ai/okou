@@ -756,7 +756,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await get(db$)
     .select({ host: hostAvailabilityFields })
     .from(computerUseHosts)
-    .where(ownedConnection(computerUseHosts, owner, deviceId));
+    .where(managedConnection(computerUseHosts, owner, deviceId));
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -818,11 +818,11 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.releases,
-    handler: authRoute(ownerAuth, computerReleases$),
+    handler: authRoute(manageAuth, computerReleases$),
   },
   {
     route: remoteDevicesContract.update,
-    handler: authRoute(ownerAuth, updateComputer$),
+    handler: authRoute(manageAuth, updateComputer$),
   },
   {
     route: remoteDevicesContract.listForRun,
